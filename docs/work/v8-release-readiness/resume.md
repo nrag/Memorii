@@ -19,7 +19,10 @@ OpenClaw's dedicated context engine passed persisted-history and revoked
 provider-request checks. The owner approved Docker for validation only and
 distribution of the wheel and pinned host archives. The isolated `ac10d5a1`
 candidate verified both archives with one common wheel and the installed
-operator. Installed authority composition and release signing remain open.
+operator. Installed replacement recovery now has verified read-only
+maintenance, including pre-publication abort and post-publication forward
+recovery on `19fa0924`. Live replacement serving, complete authority
+composition and release signing remain open.
 The [qualification milestone](milestones/release-qualification.plan.md)
 records both fresh-v8 workloads on each native platform for the same
 `f2b1e25a` wheel and the owner's acceptance of the 47.36 ms Linux overage.

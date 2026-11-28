@@ -13,7 +13,7 @@ Existing untracked work belongs to other operations. Keep the fresh v8 default.
 | Required path | Existing owner | Verification |
 | --- | --- | --- |
 | Retain independently current authority | Recovery custody, control export, read-grant, mode and suppression owners | Registration and postbackup mutations through installed commands. Missing or inconsistent custody stops before protected effect. |
-| Recover without the source host | Backup owner and staged replacement | Install a wheel in a fresh environment. Receiver has only archive, independent custody and separate key media. Renew authority explicitly and check old authority and suppressed records remain denied. |
+| Recover without the source host | Backup owner and staged replacement | Install a wheel in a fresh environment. Receiver has only archive, independent custody and separate key media. Verify the fresh owner handoff and check that prior bearer and grant authority and suppressed records remain denied. |
 | Failed cutover | Replacement quarantine, signed pending head and seal | Abort only before durable effect, or retry forward at the exact pending coordinate. Pending root denies ordinary access. Reopen with an actual prior installed package to check compatible rollback or offline refusal. |
 
 The code mapper and test reviewer are read-only. The recovery writer owns
@@ -45,23 +45,62 @@ and binds the retained authority, destination and prior-host fencing
 evidence. Review its plan and digest, then use `replacement-stage`,
 `replacement-seal` and `replacement-activate`. After a pre-publication
 failure, `replacement-abort` verifies that the target remains absent and
-re-seals the unchanged authority. After destination publication, resume the
-exact staged generation through its seal. Never roll the independent head
-back to the archive's security state. Activation opens the replacement
-read-only. The custodian is a trusted separate failure domain selected by
-the operator. The local container rehearsal demonstrates source isolation
-and does not qualify physical custody redundancy.
+re-seals the unchanged authority. Repeat the same abort to finish an
+interrupted cleanup. Custody blocks further transitions until the
+authenticated private staging clone has been discarded. After destination
+publication, resume the exact staged generation through its seal. Activation
+opens the replacement read-only. The operator must select and retain a trusted
+separate storage failure domain. Physical custody redundancy remains
+unqualified by the local container rehearsal.
 
 The frozen `f7123a58` wheel reproduced that probe and reconciled forward
 after a second process kill after the replacement rename. The independent
 specification, correctness and test reviews found release-relevant gaps in
 the owner fencing attestation, loss preview, unpublished staging copy
 cleanup, activation retry readiness, and legacy backup and forget
-acknowledgment under concurrent custody registration. These findings
-require a remediation delta before the maintenance slice is approved.
+acknowledgment under concurrent custody registration. The remediation binds
+the fencing attestation to the trusted installation and previews the
+independently anchored data watermark. It rechecks backup and forget
+acknowledgment under the publication fence and verifies the complete
+protected snapshot on activation retry. Abort cleanup binds the nonce and
+directory identity in a signed claim. Tests interrupt nonce and claim
+publication, substitute an unrelated private directory, and exercise retry
+after partial deletion and refusal to advance custody from another target.
 
-Next action: verify the remediation delta and repeat the clean receiver
-rehearsal on its committed wheel.
+## Committed installed rehearsal
+
+On November 28, 2026 the isolated recovery rehearsal passed with the wheel
+built from clean revision `19fa0924fbd1574e9f96385bac52a0629dc701c6`.
+Wheel SHA-256
+`ee3adfbb40a46c3e2970645f926ed2ed66e0ab59fb2ddf1590eeebfa946bb698`.
+The prior installed wheel was built from `3370cdd4`, digest
+`eae1072c4766cc2589031231c35f7b92cc9dc31335ee31f6dc919b38739157de`.
+Linux ARM64 ran Python 3.12.16 in disposable containers with networking
+disabled. Each installed the wheel into a fresh environment and used its
+actual console entrypoint. The receiver mounted only retained test media,
+custody and its new destination. The source filesystem was unavailable.
+
+The receiver rejected mismatched fencing evidence and previewed the gap
+between the archive and current anchored data. A kill before publication
+allowed explicit abort without changing the prior anchor. The abort
+discarded the clone. A kill after publication kept ordinary verified
+openers on both wheels offline until the exact forward seal. The candidate
+then verified fresh-default v8 and returned the unaffected memory through
+the runtime query. The forgotten record was filtered even though present
+in the archived data. The old bearer was absent and the pre-revocation grant
+epoch was stale. Retry refused current readiness while the restored partition file was
+unavailable. The preceding package refused reopening live mode.
+The measured receiver sequence took 28.0 seconds, including both injected
+failures and the negative checks. This is a small functional fixture.
+
+The exact Durable Storage Integration selection passed 86 tests on native
+macOS under Python 3.12.16 with warnings treated as errors. Twenty-four
+focused recovery, mode, suppression, authority and backup tests also
+passed. Scoped Ruff and repository identity hygiene passed.
+
+Next action: close live authority writer and deny-state codec coverage
+before implementing fresh credential issuance and live activation on the
+recovered host.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
