@@ -73,6 +73,7 @@ def _register_managed_spool(
 ) -> InstalledManagedSpoolBinding:
     with administration.verified_operation_context() as (state, publication):
         require_owner_capability(administration, capability)
+        administration.require_unregistered_recovery()
         binding = InstalledManagedSpoolBinding(
             installation_id=publication.installation_id,
             repository_id=publication.repository_id,

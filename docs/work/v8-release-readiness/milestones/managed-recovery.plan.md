@@ -2,6 +2,59 @@
 
 State partial. Requirement REL-02.
 
+## Installed continuation
+
+Level 3 first production rollout. Resume on
+`codex/durable-delivery-implementation` at `3370cdd4`, using the approved
+[recovery design](../../../design/v8_release_readiness.md#recovery-authority-and-cutover)
+and [authority mutation matrix](../validation.md#authority-mutations-and-durable-contracts).
+Existing untracked work belongs to other operations. Keep the fresh v8 default.
+
+| Required path | Existing owner | Verification |
+| --- | --- | --- |
+| Retain independently current authority | Recovery custody, control export, read-grant, mode and suppression owners | Registration and postbackup mutations through installed commands. Missing or inconsistent custody stops before protected effect. |
+| Recover without the source host | Backup owner and staged replacement | Install a wheel in a fresh environment. Receiver has only archive, independent custody and separate key media. Renew authority explicitly and check old authority and suppressed records remain denied. |
+| Failed cutover | Replacement quarantine, signed pending head and seal | Abort only before durable effect, or retry forward at the exact pending coordinate. Pending root denies ordinary access. Reopen with an actual prior installed package to check compatible rollback or offline refusal. |
+
+The code mapper and test reviewer are read-only. The recovery writer owns
+production and regression changes. The coordinator owns this packet, clean
+installed evidence, candidate review and branch publication.
+
+The first recovery-only probe wheel passed the installed rehearsal in two
+separate network-disabled Linux containers. The source root existed only
+on the first container's disposable tmpfs. The receiver mounted the
+data archive, independent custody and key media without access to the old
+root. After a process kill before the destination rename, an explicit
+abort kept the exact prior authority seal and left no destination. A new
+reviewed plan reached sealed, read-only v8. The prior installed wheel
+refused activation. The restored grant rejected its pre-revocation epoch,
+the old bearer was absent and the runtime query excluded the suppressed
+record while returning a control record. This probe precedes candidate
+freeze and final checks.
+
+The installed slice is a stopped read-only maintenance workflow. Create the
+data archive before registering maintenance custody. Keep the data archive,
+the control custodian and separate decryption/signing media available. Run
+`memorii-operator recovery register` with the stopped source and retain the
+trust descriptor independently. Use the custody-aware commands
+`recovery revoke-read-grant` and `recovery apply-forget` to seal postarchive
+denials.
+
+On the receiver, `backup replacement-plan` previews the archived watermark
+and binds the retained authority, destination and prior-host fencing
+evidence. Review its plan and digest, then use `replacement-stage`,
+`replacement-seal` and `replacement-activate`. After a pre-publication
+failure, `replacement-abort` verifies that the target remains absent and
+re-seals the unchanged authority. After destination publication, resume the
+exact staged generation through its seal. Never roll the independent head
+back to the archive's security state. Activation opens the replacement
+read-only. The custodian is a trusted separate failure domain selected by
+the operator. The local container rehearsal demonstrates source isolation
+and does not qualify physical custody redundancy.
+
+Next action: freeze the complete maintenance-profile changes, then rerun
+the installed rehearsal and review the authority mutation guards.
+
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
 pending and sealed authority, verify the archive history prefix and stage the

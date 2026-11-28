@@ -40,6 +40,27 @@ class _RecoveryRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
 
+class RetainedRecoveryTrust(_RecoveryRecord):
+    """Operator-retained public trust pin authenticated independently of the archive."""
+
+    protocol_version: Literal[1] = 1
+    custody_id: _Identity
+    installation_id: _Identity
+    repository_id: _Identity
+    signer_key_id: _Identity
+    public_key_hex: _Digest
+
+    @property
+    def public_key(self) -> bytes:
+        return bytes.fromhex(self.public_key_hex)
+
+    def open_custody(self, directory: Path) -> IndependentRecoveryCustody:
+        return IndependentRecoveryCustody(
+            directory, custody_id=self.custody_id, installation_id=self.installation_id,
+            repository_id=self.repository_id, trusted_public_keys={self.signer_key_id: self.public_key},
+        )
+
+
 class InstallationRecoveryAnchor(_RecoveryRecord):
     protocol_version: Literal[1] = 1
     installation_id: _Identity
@@ -278,6 +299,10 @@ class IndependentRecoveryCustody:
         if not isinstance(head.payload, SealedRecoveryHead):
             raise RecoveryAuthorityError("needs_reconciliation: independent authority is pending")
         return head
+
+    @property
+    def directory(self) -> Path:
+        return self._head_path.parent
 
     def current(self) -> InstallationRecoveryHead:
         """Read the verified currentness record for offline reconciliation."""

@@ -21,7 +21,7 @@ import sqlite3
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +55,7 @@ from memorii.core.persistence.key_owner import (
     PARTITION_GENERATION_SIGNATURE_PURPOSE,
     RESTORE_STAGING_SIGNATURE_PURPOSE,
     LocalSigningKeyOwner,
+    verify_public_signature,
 )
 from memorii.core.persistence.managed_delivery import DeliveryRestoreHold
 from memorii.core.persistence.runtime_api import convert_legacy_outbox_record
@@ -84,7 +85,9 @@ from memorii.stores.sqlite.private_storage import (
     open_private_file,
     prepare_installation_root,
     prepare_private_sqlite,
+    read_private_file,
     require_private_directory,
+    require_private_file,
     require_private_sqlite,
 )
 from memorii.stores.sqlite.raw_memory_payloads import RawPayloadFramingError, validate_upgrade_framing
@@ -550,6 +553,87 @@ def validate_backup_participant(participant: BackupParticipant) -> Path:
     return filename
 
 
+def verify_recovery_backup(archive_root: Path, *, public_key: bytes) -> InstallationBackupManifest:
+    """Verify an offline archive against independently pinned public trust."""
+    require_private_directory(archive_root)
+    return _verify_backup_archive(
+        archive_root,
+        verify=lambda digest, signature: verify_public_signature(public_key, _SIGNING_PURPOSE, digest, signature),
+        private=True,
+    )
+
+
+def _verify_backup_archive(
+    archive_root: Path, *, verify: Callable[[str, str], bool], private: bool = False,
+) -> InstallationBackupManifest:
+    marker_path = archive_root / _BACKUP_MARKER
+    if not marker_path.is_file():
+        raise OperatorError(
+            "invalid_request: interrupted backup has no complete marker"
+            " and is unusable"
+        )
+    if private:
+        marker_limit = 1 << 20
+        marker = read_private_file(marker_path, limit=marker_limit + 1)
+        if len(marker) > marker_limit:
+            raise OperatorError("resource_exhausted: backup manifest exceeds its byte limit")
+        manifest = InstallationBackupManifest.model_validate_json(marker)
+    else:
+        manifest = InstallationBackupManifest.model_validate_json(marker_path.read_text())
+    digest = manifest.unsigned_digest()
+    if digest != manifest.manifest_digest:
+        raise OperatorError("integrity_error: backup manifest digest mismatch")
+    try:
+        valid = verify(digest, manifest.manifest_signature)
+    except Exception as exc:  # noqa: BLE001 - any signer failure is a refusal
+        raise OperatorError(
+            "integrity_error: backup manifest signature unverifiable"
+        ) from exc
+    if not valid:
+        raise OperatorError(
+            "integrity_error: backup manifest signature mismatch"
+            " (tampered or foreign archive)"
+        )
+    expected_ids: set[str] = set(_ALLOWED_PARTICIPANTS)
+    if manifest.managed_spool is not None:
+        expected_ids.add(_MANAGED_SPOOL_PARTICIPANT)
+    seen_ids: set[str] = set()
+    for participant in manifest.participants:
+        filename = validate_backup_participant(participant)
+        if participant.participant_id in seen_ids:
+            raise OperatorError(
+                f"invalid_request: duplicate participant id"
+                f" {participant.participant_id}"
+            )
+        if participant.participant_id not in expected_ids:
+            raise OperatorError(
+                f"invalid_request: unknown participant"
+                f" {participant.participant_id}"
+            )
+        seen_ids.add(participant.participant_id)
+        snapshot = archive_root / filename
+        if not snapshot.is_file():
+            raise OperatorError(
+                f"integrity_error: participant {participant.participant_id}"
+                " snapshot is missing"
+            )
+        if private:
+            require_private_file(snapshot)
+        if snapshot.stat().st_size != participant.size_bytes:
+            raise OperatorError(
+                f"integrity_error: participant {participant.participant_id}"
+                " size mismatch"
+            )
+        if _sha256_file(snapshot) != participant.sha256:
+            raise OperatorError(
+                f"integrity_error: participant {participant.participant_id}"
+                " digest mismatch"
+            )
+    if seen_ids != expected_ids:
+        raise OperatorError("integrity_error: backup participant inventory is incomplete")
+    return manifest
+
+
 class BackupRestoreOperator:
     """Backup create/verify and restore plan/apply over one installation."""
 
@@ -598,6 +682,7 @@ class BackupRestoreOperator:
                 with ExitStack() as snapshots:
                     with service.verified_operation_context() as (state, finalized):
                         require_owner_capability(service, capability)
+                        service.require_unregistered_recovery()
                         if state.mode != "read_only":
                             raise OperatorError(
                                 "conflict: backups require the acknowledged exclusive barrier"
@@ -733,71 +818,13 @@ class BackupRestoreOperator:
     def verify_backup(
         self, *, archive_root: Path
     ) -> InstallationBackupManifest:
-        marker_path = archive_root / _BACKUP_MARKER
-        if not marker_path.is_file():
-            raise OperatorError(
-                "invalid_request: interrupted backup has no complete marker"
-                " and is unusable"
-            )
-        manifest = InstallationBackupManifest.model_validate_json(
-            marker_path.read_text()
-        )
         service = self._operator._administration
-        digest = manifest.unsigned_digest()
-        if digest != manifest.manifest_digest:
-            raise OperatorError("integrity_error: backup manifest digest mismatch")
-        try:
-            valid = service._signing.verify(
-                service._signer_key_id,
-                _SIGNING_PURPOSE,
-                digest,
-                manifest.manifest_signature,
-            )
-        except Exception as exc:  # noqa: BLE001 - any signer failure is a refusal
-            raise OperatorError(
-                "integrity_error: backup manifest signature unverifiable"
-            ) from exc
-        if not valid:
-            raise OperatorError(
-                "integrity_error: backup manifest signature mismatch"
-                " (tampered or foreign archive)"
-            )
-        expected_ids: set[str] = set(_ALLOWED_PARTICIPANTS)
-        if manifest.managed_spool is not None:
-            expected_ids.add(_MANAGED_SPOOL_PARTICIPANT)
-        seen_ids: set[str] = set()
-        for participant in manifest.participants:
-            filename = validate_backup_participant(participant)
-            if participant.participant_id in seen_ids:
-                raise OperatorError(
-                    f"invalid_request: duplicate participant id"
-                    f" {participant.participant_id}"
-                )
-            if participant.participant_id not in expected_ids:
-                raise OperatorError(
-                    f"invalid_request: unknown participant"
-                    f" {participant.participant_id}"
-                )
-            seen_ids.add(participant.participant_id)
-            snapshot = archive_root / filename
-            if not snapshot.is_file():
-                raise OperatorError(
-                    f"integrity_error: participant {participant.participant_id}"
-                    " snapshot is missing"
-                )
-            if snapshot.stat().st_size != participant.size_bytes:
-                raise OperatorError(
-                    f"integrity_error: participant {participant.participant_id}"
-                    " size mismatch"
-                )
-            if _sha256_file(snapshot) != participant.sha256:
-                raise OperatorError(
-                    f"integrity_error: participant {participant.participant_id}"
-                    " digest mismatch"
-                )
-        if seen_ids != expected_ids:
-            raise OperatorError("integrity_error: backup participant inventory is incomplete")
-        return manifest
+        return _verify_backup_archive(
+            archive_root,
+            verify=lambda digest, signature: service._signing.verify(
+                service._signer_key_id, _SIGNING_PURPOSE, digest, signature,
+            ),
+        )
 
     def plan_restore(
         self,
@@ -1082,6 +1109,7 @@ class BackupRestoreOperator:
 
             with service.verified_operation_context() as (state, finalized):
                 require_owner_capability(service, capability)
+                service.require_unregistered_recovery()
                 self._require_restore_watermark(service, plan, state, finalized)
                 if source != finalized:
                     raise OperatorError("conflict: restore selection no longer matches the live watermark")
@@ -1161,6 +1189,7 @@ class BackupRestoreOperator:
         if plan.unsigned_digest() != plan.plan_digest:
             raise OperatorError("conflict: generation change requires the reviewed plan digest")
         with service.verified_operation_context() as (_state, finalized):
+            service.require_unregistered_recovery()
             prior = service._control.read_generation_change(finalized.repository_id)
             if (
                 prior is not None and prior.operation == operation and prior.phase == "finalized"
@@ -1204,6 +1233,7 @@ class BackupRestoreOperator:
                 _copy_attested_partition(staging_root / "partition.sqlite3", working, attestation.partition_snapshot_digest)
                 with service.verified_operation_context() as (state, finalized):
                     require_owner_capability(service, capability)
+                    service.require_unregistered_recovery()
                     self._require_restore_watermark(service, plan, state, finalized)
                     self._require_staging_suppression(service, attestation)
                     target = self._prepare_restored_generation(

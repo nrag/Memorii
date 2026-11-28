@@ -39,7 +39,9 @@ from memorii.core.storage_administration.recovery_authority import (
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle, seal_recovery_bundle
 from memorii.core.storage_administration.replacement_restore import (
     ReplacementRestorePlan,
+    abort_unpublished_replacement,
     activate_sealed_replacement,
+    plan_replacement_restore,
     seal_staged_replacement,
     stage_replacement_restore,
 )
@@ -141,8 +143,9 @@ def _retain_current_authority(service: StorageAdministrationService, custody_roo
     return custody, bundle, public_key
 
 
-def test_older_archive_restores_inert_and_retries_publish_before_sealed_activation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("abort_after_prepare", [False, True])
+def test_older_archive_restores_inert_after_interrupted_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, abort_after_prepare: bool,
 ) -> None:
     original = tmp_path / "original"
     destination = tmp_path / "replacement"
@@ -198,8 +201,35 @@ def test_older_archive_restores_inert_and_retries_publish_before_sealed_activati
     with pytest.raises(RecoveryAuthorityError, match="pending"):
         custody.current_sealed()
 
+    if abort_after_prepare:
+        aborted = abort_unpublished_replacement(
+            plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+        )
+        assert aborted == abort_unpublished_replacement(
+            plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+        )
+        assert isinstance(aborted.payload, SealedRecoveryHead)
+        assert aborted.payload.outcome == "aborted"
+        assert aborted.payload.anchor == bundle.anchor()
+        assert not destination.exists()
+        with pytest.raises(RecoveryAuthorityError, match="different independent recovery transition"):
+            stage()
+        preview = plan_replacement_restore(
+            archive=archive, destination=destination, custody=custody, trust_key=public_key,
+            isolation_evidence_digest="f" * 64, data_loss_acknowledged=True,
+        )
+        assert preview.plan_digest == preview.plan.digest()
+        assert preview.plan.archive_digest == manifest.manifest_digest
+        assert preview.plan.predecessor == aborted.digest()
+        plan = preview.plan
+
     marker = stage()
+    assert stage() == marker
     assert custody.current() == marker.pending_head
+    with pytest.raises(RecoveryAuthorityError, match="forward reconciliation"):
+        abort_unpublished_replacement(
+            plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+        )
     with StorageAdministrationService(destination) as replacement:
         assert replacement._control_state().quarantined_reason == REPLACEMENT_RECOVERY_QUARANTINE
         with pytest.raises(RuntimeError, match="independent seal"):

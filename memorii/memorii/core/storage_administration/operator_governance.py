@@ -935,6 +935,7 @@ class GovernanceOperator:
 
             with backup_lifetime_guard(service, exclusive=True), service._publication_fence():
                 require_owner_capability(service, capability)
+                service.require_unregistered_recovery()
                 state = service._control_state()
                 journal_entry = service._journal_entry(
                     operation="partition_erasure_applied",

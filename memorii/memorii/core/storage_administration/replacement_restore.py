@@ -43,6 +43,7 @@ from memorii.core.storage_administration.operator_backup import (
     open_backup_snapshot,
     sqlite_snapshot_digest,
     validate_backup_participant,
+    verify_recovery_backup,
     verify_staged_backup,
 )
 from memorii.core.storage_administration.recovery_authority import (
@@ -94,6 +95,64 @@ class ReplacementRestorePlan(BaseModel):
 
     def digest(self) -> str:
         return canonical_json_digest(self.model_dump(mode="json"))
+
+
+class ReplacementRestorePreview(BaseModel):
+    """The exact data watermark available to the operator for review."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    plan: ReplacementRestorePlan
+    plan_digest: _Digest
+    archive_runtime_revision: int
+    archive_memory_write_revision: int
+    archive_control_revision: int
+    current_control_revision: int
+
+
+def _require_separate_replacement_locations(destination: Path, custody: IndependentRecoveryCustody, *inputs: Path) -> None:
+    if destination.absolute() != destination.resolve():
+        raise RecoveryAuthorityError("denied: replacement destination must use its canonical path")
+    resolved = (custody.directory.resolve(), *(path.resolve() for path in inputs))
+    if any(destination.is_relative_to(path) or path.is_relative_to(destination) for path in resolved):
+        raise RecoveryAuthorityError("denied: replacement destination overlaps recovery inputs")
+    if any(custody.directory.resolve().is_relative_to(path) or path.is_relative_to(custody.directory.resolve())
+           for path in resolved[1:]):
+        raise RecoveryAuthorityError("denied: recovery custody overlaps other recovery inputs")
+
+
+def plan_replacement_restore(
+    *, archive: Path, destination: Path, custody: IndependentRecoveryCustody, trust_key: bytes,
+    isolation_evidence_digest: str, data_loss_acknowledged: Literal[True],
+) -> ReplacementRestorePreview:
+    """Bind the reviewed source and isolated destination to independent authority."""
+    require_private_directory(destination.parent)
+    _require_separate_replacement_locations(destination, custody, archive)
+    if destination.exists() or destination.is_symlink():
+        raise RecoveryAuthorityError("conflict: replacement requires an absent destination")
+    predecessor = custody.current_sealed()
+    assert isinstance(predecessor.payload, SealedRecoveryHead)
+    anchor = predecessor.payload.anchor
+    if hashlib.sha256(trust_key).hexdigest() != anchor.signer_fingerprint:
+        raise RecoveryAuthorityError("denied: review trust does not match independent authority")
+    manifest = verify_recovery_backup(archive, public_key=trust_key)
+    if (
+        manifest.installation_id != anchor.installation_id
+        or manifest.publication_digest is None
+        or manifest.control_revision > anchor.control_revision
+        or manifest.eligibility_epoch > anchor.eligibility_epoch
+    ):
+        raise RecoveryAuthorityError("denied: archive is outside the selected recovery authority")
+    plan = ReplacementRestorePlan(
+        archive_digest=manifest.manifest_digest, predecessor=predecessor.digest(),
+        custody_id=anchor.custody_id, destination=str(destination), signer_fingerprint=anchor.signer_fingerprint,
+        isolation_evidence_digest=isolation_evidence_digest, data_loss_acknowledged=data_loss_acknowledged,
+    )
+    return ReplacementRestorePreview(
+        plan=plan, plan_digest=plan.digest(), archive_runtime_revision=manifest.runtime_revision,
+        archive_memory_write_revision=manifest.memory_write_revision, archive_control_revision=manifest.control_revision,
+        current_control_revision=anchor.control_revision,
+    )
 
 
 class InstallationRecoveryActivation(BaseModel):
@@ -270,8 +329,21 @@ def stage_replacement_restore(
     """Publish an inert root. A separate verified independent seal gates activation."""
     require_private_directory(destination.parent)
     require_private_directory(retained_signing_keys)
-    if str(destination.absolute()) != plan.destination or destination.exists() or destination.is_symlink():
-        raise RecoveryAuthorityError("conflict: replacement requires the reviewed absent destination")
+    _require_separate_replacement_locations(destination, custody, archive, retained_signing_keys)
+    if str(destination.absolute()) != plan.destination:
+        raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
+    if destination.exists() or destination.is_symlink():
+        require_private_directory(destination)
+        with locked_file(destination.parent / ".replacement-publish.lock", exclusive=True, private=True):
+            marker = _read_activation(destination, trust_key)
+            if marker.plan != plan:
+                raise RecoveryAuthorityError("conflict: published replacement differs from review")
+            current = custody.current()
+            if current != marker.pending_head:
+                _require_activation_seal(current, marker)
+            with StorageAdministrationService(destination, signer_key_id=marker.signer_key_id) as service:
+                _require_inert_root(service, marker)
+        return marker
     prepared = destination.parent / f".replacement-{plan.digest()}"
     if prepared.exists() or prepared.is_symlink():
         require_private_directory(prepared)
@@ -451,6 +523,55 @@ def stage_replacement_restore(
             return activation
     except (InvalidTag, OSError, ValueError) as exc:
         raise RecoveryAuthorityError("integrity_error: replacement inputs could not be verified") from exc
+
+
+def abort_unpublished_replacement(
+    plan: ReplacementRestorePlan, *, destination: Path, custody: IndependentRecoveryCustody,
+    trust_key: bytes, control_recovery_key: bytes,
+) -> InstallationRecoveryHead:
+    """Seal an exact no-effect abort before the destination was published."""
+    require_private_directory(destination.parent)
+    _require_separate_replacement_locations(destination, custody)
+    if str(destination.absolute()) != plan.destination:
+        raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
+    prepared = destination.parent / f".replacement-{plan.digest()}"
+    with locked_file(destination.parent / ".replacement-publish.lock", exclusive=True, private=True):
+        if destination.exists() or destination.is_symlink():
+            raise RecoveryAuthorityError("conflict: published replacement requires forward reconciliation")
+        require_private_directory(prepared)
+        marker = _read_activation(prepared, trust_key)
+        if marker.plan != plan:
+            raise RecoveryAuthorityError("conflict: prepared replacement differs from review")
+        current = custody.current()
+        pending = marker.pending_head.payload
+        already_aborted = (
+            isinstance(current.payload, SealedRecoveryHead)
+            and current.payload.outcome == "aborted"
+            and current.payload.pending_digest == marker.pending_head.digest()
+        )
+        if not isinstance(pending, PendingRecoveryHead) or (not already_aborted and current != marker.pending_head):
+            raise RecoveryAuthorityError("conflict: replacement is not the exact pending cutover")
+        prior = pending.prior_anchor
+        with (
+            tempfile.TemporaryDirectory(prefix=".replacement-abort-", dir=destination.parent) as scratch,
+            StorageAdministrationService(prepared, signer_key_id=marker.signer_key_id) as service,
+        ):
+            open_recovery_bundle(
+                custody.bundle_path(prior), anchor=prior, public_key=trust_key, recovery_key=control_recovery_key,
+                destination=Path(scratch) / "verified",
+            )
+            _require_inert_root(service, marker)
+            if already_aborted:
+                return current
+            successor = sign_recovery_head(
+                SealedRecoveryHead(
+                    anchor=prior, predecessor=plan.predecessor,
+                    pending_digest=current.digest(), operation_digest=plan.digest(), outcome="aborted",
+                ),
+                signer=service._signing, signer_key_id=marker.signer_key_id,
+            )
+        custody.seal(successor, effects={})
+        return successor
 
 
 def _require_activation_seal(

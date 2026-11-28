@@ -233,6 +233,7 @@ class ManagedHostCommandAuthority:
         """Owner-authorize a new finite grant for the current generation."""
         require_owner_capability(self._administration, capability)
         with self._administration.verified_operation_context() as (state, finalized):
+            self._administration.require_unregistered_recovery()
             if expected_generation_id is not None and (
                 finalized.data_generation_id != expected_generation_id or state.mode != "active"
             ):
@@ -273,6 +274,7 @@ class ManagedHostCommandAuthority:
             raise HostCommandAuthorityError("invalid_request: grant id must be nonempty")
         require_owner_capability(self._administration, capability)
         with self._administration.verified_operation_context():
+            self._administration.require_unregistered_recovery()
             payload = self._read_payload()
             if not any(item.grant_id == grant_id for item in payload.grants):
                 raise HostCommandAuthorityError("not_found: grant does not exist")

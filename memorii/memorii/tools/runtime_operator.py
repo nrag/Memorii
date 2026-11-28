@@ -8,10 +8,11 @@ are accepted. Machine JSON and readable output carry the same status.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
-from argparse import Namespace
+from argparse import ArgumentParser, Namespace
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,6 +51,18 @@ def _read_secret(path: Path, *, size: int, label: str) -> bytes:
     if len(value) != size:
         raise _CliError(f"invalid_request: {label} has an invalid length")
     return value
+
+
+def _recovery_media(parser: ArgumentParser, *, control_key: bool = True) -> None:
+    parser.add_argument("--custody-root", type=Path, required=True)
+    parser.add_argument("--trust-file", type=Path, required=True)
+    if control_key:
+        parser.add_argument("--control-recovery-key-file", type=Path, required=True)
+
+
+def _reviewed_replacement(parser: ArgumentParser) -> None:
+    parser.add_argument("--plan-file", type=Path, required=True)
+    parser.add_argument("--plan-digest", required=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -91,6 +104,26 @@ def main(argv: list[str] | None = None) -> int:
     restore = backup_sub.add_parser("restore-plan", help="Plan a restore")
     restore.add_argument("--archive-root", type=Path, required=True)
     restore.add_argument("--data-loss-acknowledged", action="store_true")
+    replacement_plan = backup_sub.add_parser("replacement-plan", help="Review an exact offline replacement")
+    _recovery_media(replacement_plan, control_key=False)
+    replacement_plan.add_argument("--archive-root", type=Path, required=True)
+    replacement_plan.add_argument("--isolation-evidence-file", type=Path, required=True)
+    replacement_plan.add_argument("--data-loss-acknowledged", action="store_true", required=True)
+    replacement_stage = backup_sub.add_parser("replacement-stage", help="Publish a reviewed inert replacement")
+    _recovery_media(replacement_stage)
+    _reviewed_replacement(replacement_stage)
+    replacement_stage.add_argument("--archive-root", type=Path, required=True)
+    replacement_stage.add_argument("--isolation-evidence-file", type=Path, required=True)
+    replacement_stage.add_argument("--retained-signing-keys", type=Path, required=True)
+    replacement_stage.add_argument("--data-recovery-key-file", type=Path, required=True)
+    replacement_seal = backup_sub.add_parser("replacement-seal", help="Retain the exact replacement authority")
+    _recovery_media(replacement_seal)
+    replacement_activate = backup_sub.add_parser("replacement-activate", help="Open a sealed replacement read-only")
+    _recovery_media(replacement_activate)
+    replacement_activate.add_argument("--capability-output", type=Path)
+    replacement_abort = backup_sub.add_parser("replacement-abort", help="Abort an unpublished pending replacement")
+    _recovery_media(replacement_abort)
+    _reviewed_replacement(replacement_abort)
     stage = backup_sub.add_parser("restore-stage", help="Verify and stage a reviewed restore without activating it")
     stage.add_argument("--plan-file", type=Path, required=True)
     stage.add_argument("--staging-root", type=Path, required=True)
@@ -214,6 +247,23 @@ def main(argv: list[str] | None = None) -> int:
     source_grant_revoke = source_grant_sub.add_parser("revoke", help="Revoke one exact task/source release grant")
     source_grant_revoke.add_argument("--grant-id", required=True)
 
+    recovery = commands.add_parser("recovery", help="Maintain physically independent offline authority")
+    maintenance = recovery.add_subparsers(dest="recovery_command", required=True)
+    register = maintenance.add_parser("register", help="Retain an independent read-only maintenance snapshot")
+    register.add_argument("--custody-root", type=Path, required=True)
+    register.add_argument("--custody-id", required=True)
+    register.add_argument("--trust-output", type=Path, required=True)
+    register.add_argument("--retained-signing-keys", type=Path, required=True)
+    register.add_argument("--control-recovery-key-file", type=Path, required=True)
+    revoke_read = maintenance.add_parser("revoke-read-grant", help="Seal one exact read-grant revocation")
+    _recovery_media(revoke_read)
+    revoke_read.add_argument("--grant-id", required=True)
+    revoke_read.add_argument("--operation-id", required=True)
+    recover_forget = maintenance.add_parser("apply-forget", help="Seal one exact reviewed suppression")
+    _recovery_media(recover_forget)
+    recover_forget.add_argument("--plan-file", type=Path, required=True)
+    recover_forget.add_argument("--operation-id", required=True)
+
     common = parser.add_argument_group("owner capability")
     common.add_argument("--owner-principal", default="")
     common.add_argument("--capability-file", type=Path, help="Owner-only file with the 64-character hex digest")
@@ -226,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         OwnerCapability,
         StorageAdministrationOperator,
     )
+    from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
     from memorii.core.storage_administration.service import (
         InstallationPermissionsError,
         StorageAdministrationError,
@@ -240,6 +291,18 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         print(json.dumps({"status": "permissions_repaired"}))
         return 0
+    if arguments.command == "backup" and arguments.backup_command.startswith("replacement-"):
+        try:
+            return _run_replacement_operator(arguments)
+        except _CliError as error:
+            _LOGGER.error("%s", error)
+            return error.exit_status
+        except (RecoveryAuthorityError, OperatorError) as error:
+            _LOGGER.error("%s: replacement request failed", diagnostic_code(error))
+            return 3
+        except (OSError, ValueError, sqlite3.DatabaseError, StorageAdministrationError):
+            _LOGGER.error("unavailable: replacement request could not be verified or completed")
+            return 3
     try:
         administration = StorageAdministrationService(
             arguments.installation_root, use_registered_writers=True,
@@ -265,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
             raise _CliError("invalid_request: owner capability is malformed") from exc
 
     try:
+        if arguments.command == "recovery":
+            return _run_recovery_maintenance(arguments, administration, require_capability())
         if arguments.command == "runtime-spool":
             return _run_spool_operator(arguments, administration, require_capability())
         if arguments.command in {"init", "serve"} or (
@@ -533,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
     except _CliError as error:
         _LOGGER.error("%s", error)
         return error.exit_status
-    except OperatorError as error:
+    except (OperatorError, RecoveryAuthorityError) as error:
         _LOGGER.error("%s: operator request failed", diagnostic_code(error))
         return 3
     except ValueError:
@@ -547,6 +612,181 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     finally:
         administration.close()
+
+
+def _private_recovery_input(path: Path, *, limit: int) -> bytes:
+    contents = read_private_file(path, limit=limit + 1)
+    if not 0 < len(contents) <= limit:
+        raise _CliError("invalid_request: recovery input is empty or over its byte limit")
+    return contents
+
+
+def _require_separate_media(*paths: Path) -> None:
+    resolved = [path.resolve() for path in paths]
+    if any(left.is_relative_to(right) or right.is_relative_to(left)
+           for index, left in enumerate(resolved) for right in resolved[index + 1:]):
+        raise _CliError("denied: independent recovery media overlap")
+
+
+def _handoff_private_bytes(path: Path, contents: bytes) -> None:
+    finish_private_handoff(path)
+    try:
+        previous = read_private_file(path, limit=len(contents) + 1)
+    except FileNotFoundError:
+        write_private_file(path, contents, exclusive=True)
+    else:
+        if previous != contents:
+            raise _CliError("conflict: recovery output already exists")
+
+
+def _run_recovery_maintenance(
+    arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
+) -> int:
+    from memorii.core.harness_state.consumer import ConsumerDeliveryError
+    from memorii.core.storage_administration.managed_spool_selection import managed_spool_lease
+    from memorii.core.storage_administration.operator import require_owner_capability
+    from memorii.core.storage_administration.operator_governance import ForgetPlan
+    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+    from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust, decode_recovery_json
+    from memorii.core.storage_administration.suppression_recovery import apply_suppression_with_recovery
+
+    require_owner_capability(administration, capability)
+    registering = arguments.recovery_command == "register"
+    trust_path = arguments.trust_output if registering else arguments.trust_file
+    media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
+    if registering:
+        media.append(arguments.retained_signing_keys)
+    _require_separate_media(*media)
+    key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
+    try:
+        with managed_spool_lease(administration, selecting=True):
+            if registering:
+                require_private_directory(arguments.retained_signing_keys)
+                require_private_directory(trust_path.parent)
+                signer = administration._signer_key_id
+                with administration.verified_operation_context() as (state, finalized):
+                    if state.mode != "read_only":
+                        raise _CliError("conflict: independent maintenance requires read-only mode")
+                    trust = RetainedRecoveryTrust(
+                        custody_id=arguments.custody_id, installation_id=state.installation_id,
+                        repository_id=finalized.repository_id, signer_key_id=signer,
+                        public_key_hex=administration._signing.public_key_bytes(signer).hex(),
+                    )
+            else:
+                trust = RetainedRecoveryTrust.model_validate(
+                    decode_recovery_json(_private_recovery_input(trust_path, limit=8192)),
+                )
+            custody = trust.open_custody(arguments.custody_root)
+            owner = ReadGrantRecoveryOwner(administration, custody=custody, public_key=trust.public_key, recovery_key=key)
+            if registering:
+                require_private_directory(arguments.custody_root)
+                key_name = f"{trust.signer_key_id}.key"
+                signer_material = _private_recovery_input(
+                    administration.installation_root / "control" / "keys" / key_name, limit=8192,
+                )
+                _handoff_private_bytes(arguments.retained_signing_keys / key_name, signer_material)
+                _handoff_private_bytes(trust_path, trust.model_dump_json().encode("utf-8"))
+                head = owner.register(capability=capability)
+            elif arguments.recovery_command == "revoke-read-grant":
+                head = owner.revoke(arguments.grant_id, operation_id=arguments.operation_id, capability=capability)
+            else:
+                plan = ForgetPlan.model_validate(
+                    decode_recovery_json(_private_recovery_input(arguments.plan_file, limit=1 << 20)),
+                )
+                head = apply_suppression_with_recovery(owner, plan, operation_id=arguments.operation_id, capability=capability)
+    except ConsumerDeliveryError as exc:
+        raise _CliError("conflict: stop the installed sidecar and drain before changing recovery authority") from exc
+    print(head.model_dump_json())
+    return 0
+
+
+def _run_replacement_operator(arguments: Namespace) -> int:
+    from memorii.core.storage_administration.operator import mint_owner_capability
+    from memorii.core.storage_administration.recovery_authority import (
+        PendingRecoveryHead,
+        RetainedRecoveryTrust,
+        decode_recovery_json,
+    )
+    from memorii.core.storage_administration.replacement_restore import (
+        ReplacementRestorePlan,
+        abort_unpublished_replacement,
+        activate_sealed_replacement,
+        plan_replacement_restore,
+        seal_staged_replacement,
+        stage_replacement_restore,
+    )
+    from memorii.core.storage_administration.service import StorageAdministrationService
+
+    command = arguments.backup_command
+    destination = arguments.installation_root.parent.resolve() / arguments.installation_root.name
+    media = [destination, arguments.custody_root, arguments.trust_file]
+    if command in ("replacement-plan", "replacement-stage"):
+        media.append(arguments.archive_root)
+    if command != "replacement-plan":
+        media.append(arguments.control_recovery_key_file)
+    if command == "replacement-stage":
+        media.extend((arguments.retained_signing_keys, arguments.data_recovery_key_file))
+    _require_separate_media(*media)
+    trust = RetainedRecoveryTrust.model_validate(
+        decode_recovery_json(_private_recovery_input(arguments.trust_file, limit=8192)),
+    )
+    custody = trust.open_custody(arguments.custody_root)
+    if command in ("replacement-plan", "replacement-stage"):
+        isolation = hashlib.sha256(_private_recovery_input(arguments.isolation_evidence_file, limit=64 << 10)).hexdigest()
+    if command == "replacement-plan":
+        preview = plan_replacement_restore(
+            archive=arguments.archive_root, destination=destination, custody=custody, trust_key=trust.public_key,
+            isolation_evidence_digest=isolation, data_loss_acknowledged=True,
+        )
+        print(preview.model_dump_json())
+        return 0
+    if command in ("replacement-stage", "replacement-abort"):
+        plan = ReplacementRestorePlan.model_validate(
+            decode_recovery_json(_private_recovery_input(arguments.plan_file, limit=64 << 10)),
+        )
+        if plan.digest() != arguments.plan_digest:
+            raise _CliError("conflict: recovery plan differs from the reviewed digest")
+        control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
+        if command == "replacement-abort":
+            head = abort_unpublished_replacement(
+                plan, destination=destination, custody=custody, trust_key=trust.public_key,
+                control_recovery_key=control_key,
+            )
+            print(head.model_dump_json())
+            return 0
+        if plan.isolation_evidence_digest != isolation:
+            raise _CliError("conflict: prior-host isolation evidence differs from review")
+        current = custody.current()
+        payload = current.payload
+        anchor = payload.prior_anchor if isinstance(payload, PendingRecoveryHead) else payload.anchor
+        marker = stage_replacement_restore(
+            plan, custody=custody, archive=arguments.archive_root, bundle=custody.bundle_path(anchor),
+            destination=destination, trust_key=trust.public_key, retained_signing_keys=arguments.retained_signing_keys,
+            data_recovery_key=_read_secret(arguments.data_recovery_key_file, size=32, label="data recovery key"),
+            control_recovery_key=control_key,
+        )
+        print(json.dumps({
+            "status": "staged", "plan_digest": marker.plan.digest(), "generation_id": marker.publication.data_generation_id,
+        }, sort_keys=True))
+        return 0
+    control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
+    if command == "replacement-seal":
+        head = seal_staged_replacement(destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key)
+        print(head.model_dump_json())
+        return 0
+    output = arguments.capability_output
+    if output is not None:
+        _require_separate_media(*media, output)
+        require_private_directory(output.parent)
+        if not arguments.owner_principal or arguments.capability_file is not None:
+            raise _CliError("invalid_request: a fresh handoff requires --owner-principal", exit_status=2)
+    activate_sealed_replacement(destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key)
+    if output is not None:
+        with StorageAdministrationService(destination, signer_key_id=trust.signer_key_id) as administration:
+            capability = mint_owner_capability(administration, arguments.owner_principal)
+            _handoff_private_bytes(output, capability.capability_digest.encode("ascii"))
+    print(json.dumps({"status": "ready", "mode": "read_only"}, sort_keys=True))
+    return 0
 
 
 def _run_spool_operator(
@@ -647,6 +887,7 @@ def _run_native_operator(
         enrollment = ManagedHostEnrollment(administration)
         try:
             with managed_spool_lease(administration):
+                administration.require_unregistered_recovery()
                 spool = open_managed_spool(administration)
                 sidecar = RuntimeSidecar.for_managed_installation(
                     administration, credentials=enrollment.credentials, enrollment=enrollment, spool=spool,

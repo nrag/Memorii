@@ -871,6 +871,8 @@ class StorageAdministrationService:
                 raise InstallationQuarantinedError(
                     "installation is read_only; data publication is denied"
                 )
+            if operation_binding == "migrate":
+                self.require_unregistered_recovery()
             resolution = self.resolve_pending_publication()
             if resolution.disposition == "quarantined":
                 raise InstallationQuarantinedError("pending publication quarantined")
@@ -1132,6 +1134,11 @@ class StorageAdministrationService:
         if finalized is None:
             raise InstallationIntegrityError("current publication tuple is missing")
         return state, finalized
+
+    def require_unregistered_recovery(self) -> None:
+        """Deny mutations outside the registered independent recovery owners."""
+        if any(entry.operation == "mode_recovery_registered" for entry in self._control.read_journal()):
+            raise StorageAdministrationError("unsupported_configuration: mutation requires independent recovery custody")
 
     @contextmanager
     def publication_release_context(self) -> Iterator[tuple[InstallationControlState, RuntimePublicationState]]:
