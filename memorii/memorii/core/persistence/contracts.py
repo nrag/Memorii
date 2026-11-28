@@ -187,6 +187,18 @@ class RuntimePublicationState(BaseModel):
     def payload_digest(self) -> str:
         return canonical_json_digest(self.signed_payload())
 
+    def is_ordinary_successor_of(self, prior: RuntimePublicationState) -> bool:
+        """An ordinary data head extends the same generation, epoch and trust."""
+        return (
+            self.installation_id == prior.installation_id
+            and self.repository_id == prior.repository_id
+            and self.data_generation_id == prior.data_generation_id
+            and self.eligibility_epoch == prior.eligibility_epoch
+            and self.trust_registry_digest == prior.trust_registry_digest
+            and self.runtime_history_ancestry == prior.runtime_history_ancestry
+            and self.vector.partition_ordinal == prior.vector.partition_ordinal + 1
+        )
+
 
 IntentPhase = Literal["prepared", "finalized", "aborted", "quarantined"]
 
@@ -298,8 +310,12 @@ class InstallationControlJournalEntry(BaseModel):
         "publication_prepared",
         "publication_finalized",
         "publication_aborted",
+        "ordinary_publication_prepared",
+        "ordinary_publication_committed",
+        "ordinary_publication_aborted",
         "publication_quarantined",
         "mode_changed",
+        "replacement_activated",
         "mode_recovery_registered",
         "mode_recovery_applied",
         "mode_recovery_activated",

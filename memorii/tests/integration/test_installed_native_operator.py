@@ -8,11 +8,17 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from memorii.core.harness_state import native_sources
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
+from memorii.core.harness_state.native_sources import (
+    NativeSourceCaptureRequest,
+    NativeSourceRecallRequest,
+    NativeSourceService,
+)
 from memorii.core.harness_state.sidecar import RuntimeSidecar
 from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority, NativeSourceScope
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService
@@ -336,10 +342,10 @@ write_private_file(Path(sys.argv[1]), b'private bytes', exclusive=True)
     assert read_private_file(target, limit=64) == b"private bytes"
 
 
-@pytest.mark.parametrize("expires_while_pending", (False, True))
+@pytest.mark.parametrize("expires_while_pending,source_kind", [(False, "pi"), (False, "openclaw"), (True, "pi")])
 def test_stopped_replacement_enrolls_only_after_sealing_exact_fresh_authority(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch, expires_while_pending: bool,
+    monkeypatch: pytest.MonkeyPatch, expires_while_pending: bool, source_kind: Literal["pi", "openclaw"],
 ) -> None:
     source = tmp_path / "original"
     receiver = tmp_path / "replacement"
@@ -362,7 +368,7 @@ def test_stopped_replacement_enrolls_only_after_sealing_exact_fresh_authority(
     write_private_file(control_key, b"c" * 32)
     write_private_file(data_key, b"d" * 32)
     expires = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
-    scope = NativeSourceScope(kind="pi", session_id="recovered-session")
+    scope = NativeSourceScope(kind=source_kind, session_id="recovered-session")
     source_args = ["--installation-root", str(source), "--owner-principal", "operator"]
     receiver_args = ["--installation-root", str(receiver), "--owner-principal", "operator"]
     provision = [
@@ -594,3 +600,43 @@ raise SystemExit(main(sys.argv[1:]))
                     credential=credential, task_id=task_id, state=state, finalized=publication,
                     source=NativeSourceScope(kind="pi", session_id="unrelated"),
                 )
+
+    def change_storage_mode(target: str, operation_id: str) -> None:
+        with StorageAdministrationService(receiver) as service:
+            revision = service._control_state().control_revision
+        invoke(
+            *receiver_args, "recovery", "change-mode", *authority, "--operation-id", operation_id,
+            "--target-mode", target, "--expected-control-revision", str(revision), "--reason", "verify replacement authority",
+        )
+
+    change_storage_mode("active", "activate-for-native-proof")
+    requested_capture = NativeSourceCaptureRequest(
+        task_id=task_id, source=scope, delivery_id="replacement-turn", text="new replacement-generation message",
+    )
+    requested_recall = NativeSourceRecallRequest(task_id=task_id, source=scope)
+    with StorageAdministrationService(receiver, use_registered_writers=True) as service:
+        enrollment = ManagedHostEnrollment(service)
+        native = NativeSourceService(service, enrollment.credentials, open_managed_spool(service), None, enrollment=enrollment)
+        receipt = native.capture(rotated_bearer.read_text(), requested_capture)
+        assert receipt.status == "committed"
+        assert receipt.source_admission is not None
+    proof = invoke(*receiver_args, "recovery", "verify-ordinary", *authority)
+    with StorageAdministrationService(receiver, use_registered_writers=True) as service:
+        assert proof["publication_digest"] == service.acquire_verified_snapshot().tuple_digest
+        enrollment = ManagedHostEnrollment(service)
+        native = NativeSourceService(service, enrollment.credentials, open_managed_spool(service), None, enrollment=enrollment)
+        recalled = native.recall(rotated_bearer.read_text(), requested_recall)
+        assert [message.text for message in recalled.messages] == [requested_capture.text]
+        with pytest.raises(RuntimeError, match="host credential is unavailable"):
+            native.recall(fresh_bearer.read_text(), requested_recall)
+    change_storage_mode("read_only", "maintenance-after-native-proof")
+    invoke(
+        *receiver_args, "recovery", "revoke-read-grant", *authority, "--operation-id", "retire-replacement-read",
+        "--grant-id", str(rotated["read_grant_id"]),
+    )
+    change_storage_mode("active", "reactivate-after-read-denial")
+    with StorageAdministrationService(receiver, use_registered_writers=True) as service:
+        enrollment = ManagedHostEnrollment(service)
+        native = NativeSourceService(service, enrollment.credentials, open_managed_spool(service), None, enrollment=enrollment)
+        with pytest.raises(RuntimeError, match="native source enrollment is unavailable|enrolled read authority"):
+            native.recall(rotated_bearer.read_text(), requested_recall)

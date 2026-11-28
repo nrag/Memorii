@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 
 import json as re
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from typing import TypeVar
 
 from pydantic import BaseModel, TypeAdapter
@@ -51,6 +52,40 @@ _content_adapter: TypeAdapter[SolverNodeContent] = TypeAdapter(SolverNodeContent
 
 
 SOURCE_RELEASE_RECOVERY_BINDING = "runtime_source_release_revocation"
+_ORDINARY_RUNTIME_TABLES = frozenset({
+    "runtime_tasks", "runtime_execution_nodes", "runtime_execution_edges", "runtime_solver_runs",
+    "runtime_solver_nodes", "runtime_solver_edges", "runtime_overlay_versions", "runtime_justifications",
+    "runtime_action_attempts", "runtime_command_receipts", "runtime_operation_attempts", "runtime_outbox_deliveries",
+    "runtime_checkpoints", "consolidation_results", "writeback_decisions", "runtime_work_projections",
+    "runtime_target_receipts", "runtime_skill_candidates",
+})
+
+
+@contextmanager
+def _ordinary_runtime_callback(connection: sqlite3.Connection) -> Iterator[None]:
+    """Keep runtime callbacks out of owner, schema and append-only proof lanes."""
+    def authorize(
+        operation: int, table: str | None, column: str | None, database: str | None, trigger: str | None,
+    ) -> int:
+        if operation in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE):
+            return sqlite3.SQLITE_OK
+        if operation in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE) and database == "main" and table in _ORDINARY_RUNTIME_TABLES:
+            return sqlite3.SQLITE_OK
+        if operation == sqlite3.SQLITE_INSERT and database == "temp" and trigger is not None and table in (
+            "runtime_publication_changes", "manifest_changed_keys",
+        ):
+            return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_DENY
+
+    connection.set_authorizer(authorize)
+    try:
+        yield
+    except sqlite3.DatabaseError as exc:
+        if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_AUTH:
+            raise RuntimeStateError("denied: runtime callback exceeds the ordinary publication write set") from exc
+        raise
+    finally:
+        connection.set_authorizer(None)
 
 
 class RuntimeStateError(RuntimeError):
@@ -785,13 +820,31 @@ def _publish_runtime_change_in_fence(
     if validate_authority is not None:
         validate_authority(state, finalized)
     partition = administration.partition()
+    ordinary = source_recovery is None and administration._recovery_registered()
+    if ordinary and (state.pending_epoch_increments or state.mode != "active"):
+        raise RuntimeStateError("denied: runtime publication does not prove ordinary writes")
     with partition.manual_write_transaction() as handle:
         connection = handle.connection
+        if ordinary and not partition.uses_raw_memory_payloads(connection):
+            raise RuntimeStateError("denied: ordinary publication proof requires v8 verified materialization")
         administration._require_materialization_base(connection, finalized)
         with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
             runtime_revision = partition.bump_runtime_revision(connection)
-            with partition.capture_runtime_rows(connection) as changes:
+            with (
+                partition.capture_runtime_rows(connection) as changes,
+                _ordinary_runtime_callback(connection) if ordinary else nullcontext(),
+            ):
                 apply(connection, repository)
+            if ordinary:
+                for change in changes:
+                    if change.row.catalog != "runtime_tasks" or change.prior_record_json is None:
+                        continue
+                    before = TaskRecord.model_validate_json(change.prior_record_json)
+                    after = TaskRecord.model_validate_json(change.row.record_json)
+                    if (before.task_id, before.principal, before.project, before.root_execution_node_id) != (
+                        after.task_id, after.principal, after.project, after.root_execution_node_id,
+                    ):
+                        raise RuntimeStateError("denied: an ordinary write cannot change task ownership or identity")
             if source_recovery is not None:
                 source_recovery[0].require_exact_changes(changes)
             if partition.supports_runtime_history(connection) and not changes:
@@ -886,26 +939,11 @@ def _publish_runtime_change_in_fence(
             authority_epoch=epoch,
             fence_token=prior_ordinal + 1,
         )
-        administration._control.write_intent(
-            intent,
-            administration._journal_entry(
-                operation="publication_prepared",
-                before_digest=finalized.payload_digest(),
-                after_digest=candidate.payload_digest(),
-            ),
-        )
+        administration._prepare_publication(intent, ordinary=ordinary)
         cookie = partition.verification_cookie(connection)
         handle.commit()
         # Keep the partition lock through control publication, after the SQLite commit.
-        administration._finalize_publication(candidate)
-        administration._control.write_intent(
-            intent.model_copy(update={"phase": "finalized"}),
-            administration._journal_entry(
-                operation="publication_finalized",
-                before_digest=finalized.payload_digest(),
-                after_digest=candidate.payload_digest(),
-            ),
-        )
+        administration._commit_publication(intent, ordinary=ordinary)
         if forest is not None:
             partition.cache_manifest_accumulator(cookie, forest)
         administration._verified_tuples = {candidate.payload_digest(): cookie}

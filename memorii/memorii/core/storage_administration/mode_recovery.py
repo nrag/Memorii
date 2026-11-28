@@ -36,6 +36,7 @@ from memorii.core.storage_administration.recovery_authority import (
     SealedRecoveryHead,
     decode_recovery_json,
 )
+from memorii.core.storage_administration.replacement_restore import require_replacement_live_writer_enrollment
 from memorii.core.storage_administration.service import (
     MODE_RECOVERY_DIRECTORY,
     MODE_RECOVERY_PENDING,
@@ -93,6 +94,8 @@ def _mode_watermark(owner: ReadGrantRecoveryOwner, capability: OwnerCapability) 
         or (change is not None and change.phase == "prepared")
     ):
         raise RecoveryAuthorityError("needs_reconciliation: mode recovery requires settled publication authority")
+    if service._trust_registry_digest() != publication.trust_registry_digest:
+        raise RecoveryAuthorityError("needs_reconciliation: live trust differs from its signed publication")
     return RecoveryWatermark(
         state, publication, service._control.next_journal_position(),
         owner._current_suppressions(), owner._current_command_denials(publication), owner._current_source_release_denials(publication),
@@ -217,7 +220,9 @@ def change_mode_with_recovery(
             ):
                 raise RecoveryAuthorityError("conflict: operation id selects another mode change")
             before_state = watermark.state if plan is None else plan.before
+            adopting_ordinary_writes = before_state.mode == "active" and request.target_mode == "read_only"
             if request.target_mode != "read_only" and before_state.mode != request.target_mode:
+                require_replacement_live_writer_enrollment(service, watermark.publication)
                 _require_enforced_suppressions(owner, watermark, before_state)
             if isinstance(current.payload, SealedRecoveryHead):
                 if plan is not None and (
@@ -227,7 +232,10 @@ def change_mode_with_recovery(
                     owner._require_retained_watermark(retained, _ready(watermark, plan))
                     _activate(owner, watermark, plan, guard, retained.anchor)
                     return current
-                owner._require_retained_watermark(retained, watermark)
+                if adopting_ordinary_writes:
+                    owner._require_ordinary_watermark(retained, watermark)
+                else:
+                    owner._require_retained_watermark(retained, watermark)
                 # Verify source data before arming the local guard. If a prior
                 # attempt stopped after arming it, the exact signed control and
                 # independently retained data coordinates still have to match.
@@ -259,7 +267,12 @@ def change_mode_with_recovery(
             ):
                 raise RecoveryAuthorityError("needs_reconciliation: independently pending head is not this mode operation")
             before = watermark._replace(state=plan.before, position=(plan.applied.revision, plan.applied.prior_digest))
-            owner._require_retained_watermark(retained, before)
+            if adopting_ordinary_writes:
+                # The signed pending plan already authenticates the exact suffix
+                # accepted before the mode effect appended its journal entry.
+                owner._require_unchanged_authority(retained, before)
+            else:
+                owner._require_retained_watermark(retained, before)
             if plan.before_authority_digest != before.digest():
                 raise RecoveryAuthorityError("needs_reconciliation: mode pre-state differs from independently pending proof")
             _ensure_pending_guard(guard, plan)

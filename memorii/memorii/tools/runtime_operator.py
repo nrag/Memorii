@@ -253,6 +253,14 @@ def main(argv: list[str] | None = None) -> int:
     register.add_argument("--trust-output", type=Path, required=True)
     register.add_argument("--retained-signing-keys", type=Path, required=True)
     register.add_argument("--control-recovery-key-file", type=Path, required=True)
+    verify_ordinary = maintenance.add_parser("verify-ordinary", help="Prove authority-preserving publication history")
+    _recovery_media(verify_ordinary)
+    recover_mode = maintenance.add_parser("change-mode", help="Seal an exact storage mode change")
+    _recovery_media(recover_mode)
+    recover_mode.add_argument("--target-mode", choices=("active", "read_only"), required=True)
+    recover_mode.add_argument("--expected-control-revision", type=int, required=True)
+    recover_mode.add_argument("--reason", required=True)
+    recover_mode.add_argument("--operation-id", required=True)
     revoke_read = maintenance.add_parser("revoke-read-grant", help="Seal one exact read-grant revocation")
     _recovery_media(revoke_read)
     revoke_read.add_argument("--grant-id", required=True)
@@ -278,6 +286,12 @@ def main(argv: list[str] | None = None) -> int:
     _recovery_media(recover_forget)
     recover_forget.add_argument("--plan-file", type=Path, required=True)
     recover_forget.add_argument("--operation-id", required=True)
+    enforce_suppression = maintenance.add_parser(
+        "enforce-suppression", help="Seal one transcript or legacy-task suppression directive",
+    )
+    _recovery_media(enforce_suppression)
+    enforce_suppression.add_argument("--suppression-id", required=True)
+    enforce_suppression.add_argument("--operation-id", required=True)
 
     common = parser.add_argument_group("owner capability")
     common.add_argument("--owner-principal", default="")
@@ -297,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         StorageAdministrationError,
         StorageAdministrationService,
     )
+    from memorii.core.storage_administration.writer_enrollment import WriterEnrollmentError
 
     if arguments.command == "repair-permissions":
         try:
@@ -613,7 +628,7 @@ def main(argv: list[str] | None = None) -> int:
     except _CliError as error:
         _LOGGER.error("%s", error)
         return error.exit_status
-    except (OperatorError, RecoveryAuthorityError) as error:
+    except (OperatorError, RecoveryAuthorityError, WriterEnrollmentError) as error:
         _LOGGER.error("%s: operator request failed", diagnostic_code(error))
         return 3
     except ValueError:
@@ -667,10 +682,10 @@ def _run_recovery_maintenance(
     from memorii.core.storage_administration.operator_governance import ForgetPlan
     from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
     from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust, decode_recovery_json
-    from memorii.core.storage_administration.suppression_recovery import apply_suppression_with_recovery
 
     require_owner_capability(administration, capability)
     registering = arguments.recovery_command == "register"
+    verifying = arguments.recovery_command == "verify-ordinary"
     trust_path = arguments.trust_output if registering else arguments.trust_file
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
     if registering:
@@ -678,7 +693,7 @@ def _run_recovery_maintenance(
     _require_separate_media(*media)
     key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     try:
-        with managed_spool_lease(administration, selecting=True):
+        with managed_spool_lease(administration, selecting=not verifying):
             if registering:
                 require_private_directory(arguments.retained_signing_keys)
                 require_private_directory(trust_path.parent)
@@ -697,6 +712,9 @@ def _run_recovery_maintenance(
                 )
             custody = trust.open_custody(arguments.custody_root)
             owner = ReadGrantRecoveryOwner(administration, custody=custody, public_key=trust.public_key, recovery_key=key)
+            if verifying:
+                print(owner.verify_ordinary_publications(capability=capability).model_dump_json())
+                return 0
             if registering:
                 require_private_directory(arguments.custody_root)
                 key_name = f"{trust.signer_key_id}.key"
@@ -708,6 +726,15 @@ def _run_recovery_maintenance(
                 head = owner.register(capability=capability)
             elif arguments.recovery_command == "revoke-read-grant":
                 head = owner.revoke(arguments.grant_id, operation_id=arguments.operation_id, capability=capability)
+            elif arguments.recovery_command == "change-mode":
+                from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
+                from memorii.core.storage_administration.operator import ModeChangeRequest
+
+                request = ModeChangeRequest(
+                    target_mode=arguments.target_mode, expected_control_revision=arguments.expected_control_revision,
+                    reason=arguments.reason,
+                )
+                head = change_mode_with_recovery(owner, request, operation_id=arguments.operation_id, capability=capability)
             elif arguments.recovery_command == "revoke-command-grant":
                 head = revoke_command_grant_with_recovery(
                     owner, arguments.grant_id, operation_id=arguments.operation_id, capability=capability,
@@ -733,7 +760,17 @@ def _run_recovery_maintenance(
                 )
                 print(receipt.model_dump_json())
                 return 0
+            elif arguments.recovery_command == "enforce-suppression":
+                from memorii.core.storage_administration.suppression_recovery import (
+                    enforce_nonsemantic_suppression_with_recovery,
+                )
+
+                head = enforce_nonsemantic_suppression_with_recovery(
+                    owner, arguments.suppression_id, operation_id=arguments.operation_id, capability=capability,
+                )
             else:
+                from memorii.core.storage_administration.suppression_recovery import apply_suppression_with_recovery
+
                 plan = ForgetPlan.model_validate(
                     decode_recovery_json(_private_recovery_input(arguments.plan_file, limit=1 << 20)),
                 )

@@ -291,49 +291,29 @@ class StorageAdministrationOperator:
 
     def read_export(self, *, capability: OwnerCapability) -> dict[str, object]:
         """Scoped deterministic export of current durable state."""
+        from memorii.core.storage_administration.revoked_identity_view import view_from_control_root
+
         service = self._administration
         require_owner_capability(service, capability)
-        snapshot = service.acquire_verified_snapshot()
-        repository = service.partition()
-        suppressed = _suppressed_record_ids(service)
-        with repository.transaction(write=False) as connection:
+        with service.verified_operation_context() as (_, publication):
+            repository = service.partition()
+            revoked = view_from_control_root(service.installation_root / "control")
+            with repository.transaction(write=False) as connection:
+                rows = repository.read_runtime_rows(connection, table="runtime_tasks")
+                runtime_revision = repository.read_runtime_revision(connection)
             tasks = [
                 row["record_json"]
-                for row in repository.read_runtime_rows(
-                    connection, table="runtime_tasks"
-                )
-                if _record_id(row["record_json"]) not in suppressed
+                for row in rows
+                if not revoked.is_revoked_task(_record_id(row["record_json"]))
             ]
-            runtime_revision = repository.read_runtime_revision(connection)
         import json as _json
 
         return {
-            "publication_ordinal": snapshot.ordinal,
+            "publication_ordinal": publication.vector.partition_ordinal,
             "runtime_revision": runtime_revision,
-            "memory_data_revision": snapshot.vector.memory_data_revision,
+            "memory_data_revision": publication.vector.memory_data_revision,
             "tasks": [_json.loads(task) for task in sorted(tasks)],
         }
-
-
-def _suppressed_record_ids(service: StorageAdministrationService) -> frozenset[str]:
-    """Task ids logically forgotten; exports and reads must never serve them.
-
-    A tampered or unsupported journal entry raises: the export refuses
-    rather than silently un-suppressing.
-    """
-
-    from memorii.core.storage_administration.suppression_journal import (
-        read_suppression_records,
-    )
-
-    control_root = service.installation_root / "control"
-    records = read_suppression_records(control_root)
-    return frozenset(
-        coordinate.coordinate_id
-        for record in records
-        for coordinate in record.suppressed
-        if coordinate.coordinate_kind == "task"
-    )
 
 
 def _record_id(record_json: object) -> str:

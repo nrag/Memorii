@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NoReturn
+from typing import TYPE_CHECKING, Literal, NoReturn
 
 from pydantic import ValidationError
 
@@ -29,6 +29,9 @@ from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.memory_plane.store import (
     MemoryPlanePrecondition,
     MemoryPlaneWriteAuthorization,
+    NonsemanticSuppressionWriteAuthorization,
+    RecordAbsentPrecondition,
+    RecordDigestPrecondition,
 )
 from memorii.core.persistence.contracts import (
     RUNTIME_CONTROL_JOURNAL_SIGNATURE_PURPOSE,
@@ -69,12 +72,24 @@ from memorii.stores.sqlite.private_storage import (
     require_private_file,
 )
 
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.semantic_index import SemanticIndexProjection
+    from memorii.core.semantic_ingestion.ontology_index import OntologyIndexProjection
+    from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+    from memorii.core.storage_administration.suppression_journal import SuppressionRecord
+
 _CONTROL_FORMAT_VERSION = 1
 DEFAULT_SIGNER_KEY_ID = "installation-control"
 REPLACEMENT_RECOVERY_QUARANTINE = "replacement recovery pending independent seal"
 MODE_RECOVERY_QUARANTINE = "mode recovery pending independent seal"
 MODE_RECOVERY_DIRECTORY = "mode-recovery"
 MODE_RECOVERY_PENDING = "pending.json"
+SUPPRESSION_ENFORCEMENT_RECOVERY_BINDING = "suppression_enforcement_recovery"
+_ORDINARY_SOURCE_ADMISSION_KINDS = frozenset({
+    "semantic_ingestion_source", "semantic_ingestion_admission_index", "semantic_ingestion_profile_selection",
+    "semantic_ingestion_profile_verification", "semantic_ingestion_profile_outcome",
+})
+_SOURCE_RETENTION_ATTESTATION_KIND = "semantic_ingestion_source_retention_attestation"
 _UNINITIALIZED = "uninitialized"
 _KNOWN_LAYOUT = frozenset(
     {"control", "partition", ".init.lock", ".publication.lock"}
@@ -211,7 +226,7 @@ class StorageAdministrationService:
 
     # --- layout --------------------------------------------------------
 
-    def pending_forget_enforcements(self) -> tuple[object, ...]:
+    def pending_forget_enforcements(self) -> tuple[SuppressionRecord, ...]:
         """Journal entries whose enforcement publication has not landed."""
 
         from memorii.core.storage_administration.suppression_journal import (
@@ -221,8 +236,8 @@ class StorageAdministrationService:
         records = read_suppression_records(self._root / "control")
         if not records:
             return ()
-        present: list[object] = []
-        pending: list[object] = []
+        present: list[SuppressionRecord] = []
+        pending: list[SuppressionRecord] = []
         for record in records:
             (
                 present if self._forget_enforcement_present(record.suppression_id)
@@ -638,7 +653,7 @@ class StorageAdministrationService:
             resume=True,
         )
         self._stage_initial_data()
-        return self.finalize_installation()
+        self.finalize_installation()
 
     @contextmanager
     def _partition_read(self):
@@ -852,8 +867,8 @@ class StorageAdministrationService:
         transaction_precondition: Callable[[], None] | None = None,
         validate_authority: Callable[[], None] | None = None,
         operation_binding: str = "memory_plane_batch",
-        derived_semantic_index: object | None = None,
-        derived_ontology_index: object | None = None,
+        derived_semantic_index: SemanticIndexProjection | None = None,
+        derived_ontology_index: OntologyIndexProjection | None = None,
     ) -> PublicationOutcome:
         """Commit one memory-plane batch and its signed publication atomically.
 
@@ -869,6 +884,8 @@ class StorageAdministrationService:
         fence, before the write transaction, so it may read the partition.
         The fence stays held through publication.
         """
+        if isinstance(authorization, NonsemanticSuppressionWriteAuthorization):
+            raise StorageAdministrationError("denied: suppression publication requires its independent custody owner")
         state = self._require_operational()
         if state.mode == "read_only" and operation_binding != "migrate":
             raise InstallationQuarantinedError(
@@ -880,129 +897,244 @@ class StorageAdministrationService:
             self._writer_enrollment.require_enrolled(operation_binding)
         memory_store = store if store is not None else self.memory_plane_store()
         with self._publication_fence():
-            # Mode re-checked under the fence: a writer that passed the
-            # entry check before an owner flipped read_only cannot commit
-            # across the barrier.
-            fenced_state = self._require_operational()
-            if fenced_state.mode == "read_only" and operation_binding != "migrate":
-                raise InstallationQuarantinedError(
-                    "installation is read_only; data publication is denied"
-                )
-            if operation_binding == "migrate":
-                self.require_unregistered_recovery()
-            resolution = self.resolve_pending_publication()
-            if resolution.disposition == "quarantined":
-                raise InstallationQuarantinedError("pending publication quarantined")
-            finalized = self._control.read_publication_state(self._repository_id())
-            if finalized is None:
-                raise StorageAdministrationError("installation is not initialized")
-            # Anchor the publisher on verified state: publication extends the
-            # last signed tuple, never unverified rows (anti-laundering rule).
-            self._verified_snapshot_locked()
-            state = self._require_operational()
-            if validate_authority is not None:
-                validate_authority()
-            partition = self.partition()
-            with partition.manual_write_transaction() as handle:
-                connection = handle.connection
-                self._require_materialization_base(connection, finalized)
-                if operation_binding != "migrate":
-                    from memorii.core.storage_administration.provider_authority_recovery import (
-                        PROVIDER_AUTHORITY_SOURCE_KINDS,
-                    )
-
-                    for record in records:
-                        if record.source_kind in PROVIDER_AUTHORITY_SOURCE_KINDS:
-                            self.require_unregistered_recovery()
-                            break
-                        previous = connection.execute(
-                            "SELECT source_kind FROM memory_current_records WHERE memory_id = ?",
-                            (record.memory_id,),
-                        ).fetchone()
-                        if previous is not None and previous["source_kind"] in PROVIDER_AUTHORITY_SOURCE_KINDS:
-                            self.require_unregistered_recovery()
-                            break
-                with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
-                    memory_store.apply_batch_in_transaction(
-                        connection,
-                        records,
-                        expected_revision=expected_revision,
-                        expected_write_revision=expected_write_revision,
-                        preconditions=preconditions,
-                        authorization=authorization,
-                        transaction_precondition=transaction_precondition,
-                        verified_partition=True,
-                    )
-                    if derived_semantic_index is not None:
-                        index_write_revision, index_data_revision = (
-                            partition.read_revision_state(connection)
-                        )
-                        partition.replace_derived_semantic_index(
-                            connection,
-                            derived_semantic_index,
-                            write_revision=index_write_revision,
-                            data_revision=index_data_revision,
-                        )
-                    if derived_ontology_index is not None:
-                        partition.replace_derived_ontology_index(
-                            connection, derived_ontology_index
-                        )
-                forest = None if capture is None else capture.result
-                candidate = self._candidate_from_transaction(
-                    connection,
-                    generation_id=finalized.data_generation_id,
-                    epoch=self._effective_epoch(state),
-                    manifest=None if forest is None else forest.manifest,
-                )
-                partition.write_publication_row(
-                    connection,
-                    ordinal=candidate.vector.partition_ordinal,
-                    position_kind="batch",
-                    position_sequence=_position_sequence(candidate),
-                    position_digest=_position_digest(candidate),
-                    tuple_digest=candidate.payload_digest(),
-                    generation_id=finalized.data_generation_id,
-                    vector_json=candidate.vector.model_dump_json(),
-                    manifest_digest=candidate.manifest_digest,
-                )
-                intent = RuntimePublicationIntent(
-                    intent_id=uuid.uuid4().hex,
-                    repository_id=self._repository_id(),
-                    expected_old_discriminator=finalized.payload_digest(),
-                    candidate_state=candidate,
-                    operation_binding=operation_binding,
-                    authority_epoch=self._effective_epoch(state),
-                    fence_token=finalized.vector.partition_ordinal + 1,
-                )
-                self._control.write_intent(
-                    intent,
-                    self._journal_entry(
-                        operation="publication_prepared",
-                        before_digest=finalized.payload_digest(),
-                        after_digest=candidate.payload_digest(),
-                    ),
-                )
-                cookie = partition.verification_cookie(connection)
-                handle.commit()
-                # Partition readers must wait for the matching control state and terminal intent.
-                self._finalize_publication(candidate)
-                self._control.write_intent(
-                    intent.model_copy(update={"phase": "finalized"}),
-                    self._journal_entry(
-                        operation="publication_finalized",
-                        before_digest=finalized.payload_digest(),
-                        after_digest=candidate.payload_digest(),
-                    ),
-                )
-                if forest is not None:
-                    partition.cache_manifest_accumulator(cookie, forest)
-                self._verified_tuples = {candidate.payload_digest(): cookie}
-            return PublicationOutcome(
-                ordinal=candidate.vector.partition_ordinal,
-                write_revision=candidate.vector.memory_write_revision,
-                data_revision=candidate.vector.memory_data_revision,
-                tuple_digest=candidate.payload_digest(),
+            return self._publish_memory_plane_batch_in_fence(
+                records, memory_store=memory_store, expected_revision=expected_revision,
+                expected_write_revision=expected_write_revision, preconditions=preconditions,
+                authorization=authorization, transaction_precondition=transaction_precondition,
+                validate_authority=validate_authority, operation_binding=operation_binding,
+                derived_semantic_index=derived_semantic_index, derived_ontology_index=derived_ontology_index,
             )
+
+    def _publish_nonsemantic_suppression_in_fence(
+        self, record: CanonicalMemoryRecord, *,
+        custody: IndependentRecoveryCustody,
+        authorize_candidate: Callable[[RuntimePublicationState], str],
+    ) -> PublicationOutcome:
+        from memorii.core.memory_plane.store import record_digest
+        from memorii.core.storage_administration.recovery_authority import PendingRecoveryHead
+
+        suppression_id = record.content.get("suppression_id")
+        if (
+            record.source_kind != "semantic_ingestion_revocation_directive"
+            or not isinstance(suppression_id, str)
+            or record.memory_id != f"semantic_ingestion:revocation:{suppression_id}"
+        ):
+            raise StorageAdministrationError("denied: suppression publication requires one exact directive")
+        if self._writer_enrollment is not None:
+            self._writer_enrollment.require_enrolled("memory_plane_batch")
+        directive_digest = record_digest(record)
+
+        def require_pending(candidate: RuntimePublicationState) -> str:
+            operation_digest = authorize_candidate(candidate)
+            head = custody._read().payload
+            prior = self._control.read_publication_state(candidate.repository_id)
+            if (
+                not isinstance(head, PendingRecoveryHead) or head.operation != "suppression"
+                or head.operation_digest != operation_digest or prior is None
+                or head.prior_anchor.publication_digest != prior.payload_digest()
+                or head.prior_anchor.installation_id != candidate.installation_id
+                or head.prior_anchor.repository_id != candidate.repository_id
+                or tuple((item.participant_id, item.revision, item.effect_digest) for item in head.participants) != (
+                    ("storage-owner", prior.vector.partition_ordinal, candidate.payload_digest()),
+                    ("suppression-owner", prior.vector.partition_ordinal, directive_digest),
+                )
+                or head.participants[0].pre_state_digest != prior.payload_digest()
+            ):
+                raise StorageAdministrationError("denied: suppression publication lacks exact independent pending authority")
+            return operation_digest
+
+        return self._publish_memory_plane_batch_in_fence(
+            (record,), memory_store=self.memory_plane_store(), operation_binding=SUPPRESSION_ENFORCEMENT_RECOVERY_BINDING,
+            preconditions=(RecordAbsentPrecondition(memory_id=record.memory_id),),
+            authorization=NonsemanticSuppressionWriteAuthorization(suppression_id, directive_digest),
+            authorize_suppression=require_pending,
+        )
+
+    def _publish_memory_plane_batch_in_fence(
+        self, records: tuple[CanonicalMemoryRecord, ...], *,
+        memory_store: SqliteMemoryPlaneStore, operation_binding: str,
+        expected_revision: int | None = None,
+        expected_write_revision: int | None = None,
+        preconditions: tuple[MemoryPlanePrecondition, ...] = (),
+        authorization: MemoryPlaneWriteAuthorization | None = None,
+        transaction_precondition: Callable[[], None] | None = None,
+        validate_authority: Callable[[], None] | None = None,
+        derived_semantic_index: SemanticIndexProjection | None = None,
+        derived_ontology_index: OntologyIndexProjection | None = None,
+        authorize_suppression: Callable[[RuntimePublicationState], str] | None = None,
+    ) -> PublicationOutcome:
+        # Mode re-checked under the fence: a writer that passed the
+        # entry check before an owner flipped read_only cannot commit
+        # across the barrier.
+        fenced_state = self._require_operational()
+        if fenced_state.mode == "read_only" and operation_binding != "migrate" and authorize_suppression is None:
+            raise InstallationQuarantinedError(
+                "installation is read_only; data publication is denied"
+            )
+        registered = self._recovery_registered()
+        if authorize_suppression is not None and (not registered or fenced_state.mode != "read_only"):
+            raise InstallationQuarantinedError("suppression enforcement requires registered read-only maintenance")
+        if operation_binding == "migrate":
+            self.require_unregistered_recovery()
+        resolution = self.resolve_pending_publication()
+        if resolution.disposition == "quarantined":
+            raise InstallationQuarantinedError("pending publication quarantined")
+        finalized = self._control.read_publication_state(self._repository_id())
+        if finalized is None:
+            raise StorageAdministrationError("installation is not initialized")
+        # Anchor the publisher on verified state: publication extends the
+        # last signed tuple, never unverified rows (anti-laundering rule).
+        self._verified_snapshot_locked()
+        state = self._require_operational()
+        if validate_authority is not None:
+            validate_authority()
+        ordinary = registered and authorize_suppression is None
+        source_admission = ordinary and authorization is not None and validate_authority is not None and _is_ordinary_source_admission(
+            memory_store, records, preconditions, authorization,
+        )
+        if ordinary and (
+            state.pending_epoch_increments or state.mode != "active" or type(memory_store) is not SqliteMemoryPlaneStore
+            or (authorization is not None and not source_admission) or transaction_precondition is not None
+            or derived_semantic_index is not None or derived_ontology_index is not None
+        ):
+            raise StorageAdministrationError("denied: memory publication does not prove ordinary writes")
+        partition = self.partition()
+        with partition.manual_write_transaction() as handle:
+            connection = handle.connection
+            self._require_materialization_base(connection, finalized)
+            if ordinary and not partition.uses_raw_memory_payloads(connection):
+                raise StorageAdministrationError("denied: ordinary publication proof requires v8 verified materialization")
+            if registered and authorize_suppression is None:
+                from memorii.core.memory_plane.semantic_control import (
+                    SEMANTIC_CONTROL_SOURCE_KINDS,
+                    is_semantic_control_record,
+                )
+                from memorii.core.storage_administration.provider_authority_recovery import (
+                    PROVIDER_AUTHORITY_SOURCE_KINDS,
+                )
+
+                protected = PROVIDER_AUTHORITY_SOURCE_KINDS | {"semantic_ingestion_revocation_directive"}
+                for record in records:
+                    previous = connection.execute(
+                        "SELECT source_kind FROM memory_current_records WHERE memory_id = ?",
+                        (record.memory_id,),
+                    ).fetchone()
+                    prior_kind = None if previous is None else previous["source_kind"]
+                    protected_id = record.memory_id.startswith(("catalog-management:", "user-preference-delegation:"))
+                    semantic_prior = prior_kind is not None and (
+                        prior_kind in SEMANTIC_CONTROL_SOURCE_KINDS or prior_kind.startswith(("semantic_ingestion_", "semantic_projection_"))
+                    )
+                    if (protected_id or record.source_kind in protected or prior_kind in protected
+                            or (not source_admission and (semantic_prior or is_semantic_control_record(record)))):
+                        raise StorageAdministrationError("unsupported_configuration: mutation requires independent recovery custody")
+            with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
+                memory_store.apply_batch_in_transaction(
+                    connection,
+                    records,
+                    expected_revision=expected_revision,
+                    expected_write_revision=expected_write_revision,
+                    preconditions=preconditions,
+                    authorization=authorization,
+                    transaction_precondition=transaction_precondition,
+                    verified_partition=True,
+                    created_at=records[0].timestamp if authorize_suppression is not None else None,
+                )
+                if derived_semantic_index is not None:
+                    index_write_revision, index_data_revision = (
+                        partition.read_revision_state(connection)
+                    )
+                    partition.replace_derived_semantic_index(
+                        connection,
+                        derived_semantic_index,
+                        write_revision=index_write_revision,
+                        data_revision=index_data_revision,
+                    )
+                if derived_ontology_index is not None:
+                    partition.replace_derived_ontology_index(
+                        connection, derived_ontology_index
+                    )
+            forest = None if capture is None else capture.result
+            candidate = self._candidate_from_transaction(
+                connection,
+                generation_id=finalized.data_generation_id,
+                epoch=self._effective_epoch(state),
+                manifest=None if forest is None else forest.manifest,
+            )
+            partition.write_publication_row(
+                connection,
+                ordinal=candidate.vector.partition_ordinal,
+                position_kind="batch",
+                position_sequence=_position_sequence(candidate),
+                position_digest=_position_digest(candidate),
+                tuple_digest=candidate.payload_digest(),
+                generation_id=finalized.data_generation_id,
+                vector_json=candidate.vector.model_dump_json(),
+                manifest_digest=candidate.manifest_digest,
+            )
+            intent_id = uuid.uuid4().hex if authorize_suppression is None else authorize_suppression(candidate)
+            if authorize_suppression is not None and (len(intent_id) != 64 or any(char not in "0123456789abcdef" for char in intent_id)):
+                raise StorageAdministrationError("denied: suppression enforcement lacks a bound custody digest")
+            intent = RuntimePublicationIntent(
+                intent_id=intent_id,
+                repository_id=self._repository_id(),
+                expected_old_discriminator=finalized.payload_digest(),
+                candidate_state=candidate,
+                operation_binding=operation_binding,
+                authority_epoch=self._effective_epoch(state),
+                fence_token=finalized.vector.partition_ordinal + 1,
+            )
+            self._prepare_publication(intent, ordinary=ordinary)
+            cookie = partition.verification_cookie(connection)
+            handle.commit()
+            # Partition readers must wait for the matching control state and terminal intent.
+            self._commit_publication(intent, ordinary=ordinary)
+            if forest is not None:
+                partition.cache_manifest_accumulator(cookie, forest)
+            self._verified_tuples = {candidate.payload_digest(): cookie}
+        return PublicationOutcome(
+            ordinal=candidate.vector.partition_ordinal,
+            write_revision=candidate.vector.memory_write_revision,
+            data_revision=candidate.vector.memory_data_revision,
+            tuple_digest=candidate.payload_digest(),
+        )
+
+    def _prepare_publication(self, intent: RuntimePublicationIntent, *, ordinary: bool) -> None:
+        if ordinary:
+            state = self._control_state()
+            prior = self._control.read_publication_state(intent.repository_id)
+            candidate = intent.candidate_state
+            if (
+                state.mode != "active" or state.pending_epoch_increments or state.eligibility_epoch != candidate.eligibility_epoch
+                or prior is None or prior.payload_digest() != intent.expected_old_discriminator
+                or not candidate.is_ordinary_successor_of(prior)
+            ):
+                raise StorageAdministrationError("denied: ordinary publication cannot change protected authority")
+        self._control.write_intent(intent, self._journal_entry(
+            operation="ordinary_publication_prepared" if ordinary else "publication_prepared",
+            before_digest=intent.expected_old_discriminator,
+            after_digest=intent.candidate_state.payload_digest(),
+        ))
+
+    def _finish_ordinary_publication(self, intent: RuntimePublicationIntent, *, committed: bool) -> None:
+        self._control.finish_ordinary_publication(intent, self._journal_entry(
+            operation="ordinary_publication_committed" if committed else "ordinary_publication_aborted",
+            before_digest=intent.expected_old_discriminator,
+            after_digest=intent.candidate_state.payload_digest(),
+        ), committed=committed)
+
+    def _commit_publication(self, intent: RuntimePublicationIntent, *, ordinary: bool) -> None:
+        if ordinary:
+            self._finish_ordinary_publication(intent, committed=True)
+            return
+        self._finalize_publication(intent.candidate_state)
+        self._control.write_intent(
+            intent.model_copy(update={"phase": "finalized"}),
+            self._journal_entry(
+                operation="publication_finalized",
+                before_digest=intent.expected_old_discriminator,
+                after_digest=intent.candidate_state.payload_digest(),
+            ),
+        )
 
     def resolve_pending_publication(self) -> Resolution:
         """Recover a prepared intent: exact-old aborts, exact-new finalizes."""
@@ -1014,6 +1146,7 @@ class StorageAdministrationService:
         intent = self._control.read_pending_intent(repository_id)
         if intent is None:
             return Resolution(disposition="clean", tuple_digest=None)
+        ordinary = self._control.read_ordinary_prepare(intent) is not None
         partition = self.partition()
         candidate_digest = intent.candidate_state.payload_digest()
         self._partition_recovery.intent = intent
@@ -1067,9 +1200,15 @@ class StorageAdministrationService:
                 return Resolution(disposition="finalized", tuple_digest=candidate_digest)
         else:
             if data_digest == intent.expected_old_discriminator:
-                self._abort_intent(intent)
+                if ordinary:
+                    self._finish_ordinary_publication(intent, committed=False)
+                else:
+                    self._abort_intent(intent)
                 return Resolution(disposition="aborted", tuple_digest=data_digest)
             if data_digest == candidate_digest:
+                if ordinary:
+                    self._finish_ordinary_publication(intent, committed=True)
+                    return Resolution(disposition="finalized", tuple_digest=candidate_digest)
                 self._finalize_publication(intent.candidate_state)
                 self._control.write_intent(
                     intent.model_copy(update={"phase": "finalized"}),
@@ -1196,8 +1335,14 @@ class StorageAdministrationService:
 
     def require_unregistered_recovery(self) -> None:
         """Deny mutations outside the registered independent recovery owners."""
-        if any(entry.operation == "mode_recovery_registered" for entry in self._control.read_journal()):
+        if self._recovery_registered():
             raise StorageAdministrationError("unsupported_configuration: mutation requires independent recovery custody")
+
+    def _recovery_registered(self) -> bool:
+        try:
+            return self._control.read_recovery_registration() is not None
+        except (ControlJournalChainError, sqlite3.DatabaseError) as exc:
+            raise InstallationIntegrityError("installation recovery registration is invalid") from exc
 
     @contextmanager
     def publication_release_context(self) -> Iterator[tuple[InstallationControlState, RuntimePublicationState]]:
@@ -1534,8 +1679,8 @@ class StorageAdministrationService:
             update={"entry_digest": entry_digest, "signature": signature}
         )
 
-    def _trust_registry_digest(self) -> str:
-        entries: Sequence[TrustRegistryEntry] = self._control.list_trust_entries()
+    def _trust_registry_digest(self, *, control: ControlDatabase | None = None) -> str:
+        entries: Sequence[TrustRegistryEntry] = (self._control if control is None else control).list_trust_entries()
         if not entries:
             return empty_pointer_set_digest()
         return canonical_json_digest(
@@ -1555,6 +1700,54 @@ def _position_sequence(candidate: RuntimePublicationState) -> int | None:
     if isinstance(candidate.position, BatchPosition):
         return candidate.position.sequence
     return None
+
+
+def _is_ordinary_source_admission(
+    store: SqliteMemoryPlaneStore, records: tuple[CanonicalMemoryRecord, ...],
+    preconditions: tuple[MemoryPlanePrecondition, ...], authorization: MemoryPlaneWriteAuthorization,
+) -> bool:
+    from memorii.core.memory_evolution.admission import source_admission_index_record_id
+    from memorii.core.memory_evolution.atomic_store import source_retention_seal_member_id
+    from memorii.core.memory_evolution.writer_admission import (
+        SemanticGovernedWritePolicy,
+        SemanticWriterWriteAuthorization,
+        writer_admission_memory_id,
+    )
+
+    if (
+        not isinstance(authorization, SemanticWriterWriteAuthorization)
+        or not isinstance(store._governed_write_policy, SemanticGovernedWritePolicy)
+        or authorization.lease_expires_at is not None
+    ):
+        return False
+    by_kind = {record.source_kind: record for record in records}
+    source_kinds = frozenset(by_kind)
+    record_ids = frozenset(record.memory_id for record in records)
+    if not (
+        source_kinds in (_ORDINARY_SOURCE_ADMISSION_KINDS, _ORDINARY_SOURCE_ADMISSION_KINDS | {_SOURCE_RETENTION_ATTESTATION_KIND})
+        and len(records) == len(record_ids) == len(source_kinds)
+        and len(preconditions) == len(records) + 1
+        and frozenset(item.memory_id for item in preconditions if isinstance(item, RecordAbsentPrecondition)) == record_ids
+        and any(isinstance(item, RecordDigestPrecondition) and item.memory_id == writer_admission_memory_id() for item in preconditions)
+    ):
+        return False
+    source = by_kind["semantic_ingestion_source"]
+    index = by_kind["semantic_ingestion_admission_index"]
+    delivery_digest = index.content.get("delivery_key_digest")
+    if (
+        not isinstance(delivery_digest, str) or len(delivery_digest) != 64
+        or any(char not in "0123456789abcdef" for char in delivery_digest)
+        or source.memory_id != f"semantic_ingestion:source:{delivery_digest}"
+        or index.memory_id != source_admission_index_record_id(delivery_digest)
+        or by_kind["semantic_ingestion_profile_outcome"].content.get("kind") != "disabled"
+    ):
+        return False
+    seal = by_kind.get(_SOURCE_RETENTION_ATTESTATION_KIND)
+    return (
+        (seal is None or seal.memory_id == source_retention_seal_member_id(delivery_digest))
+        and all(by_kind[f"semantic_ingestion_profile_{kind}"].memory_id == f"{index.memory_id}:{kind}"
+                for kind in ("selection", "verification", "outcome"))
+    )
 
 
 def _position_digest(candidate: RuntimePublicationState) -> str:

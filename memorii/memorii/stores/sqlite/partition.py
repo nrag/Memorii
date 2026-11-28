@@ -1645,6 +1645,7 @@ class PartitionDataRepository:
         checksum: str,
         batch_json: str,
         records_json: Sequence[tuple[str, str, str, str, str]],
+        created_at: datetime | None = None,
     ) -> None:
         """Append one immutable batch and its derived current-state rows.
 
@@ -1652,7 +1653,9 @@ class PartitionDataRepository:
         source_kind)`` tuples. Current rows keep their original
         first-insertion order; new identities take the next order value.
         """
-        created_utc = datetime.now(UTC).isoformat()
+        if created_at is not None and created_at.utcoffset() != UTC.utcoffset(created_at):
+            raise ValueError("memory batch creation time must be UTC")
+        created_utc = (datetime.now(UTC) if created_at is None else created_at.astimezone(UTC)).isoformat()
         if self.uses_raw_memory_payloads(connection):
             from memorii.stores.sqlite.catalog_selection import update_catalog_selection_lookup
             from memorii.stores.sqlite.raw_memory_payloads import append_batch

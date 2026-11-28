@@ -269,6 +269,7 @@ class SqliteMemoryPlaneStore:
         authorization: MemoryPlaneWriteAuthorization | None = None,
         transaction_precondition: Callable[[], None] | None = None,
         verified_partition: bool = False,
+        created_at: datetime | None = None,
     ) -> int:
         """Apply one batch inside a coordinator-owned partition transaction.
 
@@ -301,7 +302,7 @@ class SqliteMemoryPlaneStore:
             tuple(current_records.values()),
             authorization,
         )
-        return self._append_batch_unlocked(connection, records, data_revision=data_revision)
+        return self._append_batch_unlocked(connection, records, data_revision=data_revision, created_at=created_at)
 
     def _current_records_for_write(
         self,
@@ -589,6 +590,7 @@ class SqliteMemoryPlaneStore:
         records: tuple[CanonicalMemoryRecord, ...],
         *,
         data_revision: int,
+        created_at: datetime | None = None,
     ) -> int:
         write_revision, _ = self._partition.read_revision_state(connection)
         batch = PersistedBatch.create(
@@ -602,6 +604,7 @@ class SqliteMemoryPlaneStore:
             data_revision=batch.data_revision,
             checksum=batch.checksum,
             batch_json=batch.model_dump_json(),
+            created_at=created_at,
             records_json=[
                 (
                     record.memory_id,

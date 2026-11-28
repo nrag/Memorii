@@ -86,6 +86,7 @@ from memorii.core.storage_administration.service import (
     StorageAdministrationService,
 )
 from memorii.core.storage_administration.suppression_journal import SuppressionRecord
+from memorii.core.storage_administration.writer_enrollment import WriterEnrollmentError, WriterEnrollmentRegistry
 from memorii.stores.sqlite.control import ControlDatabase
 from memorii.stores.sqlite.partition import PartitionDataRepository
 from memorii.stores.sqlite.private_storage import (
@@ -259,6 +260,7 @@ class InstallationRecoveryActivation(BaseModel):
     command_grant_denials_digest: _Digest | None = None
     source_release_denials_digest: _Digest | None = None
     provider_authority_digest: _Digest | None = None
+    writer_enrollment_digest: _Digest | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
@@ -272,6 +274,8 @@ class InstallationRecoveryActivation(BaseModel):
             excluded.add("source_release_denials_digest")
         if self.provider_authority_digest is None:
             excluded.add("provider_authority_digest")
+        if self.writer_enrollment_digest is None:
+            excluded.add("writer_enrollment_digest")
         return canonical_json_digest(self.model_dump(mode="json", exclude=excluded))
 
 
@@ -375,6 +379,13 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
     pending = marker.pending_head.payload
     if not isinstance(pending, PendingRecoveryHead):
         raise RecoveryAuthorityError("integrity_error: replacement activation lacks its pending authority")
+    operation = "mode_changed" if marker.writer_enrollment_digest is None else "replacement_activated"
+    if (
+        marker.activation_journal.operation != operation
+        or marker.activation_journal.after_digest
+        != _activation_effect_digest(marker.activation_state, marker.writer_enrollment_digest)
+    ):
+        raise RecoveryAuthorityError("integrity_error: signed replacement activation differs from its state")
     marker.plan.isolation_attestation.require_authority(pending.prior_anchor)
     return marker
 
@@ -386,6 +397,8 @@ def _replacement_marker_for_authority(
     try:
         require_private_file(root / "control" / _ACTIVATION_FILE)
     except FileNotFoundError:
+        if service._control.read_latest_replacement_activation() is not None:
+            raise RecoveryAuthorityError("integrity_error: signed replacement activation marker is missing") from None
         return None
     marker = _read_activation(root, service._signing.public_key_bytes(service._signer_key_id))
     current = service._control.read_publication_state(repository_id)
@@ -414,6 +427,41 @@ def expected_replacement_source_release_denials(
     return None if marker is None else marker.source_release_denials_digest
 
 
+def _activation_effect_digest(state: InstallationControlState, writer_enrollment_digest: str | None) -> str:
+    state_payload = state.model_dump(mode="json")
+    if writer_enrollment_digest is None:
+        return canonical_json_digest(state_payload)
+    return canonical_json_digest({"state": state_payload, "writer_enrollment_digest": writer_enrollment_digest})
+
+
+def _require_replacement_writer_enrollment(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+) -> None:
+    if marker.writer_enrollment_digest is None:
+        return
+    try:
+        WriterEnrollmentRegistry.require_builtin_replacement(
+            service.installation_root / "control" / "writers", service._CANONICAL_WRITERS, marker.writer_enrollment_digest,
+        )
+    except WriterEnrollmentError as exc:
+        raise RecoveryAuthorityError("integrity_error: replacement writer enrollment differs from staging") from exc
+
+
+def require_replacement_live_writer_enrollment(
+    service: StorageAdministrationService, publication: RuntimePublicationState,
+) -> None:
+    """Keep replacements without a sealed built-in writer registry in read-only maintenance."""
+    marker = _replacement_marker_for_authority(
+        service, installation_id=publication.installation_id, repository_id=publication.repository_id,
+    )
+    if marker is not None:
+        if marker.writer_enrollment_digest is None:
+            raise RecoveryAuthorityError("unsupported_configuration: replacement lacks sealed built-in writer enrollment")
+        if service._control.read_latest_replacement_activation() != marker.activation_journal:
+            raise RecoveryAuthorityError("integrity_error: replacement writer enrollment lacks its signed activation")
+        _require_replacement_writer_enrollment(service, marker)
+
+
 def _require_inert_root(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
     state = service._control_state()
     expected = marker.activation_state
@@ -425,7 +473,7 @@ def _require_inert_root(service: StorageAdministrationService, marker: Installat
         or service._control.read_publication_state(publication.repository_id) != publication
         or service._control.next_journal_position() != (marker.activation_journal.revision, marker.activation_journal.prior_digest)
         or marker.activation_journal.before_digest != canonical_json_digest(state.model_dump(mode="json"))
-        or marker.activation_journal.after_digest != canonical_json_digest(expected.model_dump(mode="json"))
+        or marker.activation_journal.after_digest != _activation_effect_digest(expected, marker.writer_enrollment_digest)
     ):
         raise RecoveryAuthorityError("integrity_error: inert replacement control changed since staging")
     _require_replacement_data(service, marker)
@@ -437,6 +485,7 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
     publication = marker.publication
     if service._control.read_publication_state(publication.repository_id) != publication:
         raise RecoveryAuthorityError("integrity_error: replacement publication changed since staging")
+    _require_replacement_writer_enrollment(service, marker)
     control = service.installation_root / "control"
     if marker.read_grant_denials_digest is not None:
         registry = GrantEpochRegistry(control / "grants")
@@ -759,12 +808,15 @@ def stage_replacement_restore(
                     write_private_file(
                         _provider_authority_path(working), provider_authority.model_dump_json().encode(), exclusive=True,
                     )
+                writer_enrollment_digest = WriterEnrollmentRegistry.stage_builtin_replacement(
+                    control / "writers", service._CANONICAL_WRITERS,
+                )
                 ready = candidate.model_copy(update={
                     "control_revision": candidate.control_revision + 1, "quarantined_reason": None,
                 })
                 entry = service._journal_entry(
-                    operation="mode_changed", before_digest=canonical_json_digest(candidate.model_dump(mode="json")),
-                    after_digest=canonical_json_digest(ready.model_dump(mode="json")),
+                    operation="replacement_activated", before_digest=canonical_json_digest(candidate.model_dump(mode="json")),
+                    after_digest=_activation_effect_digest(ready, writer_enrollment_digest),
                 )
                 pending = sign_recovery_head(
                     PendingRecoveryHead(
@@ -786,6 +838,7 @@ def stage_replacement_restore(
                     command_grant_denials_digest=None if command_denials is None else command_denials.digest(),
                     source_release_denials_digest=None if source_release_denials is None else source_release_denials.digest(),
                     provider_authority_digest=None if provider_authority is None else provider_authority.digest(),
+                    writer_enrollment_digest=writer_enrollment_digest,
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -985,6 +1038,7 @@ def _require_activation_seal(
         or anchor.installation_id != publication.installation_id or anchor.repository_id != publication.repository_id
         or anchor.publication_digest != publication.payload_digest() or anchor.control_revision != expected.control_revision
         or anchor.eligibility_epoch != expected.eligibility_epoch
+        or marker.activation_journal.after_digest != _activation_effect_digest(expected, marker.writer_enrollment_digest)
         or (anchor.journal_ordinal, anchor.journal_tip)
         != (marker.activation_journal.revision, marker.activation_journal.entry_digest)
     ):
@@ -1033,6 +1087,12 @@ def seal_staged_replacement(
     current = custody.current()
     if current != marker.pending_head:
         _require_activation_seal(current, marker)
+        with (
+            custody.guard_current_seal(current),
+            StorageAdministrationService(destination, signer_key_id=marker.signer_key_id) as service,
+            service._publication_fence(),
+        ):
+            _require_replacement_writer_enrollment(service, marker)
         return current
     with (
         tempfile.TemporaryDirectory(prefix=".replacement-successor-", dir=destination.parent) as scratch,

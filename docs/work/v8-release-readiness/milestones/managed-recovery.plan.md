@@ -216,14 +216,45 @@ The publication guard compares the stored type of each replaced record as
 well as its incoming type, so a batch cannot remove protected authority by
 changing the kind of an existing identifier. It reads only the touched IDs.
 
-Next action: authenticate intervening ordinary publications against the
-retained authority before permitting a protected live change. Source release
-issuance requires a committed observation from the current replacement
-generation. Credential rotation needs a custody check on response release
-and mutual exclusion with other authority writers without holding the spool
-selection lease exclusively. Provider, catalog and writer mutation receipts
-and sealed suppression enforcement still need closure before the installed
-serving guard can be lifted.
+The next slice signs ordinary prepare and terminal entries on the canonical
+v8 publication paths. Recovery checks a bounded suffix from the independently
+retained tuple and journal digest using the retained signer's key. Runtime
+SQL mutations are confined to the admitted ordinary tables. Governed native
+admission is append-only under its existing writer and source CAS checks.
+Unclassified history and changes to control, live trust, source-release
+denials, read denials, command denials, provider coordinates, spool selection
+or suppression refuse verification. `recovery verify-ordinary` reports only
+coordinates. `recovery change-mode` can adopt a proven suffix into its signed
+return to maintenance, including an interruption after the local effect.
+
+The installed `recovery enforce-suppression` route seals a canonical directive
+for a retained transcript or legacy task without semantic dependencies.
+It reconciles either side of SQLite commit and advances pending eligibility
+only through the signed publication. Semantic suppressions still need the
+governed graph writer. Replacements stage the exact built-in writer registry
+and bind it to the signed activation effect. The operator's task export
+uses the same active and archived suppression sources as the runtime.
+Both direct managed sidecar startup and managed consume reject registered
+roots while live custody composition is absent.
+
+The installed operator rehearsals restore the replacement, rotate its
+credential, enter active storage mode, and exercise the same native capture
+and recall service for Pi and OpenClaw. The retained seal verifies the
+capture's ordinary suffix, and reentering maintenance adopts it before read
+revocation. After storage reactivation the prior credential and revoked
+read grant cannot recall the committed message. A separate older-archive
+rehearsal confirms revocation and transcript filtering in active storage
+mode after the real suppression directive seals. These are native service
+and storage proofs. Socket startup and drain still refuse the registered
+installation. The combined durable runtime and storage selections passed
+201 tests across the current integration slice.
+
+Next action: bind a verified registered live composition to startup, intake
+and each protected response release. Current command and credential authority
+need exact active commitments in addition to retained denials. Finish
+custody-backed source release issuance and provider, catalog and writer
+mutations, as well as semantic suppression enforcement, before lifting
+the installed serving guard.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

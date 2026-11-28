@@ -10,6 +10,7 @@ integrity (replay equality, Tier A) stays green.
 """
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from memorii.core.storage_administration.operator import ModeChangeRequest
 from memorii.core.storage_administration.operator_governance import (
     ForgetTargetSelector,
     GovernanceOperator,
+    RetentionPlan,
 )
 from memorii.core.storage_administration.revoked_identity_view import (
     view_from_control_root,
@@ -278,6 +280,13 @@ def test_every_serving_path_agrees_the_revoked_identity_is_gone(tmp_path: Path) 
         # Tier A stayed green and the epoch increment was consumed.
         status = operator.status()
         assert status.pending_epoch_increments == 0
+        journal, = (service.installation_root / "control" / "suppressions").glob("forget-*.json")
+        os.utime(journal, (0, 0))
+        governance.apply_retention(capability=capability, plan=RetentionPlan(
+            older_than_days=1, eligible_suppression_journals=(journal.name,),
+        ))
+        assert not journal.exists()
+        assert operator.read_export(capability=capability)["tasks"] == []
 
         # No un-forget: the surface has no revocation-removal path, and a
         # fresh view derivation (restart stand-in) still revokes everything.

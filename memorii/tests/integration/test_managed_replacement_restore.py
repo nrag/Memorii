@@ -592,6 +592,12 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     assert marker.read_grant_denials_digest is not None
     assert marker.command_grant_denials_digest is not None
     assert marker.provider_authority_digest == provider.digest()
+    writer_registry = destination / "control" / "writers" / "writers.json"
+    staged_writers = writer_registry.read_bytes()
+    write_private_file(writer_registry, b"[]")
+    with pytest.raises(RecoveryAuthorityError, match="replacement writer enrollment differs from staging"):
+        seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    write_private_file(writer_registry, staged_writers)
     seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
     provider_file = destination / "control" / "retained-provider-authority.json"
     provider_bytes = provider_file.read_bytes()
@@ -645,6 +651,55 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
     write_private_file(tombstones, current_tombstones)
     activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    trust_path = tmp_path / "replacement-trust.json"
+    key_path = tmp_path / "replacement-control-key"
+    capability_path = tmp_path / "replacement-owner-capability"
+    write_private_file(trust_path, RetainedRecoveryTrust(
+        custody_id=anchor.custody_id, installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+        signer_key_id=signer_id, public_key_hex=public_key.hex(),
+    ).model_dump_json().encode())
+    write_private_file(key_path, _CONTROL_KEY)
+    write_private_file(capability_path, replacement_cap.capability_digest.encode())
+    operator_command = [
+        sys.executable, "-m", "memorii.tools.runtime_operator", "--installation-root", str(destination),
+        "--owner-principal", _OWNER, "--capability-file", str(capability_path), "recovery",
+    ]
+    recovery_media = [
+        "--custody-root", str(custody_path), "--trust-file", str(trust_path), "--control-recovery-key-file", str(key_path),
+    ]
+    activation_file = destination / "control" / replacement_restore._ACTIVATION_FILE
+    hidden = activation_file.rename(activation_file.with_suffix(".displaced"))
+    try:
+        denied = subprocess.run([*operator_command, "verify-ordinary", *recovery_media], capture_output=True, timeout=30, check=False)
+        assert denied.returncode == 3
+        assert not denied.stdout
+    finally:
+        hidden.rename(activation_file)
+    enforced = subprocess.run([
+        *operator_command, "enforce-suppression", *recovery_media, "--suppression-id", suppressed.suppression_id,
+        "--operation-id", "enforce-after-restore",
+    ], capture_output=True, timeout=30, check=False)
+    assert enforced.returncode == 0, enforced.stderr
+    with StorageAdministrationService(destination) as replacement:
+        revision = replacement._control_state().control_revision
+    active = subprocess.run([
+        *operator_command, "change-mode", *recovery_media, "--target-mode", "active",
+        "--expected-control-revision", str(revision), "--reason", "check restored denials in active storage mode",
+        "--operation-id", "check-restored-denials",
+    ], capture_output=True, timeout=30, check=False)
+    assert active.returncode == 0, active.stderr
+    from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
+
+    with StorageAdministrationService(destination) as replacement:
+        assert replacement._control_state().mode == "active"
+        with pytest.raises(GrantRegistryError, match="stale_grant"):
+            GrantEpochRegistry(destination / "control" / "grants").require_current(grant_id, 1)
+        view = RefreshingRevokedIdentityView(destination / "control")
+        assert view.is_revoked_record("memory:forgotten-after-archive")
+        assert replacement.memory_plane_store().get_record("memory:forgotten-after-archive") is not None
+        assert view.filter_records(replacement.memory_plane_store().list_records(domains=[MemoryDomain.TRANSCRIPT])) == ()
+    with pytest.raises(ManagedPartitionError, match="verified live recovery composition"):
+        open_managed_partition(destination)
 
 
 def test_installed_command_grant_revoke_resumes_signed_pending_effect(

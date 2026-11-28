@@ -21,9 +21,11 @@ from memorii.core.harness_state.write_authority import (
 from memorii.core.persistence.contracts import (
     InstallationControlJournalEntry,
     InstallationControlState,
+    InstalledManagedSpoolBinding,
     RuntimePublicationState,
     canonical_json_digest,
 )
+from memorii.core.persistence.key_owner import verify_public_signature
 from memorii.core.provider.runtime_source_authority import RuntimeSourceAuthorityError
 from memorii.core.provider.runtime_source_release import (
     RuntimeSourceReleaseAuthority,
@@ -64,7 +66,7 @@ from memorii.core.storage_administration.recovery_authority import (
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle, seal_recovery_bundle
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.core.storage_administration.suppression_journal import SuppressionRecord
-from memorii.stores.sqlite.control import ControlDatabase
+from memorii.stores.sqlite.control import ControlDatabase, ControlJournalChainError
 from memorii.stores.sqlite.private_storage import ensure_private_directory, read_private_file, write_private_file
 
 _READ_GRANTS = "read-grants"
@@ -106,6 +108,18 @@ class _RetainedGrantProof(NamedTuple):
     command_denial_digest: str | None
     source_release_denial_digest: str | None
     provider_authority_digest: str | None
+    publication: RuntimePublicationState
+    spool_binding: InstalledManagedSpoolBinding | None
+
+
+class OrdinaryRecoveryPublicationProof(BaseModel):
+    """Content-free coordinates for an authenticated, authority-preserving suffix."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    anchor_digest: RecoveryDigest
+    publication_digest: RecoveryDigest
+    journal_ordinal: Annotated[int, Field(ge=1, strict=True)]
+    journal_tip: RecoveryDigest
 
 
 class ReadGrantRecoveryRevocation(BaseModel):
@@ -173,15 +187,20 @@ class ReadGrantRecoveryOwner:
             raise RecoveryAuthorityError("integrity_error: source release denial inventory could not be verified") from exc
 
     def _maintenance_watermark(self, capability: OwnerCapability) -> RecoveryWatermark:
+        return self._settled_watermark(capability, read_only=True)
+
+    def _settled_watermark(self, capability: OwnerCapability, *, read_only: bool) -> RecoveryWatermark:
         service = self._service
         require_owner_capability(service, capability)
         state, publication = service.current_publication_in_fence()
         change = service._control.read_generation_change(publication.repository_id)
         if (
-            state.mode != "read_only" or service._control.read_pending_intent(publication.repository_id) is not None
+            (read_only and state.mode != "read_only")
+            or service._control.read_pending_intent(publication.repository_id) is not None
             or (change is not None and change.phase == "prepared")
         ):
-            raise RecoveryAuthorityError("conflict: read-grant recovery requires settled read-only maintenance")
+            requirement = "settled read-only maintenance" if read_only else "settled control and publication"
+            raise RecoveryAuthorityError(f"conflict: recovery requires {requirement}")
         position = service._control.next_journal_position()
         return RecoveryWatermark(
             state, publication, position, self._current_suppressions(),
@@ -277,21 +296,22 @@ class ReadGrantRecoveryOwner:
     def _register_mode_owner(self, watermark: RecoveryWatermark) -> None:
         service = self._service
         state, publication = watermark.state, watermark.publication
-        binding = canonical_json_digest({
-            "installation_id": state.installation_id, "repository_id": publication.repository_id,
-            "custody_id": self._custody._identity[0], "signer_fingerprint": hashlib.sha256(self._public_key).hexdigest(),
-        })
-        registrations = [
-            entry for entry in service._control.read_journal() if entry.operation == "mode_recovery_registered"
-        ]
-        if registrations:
-            if len(registrations) != 1 or registrations[0].after_digest != binding:
+        binding = self._mode_owner_binding(publication)
+        registration = service._control.read_recovery_registration()
+        if registration is not None:
+            if registration.after_digest != binding:
                 raise RecoveryAuthorityError("conflict: installation mode is registered to another recovery custodian")
             return
         service._control.write_control_state(
             state.model_copy(update={"control_revision": state.control_revision + 1}),
             service._journal_entry(operation="mode_recovery_registered", before_digest=watermark.digest(), after_digest=binding),
         )
+
+    def _mode_owner_binding(self, publication: RuntimePublicationState) -> str:
+        return canonical_json_digest({
+            "installation_id": publication.installation_id, "repository_id": publication.repository_id,
+            "custody_id": self._custody._identity[0], "signer_fingerprint": hashlib.sha256(self._public_key).hexdigest(),
+        })
 
     def _make_plan(
         self, predecessor: InstallationRecoveryHead, before: GrantDenialSnapshot, watermark: RecoveryWatermark,
@@ -332,10 +352,17 @@ class ReadGrantRecoveryOwner:
             workspace / "previous" / f"member-{position:03d}.snapshot", journal_verifier=self._service._verify_journal_signature,
         ) as control:
             state = control.read_control_state()
+            publication = control.read_publication_state(anchor.repository_id)
+            spool_binding = control.read_managed_spool_binding()
             if (
                 state is None or state.installation_id != anchor.installation_id
                 or state.quarantined_reason is not None or state.eligibility_epoch != anchor.eligibility_epoch
                 or state.control_revision != anchor.control_revision
+                or publication is None or publication.installation_id != anchor.installation_id
+                or publication.repository_id != anchor.repository_id
+                or publication.payload_digest() != anchor.publication_digest
+                or publication.trust_registry_digest != manifest.trust_registry_digest
+                or self._service._trust_registry_digest(control=control) != manifest.trust_registry_digest
             ):
                 raise RecoveryAuthorityError("integrity_error: retained control state differs from independent anchor")
         command_digest = None
@@ -374,11 +401,11 @@ class ReadGrantRecoveryOwner:
                 raise RecoveryAuthorityError("integrity_error: retained provider authority coordinate differs")
         return _RetainedGrantProof(
             anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest,
-            source_release_digest, provider_digest,
+            source_release_digest, provider_digest, publication, spool_binding,
         )
 
     @staticmethod
-    def _require_retained_watermark(
+    def _require_unchanged_authority(
         retained: _RetainedGrantProof, watermark: RecoveryWatermark,
     ) -> None:
         anchor = retained.anchor
@@ -400,13 +427,80 @@ class ReadGrantRecoveryOwner:
         ):
             raise RecoveryAuthorityError("needs_reconciliation: provider authority differs from retained state")
         if (
-            (anchor.control_revision, anchor.journal_ordinal + 1, anchor.journal_tip)
-            != (watermark.state.control_revision, *watermark.position)
-            or anchor.publication_digest != watermark.publication.payload_digest()
+            anchor.control_revision != watermark.state.control_revision
             or retained.suppression_digests != recovery_suppression_digests(watermark.suppressions)
             or retained.control != watermark.state
         ):
             raise RecoveryAuthorityError("needs_reconciliation: live authority differs from retained control and suppressions")
+
+    @staticmethod
+    def _require_retained_watermark(retained: _RetainedGrantProof, watermark: RecoveryWatermark) -> None:
+        ReadGrantRecoveryOwner._require_unchanged_authority(retained, watermark)
+        anchor = retained.anchor
+        if (
+            (anchor.journal_ordinal + 1, anchor.journal_tip) != watermark.position
+            or anchor.publication_digest != watermark.publication.payload_digest()
+        ):
+            raise RecoveryAuthorityError("needs_reconciliation: live authority differs from retained control and suppressions")
+
+    def _require_ordinary_watermark(
+        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark,
+    ) -> None:
+        from memorii.core.storage_administration.replacement_restore import require_replacement_live_writer_enrollment
+
+        self._require_unchanged_authority(retained, watermark)
+        service = self._service
+        before, after = retained.publication, watermark.publication
+        if watermark.state.mode == "active":
+            require_replacement_live_writer_enrollment(service, after)
+        registration = service._control.read_recovery_registration()
+        if registration is None or registration.after_digest != self._mode_owner_binding(after):
+            raise RecoveryAuthorityError("denied: publication suffix lacks the registered custodian")
+        if (
+            before.data_generation_id != after.data_generation_id
+            or before.runtime_history_ancestry != after.runtime_history_ancestry
+            or before.trust_registry_digest != after.trust_registry_digest
+            or service._trust_registry_digest() != after.trust_registry_digest
+            or before.eligibility_epoch != after.eligibility_epoch
+            or retained.spool_binding != service._control.read_managed_spool_binding()
+            or self._registry.recovery_snapshot().digest() != retained.denial_digest
+        ):
+            raise RecoveryAuthorityError("needs_reconciliation: publication suffix changed protected authority")
+        try:
+            service._control.require_ordinary_publication_suffix(
+                prior_ordinal=retained.anchor.journal_ordinal, prior_tip=retained.anchor.journal_tip,
+                prior_publication_digest=before.payload_digest(), current_position=watermark.position,
+                current_publication_digest=after.payload_digest(),
+                journal_verifier=self._verify_pinned_journal_signature,
+            )
+        except ControlJournalChainError as exc:
+            raise RecoveryAuthorityError("needs_reconciliation: publication suffix lacks ordinary-write proof") from exc
+
+    def _verify_pinned_journal_signature(self, key_id: str, purpose: str, digest: str, signature: str) -> bool:
+        return key_id == self._service._signer_key_id and verify_public_signature(self._public_key, purpose, digest, signature)
+
+    def verify_ordinary_publications(self, *, capability: OwnerCapability) -> OrdinaryRecoveryPublicationProof:
+        """Prove signed publication drift without changing or resealing custody."""
+        custody, registry, service = self._custody, self._registry, self._service
+        require_owner_capability(service, capability)
+        with (
+            backup_lifetime_guard(service, exclusive=False),
+            tempfile.TemporaryDirectory(prefix=".ordinary-recovery-", dir=self._control) as scratch,
+        ):
+            head = custody.current_sealed()
+            retained = self._retained_grant_proof(Path(scratch), head)
+            with custody.guard_current_seal(head), service._publication_fence(), registry.recovery_lease():
+                custody.require_replacement_cleanup_complete()
+                registry.require_recovery_custody(custody._identity[0])
+                watermark = self._settled_watermark(capability, read_only=False)
+                self._require_ordinary_watermark(retained, watermark)
+                service._verified_snapshot_locked()
+                ordinal, tip = watermark.position
+                return OrdinaryRecoveryPublicationProof(
+                    anchor_digest=canonical_json_digest(retained.anchor.model_dump(mode="json")),
+                    publication_digest=watermark.publication.payload_digest(),
+                    journal_ordinal=ordinal - 1, journal_tip=tip,
+                )
 
     def revoke(self, grant_id: str, *, operation_id: str, capability: OwnerCapability) -> InstallationRecoveryHead:
         """Apply or finish the matching pending denial and independently seal it."""

@@ -119,6 +119,14 @@ class RuntimeCandidateWriteAuthorization(MemoryPlaneWriteAuthorization):
     digest: str
 
 
+@dataclass(frozen=True)
+class NonsemanticSuppressionWriteAuthorization(MemoryPlaneWriteAuthorization):
+    """Authorize one immutable directive after the custody owner proves its scope."""
+
+    suppression_id: str
+    digest: str
+
+
 def is_runtime_writeback_candidate(record: CanonicalMemoryRecord) -> bool:
     return (
         record.source_kind == RUNTIME_WRITEBACK_CANDIDATE_SOURCE_KIND
@@ -878,6 +886,24 @@ def validate_governed_write(
     current: tuple[CanonicalMemoryRecord, ...],
     authorization: MemoryPlaneWriteAuthorization | None,
 ) -> None:
+    if isinstance(authorization, NonsemanticSuppressionWriteAuthorization):
+        if len(records) != 1:
+            raise MemoryPlaneGovernedWritePolicyRequiredError("suppression enforcement requires one exact directive")
+        record = records[0]
+        if (
+            len(authorization.suppression_id) != 64
+            or any(char not in "0123456789abcdef" for char in authorization.suppression_id)
+            or record.memory_id != f"semantic_ingestion:revocation:{authorization.suppression_id}"
+            or record.source_kind != "semantic_ingestion_revocation_directive"
+            or record.domain != MemoryDomain.SEMANTIC
+            or record.status != CommitStatus.COMMITTED
+            or record.text != f"revoked:{authorization.suppression_id}"
+            or record.content.get("suppression_id") != authorization.suppression_id
+            or record_digest(record) != authorization.digest
+            or any(existing.memory_id == record.memory_id for existing in current)
+        ):
+            raise MemoryPlaneGovernedWritePolicyRequiredError("suppression enforcement directive differs from its authority")
+        return
     reserved = tuple(record for record in records if is_runtime_writeback_candidate(record))
     if reserved:
         record = reserved[0]

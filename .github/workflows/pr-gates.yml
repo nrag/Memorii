@@ -692,6 +692,8 @@ jobs:
           tests/integration/test_runtime_sidecar.py
           tests/integration/test_sidecar_socket_release.py
           tests/integration/test_installed_native_operator.py
+          tests/integration/test_ordinary_publication_proof.py
+          tests/integration/test_ordinary_recovery_operator.py
           tests/integration/test_operator_operational_status.py
           tests/integration/test_consolidation_read_sidecar.py
           tests/integration/test_managed_candidate_delivery.py

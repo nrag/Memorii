@@ -21,6 +21,7 @@ from typing import Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.storage_administration.operator import (
     OperatorError,
     OwnerCapability,
@@ -32,6 +33,7 @@ from memorii.core.storage_administration.suppression_journal import (
     SuppressionRecord,
     suppression_identifier,
 )
+from memorii.domain.enums import CommitStatus, MemoryDomain
 from memorii.stores.sqlite.private_storage import (
     ensure_private_directory,
     require_private_directory,
@@ -80,6 +82,24 @@ class ForgetReceipt(BaseModel):
     applied_at_unix: int = Field(ge=0)
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _nonsemantic_forget_directive(record: SuppressionRecord) -> CanonicalMemoryRecord:
+    return CanonicalMemoryRecord(
+        memory_id=f"semantic_ingestion:revocation:{record.suppression_id}",
+        domain=MemoryDomain.SEMANTIC,
+        text=f"revoked:{record.suppression_id}",
+        content={
+            "suppression_id": record.suppression_id,
+            "plan_digest": record.plan_digest,
+            "revoked_targets": tuple(
+                {"coordinate_kind": coordinate.coordinate_kind, "coordinate_id": coordinate.coordinate_id}
+                for coordinate in record.suppressed
+            ),
+        },
+        status=CommitStatus.COMMITTED,
+        source_kind="semantic_ingestion_revocation_directive",
+    )
 
 
 class ErasurePlan(BaseModel):
@@ -407,30 +427,8 @@ class GovernanceOperator:
                 # Nothing semantic to revoke (task-only legacy entries): mark
                 # presence with the index record alone via a no-target-free
                 # directive is impossible, so write the index record directly.
-                from memorii.core.memory_plane.models import CanonicalMemoryRecord
-                from memorii.domain.enums import CommitStatus, MemoryDomain
-
                 service.partition()  # composition check
-                index_record = CanonicalMemoryRecord(
-                    memory_id=(
-                        f"semantic_ingestion:revocation:{record.suppression_id}"
-                    ),
-                    domain=MemoryDomain.SEMANTIC,
-                    text=f"revoked:{record.suppression_id}",
-                    content={
-                        "suppression_id": record.suppression_id,
-                        "plan_digest": record.plan_digest,
-                        "revoked_targets": tuple(
-                            {
-                                "coordinate_kind": coordinate.coordinate_kind,
-                                "coordinate_id": coordinate.coordinate_id,
-                            }
-                            for coordinate in record.suppressed
-                        ),
-                    },
-                    status=CommitStatus.COMMITTED,
-                    source_kind="semantic_ingestion_revocation_directive",
-                )
+                index_record = _nonsemantic_forget_directive(record)
                 from memorii.core.memory_plane.store import (
                     RecordAbsentPrecondition,
                 )
@@ -451,18 +449,12 @@ class GovernanceOperator:
             # for audit: every record coordinate the plan carried, under
             # the established reference_disposition carrier kind (the
             # graph-record union has no plane record kinds).
+            record_ids = {
+                coordinate.coordinate_id for coordinate in record.suppressed if coordinate.coordinate_kind == "record"
+            }
             closure_coordinates = tuple(
-                sorted(
-                    {
-                        RevocationClosureCoordinate(
-                            record_kind="reference_disposition",
-                            record_id=coordinate.coordinate_id,
-                        )
-                        for coordinate in record.suppressed
-                        if coordinate.coordinate_kind == "record"
-                    },
-                    key=lambda item: (item.record_kind, item.record_id),
-                )
+                RevocationClosureCoordinate(record_kind="reference_disposition", record_id=record_id)
+                for record_id in sorted(record_ids)
             )
             codec = {
                 item.record_kind: item

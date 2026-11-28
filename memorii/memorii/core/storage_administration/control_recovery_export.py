@@ -84,6 +84,8 @@ def export_control_recovery(
         control.validate_journal()
         if control.read_control_state() != state or control.read_publication_state(publication.repository_id) != publication:
             raise ValueError("recovery control copy does not match pinned authority")
+        if service._trust_registry_digest(control=control) != publication.trust_registry_digest:
+            raise ValueError("recovery control copy trust differs from its signed publication")
         journal = control.read_journal()
         binding = control.read_managed_spool_binding()
         payloads = {
