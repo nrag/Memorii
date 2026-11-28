@@ -1552,6 +1552,23 @@ class PartitionDataRepository:
             parameters,
         ).fetchall()[offset:]
 
+    def iter_memory_authority_rows(
+        self, connection: sqlite3.Connection, *, source_kinds: Sequence[str], limit: int, row_bytes: int,
+    ) -> Iterator[sqlite3.Row]:
+        """Read bounded bodies for the closed source kinds selected by recovery."""
+        if self.uses_raw_memory_payloads(connection):
+            body = "p.body"
+            source = "memory_current_records c JOIN memory_payloads p USING (payload_digest)"
+        else:
+            body = "c.record_json"
+            source = "memory_current_records c"
+        return iter(connection.execute(
+            f"SELECT c.memory_id, c.source_kind, CASE WHEN length(CAST({body} AS BLOB)) <= ? "
+            f"THEN CAST({body} AS TEXT) END FROM {source} "
+            f"WHERE c.source_kind IN ({_placeholders(source_kinds)}) ORDER BY c.memory_id LIMIT ?",
+            (row_bytes, *source_kinds, limit),
+        ))
+
     def _current_memory_select(self, connection: sqlite3.Connection) -> str:
         if self.uses_raw_memory_payloads(connection):
             return (

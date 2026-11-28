@@ -13,6 +13,7 @@ from memorii.core.harness_state.write_authority import COMMAND_GRANT_OWNER_ID, C
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.key_owner import INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE
 from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseDenialSnapshot
+from memorii.core.storage_administration.provider_authority_recovery import ProviderAuthorityInventory
 from memorii.core.storage_administration.recovery_authority import (
     InstallationControlRecoveryBundle,
     RecoveryBundleMember,
@@ -32,6 +33,7 @@ _SUPPRESSION_RECORD = TypeAdapter(SuppressionRecord)
 MAX_RECOVERY_METADATA_BYTES = 16 * 1024 * 1024
 COMMAND_GRANT_DENIAL_MEMBER = (COMMAND_GRANT_OWNER_ID, "deny_state")
 SOURCE_RELEASE_DENIAL_MEMBER = ("runtime-source-release", "deny_state")
+PROVIDER_AUTHORITY_MEMBER = ("provider-authority", "deny_state")
 
 
 def read_recovery_suppressions(directory: Path) -> tuple[SuppressionRecord, ...]:
@@ -75,6 +77,7 @@ def export_control_recovery(
     grant_denials: GrantDenialSnapshot | None,
     command_denials: CommandGrantDenialSnapshot | None,
     source_release_denials: RuntimeSourceReleaseDenialSnapshot | None,
+    provider_authority: ProviderAuthorityInventory | None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     """Build the signed manifest after the verified live views are pinned."""
     with ControlDatabase(snapshot, journal_verifier=service._verify_journal_signature) as control:
@@ -99,6 +102,8 @@ def export_control_recovery(
         payloads[COMMAND_GRANT_DENIAL_MEMBER] = command_denials.model_dump(mode="json")
     if source_release_denials is not None:
         payloads[SOURCE_RELEASE_DENIAL_MEMBER] = source_release_denials.model_dump(mode="json")
+    if provider_authority is not None:
+        payloads[PROVIDER_AUTHORITY_MEMBER] = provider_authority.model_dump(mode="json")
     sources = {("storage-owner", "control_snapshot"): snapshot}
     for (owner, kind), payload in payloads.items():
         path = output / f"{owner}-{kind}.json"
@@ -118,6 +123,8 @@ def export_control_recovery(
             coordinate = command_denials.digest()
         if (owner, kind) == SOURCE_RELEASE_DENIAL_MEMBER and source_release_denials is not None:
             coordinate = source_release_denials.digest()
+        if (owner, kind) == PROVIDER_AUTHORITY_MEMBER and provider_authority is not None:
+            coordinate = provider_authority.digest()
         members.append(RecoveryBundleMember.model_validate({
             "owner_id": owner, "kind": kind, "schema_version": 1, "size_bytes": path.stat().st_size, "digest": digest.hexdigest(),
             "source_coordinate": coordinate,

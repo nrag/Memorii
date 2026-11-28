@@ -44,6 +44,7 @@ from memorii.core.storage_administration.backup_cipher import decrypt_backup_par
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
+    PROVIDER_AUTHORITY_MEMBER,
     SOURCE_RELEASE_DENIAL_MEMBER,
     export_control_recovery,
     read_recovery_suppressions,
@@ -61,6 +62,10 @@ from memorii.core.storage_administration.operator_backup import (
     validate_backup_participant,
     verify_recovery_backup,
     verify_staged_backup,
+)
+from memorii.core.storage_administration.provider_authority_recovery import (
+    ProviderAuthorityInventory,
+    read_provider_authority_inventory,
 )
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -252,6 +257,7 @@ class InstallationRecoveryActivation(BaseModel):
     read_grant_denials_digest: _Digest | None = None
     command_grant_denials_digest: _Digest | None = None
     source_release_denials_digest: _Digest | None = None
+    provider_authority_digest: _Digest | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
@@ -263,6 +269,8 @@ class InstallationRecoveryActivation(BaseModel):
             excluded.add("command_grant_denials_digest")
         if self.source_release_denials_digest is None:
             excluded.add("source_release_denials_digest")
+        if self.provider_authority_digest is None:
+            excluded.add("provider_authority_digest")
         return canonical_json_digest(self.model_dump(mode="json", exclude=excluded))
 
 
@@ -466,6 +474,30 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
             )
         except RuntimeSourceAuthorityError as exc:
             raise RecoveryAuthorityError("integrity_error: replacement source release inventory is invalid") from exc
+        provider = _replacement_provider_authority(service, marker)
+        if provider is not None:
+            provider.require_historical_coverage(read_provider_authority_inventory(connection, partition))
+
+
+def _provider_authority_path(root: Path) -> Path:
+    return root / "control" / "retained-provider-authority.json"
+
+
+def _replacement_provider_authority(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+) -> ProviderAuthorityInventory | None:
+    path = _provider_authority_path(service.installation_root)
+    expected = marker.provider_authority_digest
+    try:
+        contents = _bounded_record(path)
+    except FileNotFoundError as exc:
+        if expected is None:
+            return None
+        raise RecoveryAuthorityError("integrity_error: retained provider authority is missing") from exc
+    inventory = ProviderAuthorityInventory.model_validate(contents)
+    if inventory.digest() != expected:
+        raise RecoveryAuthorityError("integrity_error: retained provider authority differs from the replacement proof")
+    return inventory
 
 
 def _require_source_release_history(
@@ -592,7 +624,10 @@ def stage_replacement_restore(
                 ("archived", "suppression"),
             }
             read_denial_key = ("read-grants", "deny_state")
-            if set(sources) - {read_denial_key, COMMAND_GRANT_DENIAL_MEMBER, SOURCE_RELEASE_DENIAL_MEMBER} != recognized or any(
+            optional_members = {
+                read_denial_key, COMMAND_GRANT_DENIAL_MEMBER, SOURCE_RELEASE_DENIAL_MEMBER, PROVIDER_AUTHORITY_MEMBER,
+            }
+            if set(sources) - optional_members != recognized or any(
                 member.schema_version != 1 for member in authority.members
             ):
                 raise RecoveryAuthorityError("unsupported_configuration: replacement authority codecs are incomplete")
@@ -630,6 +665,14 @@ def stage_replacement_restore(
                 member = next(item for item in authority.members if (item.owner_id, item.kind) == SOURCE_RELEASE_DENIAL_MEMBER)
                 if member.source_coordinate != source_release_denials.digest():
                     raise RecoveryAuthorityError("integrity_error: anchored source release denials do not match their coordinate")
+            provider_authority = None
+            if PROVIDER_AUTHORITY_MEMBER in sources:
+                provider_authority = ProviderAuthorityInventory.model_validate(
+                    _bounded_record(sources[PROVIDER_AUTHORITY_MEMBER]),
+                )
+                member = next(item for item in authority.members if (item.owner_id, item.kind) == PROVIDER_AUTHORITY_MEMBER)
+                if member.source_coordinate != provider_authority.digest():
+                    raise RecoveryAuthorityError("integrity_error: anchored provider authority differs from its coordinate")
             staged_archive = workspace / "archive"
             ensure_private_directory(staged_archive)
             with StorageAdministrationService(working, signer_key_id=authority.signer_key_id) as service:
@@ -692,6 +735,8 @@ def stage_replacement_restore(
                         source_release_denials,
                         RuntimeSourceReleaseAuthority.recovery_rows_in(connection, data, publication), publication=publication,
                     )
+                    if provider_authority is not None:
+                        provider_authority.require_historical_coverage(read_provider_authority_inventory(connection, data))
                 candidate = state.model_copy(update={
                     "mode": "read_only", "control_revision": state.control_revision + 1,
                     "quarantined_reason": REPLACEMENT_RECOVERY_QUARANTINE,
@@ -709,6 +754,10 @@ def stage_replacement_restore(
                     )
                 if source_release_denials is not None:
                     RuntimeSourceReleaseAuthority(service).restore_recovery_snapshot(source_release_denials)
+                if provider_authority is not None:
+                    write_private_file(
+                        _provider_authority_path(working), provider_authority.model_dump_json().encode(), exclusive=True,
+                    )
                 ready = candidate.model_copy(update={
                     "control_revision": candidate.control_revision + 1, "quarantined_reason": None,
                 })
@@ -735,6 +784,7 @@ def stage_replacement_restore(
                     read_grant_denials_digest=None if read_denials is None else read_denials.digest(),
                     command_grant_denials_digest=None if command_denials is None else command_denials.digest(),
                     source_release_denials_digest=None if source_release_denials is None else source_release_denials.digest(),
+                    provider_authority_digest=None if provider_authority is None else provider_authority.digest(),
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -963,6 +1013,7 @@ def _snapshot_successor(
         custody_id=marker.plan.custody_id, output=scratch, grant_denials=denials,
         command_denials=_replacement_command_denials(service, marker),
         source_release_denials=_replacement_source_release_denials(service, marker),
+        provider_authority=_replacement_provider_authority(service, marker),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),
             read_recovery_suppressions(root / "suppressions-archive"),

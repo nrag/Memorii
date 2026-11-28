@@ -96,6 +96,7 @@ def _mode_watermark(owner: ReadGrantRecoveryOwner, capability: OwnerCapability) 
     return RecoveryWatermark(
         state, publication, service._control.next_journal_position(),
         owner._current_suppressions(), owner._current_command_denials(publication), owner._current_source_release_denials(publication),
+        owner._current_provider_authority(publication),
     )
 
 

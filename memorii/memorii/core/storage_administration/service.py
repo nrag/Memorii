@@ -890,6 +890,13 @@ class StorageAdministrationService:
                 )
             if operation_binding == "migrate":
                 self.require_unregistered_recovery()
+            else:
+                from memorii.core.storage_administration.provider_authority_recovery import (
+                    PROVIDER_AUTHORITY_SOURCE_KINDS,
+                )
+
+                if any(record.source_kind in PROVIDER_AUTHORITY_SOURCE_KINDS for record in records):
+                    self.require_unregistered_recovery()
             resolution = self.resolve_pending_publication()
             if resolution.disposition == "quarantined":
                 raise InstallationQuarantinedError("pending publication quarantined")

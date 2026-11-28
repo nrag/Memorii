@@ -32,6 +32,7 @@ from memorii.core.provider.runtime_source_release import (
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
+    PROVIDER_AUTHORITY_MEMBER,
     SOURCE_RELEASE_DENIAL_MEMBER,
     export_control_recovery,
     read_recovery_suppressions,
@@ -43,6 +44,10 @@ from memorii.core.storage_administration.operator_backup import (
     copy_sqlite_backup,
     open_backup_snapshot,
     sqlite_snapshot_digest,
+)
+from memorii.core.storage_administration.provider_authority_recovery import (
+    ProviderAuthorityInventory,
+    pin_provider_authority_inventory,
 )
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -74,6 +79,7 @@ class RecoveryWatermark(NamedTuple):
     suppressions: _Suppressions
     command_denials: CommandGrantDenialSnapshot
     source_release_denials: RuntimeSourceReleaseDenialSnapshot
+    provider_authority: ProviderAuthorityInventory | None
 
     def digest(self) -> str:
         authority = {
@@ -86,6 +92,8 @@ class RecoveryWatermark(NamedTuple):
             authority["command_denials"] = self.command_denials.digest()
         if self.source_release_denials.denials:
             authority["source_release_denials"] = self.source_release_denials.digest()
+        if self.provider_authority is not None and self.provider_authority.records:
+            authority["provider_authority"] = self.provider_authority.digest()
         return canonical_json_digest(authority)
 
 
@@ -96,6 +104,7 @@ class _RetainedGrantProof(NamedTuple):
     control: InstallationControlState
     command_denial_digest: str | None
     source_release_denial_digest: str | None
+    provider_authority_digest: str | None
 
 
 class ReadGrantRecoveryRevocation(BaseModel):
@@ -176,7 +185,24 @@ class ReadGrantRecoveryOwner:
         return RecoveryWatermark(
             state, publication, position, self._current_suppressions(),
             self._current_command_denials(publication), self._current_source_release_denials(publication),
+            self._current_provider_authority(publication),
         )
+
+    def _current_provider_authority(self, publication: RuntimePublicationState) -> ProviderAuthorityInventory | None:
+        from memorii.core.storage_administration.replacement_restore import (
+            _replacement_marker_for_authority,
+            _replacement_provider_authority,
+        )
+
+        marker = _replacement_marker_for_authority(
+            self._service, installation_id=publication.installation_id, repository_id=publication.repository_id,
+        )
+        if marker is None:
+            return pin_provider_authority_inventory(self._service, publication)
+        retained = _replacement_provider_authority(self._service, marker)
+        if retained is not None:
+            retained.require_historical_coverage(pin_provider_authority_inventory(self._service, publication))
+        return retained
 
     def _pin_control(self, stack: ExitStack) -> sqlite3.Connection:
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))
@@ -189,7 +215,7 @@ class ReadGrantRecoveryOwner:
     ) -> InstallationRecoveryAnchor:
         snapshot = workspace / "control.sqlite3"
         copy_sqlite_backup(pinned, snapshot)
-        state, publication, _, suppressions, command_denials, source_release_denials = watermark
+        state, publication, _, suppressions, command_denials, source_release_denials, provider_authority = watermark
         if activation is not None:
             with ControlDatabase(snapshot, journal_verifier=self._service._verify_journal_signature) as control:
                 control.write_control_state(state, activation)
@@ -199,6 +225,7 @@ class ReadGrantRecoveryOwner:
             custody_id=self._custody._identity[0], suppressions=suppressions, grant_denials=denials,
             command_denials=command_denials,
             source_release_denials=source_release_denials,
+            provider_authority=provider_authority,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -295,6 +322,7 @@ class ReadGrantRecoveryOwner:
         snapshot = members.get(("storage-owner", "control_snapshot"))
         command_member = members.get(COMMAND_GRANT_DENIAL_MEMBER)
         source_release_member = members.get(SOURCE_RELEASE_DENIAL_MEMBER)
+        provider_member = members.get(PROVIDER_AUTHORITY_MEMBER)
         if grant_member is None or active is None or archived is None or snapshot is None or any(
             member.schema_version != 1 for member in (grant_member, active, archived, snapshot)
         ):
@@ -333,8 +361,20 @@ class ReadGrantRecoveryOwner:
             source_release_digest = RuntimeSourceReleaseDenialSnapshot.model_validate(decode_recovery_json(content)).digest()
             if source_release_digest != source_release_member.source_coordinate:
                 raise RecoveryAuthorityError("integrity_error: retained source release denial coordinate differs")
+        provider_digest = None
+        if provider_member is not None:
+            if provider_member.schema_version != 1 or provider_member.size_bytes > MAX_RECOVERY_METADATA_BYTES:
+                raise RecoveryAuthorityError("unsupported_configuration: provider authority inventory is unsupported")
+            position = manifest.members.index(provider_member)
+            content = read_private_file(
+                workspace / "previous" / f"member-{position:03d}.snapshot", limit=provider_member.size_bytes,
+            )
+            provider_digest = ProviderAuthorityInventory.model_validate(decode_recovery_json(content)).digest()
+            if provider_digest != provider_member.source_coordinate:
+                raise RecoveryAuthorityError("integrity_error: retained provider authority coordinate differs")
         return _RetainedGrantProof(
-            anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest, source_release_digest,
+            anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest,
+            source_release_digest, provider_digest,
         )
 
     @staticmethod
@@ -352,6 +392,10 @@ class ReadGrantRecoveryOwner:
                 raise RecoveryAuthorityError("unsupported_configuration: historical custody lacks the source-release inventory")
         elif retained.source_release_denial_digest != watermark.source_release_denials.digest():
             raise RecoveryAuthorityError("needs_reconciliation: source release denials differ from retained state")
+        if retained.provider_authority_digest is not None and (
+            watermark.provider_authority is None or retained.provider_authority_digest != watermark.provider_authority.digest()
+        ):
+            raise RecoveryAuthorityError("needs_reconciliation: provider authority differs from retained state")
         if (
             (anchor.control_revision, anchor.journal_ordinal + 1, anchor.journal_tip)
             != (watermark.state.control_revision, *watermark.position)

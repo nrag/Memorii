@@ -332,6 +332,13 @@ def open_managed_partition(
         if administration is not None:
             administration.close()
         raise ManagedPartitionError("integrity", str(exc)) from exc
+    try:
+        administration.require_unregistered_recovery()
+    except StorageAdministrationError as exc:
+        administration.close()
+        raise ManagedPartitionError(
+            "unsupported_configuration", "provider serving requires a verified live recovery composition",
+        ) from exc
     partition = administration.partition()
     inner = SqliteMemoryPlaneStore(partition)
     published = PublishedMemoryPlaneStore(administration, inner)

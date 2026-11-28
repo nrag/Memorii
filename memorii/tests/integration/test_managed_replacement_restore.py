@@ -13,11 +13,29 @@ import pytest
 from memorii.core.harness_state.credentials import SidecarCredentialStore
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.harness_state.write_authority import HostCommandGrantRequest, ManagedHostCommandAuthority
+from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+from memorii.core.memory_evolution.writer_admission import (
+    SemanticWriterAdmissionStore,
+    bounded_preplanning_ownership_manifest,
+)
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
+from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.persistence.contracts import canonical_json_digest
+from memorii.core.persistence.factory import ManagedPartitionError, PublishedMemoryPlaneStore, open_managed_partition
 from memorii.core.persistence.key_owner import (
     COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE,
     INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE,
+)
+from memorii.core.semantic_ingestion.catalog_authority import (
+    AuthenticatedPrincipalAgent,
+    CatalogAuthorityScope,
+    CatalogOwnerVisibilityGrant,
+    FactScopeGrant,
+    ResolvedCatalogAuthority,
+    ResolvedStructuredSubmissionAuthority,
+    SourceScopeGrant,
+    StructuredGrantState,
+    structured_grant_state_record_id,
 )
 from memorii.core.storage_administration import (
     command_grant_recovery,
@@ -26,7 +44,10 @@ from memorii.core.storage_administration import (
     replacement_restore,
 )
 from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
-from memorii.core.storage_administration.control_recovery_export import COMMAND_GRANT_DENIAL_MEMBER
+from memorii.core.storage_administration.control_recovery_export import (
+    COMMAND_GRANT_DENIAL_MEMBER,
+    PROVIDER_AUTHORITY_MEMBER,
+)
 from memorii.core.storage_administration.operator import (
     InstallationMode,
     ModeChangeRequest,
@@ -42,6 +63,7 @@ from memorii.core.storage_administration.operator_backup import (
     open_backup_snapshot,
 )
 from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
+from memorii.core.storage_administration.provider_authority_recovery import ProviderAuthorityInventory
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -390,6 +412,35 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         _publish(source, "memory:forgotten-after-archive")
         credentials = SidecarCredentialStore(original / "control" / "credentials")
         credential, old_secret = credentials.issue("former-reader")
+        plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(source, source.memory_plane_store()))
+        writers = SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
+        writer = writers.create_initial_evidence_only(
+            admission_id="fixture-provider-writer", writer_implementation_fingerprint="evidence-only",
+            graph_schema_fingerprint="fixture-graph",
+        )
+        principal = AuthenticatedPrincipalAgent(principal_id="former-reader", agent_id="fixture-provider")
+        catalog_scope = CatalogAuthorityScope(schema_version=1, kind="base")
+        fact_grant = FactScopeGrant(
+            grant_id="fixture-provider-fact", grant_version=1, fact_scope="user:former-reader", authenticated=principal,
+        )
+        semantic = SemanticIngestionAtomicStore(plane, writers)
+        semantic.provision_structured_submission_grant_states(
+            writer_binding=writers.commit_binding(writer),
+            authority=ResolvedStructuredSubmissionAuthority(
+                authenticated=principal,
+                source_grant=SourceScopeGrant(
+                    grant_id="fixture-provider-source", grant_version=1, source_scope="task:fixture", authenticated=principal,
+                ),
+                fact_grant=fact_grant,
+                catalog_visibility_grant=CatalogOwnerVisibilityGrant(
+                    grant_id="fixture-provider-catalog", grant_version=1, catalog_scope=catalog_scope,
+                    authenticated=principal, purpose="visibility_status",
+                ),
+                catalog=ResolvedCatalogAuthority(
+                    catalog_scope=catalog_scope, catalog_digest="1" * 64, genesis_selection_digest="2" * 64,
+                ),
+            ),
+        )
         _set_mode(source, "read_only")
         cap = mint_owner_capability(source, _OWNER)
         commands = ManagedHostCommandAuthority(source)
@@ -403,6 +454,11 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         manifest = BackupRestoreOperator(operator).create_backup(
             capability=cap, archive_root=archive, reason="archive before postarchive denials", recovery_key=_DATA_KEY,
         )
+        _set_mode(source, "active")
+        semantic.revoke_structured_submission_grant(
+            grant_kind="fact", grant=fact_grant, writer_binding=writers.commit_binding(writer),
+        )
+        _set_mode(source, "read_only")
         governance = GovernanceOperator(operator)
         suppressed = governance.apply_forget(capability=cap, plan=governance.plan_forget(
             capability=cap, scope_note="do not return the forgotten record",
@@ -503,6 +559,19 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     command_member = (verified / f"member-{command_index:03d}.snapshot").read_bytes()
     for raw in ("retired-command-scope", "revoked-command-scope", credential.credential_id, credential.principal):
         assert raw.encode() not in command_member
+    provider_index = next(
+        index for index, member in enumerate(bundle.members) if (member.owner_id, member.kind) == PROVIDER_AUTHORITY_MEMBER
+    )
+    provider_bytes = (verified / f"member-{provider_index:03d}.snapshot").read_bytes()
+    assert b"fixture-provider-fact" not in provider_bytes
+    assert b"user:former-reader" not in provider_bytes
+    provider = ProviderAuthorityInventory.model_validate_json(provider_bytes)
+    fact_key = structured_grant_state_record_id("fact", fact_grant.grant_id)
+    assert len(provider.records) == 4
+    fact_coordinate, = (
+        entry for entry in provider.records if entry.record_id_digest == hashlib.sha256(fact_key.encode()).hexdigest()
+    )
+    assert fact_coordinate.terminally_revoked
     marker = stage_replacement_restore(
         ReplacementRestorePlan(
             archive_digest=manifest.manifest_digest, predecessor=successor.digest(), custody_id=anchor.custody_id,
@@ -519,15 +588,27 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     )
     assert marker.read_grant_denials_digest is not None
     assert marker.command_grant_denials_digest is not None
+    assert marker.provider_authority_digest == provider.digest()
     seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    provider_file = destination / "control" / "retained-provider-authority.json"
+    provider_bytes = provider_file.read_bytes()
+    write_private_file(provider_file, ProviderAuthorityInventory().model_dump_json().encode())
+    with pytest.raises(RecoveryAuthorityError, match="provider authority differs from the replacement proof"):
+        activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    write_private_file(provider_file, provider_bytes)
     tombstones = destination / "control" / "runtime-write-grants" / "retained-denials.json"
     held = tombstones.rename(tombstones.with_suffix(".displaced"))
     with pytest.raises(RecoveryAuthorityError, match="replacement command grant inventory is invalid"):
         activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
     held.rename(tombstones)
     activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    with pytest.raises(ManagedPartitionError, match="verified live recovery composition"):
+        open_managed_partition(destination)
     current_tombstones = tombstones.read_bytes()
     with StorageAdministrationService(destination) as replacement:
+        historical_fact = replacement.memory_plane_store().get_record(fact_key)
+        assert historical_fact is not None
+        assert StructuredGrantState.model_validate(historical_fact.content["state"]).active
         with pytest.raises(OperatorError, match="owner capability does not match"):
             require_owner_capability(replacement, cap)
         assert SidecarCredentialStore(destination / "control" / "credentials").credential_for(old_secret) is None
