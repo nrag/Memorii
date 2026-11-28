@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from memorii.core.persistence.runtime_api import RuntimeOutboxDelivery
     from memorii.core.provider.runtime_source_release import (
         SourceReleaseRecoveryEffect,
+        SourceReleaseRecoveryIssuance,
+        SourceReleaseRecoveryIssuanceEffect,
         SourceReleaseRecoveryRevocation,
     )
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
@@ -734,13 +736,16 @@ def publish_runtime_change(
         )
 
 
-def _publish_source_release_revocation_in_fence(
-    administration: StorageAdministrationService, effect: SourceReleaseRecoveryEffect,
+def _publish_source_release_in_fence(
+    administration: StorageAdministrationService, effect: SourceReleaseRecoveryEffect | SourceReleaseRecoveryIssuanceEffect,
     *, custody: IndependentRecoveryCustody,
-    authorize_candidate: Callable[[RuntimePublicationState], SourceReleaseRecoveryRevocation],
+    authorize_candidate: Callable[[RuntimePublicationState], SourceReleaseRecoveryRevocation | SourceReleaseRecoveryIssuance],
 ) -> int:
     """Commit only the canonical source effect validated against independent custody."""
-    from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseAuthority
+    from memorii.core.provider.runtime_source_release import (
+        RuntimeSourceReleaseAuthority,
+        SourceReleaseRecoveryIssuanceEffect,
+    )
     from memorii.core.storage_administration.recovery_authority import PendingRecoveryHead
 
     if administration._control.read_pending_intent(administration._repository_id()) is not None:
@@ -749,7 +754,14 @@ def _publish_source_release_revocation_in_fence(
         administration._writer_enrollment.require_enrolled("runtime_change")
 
     def apply(connection: sqlite3.Connection, repository: RuntimeStateRepository) -> None:
-        RuntimeSourceReleaseAuthority.apply_recovery_effect(connection, repository.partition, effect)
+        if isinstance(effect, SourceReleaseRecoveryIssuanceEffect):
+            grant = effect.grant
+            RuntimeSourceReleaseAuthority.require_issuance_capacity(connection, repository.partition, grant)
+            repository.partition.write_runtime_source_release_grant(
+                connection, grant_id=grant.grant_id, record_json=grant.model_dump_json(), previous_json=None,
+            )
+        else:
+            RuntimeSourceReleaseAuthority.apply_recovery_effect(connection, repository.partition, effect)
 
     def require_pending(candidate: RuntimePublicationState) -> str:
         plan = authorize_candidate(candidate)
@@ -759,11 +771,13 @@ def _publish_source_release_revocation_in_fence(
             not isinstance(head, PendingRecoveryHead) or head.operation != "grant"
             or head.operation_digest != plan.digest() or head.predecessor != plan.predecessor
             or head.participants != (effect.participant(),) or plan.effect != effect or plan.publication != candidate
-            or prior != plan.prior_publication or head.prior_anchor.publication_digest != plan.prior_publication.payload_digest()
+            or prior != plan.prior_publication
+            or (not isinstance(effect, SourceReleaseRecoveryIssuanceEffect)
+                and head.prior_anchor.publication_digest != plan.prior_publication.payload_digest())
             or head.prior_anchor.installation_id != candidate.installation_id
             or head.prior_anchor.repository_id != candidate.repository_id
         ):
-            raise RuntimeStateError("denied: source revocation publication lacks exact independent pending authority")
+            raise RuntimeStateError("denied: source release publication lacks exact independent pending authority")
         return plan.digest()
 
     return _publish_runtime_change_in_fence(
@@ -779,7 +793,7 @@ def _publish_runtime_change_in_fence(
     operation_binding: str,
     validate_authority: Callable[[InstallationControlState, RuntimePublicationState], None] | None = None,
     checkpoint_requested: bool = False,
-    source_recovery: tuple[SourceReleaseRecoveryEffect, Callable[[RuntimePublicationState], str]] | None = None,
+    source_recovery: tuple[SourceReleaseRecoveryEffect | SourceReleaseRecoveryIssuanceEffect, Callable[[RuntimePublicationState], str]] | None = None,
 ) -> int:
     import uuid
 
@@ -790,6 +804,7 @@ def _publish_runtime_change_in_fence(
         RuntimePublicationIntent,
         RuntimePublicationState,
     )
+    from memorii.core.provider.runtime_source_release import SourceReleaseRecoveryIssuanceEffect
     from memorii.core.storage_administration.service import (
         InstallationQuarantinedError,
     )
@@ -805,8 +820,11 @@ def _publish_runtime_change_in_fence(
         )
     if operation_binding == "migrate":
         administration.require_unregistered_recovery()
-    if source_recovery is not None and fenced_state.mode != "read_only":
-        raise InstallationQuarantinedError("source release recovery requires stopped read-only maintenance")
+    if source_recovery is not None:
+        issuing = isinstance(source_recovery[0], SourceReleaseRecoveryIssuanceEffect)
+        expected_mode = "active" if issuing else "read_only"
+        if fenced_state.mode != expected_mode or (issuing and fenced_state.pending_epoch_increments):
+            raise InstallationQuarantinedError("source release recovery requires stopped storage in its expected mode")
     resolution = administration.resolve_pending_publication()
     if resolution.disposition == "quarantined":
         raise InstallationQuarantinedError("pending publication quarantined")

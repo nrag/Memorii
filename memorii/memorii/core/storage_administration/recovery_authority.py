@@ -79,7 +79,7 @@ class RecoveryBundleMember(_RecoveryRecord):
     owner_id: _Identity
     kind: Literal[
         "control_snapshot", "control_journal", "public_trust", "finalized_publications",
-        "participant_inventory", "deny_state", "suppression",
+        "participant_inventory", "deny_state", "suppression", "authority_commitment",
     ]
     schema_version: _Revision
     size_bytes: Annotated[int, Field(ge=0, strict=True)]
@@ -330,9 +330,9 @@ class IndependentRecoveryCustody:
             return self._read()
 
     @contextmanager
-    def guard_current_seal(self, expected: InstallationRecoveryHead) -> Iterator[None]:
+    def guard_current_seal(self, expected: InstallationRecoveryHead, *, blocking: bool = True) -> Iterator[None]:
         """Keep a verified seal current through a local activation commit."""
-        with locked_file(self._lock, exclusive=False, private=True):
+        with locked_file(self._lock, exclusive=False, private=True, blocking=blocking):
             head = self._read()
             if not isinstance(head.payload, SealedRecoveryHead) or head != expected:
                 raise RecoveryAuthorityError("conflict: independent seal advanced during replacement activation")

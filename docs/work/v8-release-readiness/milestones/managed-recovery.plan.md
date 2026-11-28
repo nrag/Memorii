@@ -255,12 +255,34 @@ All 1,973 committed package pins matched. The ordinary publisher now refuses
 a new transaction before the 4,096-entry proof budget is exhausted and
 preserves enough history capacity to return to maintenance at the limit.
 
-Next action: bind a verified registered live composition to startup, intake
-and each protected response release. Current command and credential authority
-need exact active commitments in addition to retained denials. Finish
-custody-backed source release issuance and provider, catalog and writer
-mutations, as well as semantic suppression enforcement, before lifting
-the installed serving guard.
+Registered native serving can now open with explicit independent custody
+media on a sealed active v8 replacement. Startup verifies the replacement
+activation, signed ordinary suffix, spool selection, exact live writer and
+credential commitments, and denial and suppression watermarks. The listener
+checks custody before native request handling and each protected socket
+write. Pi and OpenClaw use signed resume prepare and intake, and capture
+drains the exact pending resume before recording the observation. Generic
+command intake, consolidation and provider composition keep their guards.
+
+Active read-grant revocation can advance custody while the native listener
+is running. The old listener refuses further release after the seal changes.
+Start a listener against the new seal before accepting more traffic. Fresh
+source-release issuance uses an exact committed observation in the current
+generation and remains unusable until the independent seal and its signed
+local receipt exist. Credential rotation and transcript suppression use
+sealed stopped maintenance. The native socket fixture exercises restored
+capture, restart recall, unavailable custody, suppressed text and an active
+revocation followed by a new listener.
+The combined durable storage and runtime selections passed 211 tests on
+macOS, including private loopback tests for both enrolled source kinds.
+Independent review confirmed signed-scope and lock ordering, and reproduced
+the restart requirement after a seal change. Scoped Ruff and Pyright passed.
+
+Next action: seal the authoritative provider, catalog and writer mutation
+owners and semantic graph suppression, then qualify the provider profile.
+The native release checks reread bounded authority metadata on each socket
+write. Representative live custody latency and unattended listener restart
+after a seal change remain open.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

@@ -31,6 +31,10 @@ from memorii.core.provider.runtime_source_release import (
     RuntimeSourceReleaseAuthority,
     RuntimeSourceReleaseDenialSnapshot,
 )
+from memorii.core.storage_administration.active_authority import (
+    ActiveAuthorityCommitments,
+    read_active_authority_member,
+)
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
@@ -110,6 +114,16 @@ class _RetainedGrantProof(NamedTuple):
     provider_authority_digest: str | None
     publication: RuntimePublicationState
     spool_binding: InstalledManagedSpoolBinding | None
+    active_authority: ActiveAuthorityCommitments | None
+
+
+class _PinnedControl(NamedTuple):
+    connection: sqlite3.Connection
+    active_authority: ActiveAuthorityCommitments | None
+
+    def require_current(self, service: StorageAdministrationService, publication: RuntimePublicationState) -> None:
+        if self.active_authority is not None:
+            self.active_authority.require_current(service, publication)
 
 
 class OrdinaryRecoveryPublicationProof(BaseModel):
@@ -193,14 +207,20 @@ class ReadGrantRecoveryOwner:
         service = self._service
         require_owner_capability(service, capability)
         state, publication = service.current_publication_in_fence()
+        if read_only and state.mode != "read_only":
+            raise RecoveryAuthorityError("conflict: recovery requires settled read-only maintenance")
+        return self._watermark_in_fence(state, publication)
+
+    def _watermark_in_fence(
+        self, state: InstallationControlState, publication: RuntimePublicationState,
+    ) -> RecoveryWatermark:
+        service = self._service
         change = service._control.read_generation_change(publication.repository_id)
         if (
-            (read_only and state.mode != "read_only")
-            or service._control.read_pending_intent(publication.repository_id) is not None
+            service._control.read_pending_intent(publication.repository_id) is not None
             or (change is not None and change.phase == "prepared")
         ):
-            requirement = "settled read-only maintenance" if read_only else "settled control and publication"
-            raise RecoveryAuthorityError(f"conflict: recovery requires {requirement}")
+            raise RecoveryAuthorityError("conflict: recovery requires settled control and publication")
         position = service._control.next_journal_position()
         return RecoveryWatermark(
             state, publication, position, self._current_suppressions(),
@@ -223,17 +243,21 @@ class ReadGrantRecoveryOwner:
         require_retained_provider_coverage(retained, pin_provider_authority_inventory(self._service, publication))
         return retained
 
-    def _pin_control(self, stack: ExitStack) -> sqlite3.Connection:
+    def _pin_control(self, stack: ExitStack, *, include_active: bool = True) -> _PinnedControl:
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))
         connection.execute("SELECT id FROM installation_control").fetchone()
-        return connection
+        publication = self._service._control.read_publication_state(self._service._repository_id())
+        if publication is None:
+            raise RecoveryAuthorityError("needs_reconciliation: recovery snapshot has no current publication")
+        active = ActiveAuthorityCommitments.capture(self._service, publication) if include_active else None
+        return _PinnedControl(connection, active)
 
     def _retain_bundle(
-        self, workspace: Path, pinned: sqlite3.Connection, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
+        self, workspace: Path, pinned: _PinnedControl, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
         *, activation: InstallationControlJournalEntry | None = None,
     ) -> InstallationRecoveryAnchor:
         snapshot = workspace / "control.sqlite3"
-        copy_sqlite_backup(pinned, snapshot)
+        copy_sqlite_backup(pinned.connection, snapshot)
         state, publication, _, suppressions, command_denials, source_release_denials, provider_authority = watermark
         if activation is not None:
             with ControlDatabase(snapshot, journal_verifier=self._service._verify_journal_signature) as control:
@@ -245,6 +269,7 @@ class ReadGrantRecoveryOwner:
             command_denials=command_denials,
             source_release_denials=source_release_denials,
             provider_authority=provider_authority,
+            active_authority=pinned.active_authority,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -290,6 +315,7 @@ class ReadGrantRecoveryOwner:
             with service._publication_fence(), registry.recovery_lease():
                 if self._maintenance_watermark(capability) != watermark or registry.recovery_snapshot() != denials:
                     raise RecoveryAuthorityError("conflict: authority changed during read-grant recovery registration")
+                pinned.require_current(service, watermark.publication)
                 custody._register_locked(head)
             return head
 
@@ -402,12 +428,14 @@ class ReadGrantRecoveryOwner:
         return _RetainedGrantProof(
             anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest,
             source_release_digest, provider_digest, publication, spool_binding,
+            read_active_authority_member(manifest, workspace / "previous"),
         )
 
-    @staticmethod
     def _require_unchanged_authority(
-        retained: _RetainedGrantProof, watermark: RecoveryWatermark,
+        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark, *, planned_active_change: bool = False,
     ) -> None:
+        if not planned_active_change and retained.active_authority is not None:
+            retained.active_authority.require_current(self._service, watermark.publication)
         anchor = retained.anchor
         if retained.command_denial_digest is None:
             if watermark.command_denials.tombstones:
@@ -433,9 +461,10 @@ class ReadGrantRecoveryOwner:
         ):
             raise RecoveryAuthorityError("needs_reconciliation: live authority differs from retained control and suppressions")
 
-    @staticmethod
-    def _require_retained_watermark(retained: _RetainedGrantProof, watermark: RecoveryWatermark) -> None:
-        ReadGrantRecoveryOwner._require_unchanged_authority(retained, watermark)
+    def _require_retained_watermark(
+        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark, *, planned_active_change: bool = False,
+    ) -> None:
+        self._require_unchanged_authority(retained, watermark, planned_active_change=planned_active_change)
         anchor = retained.anchor
         if (
             (anchor.journal_ordinal + 1, anchor.journal_tip) != watermark.position
@@ -444,7 +473,7 @@ class ReadGrantRecoveryOwner:
             raise RecoveryAuthorityError("needs_reconciliation: live authority differs from retained control and suppressions")
 
     def _require_ordinary_watermark(
-        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark,
+        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark, *, require_read_denials: bool = True,
     ) -> None:
         from memorii.core.storage_administration.replacement_restore import require_replacement_live_writer_enrollment
 
@@ -463,7 +492,7 @@ class ReadGrantRecoveryOwner:
             or service._trust_registry_digest() != after.trust_registry_digest
             or before.eligibility_epoch != after.eligibility_epoch
             or retained.spool_binding != service._control.read_managed_spool_binding()
-            or self._registry.recovery_snapshot().digest() != retained.denial_digest
+            or (require_read_denials and self._registry.recovery_snapshot().digest() != retained.denial_digest)
         ):
             raise RecoveryAuthorityError("needs_reconciliation: publication suffix changed protected authority")
         try:
@@ -502,7 +531,9 @@ class ReadGrantRecoveryOwner:
                     journal_ordinal=ordinal - 1, journal_tip=tip,
                 )
 
-    def revoke(self, grant_id: str, *, operation_id: str, capability: OwnerCapability) -> InstallationRecoveryHead:
+    def revoke(
+        self, grant_id: str, *, operation_id: str, capability: OwnerCapability, allow_active: bool = False,
+    ) -> InstallationRecoveryHead:
         """Apply or finish the matching pending denial and independently seal it."""
         if not grant_id or not 0 < len(operation_id) <= 512:
             raise ValueError("grant id and bounded operation id are required")
@@ -518,9 +549,20 @@ class ReadGrantRecoveryOwner:
             retained = self._retained_grant_proof(workspace, current)
             proof = retained.denial_digest
             with service._publication_fence(), registry.recovery_lease():
-                watermark = self._maintenance_watermark(capability)
+                watermark = self._settled_watermark(capability, read_only=not allow_active)
                 registry.require_recovery_custody(custody._identity[0])
-                self._require_retained_watermark(retained, watermark)
+                active = watermark.state.mode == "active"
+                if active:
+                    if retained.active_authority is None:
+                        raise RecoveryAuthorityError("unsupported_configuration: active revocation requires sealed active authority")
+                    self._require_ordinary_watermark(
+                        retained, watermark, require_read_denials=isinstance(current.payload, SealedRecoveryHead),
+                    )
+                    service._verified_snapshot_locked()
+                else:
+                    if watermark.state.mode != "read_only":
+                        raise RecoveryAuthorityError("conflict: recovery requires active or read-only mode")
+                    self._require_retained_watermark(retained, watermark)
                 operations = self._control / "read-grant-recovery"
                 ensure_private_directory(operations)
                 operation_path = operations / f"{hashlib.sha256(operation_id.encode()).hexdigest()}.json"
@@ -584,7 +626,8 @@ class ReadGrantRecoveryOwner:
                 pending_digest=pending.digest(), operation_digest=plan.digest(),
             ))
             with service._publication_fence(), registry.recovery_lease():
-                if self._maintenance_watermark(capability) != watermark or registry.recovery_snapshot() != denials:
+                if self._settled_watermark(capability, read_only=not allow_active) != watermark or registry.recovery_snapshot() != denials:
                     raise RecoveryAuthorityError("conflict: authority advanced while sealing read-grant denial")
+                pinned.require_current(service, watermark.publication)
                 custody._seal_locked(successor, effects={_READ_GRANTS: denials.digest()})
             return successor

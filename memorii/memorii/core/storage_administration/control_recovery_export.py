@@ -13,6 +13,7 @@ from memorii.core.harness_state.write_authority import COMMAND_GRANT_OWNER_ID, C
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.key_owner import INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE
 from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseDenialSnapshot
+from memorii.core.storage_administration.active_authority import ACTIVE_AUTHORITY_MEMBER, ActiveAuthorityCommitments
 from memorii.core.storage_administration.provider_authority_recovery import ProviderAuthorityInventory
 from memorii.core.storage_administration.recovery_authority import (
     InstallationControlRecoveryBundle,
@@ -78,6 +79,7 @@ def export_control_recovery(
     command_denials: CommandGrantDenialSnapshot | None,
     source_release_denials: RuntimeSourceReleaseDenialSnapshot | None,
     provider_authority: ProviderAuthorityInventory | None,
+    active_authority: ActiveAuthorityCommitments | None = None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     """Build the signed manifest after the verified live views are pinned."""
     with ControlDatabase(snapshot, journal_verifier=service._verify_journal_signature) as control:
@@ -106,6 +108,10 @@ def export_control_recovery(
         payloads[SOURCE_RELEASE_DENIAL_MEMBER] = source_release_denials.model_dump(mode="json")
     if provider_authority is not None:
         payloads[PROVIDER_AUTHORITY_MEMBER] = provider_authority.model_dump(mode="json")
+    if active_authority is not None:
+        if active_authority.generation_id != publication.data_generation_id:
+            raise ValueError("active authority commitment belongs to another generation")
+        payloads[ACTIVE_AUTHORITY_MEMBER] = active_authority.model_dump(mode="json")
     sources = {("storage-owner", "control_snapshot"): snapshot}
     for (owner, kind), payload in payloads.items():
         path = output / f"{owner}-{kind}.json"
@@ -127,6 +133,8 @@ def export_control_recovery(
             coordinate = source_release_denials.digest()
         if (owner, kind) == PROVIDER_AUTHORITY_MEMBER and provider_authority is not None:
             coordinate = provider_authority.digest()
+        if (owner, kind) == ACTIVE_AUTHORITY_MEMBER and active_authority is not None:
+            coordinate = active_authority.digest()
         members.append(RecoveryBundleMember.model_validate({
             "owner_id": owner, "kind": kind, "schema_version": 1, "size_bytes": path.stat().st_size, "digest": digest.hexdigest(),
             "source_coordinate": coordinate,

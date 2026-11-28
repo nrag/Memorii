@@ -25,15 +25,23 @@ from memorii.core.harness_state.write_authority import (
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService, RuntimeCommandError
 from memorii.core.persistence.runtime_contracts import RuntimeCommandReceipt, RuntimeCommandRequest, TaskRecord
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository, publish_runtime_change
+from memorii.core.provider.runtime_source_release import list_runtime_released_sources
+from memorii.core.storage_administration import source_release_recovery
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
+from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
     StorageAdministrationOperator,
     mint_owner_capability,
 )
+from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.core.storage_administration.source_release_recovery import issue_native_source_release_with_recovery
 from memorii.domain.enums import ExecutionNodeStatus, ExecutionNodeType
 from memorii.domain.execution_graph.nodes import ExecutionNode
+from memorii.stores.sqlite.partition import PartitionWriteTransaction
 from memorii.tools.runtime_consume import main as drain
 
 
@@ -200,3 +208,93 @@ def test_native_capture_respects_interrupted_delivery(
         monkeypatch.setattr(native_sources, "resolve_enrolled_runtime_source", revoke_during_read)
         with pytest.raises(RuntimeCommandError, match="denied"):
             service.recall(secret, recall)
+
+
+def test_native_source_issuance_stays_private_until_independent_seal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "installation"
+    custody_root = tmp_path / "custody"
+    custody_root.mkdir(mode=0o700)
+    scope = NativeSourceScope(kind="openclaw", session_id="issued-source")
+    now = datetime.now(UTC)
+    with StorageAdministrationService(root) as administration:
+        administration.initialize()
+        capability = mint_owner_capability(administration, "owner")
+        credentials = SidecarCredentialStore(root / "control" / "runtime-credentials")
+        credential, secret = credentials.issue("principal:a")
+        task = TaskRecord(task_id="task:issued-source", principal=credential.principal, goal="continue", created_at=now, root_execution_node_id="exec:root")
+        node = ExecutionNode(
+            id=task.root_execution_node_id, type=ExecutionNodeType.MISSION, title="Root", description="Root",
+            status=ExecutionNodeStatus.READY, owner=task.principal, created_at=now, updated_at=now,
+        )
+
+        def seed(connection, repository):
+            repository.apply_task(connection, task)
+            repository.apply_execution_node(connection, task_id=task.task_id, node_id=node.id, node_json=node.model_dump_json())
+
+        publish_runtime_change(administration, seed)
+        enroll_native_source(administration, HostCommandGrantRequest(
+            grant_id="issue-capture", credential_id=credential.credential_id, principal=credential.principal,
+            client_namespace="host:openclaw", allowed_kinds=("record_observation",), allowed_task_ids=(task.task_id,),
+            native_source=scope, expires_at=now + timedelta(hours=1),
+        ), capability=capability)
+        operator = StorageAdministrationOperator(administration)
+        operator.change_mode(ModeChangeRequest(
+            target_mode="read_only", expected_control_revision=operator.status().control_revision, reason="register custody",
+        ), capability=capability)
+        signer = administration._signer_key_id
+        key = administration._signing.public_key_bytes(signer)
+        custody = IndependentRecoveryCustody(
+            custody_root, custody_id="native-source-test", installation_id=administration._control_state().installation_id,
+            repository_id=administration._repository_id(), trusted_public_keys={signer: key},
+        )
+        owner = ReadGrantRecoveryOwner(administration, custody=custody, public_key=key, recovery_key=b"c" * 32)
+        owner.register(capability=capability)
+        change_mode_with_recovery(owner, ModeChangeRequest(
+            target_mode="active", expected_control_revision=operator.status().control_revision, reason="capture active observation",
+        ), operation_id="activate", capability=capability)
+        spool = open_managed_spool(administration)
+        native = NativeSourceService(administration, credentials, spool, lambda principal: RuntimeReadGrant(
+            grant_id="read", principal=principal, expires_at=now + timedelta(hours=1), allowed_task_ids=(task.task_id,), epoch=1,
+        ))
+        observed = native.capture(secret, NativeSourceCaptureRequest(task_id=task.task_id, source=scope, delivery_id="issue-1", text="exact source"))
+        assert observed.operation_origin is not None and observed.source_admission is not None
+        entry = spool.find(observed.operation_origin)
+        assert entry is not None
+
+        def issue():
+            return issue_native_source_release_with_recovery(owner, entry, operation_id="issue-1", capability=capability)
+
+        def visible():
+            with administration.verified_operation_context():
+                repository = RuntimeStateRepository(administration.partition())
+                with repository.partition.transaction(write=False) as connection:
+                    return list_runtime_released_sources(
+                        connection, repository, task_id=task.task_id, principal=task.principal,
+                        now=datetime.now(UTC), revoked=RefreshingRevokedIdentityView(root / "control"),
+                    )
+
+        def interrupt(*_args, **_kwargs):
+            raise OSError("issuance interrupted")
+
+        with monkeypatch.context() as cut:
+            cut.setattr(PartitionWriteTransaction, "commit", interrupt)
+            with pytest.raises(OSError, match="issuance interrupted"):
+                issue()
+        assert custody.current().payload.state == "pending"
+        assert not visible()
+        with monkeypatch.context() as cut:
+            cut.setattr(owner, "_retain_bundle", interrupt)
+            with pytest.raises(OSError, match="issuance interrupted"):
+                issue()
+        assert custody.current().payload.state == "pending"
+        assert not visible()
+        with monkeypatch.context() as cut:
+            cut.setattr(source_release_recovery, "_record_source_issuance_seal", interrupt)
+            with pytest.raises(OSError, match="issuance interrupted"):
+                issue()
+        assert custody.current().payload.state == "sealed"
+        assert not visible()
+        issued = issue()
+        assert [source.source_id for source in visible()] == [observed.source_admission.source_id]
+        assert issued.source == observed.source_admission
+        assert issue() == issued

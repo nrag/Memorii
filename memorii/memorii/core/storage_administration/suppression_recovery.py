@@ -346,6 +346,7 @@ def apply_suppression_with_recovery(
         with service._publication_fence(), registry.recovery_lease():
             if owner._maintenance_watermark(capability) != applied or registry.recovery_snapshot() != denials:
                 raise RecoveryAuthorityError("conflict: local authority advanced while sealing suppression")
+            pinned.require_current(service, applied.publication)
             custody._seal_locked(
                 successor, effects={effect.participant_id: effect.effect_digest for effect in participants}
             )
@@ -566,5 +567,6 @@ def enforce_nonsemantic_suppression_with_recovery(
         with service._publication_fence(), registry.recovery_lease():
             if owner._maintenance_watermark(capability) != applied or registry.recovery_snapshot() != denials:
                 raise RecoveryAuthorityError("conflict: authority changed before suppression enforcement seal")
+            pinned.require_current(service, applied.publication)
             custody._seal_locked(successor, effects={item.participant_id: item.effect_digest for item in plan.participants()})
         return successor

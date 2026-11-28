@@ -148,6 +148,20 @@ class SidecarCredentialStore:
             if retirement is not None:
                 self._require_recovery_retirement(entries, retirement)
 
+    def _planned_recovery_credential_bytes(
+        self, record: IssuedCredential, *, secret_digest: str, retirement: RecoveryCredentialRetirement | None,
+    ) -> bytes:
+        """Get the exact proposed private on-disk format for commitment before mutation."""
+        entry = _CredentialEntry(**record.model_dump(), secret_digest=secret_digest)
+        with locked_file(self._lock_path, exclusive=False, private=True):
+            entries = self._read_entries()
+            if any(item.credential_id == entry.credential_id or item.secret_digest == secret_digest for item in entries):
+                raise CredentialError("conflict: proposed host credential already exists")
+            if retirement is not None:
+                self._require_recovery_retirement(entries, retirement)
+                entries = tuple(item for item in entries if item.credential_id != retirement.credential_id)
+            return _CredentialIndex(entries=(*entries, entry)).model_dump_json().encode()
+
     def require_recovery_credential(
         self, record: IssuedCredential, *, secret_digest: str, retirement: RecoveryCredentialRetirement | None = None,
     ) -> None:

@@ -14,6 +14,11 @@ from memorii.core.harness_state.write_authority import (
     HostCommandAuthorityError,
     ManagedHostCommandAuthority,
 )
+from memorii.core.storage_administration.active_authority import (
+    COMMAND_INDEX,
+    ActiveAuthorityCommitments,
+    ActiveAuthorityTransition,
+)
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import backup_lifetime_guard, fsync_directory
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
@@ -81,9 +86,17 @@ def revoke_command_grant_with_recovery(
                             raise RecoveryAuthorityError("needs_reconciliation: sealed command grant revocation scope changed")
                         return current
                     effect = authority.plan_recovery_revocation(grant_id, publication=watermark.publication)
+                    active_transition = None
+                    if plan is None or plan.active_transition is not None:
+                        active_transition = ActiveAuthorityTransition(
+                            before=ActiveAuthorityCommitments.capture(service, watermark.publication),
+                            after=ActiveAuthorityCommitments.capture(service, watermark.publication, planned_files={
+                                COMMAND_INDEX: authority._planned_recovery_revocation_bytes(grant_id, effect),
+                            }),
+                        )
                     expected = CommandGrantRecoveryRevocation(
                         operation_id=operation_id, predecessor=current.digest(), local_authority_digest=watermark.digest(),
-                        effect=effect,
+                        effect=effect, active_transition=active_transition,
                     )
                     if plan is None:
                         plan = expected
@@ -93,6 +106,10 @@ def revoke_command_grant_with_recovery(
                         write_private_file(path, plan.model_dump_json().encode("utf-8"))
                     elif plan != expected:
                         raise RecoveryAuthorityError("conflict: command grant recovery operation id was already used")
+                    if plan.active_transition is not None:
+                        plan.active_transition.require_unapplied(
+                            service, watermark.publication, retained=retained.active_authority,
+                        )
                     # A retry can observe a rename whose directory fsync
                     # failed. Commit both names before advancing custody.
                     fsync_directory(operations)
@@ -113,14 +130,18 @@ def revoke_command_grant_with_recovery(
                 ):
                     raise RecoveryAuthorityError("needs_reconciliation: pending operation is not this command grant revocation")
                 before = watermark._replace(command_denials=plan.effect.prior_snapshot(watermark.command_denials))
-                owner._require_retained_watermark(retained, before)
+                owner._require_retained_watermark(retained, before, planned_active_change=plan.active_transition is not None)
+                if plan.active_transition is not None:
+                    plan.active_transition.require_current_partial(service, watermark.publication, retained=retained.active_authority)
                 if before.digest() != plan.local_authority_digest:
                     raise RecoveryAuthorityError("needs_reconciliation: command grant recovery pre-state changed")
                 command_denials = authority._apply_recovery_revocation(
                     grant_id, publication=watermark.publication, plan=plan, custody=custody,
                 )
                 applied = watermark._replace(command_denials=command_denials)
-                pinned = owner._pin_control(pins)
+                if plan.active_transition is not None:
+                    plan.active_transition.after.require_current(service, watermark.publication)
+                pinned = owner._pin_control(pins, include_active=plan.active_transition is not None)
             anchor = owner._retain_bundle(workspace, pinned, applied, read_denials)
             successor = owner._sign(SealedRecoveryHead(
                 anchor=anchor, outcome="applied", predecessor=plan.predecessor,
@@ -129,6 +150,7 @@ def revoke_command_grant_with_recovery(
             with service._publication_fence(), registry.recovery_lease():
                 if owner._maintenance_watermark(capability) != applied or registry.recovery_snapshot() != read_denials:
                     raise RecoveryAuthorityError("conflict: command grant authority advanced before its independent seal")
+                pinned.require_current(service, applied.publication)
                 custody._seal_locked(successor, effects={COMMAND_GRANT_OWNER_ID: command_denials.digest()})
             return successor
     except HostCommandAuthorityError as exc:

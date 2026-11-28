@@ -26,7 +26,7 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from select import select
 from time import monotonic, sleep
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -69,6 +69,7 @@ from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService, R
 from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.persistence.writeback_decisions import WritebackDecisionRequest
+from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
 from memorii.core.storage_administration.revoked_identity_view import (
     RevokedIdentityServingGate,
 )
@@ -78,6 +79,9 @@ from memorii.core.storage_administration.service import (
     StorageAdministrationError,
     StorageAdministrationService,
 )
+
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 _MAXIMUM_INTAKE_BYTES = 1 << 20
 _MAXIMUM_OPERATION_ORIGIN_BYTES = 8192
@@ -131,6 +135,12 @@ _ReleaseRequest = (
 )
 
 
+def _is_live_native_request(request: _ReleaseRequest) -> bool:
+    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest) or (
+        isinstance(request, RuntimeCommandRequest) and request.kind == "resume_task"
+    )
+
+
 @dataclass(frozen=True)
 class _ReleaseAuthority:
     credential: IssuedCredential
@@ -141,6 +151,7 @@ class _ReleaseAuthority:
     control: InstallationControlState
     publication: RuntimePublicationState
     suppression: tuple[tuple[int, ...], ...]
+    custody_seal: str | None
 
 
 @dataclass(frozen=True)
@@ -228,11 +239,26 @@ class RuntimeSidecar:
         administration: StorageAdministrationService | None = None,
         native_sources: NativeSourceService | None = None,
         enrollment: ManagedHostEnrollment | None = None,
+        live_recovery: LiveRecoveryAuthority | None = None,
     ) -> None:
-        if administration is not None:
+        self._administration = administration
+        self._live_recovery = live_recovery
+        if live_recovery is not None:
+            if (
+                administration is None or live_recovery.administration is not administration
+                or enrollment is None or enrollment._administration is not administration
+                or credentials is not enrollment.credentials or grant_factory is not None
+                or grant_registry is not None or revoked_view is not None
+                or repository.partition is not administration.partition()
+                or native_sources is None or native_sources._administration is not administration
+                or native_sources._credentials is not credentials or native_sources._enrollment is not enrollment
+            ):
+                raise StorageAdministrationError("live recovery requires the exact installed native owners")
+            with self._request_custody():
+                pass
+        elif administration is not None:
             administration.require_unregistered_recovery()
         self._repository = repository
-        self._administration = administration
         self._native_sources = native_sources
         self._credentials = credentials
         self._grant_factory = grant_factory
@@ -289,12 +315,15 @@ class RuntimeSidecar:
         grant_factory: Callable[[str], RuntimeReadGrant] | None = None,
         spool: ManagedRuntimeSpool,
         enrollment: ManagedHostEnrollment | None = None,
+        live_recovery: LiveRecoveryAuthority | None = None,
     ) -> RuntimeSidecar:
         """Bind installed admission to control grants, separately from reads."""
         from memorii.core.harness_state.managed_ingress import authenticated_host_commands
 
         if (grant_factory is None) == (enrollment is None):
             raise ValueError("managed sidecar requires exactly one read authority binding")
+        if live_recovery is not None and enrollment is None:
+            raise StorageAdministrationError("live recovery requires exact native enrollment")
         credentials.verify_permissions()
 
         def managed_binding(secret: str) -> ManagedHostIntakeBinding | None:
@@ -309,15 +338,20 @@ class RuntimeSidecar:
             credentials=credentials,
             grant_factory=grant_factory,
             managed_intake_factory=managed_binding,
-            consolidation_reader_factory=lambda secret: authenticated_consolidation_reader(
-                administration, credentials, secret, grant_factory, enrollment=enrollment,
+            consolidation_reader_factory=None if live_recovery is not None else (
+                lambda secret: authenticated_consolidation_reader(
+                    administration, credentials, secret, grant_factory, enrollment=enrollment,
+                )
             ),
-            writeback_factory=lambda secret: WritebackDecisionService(administration, credentials, secret),
+            writeback_factory=None if live_recovery is not None else (
+                lambda secret: WritebackDecisionService(administration, credentials, secret)
+            ),
             administration=administration,
             native_sources=NativeSourceService(
                 administration, credentials, spool, grant_factory, enrollment=enrollment,
             ),
             enrollment=enrollment,
+            live_recovery=live_recovery,
         )
 
     def handle_native_source_request(
@@ -332,11 +366,12 @@ class RuntimeSidecar:
         if len(body) > _MAXIMUM_INTAKE_BYTES:
             return _error(400, "invalid_request", None)
         try:
-            if capture:
-                result = self._native_sources.capture(bearer_token, NativeSourceCaptureRequest.model_validate_json(body))
-                return 200, result.model_dump_json().encode()
-            recall = self._native_sources.recall(bearer_token, NativeSourceRecallRequest.model_validate_json(body))
-            return 200, recall.model_dump_json().encode()
+            with self._request_custody():
+                if capture:
+                    result = self._native_sources.capture(bearer_token, NativeSourceCaptureRequest.model_validate_json(body))
+                    return 200, result.model_dump_json().encode()
+                recall = self._native_sources.recall(bearer_token, NativeSourceRecallRequest.model_validate_json(body))
+                return 200, recall.model_dump_json().encode()
         except (ValidationError, UnicodeError):
             return _error(400, "invalid_request", None)
         except (RuntimeCommandError, ConsumerDeliveryError) as exc:
@@ -385,40 +420,96 @@ class RuntimeSidecar:
         return self._administration is not None
 
     @contextmanager
+    def _custody_lease(self, *, blocking: bool = True) -> Iterator[str | None]:
+        if self._live_recovery is None:
+            yield None
+            return
+        try:
+            with self._live_recovery.lease(blocking=blocking) as seal:
+                yield seal
+        except RecoveryAuthorityError as exc:
+            raise StorageAdministrationError("independent recovery custody is unavailable") from exc
+
+    @contextmanager
+    def _request_custody(self, *, resume: tuple[str, RuntimeCommandRequest] | None = None) -> Iterator[None]:
+        """Pin custody during the native operation without nesting publication fences."""
+        live_recovery = self._live_recovery
+        if live_recovery is None:
+            if self._administration is not None:
+                self._administration.require_unregistered_recovery()
+            yield
+            return
+        with self._custody_lease():
+            with live_recovery.administration.verified_operation_context() as verified:
+                live_recovery.validate_in_fence(*verified)
+                if resume is not None:
+                    secret, command = resume
+                    credentials = self._credentials
+                    assert isinstance(credentials, SidecarCredentialStore)
+                    with credentials.current_credential(secret) as issued:
+                        self._require_enrolled_resume(self._socket_command_authority(issued, command, *verified))
+            yield
+
+    @staticmethod
+    def _require_enrolled_resume(authority: ResolvedHostCommandAuthority | None) -> None:
+        if authority is None or authority.native_source is None:
+            raise HostEnrollmentError("denied: native resume authority is unavailable")
+
+    @contextmanager
     def _socket_authority(self, request: _ReleaseRequest, secret: str) -> Iterator[_ReleaseAuthority]:
         administration = self._administration
         credentials = self._credentials
         if administration is None or not isinstance(credentials, SidecarCredentialStore):
             raise StorageAdministrationError("protected socket authority is unavailable")
-        with administration.publication_release_context() as verified, credentials.current_credential(secret) as issued:
-            administration.require_unregistered_recovery()
-            state, finalized = verified
-            task_id = request.task_id
-            source = request.source if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest) else None
-            if state.mode == "bypass":
-                raise StorageAdministrationError("protected socket authority is unavailable")
-            if task_id is not None and self._revoked_view is not None and self._revoked_view.is_revoked_task(task_id):
-                raise HostEnrollmentError("protected task authority is unavailable")
-            grant = None
-            if isinstance(request, SidecarRequest | NativeSourceRecallRequest | ConsolidationReadRequest):
-                grant = self._state_grant(
-                    secret=secret, principal=issued.principal, task_id=request.task_id, verified=verified, source=source,
-                    credential=issued,
-                )
-            registry = self._grant_registry
-            if grant is not None and registry is None:
-                raise StorageAdministrationError("read grant registry is unavailable")
-            with (
-                registry.current_read(grant.grant_id, grant.epoch, blocking=False)
-                if grant is not None and registry is not None else nullcontext()
-            ):
-                command = self._socket_command_authority(issued, request, state, finalized)
-                if source is not None and (command is None or command.native_source != source):
-                    raise HostEnrollmentError("protected source authority is unavailable")
-                yield _ReleaseAuthority(
-                    issued, task_id, source, grant, command, state, finalized,
-                    _suppression_coordinates(administration),
-                )
+        if self._live_recovery is not None and not _is_live_native_request(request):
+            raise StorageAdministrationError("live recovery serves enrolled native requests only")
+        with (
+            self._custody_lease(blocking=False) as seal,
+            administration.publication_release_context() as verified,
+        ):
+            if self._live_recovery is None:
+                administration.require_unregistered_recovery()
+            else:
+                self._live_recovery.validate_in_fence(*verified)
+            with credentials.current_credential(secret) as issued, self._socket_grant_authority(request, secret, issued, verified, seal) as authority:
+                yield authority
+
+    @contextmanager
+    def _socket_grant_authority(
+        self, request: _ReleaseRequest, secret: str, issued: IssuedCredential,
+        verified: tuple[InstallationControlState, RuntimePublicationState], seal: str | None,
+    ) -> Iterator[_ReleaseAuthority]:
+        administration = self._administration
+        assert administration is not None
+        state, finalized = verified
+        task_id = request.task_id
+        source = request.source if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest) else None
+        if state.mode == "bypass":
+            raise StorageAdministrationError("protected socket authority is unavailable")
+        if task_id is not None and self._revoked_view is not None and self._revoked_view.is_revoked_task(task_id):
+            raise HostEnrollmentError("protected task authority is unavailable")
+        grant = None
+        if isinstance(request, SidecarRequest | NativeSourceRecallRequest | ConsolidationReadRequest):
+            grant = self._state_grant(
+                secret=secret, principal=issued.principal, task_id=request.task_id, verified=verified, source=source,
+                credential=issued,
+            )
+        registry = self._grant_registry
+        if grant is not None and registry is None:
+            raise StorageAdministrationError("read grant registry is unavailable")
+        with (
+            registry.current_read(grant.grant_id, grant.epoch, blocking=False)
+            if grant is not None and registry is not None else nullcontext()
+        ):
+            command = self._socket_command_authority(issued, request, state, finalized)
+            if self._live_recovery is not None and isinstance(request, RuntimeCommandRequest):
+                self._require_enrolled_resume(command)
+            if source is not None and (command is None or command.native_source != source):
+                raise HostEnrollmentError("protected source authority is unavailable")
+            yield _ReleaseAuthority(
+                issued, task_id, source, grant, command, state, finalized,
+                _suppression_coordinates(administration), seal,
+            )
 
     def _socket_command_authority(
         self, credential: IssuedCredential, request: _ReleaseRequest,
@@ -460,6 +551,8 @@ class RuntimeSidecar:
         self, request: _ReleaseRequest, *, secret: str, assemble: Callable[[], tuple[int, bytes]], mutates: bool,
     ) -> tuple[int, bytes, _SocketReleasePermit | None]:
         """Bind a successful assembly to the authority under which it ran."""
+        if self._live_recovery is not None and not _is_live_native_request(request):
+            return (*_error(503, "unsupported_configuration", None), None)
         deadline = monotonic() + _SOCKET_RELEASE_SECONDS
         try:
             before = self._sample_socket_authority(request, secret, deadline)
@@ -518,12 +611,17 @@ class RuntimeSidecar:
         administration = self._administration
         try:
             with (
-                nullcontext() if administration is None else administration.verified_operation_context()
-            ) as verified:
+                self._custody_lease(),
+                (nullcontext() if administration is None else administration.verified_operation_context()) as verified,
+            ):
                 checkpoint_ref = None
                 installation_binding = None
                 if verified is not None:
                     state, finalized = verified
+                    if self._live_recovery is not None:
+                        self._live_recovery.validate_in_fence(state, finalized)
+                    elif administration is not None:
+                        administration.require_unregistered_recovery()
                     if state.mode == "bypass":
                         return _error(503, "unavailable", None)
                     checkpoint_ref = finalized.checkpoint_digest
@@ -596,6 +694,8 @@ class RuntimeSidecar:
             return _error(401, "unauthenticated", None)
         if self._managed_intake_factory is not None:
             return self._handle_managed_intake(bearer_token or "", body, operation_origin)
+        if self._live_recovery is not None:
+            return _error(503, "unsupported_configuration", None)
         if self._intake_factory is None:
             return _error(503, "unavailable", None)
         binding = self._intake_factory(principal)
@@ -644,18 +744,25 @@ class RuntimeSidecar:
             request = _PREPARED_OPERATION.validate_json(body)
         except ValueError:
             return _error(400, "invalid_request", None)
+        if self._live_recovery is not None and not _is_live_native_request(request):
+            return _error(503, "unsupported_configuration", None)
         try:
-            if isinstance(request, WritebackDecisionRequest):
-                if self._writeback_factory is None:
-                    return _error(503, "unavailable", None)
-                proof = self._writeback_factory(secret).prepare(request)
-            else:
-                binding = self._managed_intake_factory(secret)
-                if binding is None:
-                    return _error(403, "denied", None)
-                proof = binding.commands.prepare(request)
+            with self._request_custody(resume=(secret, request) if isinstance(request, RuntimeCommandRequest) else None):
+                if isinstance(request, WritebackDecisionRequest):
+                    if self._writeback_factory is None:
+                        return _error(503, "unavailable", None)
+                    proof = self._writeback_factory(secret).prepare(request)
+                else:
+                    binding = self._managed_intake_factory(secret)
+                    if binding is None:
+                        return _error(403, "denied", None)
+                    proof = binding.commands.prepare(request)
         except WritebackDecisionError as exc:
             return _error(_ERROR_STATUS[exc.code], exc.code, None)
+        except CredentialError:
+            return _error(401, "unauthenticated", None)
+        except (HostEnrollmentError, HostCommandAuthorityError):
+            return _error(403, "denied", None)
         except (InstallationIntegrityError, InstallationQuarantinedError, sqlite3.DatabaseError, ValidationError):
             return _error(500, "integrity_error", None)
         except RuntimeCommandError as exc:
@@ -670,6 +777,8 @@ class RuntimeSidecar:
         operation_origin: str | None, host: str | None = None,
     ) -> tuple[int, bytes]:
         """Decide a sealed offer using the originally authenticated host intent."""
+        if self._live_recovery is not None:
+            return _error(503, "unsupported_configuration", None)
         if origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
             return _error(403, "denied", None)
         secret = bearer_token or ""
@@ -700,6 +809,8 @@ class RuntimeSidecar:
         self, *, bearer_token: str | None, origin: str | None, body: bytes, host: str | None = None
     ) -> tuple[int, bytes]:
         """Read sealed outputs under the current authenticated host scope."""
+        if self._live_recovery is not None:
+            return _error(503, "unsupported_configuration", None)
         if origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
             return _error(403, "denied", None)
         secret = bearer_token or ""
@@ -736,23 +847,30 @@ class RuntimeSidecar:
             proof = OperationOrigin.model_validate_json(operation_origin)
         except ValueError:
             return _error(400, "invalid_request", None)
+        if self._live_recovery is not None and not _is_live_native_request(request.command):
+            return _error(503, "unsupported_configuration", None)
         factory = self._managed_intake_factory
         assert factory is not None
         try:
-            binding = factory(secret)
-            if binding is None:
-                return _error(403, "denied", None)
-            entry = binding.spool.admit(
-                HostEventDelivery(
-                    transport_message_id=request.transport_message_id or f"sidecar:{request.command.operation_id}",
-                    producer_binding=proof.coordinate.client_namespace,
-                    command=request.command,
-                ),
-                operation_origin=proof,
-                validate=lambda command, admitted: binding.commands.validate_intake(
-                    command, operation_origin=admitted,
-                ),
-            )
+            with self._request_custody(resume=(secret, request.command)):
+                binding = factory(secret)
+                if binding is None:
+                    return _error(403, "denied", None)
+                entry = binding.spool.admit(
+                    HostEventDelivery(
+                        transport_message_id=request.transport_message_id or f"sidecar:{request.command.operation_id}",
+                        producer_binding=proof.coordinate.client_namespace,
+                        command=request.command,
+                    ),
+                    operation_origin=proof,
+                    validate=lambda command, admitted: binding.commands.validate_intake(
+                        command, operation_origin=admitted,
+                    ),
+                )
+        except CredentialError:
+            return _error(401, "unauthenticated", None)
+        except (HostEnrollmentError, HostCommandAuthorityError):
+            return _error(403, "denied", None)
         except (RuntimeCommandError, ConsumerDeliveryError) as exc:
             code = _harness_error_code(str(exc))
             return _error(_ERROR_STATUS[code], code, None)
@@ -862,7 +980,10 @@ def build_sidecar_handler(sidecar: RuntimeSidecar) -> type[BaseHTTPRequestHandle
                 return
             status, payload, permit = sidecar.prepare_socket_response(
                 request, secret=secret, assemble=assemble,
-                mutates=self.path in ("/v1/runtime/source/capture", "/v1/consolidation/decision"),
+                mutates=(
+                    self.path in ("/v1/runtime/source/capture", "/v1/consolidation/decision")
+                    or (sidecar._live_recovery is not None and self.path == "/v1/runtime/intake")
+                ),
             )
             if permit is not None:
                 self._respond_protected(status, payload, permit, secret)
@@ -914,19 +1035,22 @@ def build_sidecar_handler(sidecar: RuntimeSidecar) -> type[BaseHTTPRequestHandle
                         offset += written
             except (CredentialError, GrantRegistryError, HostCommandAuthorityError, HostEnrollmentError):
                 if offset == 0:
-                    self._deny_unwritten_response(permit.deadline)
-            except (OSError, StorageAdministrationError, ValueError, sqlite3.DatabaseError):
+                    self._respond_unwritten(permit.deadline, *_error(403, "denied", None))
+            except StorageAdministrationError:
+                if offset == 0 and sidecar._live_recovery is not None:
+                    self._respond_unwritten(permit.deadline, *_error(503, "unavailable", None))
+            except (OSError, ValueError, sqlite3.DatabaseError):
                 # A partial response cannot be replaced by an error frame.
                 return
             finally:
                 self.connection.settimeout(timeout)
 
-        def _deny_unwritten_response(self, deadline: float) -> None:
+        def _respond_unwritten(self, deadline: float, status: int, payload: bytes) -> None:
             remaining = deadline - monotonic()
             if remaining > 0:
                 self.connection.settimeout(remaining)
                 try:
-                    self._respond(*_error(403, "denied", None))
+                    self._respond(status, payload)
                 except OSError:
                     return
 
@@ -939,9 +1063,10 @@ def serve_loopback(
     """Bind loopback only; serve in a daemon thread; returns URL and server."""
     import threading
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), build_sidecar_handler(sidecar))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    with sidecar._request_custody():
+        server = ThreadingHTTPServer(("127.0.0.1", port), build_sidecar_handler(sidecar))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
     return f"http://127.0.0.1:{server.server_address[1]}", server
 
 

@@ -21,6 +21,9 @@ from memorii.core.harness_state.grant_registry import GrantEpochRegistry
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
 from memorii.core.harness_state.sidecar import RuntimeSidecar, SidecarRequest, build_sidecar_handler
 from memorii.core.harness_state.write_authority import NativeSourceScope
+from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
+from memorii.core.persistence.runtime_contracts import RuntimeCommandRequest
+from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
     StorageAdministrationOperator,
@@ -48,6 +51,42 @@ class _EnrolledSocket:
     read_grant_id: str
     command_grant_id: str
     source: NativeSourceScope
+
+
+class _SocketCustodyProbe(LiveRecoveryAuthority):
+    """Observe guard placement independently of the real retained-proof verifier."""
+
+    def __init__(self, administration: StorageAdministrationService) -> None:
+        self.administration = administration
+        self.available = True
+        self.entered = False
+        self.seal = "first-seal"
+
+    @contextmanager
+    def lease(self, *, blocking: bool = True) -> Iterator[str]:
+        assert not self.entered
+        if not self.available:
+            raise StorageAdministrationError("custody probe is unavailable")
+        self.entered = True
+        try:
+            yield self.seal
+        finally:
+            self.entered = False
+
+    def validate_in_fence(self, state: InstallationControlState, publication: RuntimePublicationState) -> None:
+        assert self.entered and state.mode == "active"
+        assert publication.installation_id == state.installation_id
+        with pytest.raises(BlockingIOError), self.administration._publication_fence(blocking=False):
+            pytest.fail("live custody validation must already hold the publication fence")
+
+
+def _probe_sidecar(enrolled: _EnrolledSocket, custody: _SocketCustodyProbe) -> RuntimeSidecar:
+    administration = enrolled.administration
+    enrollment = ManagedHostEnrollment(administration)
+    return RuntimeSidecar.for_managed_installation(
+        administration, credentials=enrollment.credentials, enrollment=enrollment,
+        spool=ManagedRuntimeSpool(administration.installation_root / "spool" / "managed"), live_recovery=custody,
+    )
 
 
 @contextmanager
@@ -130,6 +169,117 @@ def test_already_composed_sidecar_cannot_release_after_custody_registration(
         pytest.fail("retained sidecar cannot release after recovery registration")
 
 
+def test_live_native_startup_and_capture_require_pinned_custody(
+    enrolled: _EnrolledSocket, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    custody = _SocketCustodyProbe(enrolled.administration)
+    sidecar = _probe_sidecar(enrolled, custody)
+    assert not custody.entered
+    capture_entered = False
+    assert sidecar._native_sources is not None
+
+    def enter_capture(*args: object, **kwargs: object) -> None:
+        nonlocal capture_entered
+        capture_entered = True
+        assert custody.entered
+        # The handler must let capture run through its own publication fence.
+        with enrolled.administration._publication_fence(blocking=False):
+            raise StorageAdministrationError("fault after capture entry")
+
+    monkeypatch.setattr(sidecar._native_sources, "capture", enter_capture)
+    request = {
+        "bearer_token": enrolled.secret, "origin": None, "host": None,
+        "body": json.dumps({
+            "task_id": enrolled.task_id, "source": enrolled.source.model_dump(mode="json"),
+            "delivery_id": "native-turn", "text": "synthetic native message",
+        }).encode(),
+    }
+    assert sidecar.handle_native_source_request(capture=True, **request)[0] == 503
+    assert capture_entered and not custody.entered
+    capture_entered = False
+    custody.available = False
+    assert sidecar.handle_native_source_request(capture=True, **request)[0] == 503
+    assert not capture_entered
+    with pytest.raises(StorageAdministrationError, match="custody probe is unavailable"):
+        transport.serve_loopback(sidecar)
+    with pytest.raises(StorageAdministrationError, match="custody probe is unavailable"):
+        _probe_sidecar(enrolled, custody)
+
+
+def test_live_native_resume_prepares_and_admits_without_generic_command_access(enrolled: _EnrolledSocket) -> None:
+    custody = _SocketCustodyProbe(enrolled.administration)
+    sidecar = _probe_sidecar(enrolled, custody)
+    command = RuntimeCommandRequest(
+        kind="resume_task", task_id=enrolled.task_id, operation_id="resume-native", expected_revision=1,
+    )
+    status, proof = sidecar.handle_prepare_request(
+        bearer_token=enrolled.secret, origin=None, body=command.model_dump_json().encode(),
+    )
+    assert status == 200
+    status, receipt = sidecar.handle_intake_request(
+        bearer_token=enrolled.secret, origin=None, operation_origin=proof.decode(),
+        body=json.dumps({"command": command.model_dump(mode="json")}).encode(),
+    )
+    assert status == 200
+    assert json.loads(receipt)["state"] == "pending"
+
+    unsupported = RuntimeCommandRequest(kind="start_task", operation_id="generic-start", goal="unsupported")
+    assert sidecar.handle_prepare_request(
+        bearer_token=enrolled.secret, origin=None, body=unsupported.model_dump_json().encode(),
+    )[0] == 503
+    assert sidecar.handle_intake_request(
+        bearer_token=enrolled.secret, origin=None, operation_origin=proof.decode(),
+        body=json.dumps({"command": unsupported.model_dump(mode="json")}).encode(),
+    )[0] == 503
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_custody_change_after_assembly_denies_before_socket_release(
+    enrolled: _EnrolledSocket, monkeypatch: pytest.MonkeyPatch, lost: bool,
+) -> None:
+    custody = _SocketCustodyProbe(enrolled.administration)
+    sidecar = _probe_sidecar(enrolled, custody)
+    sampled = Event()
+    proceed = Event()
+    prepare = sidecar.prepare_socket_response
+
+    def pause_after_assembly(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        assert result[0] == 200 and not custody.entered
+        sampled.set()
+        assert proceed.wait(timeout=1)
+        return result
+
+    monkeypatch.setattr(sidecar, "prepare_socket_response", pause_after_assembly)
+
+    def request(port: int, path: str) -> tuple[int, bytes]:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            connection.request(
+                "POST", path, json.dumps({"task_id": enrolled.task_id}),
+                {"Authorization": f"Bearer {enrolled.secret}"},
+            )
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+
+    with _server(sidecar) as port, ThreadPoolExecutor() as executor:
+        result = executor.submit(request, port, "/v1/runtime/state")
+        try:
+            assert sampled.wait(timeout=2)
+            if lost:
+                custody.available = False
+            else:
+                custody.seal = "different-seal"
+        finally:
+            proceed.set()
+        status, payload = result.result(timeout=3)
+    assert status == (503 if lost else 403)
+    assert json.loads(payload)["code"] == ("unavailable" if lost else "denied")
+    assert enrolled.task_id.encode() not in payload
+
+
 def test_rotation_after_assembly_denies_before_first_response_byte(
     enrolled: _EnrolledSocket, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -183,10 +333,12 @@ def test_rotation_after_assembly_denies_before_first_response_byte(
     assert task_id.encode() not in body
 
 
-def test_revocation_while_socket_waits_aborts_partial_protected_response(
-    enrolled: _EnrolledSocket, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("change", ["read-revocation", "custody-loss"])
+def test_authority_change_while_socket_waits_aborts_partial_protected_response(
+    enrolled: _EnrolledSocket, monkeypatch: pytest.MonkeyPatch, change: str,
 ) -> None:
-    sidecar = enrolled.sidecar
+    custody = _SocketCustodyProbe(enrolled.administration) if change == "custody-loss" else None
+    sidecar = enrolled.sidecar if custody is None else _probe_sidecar(enrolled, custody)
     waiting = Event()
     proceed = Event()
     handle_state = sidecar.handle_state_request
@@ -224,7 +376,11 @@ def test_revocation_while_socket_waits_aborts_partial_protected_response(
         try:
             assert waiting.wait(timeout=2)
             before_revocation = bytes(accepted)
-            enrolled.grants.revoke(enrolled.read_grant_id, reason="owner revoked during socket backpressure")
+            if custody is None:
+                enrolled.grants.revoke(enrolled.read_grant_id, reason="owner revoked during socket backpressure")
+            else:
+                assert not custody.entered
+                custody.available = False
         finally:
             proceed.set()
         chunks = []

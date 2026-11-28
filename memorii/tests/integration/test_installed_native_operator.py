@@ -6,9 +6,13 @@ import json
 import selectors
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
+from http.client import HTTPConnection
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import pytest
 from memorii.core.harness_state import native_sources
@@ -16,14 +20,15 @@ from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantR
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
 from memorii.core.harness_state.native_sources import (
     NativeSourceCaptureRequest,
+    NativeSourceRecall,
     NativeSourceRecallRequest,
-    NativeSourceService,
 )
 from memorii.core.harness_state.sidecar import RuntimeSidecar
 from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority, NativeSourceScope
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService
-from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandRequest
+from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandReceipt, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
+from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseGrant
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
@@ -31,7 +36,9 @@ from memorii.core.storage_administration.operator import (
     mint_owner_capability,
 )
 from memorii.core.storage_administration.operator_backup import BackupRestoreOperator
+from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
+from memorii.core.storage_administration.suppression_journal import read_suppression_records
 from memorii.stores.sqlite.private_storage import finish_private_handoff, read_private_file, write_private_file
 from memorii.tools.runtime_operator import main
 
@@ -61,6 +68,53 @@ def _source(
     return sidecar.handle_native_source_request(
         bearer_token=credential, origin=None, host=None, body=json.dumps(payload).encode(), capture=capture,
     )
+
+
+@contextmanager
+def _running_recovery_sidecar(arguments: list[str]) -> Iterator[str]:
+    with subprocess.Popen(
+        [sys.executable, "-m", "memorii.tools.runtime_operator", *arguments],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            assert process.stdout is not None
+            with selectors.DefaultSelector() as readiness:
+                readiness.register(process.stdout, selectors.EVENT_READ)
+                assert readiness.select(timeout=30), "registered sidecar startup timed out"
+                line = process.stdout.readline()
+            if not line:
+                _, diagnostic = process.communicate(timeout=5)
+                pytest.fail(f"registered sidecar refused startup: {diagnostic.decode()}")
+            ready = json.loads(line)
+            assert ready["status"] == "ready"
+            yield str(ready["url"])
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate(timeout=5)
+
+
+def _recovery_socket_post(
+    url: str, route: str, bearer_file: Path, payload: str, *, proof: bytes | None = None,
+) -> tuple[int, bytes]:
+    endpoint = urlsplit(url)
+    assert endpoint.hostname == "127.0.0.1" and endpoint.port is not None
+    connection = HTTPConnection(endpoint.hostname, endpoint.port, timeout=15)
+    try:
+        headers = {
+            "Authorization": f"Bearer {bearer_file.read_text()}", "Content-Type": "application/json",
+        }
+        if proof is not None:
+            headers["Memorii-Operation-Origin"] = proof.decode("ascii")
+        connection.request("POST", route, body=payload.encode(), headers=headers)
+        response = connection.getresponse()
+        return response.status, response.read(1 << 20)
+    finally:
+        connection.close()
 
 
 def test_running_operator_prevents_cutover_of_legacy_managed_spool(tmp_path: Path) -> None:
@@ -614,29 +668,107 @@ raise SystemExit(main(sys.argv[1:]))
         task_id=task_id, source=scope, delivery_id="replacement-turn", text="new replacement-generation message",
     )
     requested_recall = NativeSourceRecallRequest(task_id=task_id, source=scope)
-    with StorageAdministrationService(receiver, use_registered_writers=True) as service:
-        enrollment = ManagedHostEnrollment(service)
-        native = NativeSourceService(service, enrollment.credentials, open_managed_spool(service), None, enrollment=enrollment)
-        receipt = native.capture(rotated_bearer.read_text(), requested_capture)
+    unaffected = requested_capture.model_copy(update={"delivery_id": "unaffected-turn", "text": "unaffected replacement message"})
+    serve = [*receiver_args, "serve", *authority, "--port", "0"]
+    capture_route, recall_route = "/v1/runtime/source/capture", "/v1/runtime/source/recall"
+    with _running_recovery_sidecar(serve) as endpoint:
+        status, content = _recovery_socket_post(endpoint, "/v1/runtime/state", rotated_bearer, json.dumps({
+            "task_id": task_id, "view": "summary", "include_task_version": True,
+        }))
+        assert status == 200, content
+        resume = RuntimeCommandRequest(
+            kind="resume_task", task_id=task_id, operation_id=f"{source_kind}:resume:restored",
+            expected_revision=json.loads(content)["task_version"],
+        )
+        status, signed_resume = _recovery_socket_post(endpoint, "/v1/operations/prepare", rotated_bearer, resume.model_dump_json())
+        assert status == 200, signed_resume
+        resume_origin = OperationOrigin.model_validate_json(signed_resume)
+        status, admitted = _recovery_socket_post(endpoint, "/v1/runtime/intake", rotated_bearer, json.dumps({
+            "command": resume.model_dump(mode="json"),
+        }), proof=signed_resume)
+        assert status == 200 and json.loads(admitted)["state"] == "pending", admitted
+        status, content = _recovery_socket_post(endpoint, capture_route, rotated_bearer, requested_capture.model_dump_json())
+        assert status == 200, content
+        receipt = RuntimeCommandReceipt.model_validate_json(content)
         assert receipt.status == "committed"
         assert receipt.source_admission is not None
+        status, content = _recovery_socket_post(endpoint, capture_route, rotated_bearer, unaffected.model_dump_json())
+        assert status == 200, content
     proof = invoke(*receiver_args, "recovery", "verify-ordinary", *authority)
     with StorageAdministrationService(receiver, use_registered_writers=True) as service:
         assert proof["publication_digest"] == service.acquire_verified_snapshot().tuple_digest
-        enrollment = ManagedHostEnrollment(service)
-        native = NativeSourceService(service, enrollment.credentials, open_managed_spool(service), None, enrollment=enrollment)
-        recalled = native.recall(rotated_bearer.read_text(), requested_recall)
-        assert [message.text for message in recalled.messages] == [requested_capture.text]
-        with pytest.raises(RuntimeError, match="host credential is unavailable"):
-            native.recall(fresh_bearer.read_text(), requested_recall)
+        resumed = open_managed_spool(service).find(resume_origin.coordinate)
+        assert resumed is not None and resumed.state == "committed"
+    assert receipt.operation_origin is not None
+    coordinate_path, entry_path = tmp_path / "capture-coordinate.json", tmp_path / "capture-entry.json"
+    write_private_file(coordinate_path, receipt.operation_origin.model_dump_json().encode())
+    invoke(
+        *receiver_args, "runtime-spool", "export-entry", "--coordinate-file", str(coordinate_path),
+        "--output-file", str(entry_path),
+    )
+    issued_source = RuntimeSourceReleaseGrant.model_validate(invoke(
+        *receiver_args, "recovery", "issue-source-release", *authority, "--entry-file", str(entry_path),
+        "--operation-id", "issue-captured-source",
+    ))
+    assert issued_source.source.source_id == receipt.source_admission.source_id
+    with _running_recovery_sidecar(serve) as endpoint:
+        status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+        assert status == 200, content
+        recalled = NativeSourceRecall.model_validate_json(content)
+        assert {message.text for message in recalled.messages} == {requested_capture.text, unaffected.text}
+        status, content = _recovery_socket_post(endpoint, recall_route, fresh_bearer, requested_recall.model_dump_json())
+        assert status == 401 and requested_capture.text.encode() not in content
+        other_source = requested_recall.model_copy(update={"source": NativeSourceScope(kind=source_kind, session_id="other")})
+        status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, other_source.model_dump_json())
+        assert status == 403 and unaffected.text.encode() not in content
+        writers = receiver / "control" / "writers" / "writers.json"
+        displaced_writers = writers.rename(writers.with_suffix(".displaced"))
+        try:
+            status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+            assert status == 503 and unaffected.text.encode() not in content
+        finally:
+            displaced_writers.rename(writers)
+        head = custody / "head.json"
+        hidden = head.rename(head.with_suffix(".temporarily-unavailable"))
+        try:
+            status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+            assert status == 503 and unaffected.text.encode() not in content
+        finally:
+            hidden.rename(head)
     change_storage_mode("read_only", "maintenance-after-native-proof")
     invoke(
-        *receiver_args, "recovery", "revoke-read-grant", *authority, "--operation-id", "retire-replacement-read",
-        "--grant-id", str(rotated["read_grant_id"]),
+        *receiver_args, "recovery", "revoke-source-release", *authority, "--operation-id", "revoke-captured-source",
+        "--grant-id", issued_source.grant_id,
     )
-    change_storage_mode("active", "reactivate-after-read-denial")
-    with StorageAdministrationService(receiver, use_registered_writers=True) as service:
-        enrollment = ManagedHostEnrollment(service)
-        native = NativeSourceService(service, enrollment.credentials, open_managed_spool(service), None, enrollment=enrollment)
-        with pytest.raises(RuntimeError, match="native source enrollment is unavailable|enrolled read authority"):
-            native.recall(rotated_bearer.read_text(), requested_recall)
+    with StorageAdministrationService(receiver) as service:
+        owner = mint_owner_capability(service, "operator")
+        forget = GovernanceOperator(StorageAdministrationOperator(service)).plan_forget(
+            capability=owner, scope_note="suppress exactly one current-generation native transcript",
+            selectors=(ForgetTargetSelector(selector_kind="record", selector_id=receipt.source_admission.source_id),),
+        )
+    forget_path = tmp_path / "reviewed-forget.json"
+    write_private_file(forget_path, forget.model_dump_json().encode())
+    invoke(
+        *receiver_args, "recovery", "apply-forget", *authority, "--operation-id", "suppress-native-record",
+        "--plan-file", str(forget_path),
+    )
+    suppression, = read_suppression_records(receiver / "control")
+    invoke(
+        *receiver_args, "recovery", "enforce-suppression", *authority, "--operation-id", "enforce-native-record",
+        "--suppression-id", suppression.suppression_id,
+    )
+    change_storage_mode("active", "reactivate-after-suppression")
+    with _running_recovery_sidecar(serve) as endpoint:
+        status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+        assert status == 200, content
+        recalled = NativeSourceRecall.model_validate_json(content)
+        assert [message.text for message in recalled.messages] == [unaffected.text]
+        invoke(
+            *receiver_args, "recovery", "revoke-read-grant", *authority, "--operation-id", "retire-replacement-read",
+            "--grant-id", str(rotated["read_grant_id"]),
+        )
+        status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+        assert status == 503 and unaffected.text.encode() not in content
+    with _running_recovery_sidecar(serve) as endpoint:
+        status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+        assert status == 403 and unaffected.text.encode() not in content

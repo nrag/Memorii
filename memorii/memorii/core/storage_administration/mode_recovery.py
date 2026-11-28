@@ -290,6 +290,7 @@ def change_mode_with_recovery(
         with service._publication_fence(), registry.recovery_lease():
             if _mode_watermark(owner, capability) != applied or registry.recovery_snapshot() != denials:
                 raise RecoveryAuthorityError("conflict: local authority changed while sealing mode")
+            pinned.require_current(service, applied.publication)
             custody._seal_locked(successor, effects={_STORAGE_OWNER: plan.activation.entry_digest})
             _activate(owner, applied, plan, guard, anchor)
     return successor

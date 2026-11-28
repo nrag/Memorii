@@ -40,6 +40,11 @@ from memorii.core.provider.runtime_source_release import (
     RuntimeSourceReleaseAuthority,
     RuntimeSourceReleaseDenialSnapshot,
 )
+from memorii.core.storage_administration.active_authority import (
+    ACTIVE_AUTHORITY_MEMBER,
+    ActiveAuthorityCommitments,
+    read_active_authority_member,
+)
 from memorii.core.storage_administration.backup_cipher import decrypt_backup_participant
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
@@ -675,11 +680,15 @@ def stage_replacement_restore(
             read_denial_key = ("read-grants", "deny_state")
             optional_members = {
                 read_denial_key, COMMAND_GRANT_DENIAL_MEMBER, SOURCE_RELEASE_DENIAL_MEMBER, PROVIDER_AUTHORITY_MEMBER,
+                ACTIVE_AUTHORITY_MEMBER,
             }
             if set(sources) - optional_members != recognized or any(
                 member.schema_version != 1 for member in authority.members
             ):
                 raise RecoveryAuthorityError("unsupported_configuration: replacement authority codecs are incomplete")
+            # The archive authenticates predecessor commitments, but active
+            # grants and enrollments must never cross the generation boundary.
+            read_active_authority_member(authority, authority_root)
             working = workspace / "replacement"
             control = working / "control"
             keys = control / "keys"
@@ -1069,6 +1078,7 @@ def _snapshot_successor(
         command_denials=_replacement_command_denials(service, marker),
         source_release_denials=_replacement_source_release_denials(service, marker),
         provider_authority=_replacement_provider_authority(service, marker),
+        active_authority=ActiveAuthorityCommitments.capture_inert_replacement(service, marker.publication),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),
             read_recovery_suppressions(root / "suppressions-archive"),
@@ -1135,10 +1145,12 @@ def activate_sealed_replacement(
     sealed = custody.current_sealed()
     anchor = _require_activation_seal(sealed, marker).anchor
     with tempfile.TemporaryDirectory(prefix=".replacement-verify-", dir=destination.parent) as scratch:
-        open_recovery_bundle(
+        verified = Path(scratch) / "verified"
+        manifest = open_recovery_bundle(
             custody.bundle_path(anchor), anchor=anchor, public_key=trust_key,
-            recovery_key=control_recovery_key, destination=Path(scratch) / "verified",
+            recovery_key=control_recovery_key, destination=verified,
         )
+        active = read_active_authority_member(manifest, verified)
     expected = marker.activation_state
     with (
         custody.guard_current_seal(sealed),
@@ -1150,6 +1162,10 @@ def activate_sealed_replacement(
             and service._control.next_journal_position() == (anchor.journal_ordinal + 1, anchor.journal_tip)
         ):
             _require_replacement_data(service, marker)
+            if active is not None:
+                active.require_current(service, marker.publication)
             return
         _require_inert_root(service, marker)
+        if active is not None:
+            active.require_current(service, marker.publication)
         service._control.write_control_state(expected, marker.activation_journal)

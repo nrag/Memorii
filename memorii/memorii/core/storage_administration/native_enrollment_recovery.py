@@ -31,6 +31,12 @@ from memorii.core.harness_state.write_authority import (
 from memorii.core.memory_evolution.writer_admission import SemanticWriterAdmissionError
 from memorii.core.persistence.contracts import RuntimePublicationState, canonical_json_digest
 from memorii.core.persistence.runtime_contracts import canonical_runtime_digest
+from memorii.core.storage_administration.active_authority import (
+    COMMAND_INDEX,
+    CREDENTIAL_INDEX,
+    ActiveAuthorityCommitments,
+    ActiveAuthorityTransition,
+)
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import backup_lifetime_guard, fsync_directory
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
@@ -70,9 +76,11 @@ class _NativeEnrollmentPlan(BaseModel):
     secret_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     command: CommandGrantEnrollmentEffect
     rotation: _NativeEnrollmentRotation | None = None
+    active_transition: ActiveAuthorityTransition | None = None
 
     def digest(self) -> str:
-        value = self.model_dump(mode="json", exclude={"rotation"} if self.rotation is None else None)
+        omitted = {field for field in ("rotation", "active_transition") if getattr(self, field) is None}
+        value = self.model_dump(mode="json", exclude=omitted)
         value["command"] = self.command.canonical_payload()
         return canonical_json_digest(value)
 
@@ -180,7 +188,7 @@ def _verify_plan(
     retired_credential = plan.retirement
     if (
         plan.operation_id != request.operation_id or plan.handoff_path != str(destination)
-        or record.request_digest != request_digest or record.handoff_ready
+        or record.request_digest != request_digest or record.handoff_ready != (plan.active_transition is not None)
         or record.principal != request.principal or record.source != request.source or record.task_id != task_id
         or record.expires_at != request.expires_at or record.read_epoch != 1
         or not ManagedHostEnrollment._in_generation(record, publication)
@@ -238,7 +246,7 @@ def _handoff(
         fsync_directory(custody.directory)
         raise RecoveryAuthorityError("denied: sealed native enrollment has expired")
     _require_handoff_location(destination, installation_root=enrollment._administration.installation_root, custody=custody)
-    if claim is None and current != ready:
+    if claim is None and (current != ready or staged.exists() or staged.is_symlink()):
         raise RecoveryAuthorityError("integrity_error: unfinished native enrollment handoff claim is unavailable")
     finish_private_handoff(destination)
     previous = _bearer(destination)
@@ -338,7 +346,7 @@ def enroll_replacement_native(
                             installation_id=watermark.state.installation_id, repository_id=watermark.publication.repository_id,
                             generation_id=watermark.publication.data_generation_id, request_digest=request_digest,
                             principal=request.principal, source=request.source, task_id=task_id, expires_at=request.expires_at,
-                            credential_id=credential.credential_id,
+                            credential_id=credential.credential_id, handoff_ready=True,
                         )
                         rotation = None
                         if prior_scope is not None:
@@ -353,15 +361,26 @@ def enroll_replacement_native(
                                 read_before_digest=read_denials.digest(),
                                 read_effect_digest=GrantDenialSnapshot(denials=(*read_denials.denials, denial)).digest(),
                             )
+                        secret_digest = hashlib.sha256(_stage_bearer(staged)).hexdigest()
+                        command = authority.plan_recovery_enrollment(
+                            record.command_scope(), publication=watermark.publication,
+                            replaces_grant_id=request.replaces_grant_id,
+                        )
+                        active_transition = ActiveAuthorityTransition(
+                            before=ActiveAuthorityCommitments.capture(service, watermark.publication),
+                            after=ActiveAuthorityCommitments.capture(service, watermark.publication, planned_files={
+                                CREDENTIAL_INDEX: enrollment.credentials._planned_recovery_credential_bytes(
+                                    credential, secret_digest=secret_digest, retirement=None if rotation is None else rotation.credential,
+                                ),
+                                COMMAND_INDEX: authority._planned_recovery_enrollment_bytes(command),
+                                str(enrollment_path.relative_to(owner._control)): record.model_dump_json().encode(),
+                            }),
+                        )
                         plan = _NativeEnrollmentPlan(
                             predecessor=current.digest(), watermark_digest=watermark.digest(), operation_id=request.operation_id,
                             handoff_path=str(destination), record=record, credential=credential,
-                            secret_digest=hashlib.sha256(_stage_bearer(staged)).hexdigest(),
-                            command=authority.plan_recovery_enrollment(
-                                record.command_scope(), publication=watermark.publication,
-                                replaces_grant_id=request.replaces_grant_id,
-                            ),
-                            rotation=rotation,
+                            secret_digest=secret_digest, command=command, rotation=rotation,
+                            active_transition=active_transition,
                         )
                         _verify_plan(
                             plan, request, request_digest=request_digest, destination=destination, task_id=task_id,
@@ -376,6 +395,10 @@ def enroll_replacement_native(
                     enrollment.credentials.require_fresh_recovery_credential(
                         plan.credential, secret_digest=plan.secret_digest, retirement=plan.retirement,
                     )
+                    if plan.active_transition is not None:
+                        plan.active_transition.require_unapplied(
+                            service, watermark.publication, retained=retained.active_authority,
+                        )
                     fsync_directory(operations)
                     fsync_directory(owner._control)
                     pending = owner._sign(PendingRecoveryHead(
@@ -404,7 +427,9 @@ def enroll_replacement_native(
                         raise RecoveryAuthorityError("integrity_error: concurrent native enrollment handoff claim differs")
                     fsync_directory(custody.directory)
                 before = watermark._replace(command_denials=plan.command.prior_snapshot(watermark.command_denials))
-                owner._require_retained_watermark(retained, before)
+                owner._require_retained_watermark(retained, before, planned_active_change=plan.active_transition is not None)
+                if plan.active_transition is not None:
+                    plan.active_transition.require_current_partial(service, watermark.publication, retained=retained.active_authority)
                 if before.digest() != plan.watermark_digest:
                     raise RecoveryAuthorityError("needs_reconciliation: enrollment predecessor differs")
                 previous = enrollment._read_record(enrollment_path)
@@ -444,7 +469,9 @@ def enroll_replacement_native(
                     operation_digest=plan.digest(), predecessor=plan.predecessor,
                 )
                 applied = watermark._replace(command_denials=commands)
-                pinned = owner._pin_control(pins)
+                if plan.active_transition is not None:
+                    plan.active_transition.after.require_current(service, watermark.publication)
+                pinned = owner._pin_control(pins, include_active=plan.active_transition is not None)
             anchor = owner._retain_bundle(workspace, pinned, applied, read_denials)
             successor = owner._sign(SealedRecoveryHead(
                 anchor=anchor, outcome="applied", predecessor=plan.predecessor,
@@ -459,6 +486,7 @@ def enroll_replacement_native(
                 )
                 if enrollment._read_record(enrollment_path) != plan.record:
                     raise RecoveryAuthorityError("integrity_error: pending native enrollment record changed")
+                pinned.require_current(service, applied.publication)
                 custody._seal_locked(successor, effects={
                     item.participant_id: item.effect_digest for item in plan.participants()
                 })

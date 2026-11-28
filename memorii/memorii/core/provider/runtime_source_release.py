@@ -7,9 +7,19 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
 from memorii.core.consolidation.runtime_outputs import MAX_CONSOLIDATION_SOURCE_REFERENCES, ConsolidationSourceReference
 from memorii.core.memory_evolution.admission import (
@@ -21,6 +31,7 @@ from memorii.core.memory_evolution.ingestion_contracts import AuthenticatedIngre
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.store import record_digest
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
+from memorii.core.persistence.key_owner import INSTALLATION_RECOVERY_HEAD_SIGNATURE_PURPOSE, LocalSigningKeyOwner
 from memorii.core.persistence.runtime_api import operation_origin_namespace, operation_origin_proof_digest
 from memorii.core.persistence.runtime_contracts import (
     OperationOrigin,
@@ -35,7 +46,12 @@ from memorii.core.provider.runtime_source_authority import (
     resolve_runtime_source,
 )
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
-from memorii.core.storage_administration.recovery_authority import RecoveryParticipantExpectation
+from memorii.core.storage_administration.recovery_authority import (
+    InstallationRecoveryHead,
+    RecoveryParticipantExpectation,
+    SealedRecoveryHead,
+    decode_recovery_json,
+)
 from memorii.core.storage_administration.revoked_identity_view import (
     RefreshingRevokedIdentityView,
     RevokedIdentityServingGate,
@@ -43,7 +59,12 @@ from memorii.core.storage_administration.revoked_identity_view import (
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, TemporalValidityStatus
 from memorii.stores.sqlite.partition import PartitionDataRepository, RuntimeRowChange
-from memorii.stores.sqlite.private_storage import read_private_file, write_private_file
+from memorii.stores.sqlite.private_storage import (
+    read_private_file,
+    require_private_directory,
+    require_private_file,
+    write_private_file,
+)
 
 _GrantID = Annotated[str, Field(pattern=r"^runtime-source-release:[0-9a-f]{64}:[0-9a-f]{64}$")]
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -51,6 +72,7 @@ _MAX_ACTIVE_PER_TASK = MAX_CONSOLIDATION_SOURCE_REFERENCES
 _MAX_RECOVERY_ENTRIES = 32_768
 _MAX_RECOVERY_BYTES = 16 << 20
 _MAX_RECOVERY_ROW_BYTES = 64 << 10
+_MAX_SEAL_RECEIPT_BYTES = 512 << 10
 
 
 class RuntimeSourceReleaseDenial(BaseModel):
@@ -181,8 +203,16 @@ class RuntimeSourceReleaseGrant(BaseModel):
     status: Literal["active", "revoked"] = "active"
     version: Literal[1, 2] = 1
     revoked_at: AwareDatetime | None = None
+    custody_operation: _Digest | None = None
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_serializer(mode="wrap")
+    def encode_grant(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        value = handler(self)
+        if self.custody_operation is None:
+            value.pop("custody_operation", None)
+        return value
 
     @model_validator(mode="after")
     def verify_scope(self) -> Self:
@@ -207,6 +237,107 @@ class RuntimeSourceReleaseGrant(BaseModel):
 
     def source_ref(self) -> ConsolidationSourceReference:
         return ConsolidationSourceReference(source_id=self.source.source_id, source_digest=self.source.source_record_digest)
+
+
+class SourceReleaseRecoveryIssuanceEffect(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    grant: RuntimeSourceReleaseGrant
+    before_count: int = Field(ge=0, strict=True)
+    before_inventory_digest: _Digest
+    after_inventory_digest: _Digest
+
+    @model_validator(mode="after")
+    def require_active_custody_grant(self) -> Self:
+        if self.grant.status != "active" or self.grant.custody_operation is None:
+            raise ValueError("source issuance requires an exact active grant with a custody operation")
+        return self
+
+    def participant(self) -> RecoveryParticipantExpectation:
+        return RecoveryParticipantExpectation(
+            participant_id="runtime-source-release", revision=self.before_count,
+            pre_state_digest=self.before_inventory_digest, effect_digest=self.after_inventory_digest,
+        )
+
+    def require_exact_changes(self, changes: Sequence[RuntimeRowChange]) -> None:
+        if len(changes) != 1:
+            raise RuntimeSourceAuthorityError("integrity_error: source issuance must publish one exact row")
+        change, = changes
+        if (
+            change.operation != "create" or change.row.catalog != "runtime_source_release_grants"
+            or change.row.key != (self.grant.grant_id,) or change.row.indexed or change.prior_record_json is not None
+            or change.row.record_json != self.grant.model_dump_json()
+        ):
+            raise RuntimeSourceAuthorityError("integrity_error: source issuance publication differs from custody")
+
+
+class SourceReleaseRecoveryIssuance(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    predecessor: _Digest
+    local_authority_digest: _Digest
+    prior_journal_ordinal: int = Field(ge=1, strict=True)
+    prior_journal_tip: _Digest
+    prior_publication: RuntimePublicationState
+    publication: RuntimePublicationState
+    effect: SourceReleaseRecoveryIssuanceEffect
+
+    def digest(self) -> str:
+        return canonical_runtime_digest(self.model_dump(mode="json"))
+
+
+class SourceReleaseSealReceipt(BaseModel):
+    """Local acknowledgement written only after independent issuance sealing."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    plan: SourceReleaseRecoveryIssuance
+    head: InstallationRecoveryHead
+
+    @model_validator(mode="after")
+    def require_exact_seal(self) -> Self:
+        seal = self.head.payload
+        publication = self.plan.publication
+        if (
+            not isinstance(seal, SealedRecoveryHead) or seal.outcome != "applied"
+            or seal.predecessor != self.plan.predecessor or seal.operation_digest != self.plan.digest()
+            or seal.anchor.publication_digest != publication.payload_digest()
+            or (seal.anchor.installation_id, seal.anchor.repository_id) != (publication.installation_id, publication.repository_id)
+        ):
+            raise ValueError("source issuance receipt lacks the exact independent seal")
+        return self
+
+    @staticmethod
+    def path(control: Path, operation: str) -> Path:
+        return control / "source-release-recovery" / f"{operation}.seal.json"
+
+    @classmethod
+    def verifies(cls, control: Path, grant: RuntimeSourceReleaseGrant) -> bool:
+        operation = grant.custody_operation
+        if operation is None:
+            return True
+        try:
+            raw = read_private_file(cls.path(control, operation), limit=_MAX_SEAL_RECEIPT_BYTES + 1)
+            if len(raw) > _MAX_SEAL_RECEIPT_BYTES:
+                return False
+            receipt = cls.model_validate(decode_recovery_json(raw))
+            key_id = receipt.head.signer_key_id
+            if receipt.plan.effect.grant != grant or key_id.startswith(".") or not all(
+                char.isascii() and (char.isalnum() or char in "_.-") for char in key_id
+            ):
+                return False
+            keys = control / "keys"
+            require_private_directory(keys)
+            require_private_file(keys / f"{key_id}.key")
+            signer = LocalSigningKeyOwner(keys)
+            seal = receipt.head.payload
+            return (
+                isinstance(seal, SealedRecoveryHead)
+                and signer.public_key_fingerprint(key_id) == seal.anchor.signer_fingerprint
+                and signer.verify(key_id, INSTALLATION_RECOVERY_HEAD_SIGNATURE_PURPOSE, receipt.head.unsigned_digest(), receipt.head.signature)
+            )
+        except (OSError, ValueError):
+            return False
 
 
 def _task_prefix(generation_id: str, task_id: str, principal: str) -> str:
@@ -284,6 +415,8 @@ def _release_is_current(
     if task is None or task.principal != principal or task.project != grant.task_project:
         return False
     try:
+        if not SourceReleaseSealReceipt.verifies(repository.partition.protected_storage_root.parent / "control", grant):
+            return False
         if not _observation_matches(connection, repository, grant):
             return False
         source = _record(connection, repository, admission.source_id)
@@ -538,6 +671,14 @@ class RuntimeSourceReleaseAuthority:
         if raw is None or canonical_runtime_digest(raw) != effect.after_row_digest:
             raise RuntimeSourceAuthorityError("needs_reconciliation: committed source release revocation differs from custody")
 
+    @staticmethod
+    def require_issuance_capacity(connection: sqlite3.Connection, partition: PartitionDataRepository, grant: RuntimeSourceReleaseGrant) -> None:
+        if len(partition.read_active_runtime_source_release_grants(
+            connection, task_prefix=_task_prefix(grant.binding.generation_id, grant.task_id, grant.binding.runtime_principal),
+            limit=_MAX_ACTIVE_PER_TASK,
+        )) >= _MAX_ACTIVE_PER_TASK:
+            raise RuntimeSourceAuthorityError("resource_exhausted: task runtime source release limit reached")
+
     def issue(
         self,
         *,
@@ -550,9 +691,7 @@ class RuntimeSourceReleaseAuthority:
         committed: list[RuntimeSourceReleaseGrant] = []
         publication: list[RuntimePublicationState] = []
         origin = observation_origin.coordinate
-        proof_digest = operation_origin_proof_digest(observation_origin)
         administration = self._administration
-        revoked = RefreshingRevokedIdentityView(administration.installation_root / "control")
         require_owner_capability(administration, capability)
 
         def authorize(state: InstallationControlState, finalized: RuntimePublicationState) -> None:
@@ -566,44 +705,11 @@ class RuntimeSourceReleaseAuthority:
             publication.append(finalized)
 
         def apply(connection: sqlite3.Connection, repository: RuntimeStateRepository) -> None:
-            now = datetime.now(UTC)
-            if not repository.partition.supports_runtime_source_release(connection):
-                raise RuntimeSourceAuthorityError("unsupported_configuration: runtime source release catalog upgrade required")
-            task = repository.get_task_in(connection, binding.runtime_task_id)
-            observation = repository.get_command_receipt_in(connection, operation_origin_namespace(origin), origin.operation_id)
-            if (
-                task is None or task.principal != origin.principal or revoked.is_revoked_task(task.task_id)
-                or observation is None or observation.status != "committed" or observation.operation_origin != origin
-                or observation.origin_proof_digest != proof_digest
-                or observation.source_admission is None
-            ):
-                raise _denied()
-            source = observation.source_admission
-            evidence = resolve_runtime_source(
-                connection, repository.partition, finalized=publication[0], origin=origin, runtime_task_id=task.task_id,
-                source_digest=source.provider_source_digest, operation_fence=operation_fence, resolve_ingress=resolve_ingress,
-                binding=binding, revoked=revoked, now=now,
+            grant = self._plan_issuance(
+                connection, repository, publication=publication[0], observation_origin=observation_origin,
+                binding=binding, operation_fence=operation_fence, resolve_ingress=resolve_ingress, now=datetime.now(UTC),
             )
-            if (
-                evidence.source_ref != ConsolidationSourceReference(
-                    source_id=source.source_id, source_digest=source.source_record_digest,
-                )
-                or evidence.admission_index_digest != source.admission_index_digest
-                or evidence.delivery_key_digest != source.delivery_key_digest
-                or evidence.source_write_revision != source.source_write_revision
-                or evidence.source_type != source.source_type or evidence.modalities != source.modalities
-                or evidence.retained_at != source.retained_at
-            ):
-                raise _denied()
-            index = _record(connection, repository, source_admission_index_record_id(source.delivery_key_digest))
-            if index is None:
-                raise _denied()
-            grant_id = _grant_id(origin.generation_id, task.task_id, origin.principal, source.source_id)
-            grant = RuntimeSourceReleaseGrant(
-                grant_id=grant_id, task_id=task.task_id, task_project=task.project, binding=binding,
-                observation_origin=origin, observation_proof_digest=proof_digest, source=source,
-                source_index_record_digest=record_digest(index), issued_at=now,
-            )
+            grant_id = grant.grant_id
             raw = repository.partition.read_runtime_source_release_grant(connection, grant_id)
             if raw is not None:
                 previous = RuntimeSourceReleaseGrant.model_validate_json(raw)
@@ -611,11 +717,7 @@ class RuntimeSourceReleaseAuthority:
                     raise _denied()
                 committed.append(previous)
                 return
-            if len(repository.partition.read_active_runtime_source_release_grants(
-                connection, task_prefix=_task_prefix(origin.generation_id, task.task_id, origin.principal),
-                limit=_MAX_ACTIVE_PER_TASK,
-            )) >= _MAX_ACTIVE_PER_TASK:
-                raise RuntimeSourceAuthorityError("resource_exhausted: task runtime source release limit reached")
+            self.require_issuance_capacity(connection, repository.partition, grant)
             repository.partition.write_runtime_source_release_grant(
                 connection, grant_id=grant_id, record_json=grant.model_dump_json(), previous_json=None,
             )
@@ -623,6 +725,55 @@ class RuntimeSourceReleaseAuthority:
 
         publish_runtime_change(administration, apply, validate_authority=authorize)
         return committed[0]
+
+    def _plan_issuance(
+        self, connection: sqlite3.Connection, repository: RuntimeStateRepository, *,
+        publication: RuntimePublicationState, observation_origin: OperationOrigin,
+        binding: RuntimeSourceTaskBinding, operation_fence: OperationFenceBinding,
+        resolve_ingress: Callable[[], AuthenticatedIngressContext | None], now: datetime,
+        custody_operation: str | None = None,
+    ) -> RuntimeSourceReleaseGrant:
+        origin = observation_origin.coordinate
+        proof_digest = operation_origin_proof_digest(observation_origin)
+        revoked = RefreshingRevokedIdentityView(self._administration.installation_root / "control")
+        if not repository.partition.supports_runtime_source_release(connection):
+            raise RuntimeSourceAuthorityError("unsupported_configuration: runtime source release catalog upgrade required")
+        task = repository.get_task_in(connection, binding.runtime_task_id)
+        observation = repository.get_command_receipt_in(connection, operation_origin_namespace(origin), origin.operation_id)
+        if (
+            task is None or task.principal != origin.principal or revoked.is_revoked_task(task.task_id)
+            or observation is None or observation.status != "committed" or observation.operation_origin != origin
+            or observation.origin_proof_digest != proof_digest
+            or observation.source_admission is None
+        ):
+            raise _denied()
+        source = observation.source_admission
+        evidence = resolve_runtime_source(
+            connection, repository.partition, finalized=publication, origin=origin, runtime_task_id=task.task_id,
+            source_digest=source.provider_source_digest, operation_fence=operation_fence, resolve_ingress=resolve_ingress,
+            binding=binding, revoked=revoked, now=now,
+        )
+        if (
+            evidence.source_ref != ConsolidationSourceReference(
+                source_id=source.source_id, source_digest=source.source_record_digest,
+            )
+            or evidence.admission_index_digest != source.admission_index_digest
+            or evidence.delivery_key_digest != source.delivery_key_digest
+            or evidence.source_write_revision != source.source_write_revision
+            or evidence.source_type != source.source_type or evidence.modalities != source.modalities
+            or evidence.retained_at != source.retained_at
+        ):
+            raise _denied()
+        index = _record(connection, repository, source_admission_index_record_id(source.delivery_key_digest))
+        if index is None:
+            raise _denied()
+        grant_id = _grant_id(origin.generation_id, task.task_id, origin.principal, source.source_id)
+        grant = RuntimeSourceReleaseGrant(
+            grant_id=grant_id, task_id=task.task_id, task_project=task.project, binding=binding,
+            observation_origin=origin, observation_proof_digest=proof_digest, source=source,
+            source_index_record_digest=record_digest(index), issued_at=now, custody_operation=custody_operation,
+        )
+        return grant
 
     def revoke(self, *, capability: OwnerCapability, grant_id: str) -> RuntimeSourceReleaseGrant:
         """Revoke terminally. The replay chain retains the active-to-revoked transition."""

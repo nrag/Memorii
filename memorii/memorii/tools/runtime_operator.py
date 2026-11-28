@@ -13,6 +13,7 @@ import logging
 import sqlite3
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,7 @@ from memorii.stores.sqlite.private_storage import (
 from memorii.tools.cli_diagnostics import SafeArgumentParser, diagnostic_code
 
 if TYPE_CHECKING:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.operator import OwnerCapability, StorageAdministrationOperator
     from memorii.core.storage_administration.service import StorageAdministrationService
 
@@ -52,10 +54,10 @@ def _read_secret(path: Path, *, size: int, label: str) -> bytes:
     return value
 
 
-def _recovery_media(parser: ArgumentParser) -> None:
-    parser.add_argument("--custody-root", type=Path, required=True)
-    parser.add_argument("--trust-file", type=Path, required=True)
-    parser.add_argument("--control-recovery-key-file", type=Path, required=True)
+def _recovery_media(parser: ArgumentParser, *, required: bool = True) -> None:
+    parser.add_argument("--custody-root", type=Path, required=required)
+    parser.add_argument("--trust-file", type=Path, required=required)
+    parser.add_argument("--control-recovery-key-file", type=Path, required=required)
 
 
 def _reviewed_replacement(parser: ArgumentParser) -> None:
@@ -80,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--capability-output", type=Path, required=True, help="New private owner capability file")
     serve = commands.add_parser("serve", help="Serve verified native host requests on loopback")
     serve.add_argument("--port", type=int, default=8762)
+    _recovery_media(serve, required=False)
 
     mode = commands.add_parser("mode", help="Change the installation mode")
     mode.add_argument("--target", choices=("active", "read_only", "bypass"), required=True)
@@ -273,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
     _recovery_media(revoke_source)
     revoke_source.add_argument("--grant-id", required=True)
     revoke_source.add_argument("--operation-id", required=True)
+    issue_source = maintenance.add_parser("issue-source-release", help="Seal release of one current native observation")
+    _recovery_media(issue_source)
+    issue_source.add_argument("--entry-file", type=Path, required=True)
+    issue_source.add_argument("--operation-id", required=True)
     recovery_enrollment = maintenance.add_parser("enroll-native", help="Seal fresh native enrollment on a stopped replacement")
     _recovery_media(recovery_enrollment)
     recovery_enrollment.add_argument("--operation-id", required=True)
@@ -686,6 +693,7 @@ def _run_recovery_maintenance(
     require_owner_capability(administration, capability)
     registering = arguments.recovery_command == "register"
     verifying = arguments.recovery_command == "verify-ordinary"
+    shares_spool = verifying or arguments.recovery_command == "revoke-read-grant"
     trust_path = arguments.trust_output if registering else arguments.trust_file
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
     if registering:
@@ -693,7 +701,7 @@ def _run_recovery_maintenance(
     _require_separate_media(*media)
     key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     try:
-        with managed_spool_lease(administration, selecting=not verifying):
+        with managed_spool_lease(administration, selecting=not shares_spool):
             if registering:
                 require_private_directory(arguments.retained_signing_keys)
                 require_private_directory(trust_path.parent)
@@ -725,7 +733,9 @@ def _run_recovery_maintenance(
                 _handoff_private_bytes(trust_path, trust.model_dump_json().encode("utf-8"))
                 head = owner.register(capability=capability)
             elif arguments.recovery_command == "revoke-read-grant":
-                head = owner.revoke(arguments.grant_id, operation_id=arguments.operation_id, capability=capability)
+                head = owner.revoke(
+                    arguments.grant_id, operation_id=arguments.operation_id, capability=capability, allow_active=True,
+                )
             elif arguments.recovery_command == "change-mode":
                 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
                 from memorii.core.storage_administration.operator import ModeChangeRequest
@@ -747,6 +757,18 @@ def _run_recovery_maintenance(
                 head = revoke_source_release_with_recovery(
                     owner, arguments.grant_id, operation_id=arguments.operation_id, capability=capability,
                 )
+            elif arguments.recovery_command == "issue-source-release":
+                from memorii.core.harness_state.consumer import ManagedSpoolEntry
+                from memorii.core.storage_administration.source_release_recovery import (
+                    issue_native_source_release_with_recovery,
+                )
+
+                entry = ManagedSpoolEntry.model_validate_json(_private_recovery_input(arguments.entry_file, limit=1 << 20))
+                grant = issue_native_source_release_with_recovery(
+                    owner, entry, operation_id=arguments.operation_id, capability=capability,
+                )
+                print(grant.model_dump_json())
+                return 0
             elif arguments.recovery_command == "enroll-native":
                 enrollment = HostEnrollmentRequest.model_validate({
                     "operation_id": arguments.operation_id, "task_id": arguments.task_id,
@@ -907,6 +929,28 @@ def _run_spool_operator(
         raise _CliError(f"{diagnostic_code(exc)}: managed intake store is unavailable") from exc
 
 
+def _open_live_recovery(
+    arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
+) -> LiveRecoveryAuthority | None:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+    from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust, decode_recovery_json
+
+    custody_path, trust_path, key_file = arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file
+    if custody_path is None and trust_path is None and key_file is None:
+        administration.require_unregistered_recovery()
+        return None
+    if custody_path is None or trust_path is None or key_file is None:
+        raise _CliError("invalid_request: serving requires all three recovery media inputs", exit_status=2)
+    _require_separate_media(administration.installation_root, custody_path, trust_path, key_file)
+    trust = RetainedRecoveryTrust.model_validate(decode_recovery_json(_private_recovery_input(trust_path, limit=8192)))
+    owner = ReadGrantRecoveryOwner(
+        administration, custody=trust.open_custody(custody_path), public_key=trust.public_key,
+        recovery_key=_read_secret(key_file, size=32, label="control recovery key"),
+    )
+    return LiveRecoveryAuthority.acquire(owner, capability=capability)
+
+
 def _run_native_operator(
     arguments: Namespace, administration: StorageAdministrationService,
     require_capability: Callable[[], OwnerCapability],
@@ -959,21 +1003,24 @@ def _run_native_operator(
     if arguments.command == "serve":
         if not 0 <= arguments.port < 65_536:
             raise _CliError("invalid_request: sidecar port is invalid", exit_status=2)
-        with administration.verified_operation_context() as (state, finalized):
-            if state.mode == "bypass":
-                raise _CliError("unavailable: installation is in bypass mode")
-            partition = administration.partition()
-            with partition.transaction(write=False) as connection:
-                if not partition.uses_raw_memory_payloads(connection) or partition.needs_verified_read_selectors(connection):
-                    raise _CliError("unavailable: managed native service requires verified v8 read selectors")
-            publication_digest = finalized.payload_digest()
-        enrollment = ManagedHostEnrollment(administration)
         try:
             with managed_spool_lease(administration):
-                administration.require_unregistered_recovery()
-                spool = open_managed_spool(administration)
+                live = _open_live_recovery(arguments, administration, capability)
+                with (nullcontext() if live is None else live.lease()), administration.verified_operation_context() as (state, finalized):
+                    if live is not None:
+                        live.validate_in_fence(state, finalized)
+                    if state.mode == "bypass":
+                        raise _CliError("unavailable: installation is in bypass mode")
+                    partition = administration.partition()
+                    with partition.transaction(write=False) as connection:
+                        if not partition.uses_raw_memory_payloads(connection) or partition.needs_verified_read_selectors(connection):
+                            raise _CliError("unavailable: managed native service requires verified v8 read selectors")
+                    publication_digest = finalized.payload_digest()
+                    spool = open_managed_spool(administration)
+                enrollment = ManagedHostEnrollment(administration)
                 sidecar = RuntimeSidecar.for_managed_installation(
                     administration, credentials=enrollment.credentials, enrollment=enrollment, spool=spool,
+                    live_recovery=live,
                 )
                 url, server = serve_loopback(sidecar, port=arguments.port)
                 try:

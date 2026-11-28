@@ -23,6 +23,7 @@ from memorii.core.persistence.key_owner import COMMAND_GRANT_TOMBSTONES_SIGNATUR
 from memorii.core.persistence.managed_delivery import DeliveryAuthorityBinding, WorkStateProjectionScope
 from memorii.core.persistence.runtime_contracts import RuntimeCommandRequest
 from memorii.core.persistence.writeback_decisions import CandidateScope, WritebackDecisionRequest
+from memorii.core.storage_administration.active_authority import ActiveAuthorityTransition
 from memorii.core.storage_administration.operator import (
     OwnerCapability,
     require_owner_capability,
@@ -298,9 +299,12 @@ class CommandGrantRecoveryRevocation(BaseModel):
     predecessor: str = Field(pattern=r"^[0-9a-f]{64}$")
     local_authority_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     effect: CommandGrantRevocationEffect
+    active_transition: ActiveAuthorityTransition | None = None
 
     def digest(self) -> str:
-        return canonical_json_digest(self.model_dump(mode="json"))
+        return canonical_json_digest(self.model_dump(
+            mode="json", exclude={"active_transition"} if self.active_transition is None else None,
+        ))
 
 
 class CommandGrantEnrollmentEffect(BaseModel):
@@ -477,6 +481,12 @@ class ManagedHostCommandAuthority:
                 fsync_directory(self._directory)
             return successor
 
+    def _planned_recovery_revocation_bytes(self, grant_id: str, effect: CommandGrantRevocationEffect) -> bytes:
+        with self._locked():
+            payload = self._read_payload_locked()
+            successor = payload.model_copy(update={"revoked": {**payload.revoked, grant_id: effect.before_epoch + 1}})
+            return successor.model_dump_json().encode("utf-8")
+
     def plan_recovery_enrollment(
         self, request: HostCommandGrantRequest, *, publication: RuntimePublicationState,
         replaces_grant_id: str | None = None,
@@ -560,6 +570,11 @@ class ManagedHostCommandAuthority:
                 raise HostCommandAuthorityError("integrity_error: command enrollment effect differs")
             self._write_payload_locked(successor_payload)
             return successor
+
+    def _planned_recovery_enrollment_bytes(self, effect: CommandGrantEnrollmentEffect) -> bytes:
+        with self._locked():
+            payload = self._enrollment_successor_payload(self._read_payload_locked(), effect.grant, effect.retired)
+            return payload.model_dump_json().encode("utf-8")
 
     def require_issued_enrollment(self, effect: CommandGrantEnrollmentEffect) -> None:
         """Verify sealed issuance without recreating a revoked or missing grant."""
