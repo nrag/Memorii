@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
@@ -35,13 +35,14 @@ from memorii.core.provider.runtime_source_authority import (
     resolve_runtime_source,
 )
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
+from memorii.core.storage_administration.recovery_authority import RecoveryParticipantExpectation
 from memorii.core.storage_administration.revoked_identity_view import (
     RefreshingRevokedIdentityView,
     RevokedIdentityServingGate,
 )
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, TemporalValidityStatus
-from memorii.stores.sqlite.partition import PartitionDataRepository
+from memorii.stores.sqlite.partition import PartitionDataRepository, RuntimeRowChange
 from memorii.stores.sqlite.private_storage import read_private_file, write_private_file
 
 _GrantID = Annotated[str, Field(pattern=r"^runtime-source-release:[0-9a-f]{64}:[0-9a-f]{64}$")]
@@ -83,6 +84,15 @@ class RuntimeSourceReleaseDenialSnapshot(BaseModel):
     def digest(self) -> str:
         return canonical_runtime_digest(self.model_dump(mode="json"))
 
+    def with_revocation(self, grant_id: str, *, revoked: bool) -> RuntimeSourceReleaseDenialSnapshot:
+        key = canonical_runtime_digest(grant_id)
+        if not any(entry.grant_digest == key for entry in self.denials):
+            raise RuntimeSourceAuthorityError("integrity_error: source release denial identity is missing")
+        return RuntimeSourceReleaseDenialSnapshot(denials=tuple(
+            entry.model_copy(update={"terminally_revoked": revoked}) if entry.grant_digest == key else entry
+            for entry in self.denials
+        ))
+
     def require_historical_coverage(self, archived: RuntimeSourceReleaseDenialSnapshot, *, new_generation_id: str) -> None:
         retained = {item.grant_digest: item for item in self.denials}
         if any(item.generation_id == new_generation_id for item in self.denials):
@@ -105,6 +115,55 @@ class RuntimeSourceReleaseDenialSnapshot(BaseModel):
             elif item.terminally_revoked:
                 combined[item.grant_digest] = item
         return RuntimeSourceReleaseDenialSnapshot(denials=tuple(combined[key] for key in sorted(combined)))
+
+
+class SourceReleaseRecoveryEffect(BaseModel):
+    """The canonical row and deny-inventory effect of one source revocation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    grant_id: _GrantID
+    before_row_digest: _Digest
+    after_row_digest: _Digest
+    revoked_at: AwareDatetime
+    before_count: int = Field(ge=1, strict=True)
+    before_inventory_digest: _Digest
+    after_inventory_digest: _Digest
+
+    def participant(self) -> RecoveryParticipantExpectation:
+        return RecoveryParticipantExpectation(
+            participant_id="runtime-source-release", revision=self.before_count,
+            pre_state_digest=self.before_inventory_digest, effect_digest=self.after_inventory_digest,
+        )
+
+    def require_exact_changes(self, changes: Sequence[RuntimeRowChange]) -> None:
+        if len(changes) != 1:
+            raise RuntimeSourceAuthorityError("integrity_error: recovery publication changed more than its exact source grant")
+        change, = changes
+        if (
+            change.operation != "update" or change.row.catalog != "runtime_source_release_grants"
+            or change.row.key != (self.grant_id,) or change.row.indexed
+            or canonical_runtime_digest(change.prior_record_json) != self.before_row_digest
+            or canonical_runtime_digest(change.row.record_json) != self.after_row_digest
+        ):
+            raise RuntimeSourceAuthorityError("integrity_error: recovery publication differs from its exact source grant")
+
+
+class SourceReleaseRecoveryRevocation(BaseModel):
+    """An exact signed-custody operation and the runtime publisher's candidate."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    operation_id: str = Field(min_length=1, max_length=512)
+    predecessor: _Digest
+    local_authority_digest: _Digest
+    prior_publication: RuntimePublicationState
+    publication: RuntimePublicationState
+    effect: SourceReleaseRecoveryEffect
+
+    def digest(self) -> str:
+        return canonical_runtime_digest(self.model_dump(mode="json"))
 
 
 class RuntimeSourceReleaseGrant(BaseModel):
@@ -422,6 +481,63 @@ class RuntimeSourceReleaseAuthority:
             raise RuntimeSourceAuthorityError("resource_exhausted: retained source release denials exceed their byte bound")
         write_private_file(self._retained_path, contents, exclusive=True)
 
+    def plan_recovery_effect(
+        self, grant_id: str, *, publication: RuntimePublicationState, before: RuntimeSourceReleaseDenialSnapshot,
+        revoked_at: datetime,
+    ) -> SourceReleaseRecoveryEffect:
+        """Plan a terminal revocation without mutating or releasing the source."""
+        partition = self._administration.partition()
+        with partition.transaction(write=False) as connection:
+            if not partition.supports_runtime_source_release(connection):
+                raise _denied()
+            raw = partition.read_runtime_source_release_grant(connection, grant_id)
+        if raw is None:
+            raise _denied()
+        previous = RuntimeSourceReleaseGrant.model_validate_json(raw)
+        if (
+            previous.status != "active" or previous.grant_id != grant_id
+            or previous.binding.installation_id != publication.installation_id
+            or previous.binding.repository_id != publication.repository_id
+            or previous.binding.generation_id != publication.data_generation_id
+        ):
+            raise _denied()
+        when = max(previous.issued_at, revoked_at)
+        revoked = self._revoked(previous, when)
+        return SourceReleaseRecoveryEffect(
+            grant_id=grant_id, before_row_digest=canonical_runtime_digest(raw),
+            after_row_digest=canonical_runtime_digest(revoked.model_dump_json()), revoked_at=when,
+            before_count=len(before.denials), before_inventory_digest=before.digest(),
+            after_inventory_digest=before.with_revocation(grant_id, revoked=True).digest(),
+        )
+
+    @staticmethod
+    def _revoked(previous: RuntimeSourceReleaseGrant, now: datetime) -> RuntimeSourceReleaseGrant:
+        return previous.model_copy(update={
+            "version": 2, "status": "revoked", "revoked_at": max(previous.issued_at, now),
+        })
+
+    @classmethod
+    def apply_recovery_effect(
+        cls, connection: sqlite3.Connection, partition: PartitionDataRepository, effect: SourceReleaseRecoveryEffect,
+    ) -> None:
+        raw = partition.read_runtime_source_release_grant(connection, effect.grant_id)
+        if raw is None or canonical_runtime_digest(raw) != effect.before_row_digest:
+            raise RuntimeSourceAuthorityError("needs_reconciliation: prior source release grant changed")
+        revoked = cls._revoked(RuntimeSourceReleaseGrant.model_validate_json(raw), effect.revoked_at)
+        encoded = revoked.model_dump_json()
+        if canonical_runtime_digest(encoded) != effect.after_row_digest:
+            raise RuntimeSourceAuthorityError("needs_reconciliation: source release revocation differs from its reviewed effect")
+        partition.write_runtime_source_release_grant(
+            connection, grant_id=effect.grant_id, record_json=encoded, previous_json=raw,
+        )
+
+    def require_recovery_effect(self, effect: SourceReleaseRecoveryEffect) -> None:
+        partition = self._administration.partition()
+        with partition.transaction(write=False) as connection:
+            raw = partition.read_runtime_source_release_grant(connection, effect.grant_id)
+        if raw is None or canonical_runtime_digest(raw) != effect.after_row_digest:
+            raise RuntimeSourceAuthorityError("needs_reconciliation: committed source release revocation differs from custody")
+
     def issue(
         self,
         *,
@@ -441,6 +557,7 @@ class RuntimeSourceReleaseAuthority:
 
         def authorize(state: InstallationControlState, finalized: RuntimePublicationState) -> None:
             require_owner_capability(administration, capability)
+            administration.require_unregistered_recovery()
             if (
                 state.mode != "active" or origin.generation_id != finalized.data_generation_id
                 or not administration.verify_operation_origin(observation_origin)
@@ -516,6 +633,7 @@ class RuntimeSourceReleaseAuthority:
 
         def authorize(_state: InstallationControlState, finalized: RuntimePublicationState) -> None:
             require_owner_capability(administration, capability)
+            administration.require_unregistered_recovery()
             publication.append(finalized)
 
         def apply(connection: sqlite3.Connection, repository: RuntimeStateRepository) -> None:
@@ -530,9 +648,7 @@ class RuntimeSourceReleaseAuthority:
             if previous.status == "revoked":
                 committed.append(previous)
                 return
-            revoked = previous.model_copy(update={
-                "version": 2, "status": "revoked", "revoked_at": max(previous.issued_at, datetime.now(UTC)),
-            })
+            revoked = self._revoked(previous, datetime.now(UTC))
             repository.partition.write_runtime_source_release_grant(
                 connection, grant_id=grant_id, record_json=revoked.model_dump_json(), previous_json=raw,
             )

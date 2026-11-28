@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from memorii.core.persistence.managed_delivery import RuntimeTargetReceipt
     from memorii.core.persistence.runtime_api import RuntimeOutboxDelivery
+    from memorii.core.provider.runtime_source_release import (
+        SourceReleaseRecoveryEffect,
+        SourceReleaseRecoveryRevocation,
+    )
+    from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
     from memorii.core.work_state.runtime_projection import ManagedWorkProjectionDelivery
 
 import json as re
@@ -43,6 +48,9 @@ from memorii.stores.sqlite.partition import PartitionDataRepository
 
 _T = TypeVar("_T", bound=BaseModel)
 _content_adapter: TypeAdapter[SolverNodeContent] = TypeAdapter(SolverNodeContent)
+
+
+SOURCE_RELEASE_RECOVERY_BINDING = "runtime_source_release_revocation"
 
 
 class RuntimeStateError(RuntimeError):
@@ -670,6 +678,74 @@ def publish_runtime_change(
     durable runtime revision, and the signed vector's runtime position
     advances as a batch position; memory-plane heads are carried unchanged.
     """
+    from memorii.core.storage_administration.service import InstallationQuarantinedError, StorageAdministrationError
+
+    try:
+        state = administration._require_operational()
+    except StorageAdministrationError as exc:
+        raise RuntimeStateError(str(exc)) from exc
+    if operation_binding == SOURCE_RELEASE_RECOVERY_BINDING:
+        raise RuntimeStateError("denied: source release recovery requires independent custody")
+    if administration._writer_enrollment is not None:
+        administration._writer_enrollment.require_enrolled(operation_binding)
+    if state.mode == "read_only" and operation_binding != "migrate":
+        raise InstallationQuarantinedError(
+            "installation is read_only; runtime publication is denied"
+        )
+    with administration._publication_fence():
+        return _publish_runtime_change_in_fence(
+            administration, apply, operation_binding=operation_binding, validate_authority=validate_authority,
+            checkpoint_requested=checkpoint_requested,
+        )
+
+
+def _publish_source_release_revocation_in_fence(
+    administration: StorageAdministrationService, effect: SourceReleaseRecoveryEffect,
+    *, custody: IndependentRecoveryCustody,
+    authorize_candidate: Callable[[RuntimePublicationState], SourceReleaseRecoveryRevocation],
+) -> int:
+    """Commit only the canonical source effect validated against independent custody."""
+    from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseAuthority
+    from memorii.core.storage_administration.recovery_authority import PendingRecoveryHead
+
+    if administration._control.read_pending_intent(administration._repository_id()) is not None:
+        raise RuntimeStateError("needs_reconciliation: resolve the exact source release publication first")
+    if administration._writer_enrollment is not None:
+        administration._writer_enrollment.require_enrolled("runtime_change")
+
+    def apply(connection: sqlite3.Connection, repository: RuntimeStateRepository) -> None:
+        RuntimeSourceReleaseAuthority.apply_recovery_effect(connection, repository.partition, effect)
+
+    def require_pending(candidate: RuntimePublicationState) -> str:
+        plan = authorize_candidate(candidate)
+        head = custody._read().payload
+        prior = administration._control.read_publication_state(candidate.repository_id)
+        if (
+            not isinstance(head, PendingRecoveryHead) or head.operation != "grant"
+            or head.operation_digest != plan.digest() or head.predecessor != plan.predecessor
+            or head.participants != (effect.participant(),) or plan.effect != effect or plan.publication != candidate
+            or prior != plan.prior_publication or head.prior_anchor.publication_digest != plan.prior_publication.payload_digest()
+            or head.prior_anchor.installation_id != candidate.installation_id
+            or head.prior_anchor.repository_id != candidate.repository_id
+        ):
+            raise RuntimeStateError("denied: source revocation publication lacks exact independent pending authority")
+        return plan.digest()
+
+    return _publish_runtime_change_in_fence(
+        administration, apply, operation_binding=SOURCE_RELEASE_RECOVERY_BINDING,
+        source_recovery=(effect, require_pending),
+    )
+
+
+def _publish_runtime_change_in_fence(
+    administration: StorageAdministrationService,
+    apply: Callable[[sqlite3.Connection, RuntimeStateRepository], None],
+    *,
+    operation_binding: str,
+    validate_authority: Callable[[InstallationControlState, RuntimePublicationState], None] | None = None,
+    checkpoint_requested: bool = False,
+    source_recovery: tuple[SourceReleaseRecoveryEffect, Callable[[RuntimePublicationState], str]] | None = None,
+) -> int:
     import uuid
 
     from memorii.core.persistence.contracts import (
@@ -681,157 +757,156 @@ def publish_runtime_change(
     )
     from memorii.core.storage_administration.service import (
         InstallationQuarantinedError,
-        StorageAdministrationError,
     )
 
-    try:
-        state = administration._require_operational()
-    except StorageAdministrationError as exc:
-        raise RuntimeStateError(str(exc)) from exc
-    if administration._writer_enrollment is not None:
-        administration._writer_enrollment.require_enrolled(operation_binding)
-    if state.mode == "read_only" and operation_binding != "migrate":
-        raise InstallationQuarantinedError(
-            "installation is read_only; runtime publication is denied"
-        )
     repository = RuntimeStateRepository(administration.partition())
-    with administration._publication_fence():
-        # Mode re-checked under the fence: a writer that passed the entry
-        # check before an owner flipped read_only cannot commit across the
-        # barrier (mirrors publish_memory_plane_batch).
-        fenced_state = administration._require_operational()
-        if fenced_state.mode == "read_only" and operation_binding != "migrate":
-            raise InstallationQuarantinedError(
-                "installation is read_only; data publication is denied"
-            )
-        resolution = administration.resolve_pending_publication()
-        if resolution.disposition == "quarantined":
-            raise InstallationQuarantinedError("pending publication quarantined")
-        finalized = administration._control.read_publication_state(
-            administration._repository_id()
+    # Mode re-checked under the fence: a writer that passed the entry
+    # check before an owner flipped read_only cannot commit across the
+    # barrier (mirrors publish_memory_plane_batch).
+    fenced_state = administration._require_operational()
+    if fenced_state.mode == "read_only" and operation_binding != "migrate" and source_recovery is None:
+        raise InstallationQuarantinedError(
+            "installation is read_only; data publication is denied"
         )
-        if finalized is None:
-            raise RuntimeStateError("installation is not initialized")
-        state = administration._require_operational()
-        administration._verified_snapshot_locked()
-        if validate_authority is not None:
-            validate_authority(state, finalized)
-        partition = administration.partition()
-        with partition.manual_write_transaction() as handle:
-            connection = handle.connection
-            administration._require_materialization_base(connection, finalized)
-            with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
-                runtime_revision = partition.bump_runtime_revision(connection)
-                with partition.capture_runtime_rows(connection) as changes:
-                    apply(connection, repository)
-                if partition.supports_runtime_history(connection) and not changes:
-                    return runtime_revision - 1
-                runtime_position = (
-                    append_runtime_changes(
-                        connection,
-                        changes=changes,
-                        previous=finalized,
-                        runtime_revision=runtime_revision,
-                        sign=lambda purpose, digest: administration._signing.sign(
-                            administration._signer_key_id, purpose, digest,
-                        ),
-                    )
-                    if partition.supports_runtime_history(connection)
-                    else None
-                )
-            forest = None if capture is None else capture.result
-            manifest = (
-                forest.manifest if forest is not None else RuntimeMaterializationManifest(
-                    catalogs=partition.compute_materialization_manifest(connection),
-                )
-            )
-            memory_write, memory_data = partition.read_revision_state(connection)
-            prior_ordinal = finalized.vector.partition_ordinal
-            epoch = state.eligibility_epoch + state.pending_epoch_increments
-            checkpoint_digest = finalized.checkpoint_digest
-            if (
-                checkpoint_requested
-                and isinstance(runtime_position, BatchPosition)
-                and partition.supports_runtime_replay_checkpoints(connection)
-            ):
-                signer_key_id = administration._signer_key_id
-                checkpoint_digest = persist_runtime_replay_checkpoint(
+    if operation_binding == "migrate":
+        administration.require_unregistered_recovery()
+    if source_recovery is not None and fenced_state.mode != "read_only":
+        raise InstallationQuarantinedError("source release recovery requires stopped read-only maintenance")
+    resolution = administration.resolve_pending_publication()
+    if resolution.disposition == "quarantined":
+        raise InstallationQuarantinedError("pending publication quarantined")
+    finalized = administration._control.read_publication_state(
+        administration._repository_id()
+    )
+    if finalized is None:
+        raise RuntimeStateError("installation is not initialized")
+    state = administration._require_operational()
+    administration._verified_snapshot_locked()
+    if validate_authority is not None:
+        validate_authority(state, finalized)
+    partition = administration.partition()
+    with partition.manual_write_transaction() as handle:
+        connection = handle.connection
+        administration._require_materialization_base(connection, finalized)
+        with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
+            runtime_revision = partition.bump_runtime_revision(connection)
+            with partition.capture_runtime_rows(connection) as changes:
+                apply(connection, repository)
+            if source_recovery is not None:
+                source_recovery[0].require_exact_changes(changes)
+            if partition.supports_runtime_history(connection) and not changes:
+                return runtime_revision - 1
+            runtime_position = (
+                append_runtime_changes(
                     connection,
+                    changes=changes,
                     previous=finalized,
-                    through_position=runtime_position,
                     runtime_revision=runtime_revision,
-                    eligibility_epoch=epoch,
-                    signer_key_id=signer_key_id,
-                    signer_key_fingerprint=administration._signing.public_key_fingerprint(signer_key_id),
-                    sign=lambda purpose, digest: administration._signing.sign(signer_key_id, purpose, digest),
+                    sign=lambda purpose, digest: administration._signing.sign(
+                        administration._signer_key_id, purpose, digest,
+                    ),
                 )
-            vector = PartitionRevisionVector(
-                partition_ordinal=prior_ordinal + 1,
-                runtime_position=runtime_position if runtime_position is not None else BatchPosition(
-                    sequence=runtime_revision, digest=manifest.digest()
-                ),
-                memory_write_revision=memory_write,
-                memory_data_revision=memory_data,
-                semantic_position=finalized.vector.semantic_position,
-                ontology_pointer_digest=finalized.vector.ontology_pointer_digest,
+                if partition.supports_runtime_history(connection)
+                else None
             )
-            unsigned = RuntimePublicationState(
-                installation_id=state.installation_id,
-                repository_id=administration._repository_id(),
-                data_generation_id=finalized.data_generation_id,
-                position=BatchPosition(
-                    sequence=prior_ordinal + 1, digest=manifest.digest()
-                ),
-                manifest_digest=manifest.digest(),
-                checkpoint_digest=checkpoint_digest,
-                trust_registry_digest=finalized.trust_registry_digest,
-                eligibility_epoch=epoch,
-                vector=vector,
-                runtime_history_ancestry=finalized.runtime_history_ancestry,
-                signature="0" * 64,
+        forest = None if capture is None else capture.result
+        manifest = (
+            forest.manifest if forest is not None else RuntimeMaterializationManifest(
+                catalogs=partition.compute_materialization_manifest(connection),
             )
-            candidate = administration._sign_state(unsigned)
-            partition.write_publication_row(
+        )
+        memory_write, memory_data = partition.read_revision_state(connection)
+        if source_recovery is not None and (memory_write, memory_data) != (
+            finalized.vector.memory_write_revision, finalized.vector.memory_data_revision,
+        ):
+            raise RuntimeStateError("integrity_error: source release recovery changed memory revisions")
+        prior_ordinal = finalized.vector.partition_ordinal
+        epoch = state.eligibility_epoch + (state.pending_epoch_increments if source_recovery is None else 0)
+        checkpoint_digest = finalized.checkpoint_digest
+        if (
+            checkpoint_requested
+            and isinstance(runtime_position, BatchPosition)
+            and partition.supports_runtime_replay_checkpoints(connection)
+        ):
+            signer_key_id = administration._signer_key_id
+            checkpoint_digest = persist_runtime_replay_checkpoint(
                 connection,
-                ordinal=prior_ordinal + 1,
-                position_kind="batch",
-                position_sequence=prior_ordinal + 1,
-                position_digest=manifest.digest(),
-                tuple_digest=candidate.payload_digest(),
-                generation_id=finalized.data_generation_id,
-                vector_json=candidate.vector.model_dump_json(),
-                manifest_digest=candidate.manifest_digest,
+                previous=finalized,
+                through_position=runtime_position,
+                runtime_revision=runtime_revision,
+                eligibility_epoch=epoch,
+                signer_key_id=signer_key_id,
+                signer_key_fingerprint=administration._signing.public_key_fingerprint(signer_key_id),
+                sign=lambda purpose, digest: administration._signing.sign(signer_key_id, purpose, digest),
             )
-            intent = RuntimePublicationIntent(
-                intent_id=uuid.uuid4().hex,
-                repository_id=administration._repository_id(),
-                expected_old_discriminator=finalized.payload_digest(),
-                candidate_state=candidate,
-                operation_binding=operation_binding,
-                authority_epoch=epoch,
-                fence_token=prior_ordinal + 1,
-            )
-            administration._control.write_intent(
-                intent,
-                administration._journal_entry(
-                    operation="publication_prepared",
-                    before_digest=finalized.payload_digest(),
-                    after_digest=candidate.payload_digest(),
-                ),
-            )
-            cookie = partition.verification_cookie(connection)
-            handle.commit()
-            # Keep the partition lock through control publication, after the SQLite commit.
-            administration._finalize_publication(candidate)
-            administration._control.write_intent(
-                intent.model_copy(update={"phase": "finalized"}),
-                administration._journal_entry(
-                    operation="publication_finalized",
-                    before_digest=finalized.payload_digest(),
-                    after_digest=candidate.payload_digest(),
-                ),
-            )
-            if forest is not None:
-                partition.cache_manifest_accumulator(cookie, forest)
-            administration._verified_tuples = {candidate.payload_digest(): cookie}
-        return runtime_revision
+        vector = PartitionRevisionVector(
+            partition_ordinal=prior_ordinal + 1,
+            runtime_position=runtime_position if runtime_position is not None else BatchPosition(
+                sequence=runtime_revision, digest=manifest.digest()
+            ),
+            memory_write_revision=memory_write,
+            memory_data_revision=memory_data,
+            semantic_position=finalized.vector.semantic_position,
+            ontology_pointer_digest=finalized.vector.ontology_pointer_digest,
+        )
+        unsigned = RuntimePublicationState(
+            installation_id=state.installation_id,
+            repository_id=administration._repository_id(),
+            data_generation_id=finalized.data_generation_id,
+            position=BatchPosition(
+                sequence=prior_ordinal + 1, digest=manifest.digest()
+            ),
+            manifest_digest=manifest.digest(),
+            checkpoint_digest=checkpoint_digest,
+            trust_registry_digest=finalized.trust_registry_digest,
+            eligibility_epoch=epoch,
+            vector=vector,
+            runtime_history_ancestry=finalized.runtime_history_ancestry,
+            signature="0" * 64,
+        )
+        candidate = administration._sign_state(unsigned)
+        intent_id = uuid.uuid4().hex if source_recovery is None else source_recovery[1](candidate)
+        partition.write_publication_row(
+            connection,
+            ordinal=prior_ordinal + 1,
+            position_kind="batch",
+            position_sequence=prior_ordinal + 1,
+            position_digest=manifest.digest(),
+            tuple_digest=candidate.payload_digest(),
+            generation_id=finalized.data_generation_id,
+            vector_json=candidate.vector.model_dump_json(),
+            manifest_digest=candidate.manifest_digest,
+        )
+        intent = RuntimePublicationIntent(
+            intent_id=intent_id,
+            repository_id=administration._repository_id(),
+            expected_old_discriminator=finalized.payload_digest(),
+            candidate_state=candidate,
+            operation_binding=operation_binding,
+            authority_epoch=epoch,
+            fence_token=prior_ordinal + 1,
+        )
+        administration._control.write_intent(
+            intent,
+            administration._journal_entry(
+                operation="publication_prepared",
+                before_digest=finalized.payload_digest(),
+                after_digest=candidate.payload_digest(),
+            ),
+        )
+        cookie = partition.verification_cookie(connection)
+        handle.commit()
+        # Keep the partition lock through control publication, after the SQLite commit.
+        administration._finalize_publication(candidate)
+        administration._control.write_intent(
+            intent.model_copy(update={"phase": "finalized"}),
+            administration._journal_entry(
+                operation="publication_finalized",
+                before_digest=finalized.payload_digest(),
+                after_digest=candidate.payload_digest(),
+            ),
+        )
+        if forest is not None:
+            partition.cache_manifest_accumulator(cookie, forest)
+        administration._verified_tuples = {candidate.payload_digest(): cookie}
+    return runtime_revision

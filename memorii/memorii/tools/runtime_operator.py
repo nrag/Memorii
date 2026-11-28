@@ -261,6 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     _recovery_media(revoke_command)
     revoke_command.add_argument("--grant-id", required=True)
     revoke_command.add_argument("--operation-id", required=True)
+    revoke_source = maintenance.add_parser("revoke-source-release", help="Seal one exact source-release revocation")
+    _recovery_media(revoke_source)
+    revoke_source.add_argument("--grant-id", required=True)
+    revoke_source.add_argument("--operation-id", required=True)
     recovery_enrollment = maintenance.add_parser("enroll-native", help="Seal fresh native enrollment on a stopped replacement")
     _recovery_media(recovery_enrollment)
     recovery_enrollment.add_argument("--operation-id", required=True)
@@ -706,6 +710,14 @@ def _run_recovery_maintenance(
                 head = owner.revoke(arguments.grant_id, operation_id=arguments.operation_id, capability=capability)
             elif arguments.recovery_command == "revoke-command-grant":
                 head = revoke_command_grant_with_recovery(
+                    owner, arguments.grant_id, operation_id=arguments.operation_id, capability=capability,
+                )
+            elif arguments.recovery_command == "revoke-source-release":
+                from memorii.core.storage_administration.source_release_recovery import (
+                    revoke_source_release_with_recovery,
+                )
+
+                head = revoke_source_release_with_recovery(
                     owner, arguments.grant_id, operation_id=arguments.operation_id, capability=capability,
                 )
             elif arguments.recovery_command == "enroll-native":

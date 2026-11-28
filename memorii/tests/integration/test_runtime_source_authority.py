@@ -37,7 +37,12 @@ from memorii.core.persistence.runtime_contracts import (
     RuntimeCommandRequest,
     canonical_runtime_digest,
 )
-from memorii.core.persistence.runtime_repository import RuntimeStateRepository
+from memorii.core.persistence.runtime_repository import (
+    SOURCE_RELEASE_RECOVERY_BINDING,
+    RuntimeStateError,
+    RuntimeStateRepository,
+    publish_runtime_change,
+)
 from memorii.core.persistence.writeback_decisions import WritebackDecisionRequest, WritebackHostBinding
 from memorii.core.provider.runtime_candidate_delivery import ManagedCandidateDeliveryWorker
 from memorii.core.provider.runtime_source_authority import (
@@ -64,10 +69,12 @@ from memorii.core.storage_administration.operator import (
     mint_owner_capability,
 )
 from memorii.core.storage_administration.operator_backup import BackupRestoreOperator, copy_private_restore_media
+from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     RecoveryAuthorityError,
+    RetainedRecoveryTrust,
     SealedRecoveryHead,
 )
 from memorii.core.storage_administration.replacement_restore import (
@@ -84,6 +91,7 @@ from memorii.core.storage_administration.revoked_identity_view import (
     RevokedIdentityView,
 )
 from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.core.storage_administration.source_release_recovery import revoke_source_release_with_recovery
 from memorii.core.storage_administration.suppression_journal import (
     SuppressionCoordinate,
     SuppressionRecord,
@@ -91,6 +99,7 @@ from memorii.core.storage_administration.suppression_journal import (
 )
 from memorii.core.storage_administration.writer_enrollment import WriterEnrollmentRegistry
 from memorii.domain.enums import SourceModality
+from memorii.stores.sqlite.private_storage import write_private_file
 from tests.support.operator_files import write_owner_file
 
 _NOW = datetime(2026, 11, 23, tzinfo=UTC)
@@ -130,7 +139,7 @@ def _request(installation_id: str) -> HermesCompletedTurnAdmissionRequest:
 
 @pytest.mark.parametrize("revoke_at", ["source_suppression", "pause", "decision", "effect", "delivered", "restore", "replacement"])
 def test_managed_runtime_source_requires_exact_provider_admission_and_live_scope(
-    tmp_path: Path, revoke_at: str,
+    tmp_path: Path, revoke_at: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root = tmp_path / "installation"
     with StorageAdministrationService(root) as administration:
@@ -276,6 +285,7 @@ def test_managed_runtime_source_requires_exact_provider_admission_and_live_scope
             assert release_id is not None
             _exercise_revocation_across_restore(
                 root, tmp_path, task.task_id, release_id, user.source_id, replacement=(revoke_at == "replacement"),
+                monkeypatch=monkeypatch,
             )
             return
         if revoke_at != "source_suppression":
@@ -304,6 +314,7 @@ def test_managed_runtime_source_requires_exact_provider_admission_and_live_scope
 
 def _exercise_revocation_across_restore(
     root: Path, workspace: Path, task_id: str, grant_id: str, source_id: str, *, replacement: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     archive, stage = workspace / "archive", workspace / "stage"
     key = b"k" * 32
@@ -339,6 +350,22 @@ def _exercise_revocation_across_restore(
         backups = BackupRestoreOperator(StorageAdministrationOperator(service))
         backups.create_backup(capability=owner, archive_root=archive, reason="before grant revocation", recovery_key=key)
         backups.verify_backup(archive_root=archive)
+        if replacement:
+            original = stored_grant(service)
+            governance = GovernanceOperator(StorageAdministrationOperator(service))
+            governance.apply_forget(capability=owner, plan=governance.plan_forget(
+                capability=owner, scope_note="retain this pending suppression epoch",
+                selectors=(ForgetTargetSelector(selector_kind="record", selector_id=source_id),),
+            ))
+            destination = _restore_independently_retained_source_release(
+                service, workspace, archive, owner, key, grant_id, monkeypatch,
+            )
+            with StorageAdministrationService(destination) as recovered:
+                assert recovered.memory_plane_store().get_record(source_id) is not None
+                archived = stored_grant(recovered)
+                assert archived.status == "active" and archived.binding.generation_id == original.binding.generation_id
+                assert visible_sources(recovered) == ()
+            return
         set_mode(service, "active")
         result = subprocess.run([
             sys.executable, "-m", "memorii.tools.runtime_operator",
@@ -355,14 +382,6 @@ def _exercise_revocation_across_restore(
         assert (revoked.status, revoked.version) == ("revoked", 2)
         set_mode(service, "read_only")
         owner = mint_owner_capability(service, "runtime:one")
-        if replacement:
-            destination = _restore_independently_retained_source_release(service, workspace, archive, owner, key, grant_id)
-            with StorageAdministrationService(destination) as recovered:
-                assert recovered.memory_plane_store().get_record(source_id) is not None
-                archived = stored_grant(recovered)
-                assert archived.status == "active" and archived.binding.generation_id == revoked.binding.generation_id
-                assert visible_sources(recovered) == ()
-            return
         backups = BackupRestoreOperator(StorageAdministrationOperator(service))
         plan = backups.plan_restore(capability=owner, archive_root=archive, data_loss_acknowledged=True)
         backups.apply_restore(capability=owner, plan=plan, staging_root=stage, recovery_key=key)
@@ -385,7 +404,7 @@ def _exercise_revocation_across_restore(
 
 def _restore_independently_retained_source_release(
     service: StorageAdministrationService, workspace: Path, archive: Path, owner: OwnerCapability,
-    data_key: bytes, grant_id: str,
+    data_key: bytes, grant_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
     custody_root, media, destination = (workspace / name for name in ("custody", "keys", "replacement"))
     custody_root.mkdir(mode=0o700)
@@ -400,7 +419,64 @@ def _restore_independently_retained_source_release(
     copy_private_restore_media(service.installation_root / "control" / "keys" / key_name, media / key_name)
     control_key = b"c" * 32
     retained = ReadGrantRecoveryOwner(service, custody=custody, public_key=pubkey, recovery_key=control_key)
-    head = retained.register(capability=owner)
+    baseline = retained.register(capability=owner)
+    registered_state = service._control_state()
+    assert registered_state.pending_epoch_increments > 0
+    with pytest.raises(RuntimeStateError, match="requires independent custody"):
+        publish_runtime_change(service, lambda *_: None, operation_binding=SOURCE_RELEASE_RECOVERY_BINDING)
+    operation_id = "revoke-native-source-after-archive"
+
+    write_intent = service._control.write_intent
+
+    def cut_before_sqlite_commit(intent, journal) -> None:
+        write_intent(intent, journal)
+        raise OSError("interrupted before source revocation SQLite commit")
+
+    with monkeypatch.context() as patch, pytest.raises(OSError, match="before source revocation SQLite commit"):
+        patch.setattr(service._control, "write_intent", cut_before_sqlite_commit)
+        revoke_source_release_with_recovery(retained, grant_id, operation_id=operation_id, capability=owner)
+    pending = custody.current()
+    assert pending.payload.state == "pending" and pending.payload.predecessor == baseline.digest()
+    assert service._control.read_pending_intent(service._repository_id()) is not None
+
+    def cut_after_sqlite_commit(_candidate) -> None:
+        raise OSError("interrupted after source revocation SQLite commit")
+
+    with monkeypatch.context() as patch, pytest.raises(OSError, match="after source revocation SQLite commit"):
+        patch.setattr(service, "_finalize_publication", cut_after_sqlite_commit)
+        revoke_source_release_with_recovery(retained, grant_id, operation_id=operation_id, capability=owner)
+    assert custody.current() == pending
+    with StorageAdministrationService(service.installation_root) as reopened:
+        resumed = ReadGrantRecoveryOwner(reopened, custody=custody, public_key=pubkey, recovery_key=control_key)
+        with pytest.raises(RecoveryAuthorityError, match="exact pending source release intent is unavailable"):
+            revoke_source_release_with_recovery(resumed, grant_id, operation_id="different", capability=owner)
+    trust_path = workspace / "recovery-trust"
+    key_path = workspace / "control-recovery-key"
+    capability_path = workspace / "owner.capability"
+    write_private_file(trust_path, RetainedRecoveryTrust(
+        custody_id="source-release-custody", installation_id=registered_state.installation_id,
+        repository_id=service._repository_id(), signer_key_id=signer, public_key_hex=pubkey.hex(),
+    ).model_dump_json().encode(), exclusive=True)
+    write_private_file(key_path, control_key, exclusive=True)
+    write_private_file(capability_path, owner.capability_digest.encode(), exclusive=True)
+    command = [
+        sys.executable, "-m", "memorii.tools.runtime_operator",
+        "--installation-root", str(service.installation_root), "--owner-principal", owner.owner_principal,
+        "--capability-file", str(capability_path), "recovery", "revoke-source-release",
+        "--custody-root", str(custody_root), "--trust-file", str(trust_path),
+        "--control-recovery-key-file", str(key_path), "--grant-id", grant_id, "--operation-id", operation_id,
+    ]
+    first, second = [subprocess.run(command, capture_output=True, check=True, timeout=30).stdout for _ in range(2)]
+    head = custody.current_sealed()
+    assert json.loads(first) == json.loads(second) == head.model_dump(mode="json")
+    with StorageAdministrationService(service.installation_root) as reopened:
+        resumed = ReadGrantRecoveryOwner(reopened, custody=custody, public_key=pubkey, recovery_key=control_key)
+        assert revoke_source_release_with_recovery(resumed, grant_id, operation_id=operation_id, capability=owner) == head
+        assert reopened._control_state() == registered_state
+        with reopened.partition().transaction(write=False) as connection:
+            stored = reopened.partition().read_runtime_source_release_grant(connection, grant_id)
+        assert stored is not None
+        assert RuntimeSourceReleaseGrant.model_validate_json(stored).status == "revoked"
     assert isinstance(head.payload, SealedRecoveryHead)
     anchor = head.payload.anchor
     service.installation_root.rename(workspace / "isolated-original")

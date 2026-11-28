@@ -1918,7 +1918,7 @@
     "memorii/memorii/core/memory_evolution/revocation_tombstones.py": "5f0c4b6bff0803f46a551697fdf51fc6246dc69727752531a16aa63ff25ac77c",
     "memorii/memorii/core/persistence/contracts.py": "0d410f8d5d5bd011c8dee52f87611346ef2aa189547bf98e31a05738ccdb7c9c",
     "memorii/memorii/core/persistence/runtime_checkpoint.py": "877d871fd495191cccff156bbbe563723bc0c1fae5271377a37a5a6cf932abc4",
-    "memorii/memorii/core/persistence/runtime_repository.py": "9caf27d24812a84c0403482c997620b728a28de58dbfe2943368569e37cc4bd2",
+    "memorii/memorii/core/persistence/runtime_repository.py": "4de5de4028f0b148d7338c5764b0437b7d9f423b458ff194246ccf367f11da54",
     "memorii/memorii/core/semantic_ingestion/structured_fact_read.py": "763b9ec14954973b24b04c24ec9f78a0c7c283197f7792d2cfbcba58e642b160",
     "memorii/memorii/core/storage_administration/operator.py": "bf62fddc715aeba8cf2d3b98b841e67df18a3fdacc73b3224bdd32243c18eb0b",
     "memorii/memorii/core/storage_administration/operator_governance.py": "d6d9faa0614d3aafe2d637ea1be62731b2b341f3e5786e791e61ad94d686bb85",
@@ -1926,7 +1926,7 @@
     "memorii/memorii/core/storage_administration/service.py": "dce0873d17b00f242640c9c31a66f6c96dd474f493892a71047f161c0c2446f4",
     "memorii/memorii/core/storage_administration/suppression_journal.py": "0c2cb33f207a0029150126ccf0e67e17bf4260fbfa8b475e2434081cf4d8267f",
     "memorii/memorii/stores/sqlite/control.py": "2035591d8f86905b07324f1e6527dfafbef955daebb099b4327a43dd9be98e1f",
-    "memorii/memorii/tools/runtime_operator.py": "94ae8168f16112e77aa510f6bac9596a088fd5426855ef88b6b648acbfe233e5",
+    "memorii/memorii/tools/runtime_operator.py": "402f1eb047cd75a497a53ecc20b80a259c0e4491469e8be0c20027acbd4920a4",
     "memorii/tests/integration/test_forget_enforcement_publication.py": "a102b35648d76094194c2e1b5e91dccaaa7a72f6239d74f0a9482a4d2d5d6083",
     "memorii/tests/integration/test_forget_serving_parity.py": "aa685795e45b21c29c6f84204a1a629ff0d02e46ea2f9c1bc90ca7b363e45b1a",
     "memorii/tests/unit/core/memory_evolution/test_revocation_directive_record.py": "34a6cea5d56a615bdd879a9e60eccab33c29b660f34a8712c73c54a334364d94",
@@ -1952,7 +1952,7 @@
     "memorii/memorii/core/persistence/factory.py": "65b67503052d43acaa2f2095dd02b83e0d7fe83067c5efb2957fb2965cff7ca4",
     "memorii/memorii/core/provider/runtime_candidate_delivery.py": "f693a4dcefb6eff5d5c59299d4c3dc8e7e7e3258a474e0c9ef515460076f1049",
     "memorii/memorii/core/provider/runtime_source_authority.py": "86a7b3c4dbd89c448adac49b1a373bf3315bee196f5d0eddbf2dfe0d33703bdc",
-    "memorii/memorii/core/provider/runtime_source_release.py": "482215f16259e540c6aac1ca5d776711667301ff25848bae1deb96f191fd5966",
+    "memorii/memorii/core/provider/runtime_source_release.py": "24d4394663a530a286167fd72a0f0071470ef4dd44ac9638f0ecdb1d8afc9e30",
     "memorii/memorii/core/storage_administration/operator_backup.py": "4a50ab6b7fcc285982eb31a5678fa20da92aea718663ef584f0e17d39ef90c4e",
     "memorii/memorii/stores/sqlite/materialization_sql.py": "fc682cdfa63b9c650c787b1f19bd60ce3f6d0880ee386f6fd047f0e3b48c3b47",
     "memorii/memorii/stores/sqlite/partition.py": "467990e1fce2140269f0c8142229901dc762bca8ced21e77a4871955e4e2d22e",
@@ -1971,7 +1971,8 @@
     "memorii/memorii/core/storage_administration/suppression_recovery.py": "bf6d78149e30f9b6a791f2305bfdb2d8affb1c7b780459e49112753876be4a4e",
     "memorii/memorii/core/storage_administration/command_grant_recovery.py": "adca8b4464c884fe05ee7baa916c67907c0780c68a5dd899730c424e14ef2728",
     "memorii/memorii/core/storage_administration/native_enrollment_recovery.py": "41a9bf909b6d8a443767c7e27deb673ed37f273e3e65651544db4840d898752a",
-    "memorii/memorii/core/storage_administration/provider_authority_recovery.py": "55848bc5a62d2e2e9bb5d5fa29775a4815cd58ce56539f594922f0c57893aa7d"
+    "memorii/memorii/core/storage_administration/provider_authority_recovery.py": "55848bc5a62d2e2e9bb5d5fa29775a4815cd58ce56539f594922f0c57893aa7d",
+    "memorii/memorii/core/storage_administration/source_release_recovery.py": "182a8f6a93ff023a91a72da5cfe65e9efcc623b4373c41d7d19756b8734e67d9"
   },
   "head": "c62def7f9cf9a0c965bba856002dc8c1dec9ff9f",
   "scope": "offline deployment and target preparation only; no CAS, M5 or whole branch approval"
