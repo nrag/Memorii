@@ -1,7 +1,7 @@
 # Resume ontology lifecycle implementation
 
-Read the [index](implementation.plan.md) and the active
-[grounded relation creation packet](milestones/grounded-relation-creation.plan.md).
+Read the [index](implementation.plan.md) and the queued
+[learned entity subtype packet](milestones/learned-entity-subtype.plan.md).
 The [reviewed gap analysis](../learned-ontology/design-gap-closure.plan.md) is
 the parent. The [entrypoint preflight](production-entrypoint-bindings.md) maps
 the baseline runtime at `80fc5852`. The
@@ -29,10 +29,9 @@ authenticated-source bindings, scoped owner status, and the household
 bill regression. The installed wheel passed offline and all 60 hosted
 jobs passed at `71d6ee88`.
 
-M4 is active. The [reviewed relation contract](design-grounded-relation-creation.plan.md)
-binds observed and manual `job_shadows` candidates to the same scope and
-exact packaged parent. The implementation and Level 2 review are complete.
-Both no-key work witnesses and the household bill check passed using the
-installed wheel from `7651ee8d`. The active packet records the exact
-checkout and the corrected manifest on `a31d0447` for the remaining
-hosted checks.
+M4 is closed at Level 2. The
+[grounded relation creation packet](milestones/grounded-relation-creation.plan.md)
+records observed and owner-authored `job_shadows` against the same exact
+packaged parent. Both no-key work witnesses and the household bill check
+passed using the installed wheel from `7651ee8d`. All 60 hosted jobs passed
+on the corrected v8 revision `a31d0447`. The index owns the next action.

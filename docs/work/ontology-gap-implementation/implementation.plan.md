@@ -24,9 +24,9 @@ relation, a manually submitted candidate with the observer and model disabled,
 and a separate learned subtype. The existing catalog stays useful without
 API keys. The signed-in account owns its local household logs and fact scope.
 
-**3/5 milestones closed at Level 2.** Packaged discovery, protected reads,
-the selected learned catalog workflow, and recurring-gap discovery are
-verified across both installed bindings. The OLE rows below track
+**4/5 milestones closed at Level 2.** Both installed bindings support
+packaged discovery, protected reads, and the selected learned catalog
+workflow. Observed and owner-authored relation creation are verified. The OLE rows below track
 additional acceptance in later milestones
 or separate follow-up. Close in order. Each milestone requires its frozen
 design, scope-relevant manual work and household witnesses on the installed
@@ -77,8 +77,8 @@ the push range before publication.
 | 1 | [Packaged catalog discovery](milestones/packaged-catalog-discovery.plan.md) | Both installed bindings expose discover/clarify/recall without a key, starting with a bill due date. | Complete for Level 2. Hosted scoped context, static analysis and Package Smoke passed. |
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
 | 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Complete for Level 2. The offline installed work and household witnesses and all 60 hosted jobs passed. |
-| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Implementation, review, and all no-key witnesses passed. Hosted verification is 58/60 green. Unit Timing Inventory is waiting for a GitHub runner, and Unit Tests depends on it. |
-| 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Queued behind 4 |
+| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Complete for Level 2. Both no-key relation workflows and the household bill regression passed. All 60 hosted jobs passed. |
+| 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Queued for design freeze |
 
 ## Requirement coverage
 
@@ -145,10 +145,10 @@ pytest -W error tests/integration/test_scoped_context_production_binding.py -p n
 
 | Gate | Command or workflow owner | Status |
 | --- | --- | --- |
-| Static Analysis and unit shards | `static-analysis`, `unit-test-shards`, `unit-timing-inventory` | Passed for M3 |
-| Package Smoke | `package-smoke` with acquisition, installed proof, rejection checks and wheel import probes | Passed for M3 |
-| Scoped Context Integration and installed host checks | `scoped-context-integration`, affected host jobs, and packet's bill and learner journeys | Passed for M3 |
-| Aggregate PR checks | `unit-tests`, `semantic-ingestion`, `benchmark-contracts` | Passed for M3 |
+| Static Analysis and unit shards | `static-analysis`, `unit-test-shards`, `unit-timing-inventory` | Passed for M4 at `a31d0447` |
+| Package Smoke | `package-smoke` with acquisition, installed proof, rejection checks and wheel import probes | Passed for M4 at `a31d0447` |
+| Scoped Context Integration and installed host checks | `scoped-context-integration`, affected host jobs, and packet's bill and learner journeys | Passed for M4 at `a31d0447` |
+| Aggregate PR checks | `unit-tests`, `semantic-ingestion`, `benchmark-contracts` | Passed for M4 at `a31d0447` |
 
 The P2 at the pinned baseline was that the
 [reproduction commands](../learned-ontology/ontology-capability-audit.md#reproduction-commands)
@@ -188,8 +188,12 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
   The packet records the installed work and household witnesses, closure
   revision and bounded review.
 
+- 2026-11-28. M4 closed at tested head `a31d0447`. All 60 jobs passed in
+  [PR Gates run 46184522131](https://github.com/nrag/Memorii/actions/runs/46184522131),
+  including Unit Timing Inventory and Unit Tests. The M4 packet records
+  the exact hosted checkout and installed no-key evidence.
+
 ## Next action
 
-Confirm Unit Timing Inventory and Unit Tests on the corrected
-[hosted run](https://github.com/nrag/Memorii/actions/runs/46184522131),
-then record and push milestone closure.
+Freeze the M5 subtype witness and its exact type-registry, inherited
+capability, and household regression acceptance contract.

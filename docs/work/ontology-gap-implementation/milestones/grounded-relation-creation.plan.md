@@ -1,6 +1,6 @@
 # Create, evaluate and select a grounded relation
 
-- Order: 4. Status: M4 verification held at GitHub runner assignment. Baseline: `3370cdd4`. Implementation: `7651ee8d`. Corrected hosted candidate: `a31d0447`.
+- Order: 4. Status: complete at Level 2. Baseline: `3370cdd4`. Implementation: `7651ee8d`. Corrected hosted candidate: `a31d0447`.
 - Requirements: partial OLE-01/02/03/04/05/06/08/11/12/13/14.
 - Dependencies: scoped recurrent evidence, exact-parent protected lifecycle, and the [bounded relation authoring contract](../design-grounded-relation-creation.plan.md).
 
@@ -163,7 +163,7 @@ and rejection scripts passed locally on that archive. The prepared wheel
 was installed into a new offline deployment with 23 distributions and
 6,220 installed files. Signature, manifest, protected-module and payload
 substitution checks passed. The [corrected PR Gates run 46184522131](https://github.com/nrag/Memorii/actions/runs/46184522131)
-is in progress. Hosted Package Smoke, Static Analysis and Hermes Installed
+passed all 60 jobs. Hosted Package Smoke, Static Analysis and Hermes Installed
 Image Lifecycle already passed on the earlier corrected v8 head `0e8da266`
 in [run 46183959588](https://github.com/nrag/Memorii/actions/runs/46183959588).
 Both corrected revisions include the M4 product and witness changes at
@@ -172,15 +172,12 @@ Both corrected revisions include the M4 product and witness changes at
 All six hosted shards passed on `a31d0447`. Their CI timing artifacts
 also merged successfully against the clean candidate's shard configuration
 in a local replay of the hosted merge command, yielding 5,408 test timing
-rows. GitHub reports 58 successful jobs and no failures on both corrected
-runs. [Unit Timing Inventory](https://github.com/nrag/Memorii/actions/runs/46184522131/job/141112524637)
-is queued without a runner assignment. The Unit Tests aggregate depends on
-that job and will be scheduled after it completes. Both corrected runs
-remained without runner assignment for more than 30 minutes. The hosted
-checkout for `a31d0447` was `25d96d8e4e525be6ba0495c7dae62755f21a7ba1`
-from `refs/pull/126/merge`. Its tree matches the branch head at
-`67c198e81b5abf742ef6dc09565f10f61f9d3e48`. No M4 code or user input is
-required to advance the GitHub queue.
+rows. After a runner became available, hosted
+[Unit Timing Inventory](https://github.com/nrag/Memorii/actions/runs/46184522131/job/141112524637)
+and [Unit Tests](https://github.com/nrag/Memorii/actions/runs/46184522131/job/141123660784)
+both passed. The hosted checkout for `a31d0447` was
+`25d96d8e4e525be6ba0495c7dae62755f21a7ba1` from `refs/pull/126/merge`.
+Its tree matches the branch head at `67c198e81b5abf742ef6dc09565f10f61f9d3e48`.
 
 | Requirement slice | Discriminating proof |
 | --- | --- |
@@ -189,3 +186,58 @@ required to advance the GitHub queue.
 | Paired evaluation | Both withheld positives genuinely abstain or deny in the parent and commit and read exactly in the candidate. Parent positive reads in both arms. Negative and veto cases deny or abstain in both arms. Unavailability leaves the proposal inert. |
 | Owner and replay | Approval and guarded selection are separate. Verify zero version or facts before selection, ordinary writer replay after selection, and protected reads using the selected version. Reopen and repeat while checking scope and write dedupe. |
 | Compatibility | Preserve mentor identity, owner approval, explicit rebase and existing learned-history rollback. Verify the offline installed work and household bill pair, applicable source pins and hosted jobs. |
+
+## Level 2 closure
+
+Observed and owner-authored `job_shadows` candidates passed real paired
+evaluation, explicit approval and selection, and protected replay and recall
+without a key. The recorded scope covers the first overlay on the packaged
+parent. Authenticated generic and native sync-only sources replay. Native
+captures closed as ordinary retain their completion fence. Broader OLE
+requirements remain tracked in the index.
+
+The focused product review covered `7651ee8d`. The corrected hosted revision
+`a31d0447` retains that M4 implementation and its witnesses. Its shared-branch
+changes include the corrected manifest and separately owned recovery work.
+The evidence below applies to these named revisions.
+
+```yaml
+base_revision: e154eb810d2c28dcaa315995991a09fd4a678d78
+reviewed_revision: 7651ee8d99d4c38ea4544184248b867132c48233
+tested_revision: a31d04477ea42310353195448ce84fad4a74f8ac
+tested_tree_digest: 67c198e81b5abf742ef6dc09565f10f61f9d3e48
+tree_state: clean committed archive matching the hosted merge tree
+changed_surface_inventory_complete: true
+scope_delta_resolved: true
+authority_chains_complete: true
+required_local_jobs: &local_level2
+  - Focused relation, lifecycle, catalog, writer, read and compatibility regressions
+  - Installed no-key observed, owner-authored, household and replay suppression witnesses
+  - Ruff, Pyright, identity hygiene and source manifest validation
+  - Package Smoke bootstrap, preparation, installed proof and rejection checks
+  - Timing inventory merge from all six hosted shard artifacts
+passed_local_jobs: *local_level2
+known_local_failures: []
+failure_exclusions: []
+workflow_identities:
+  - path: .github/workflows/pr-gates.yml
+    sha256: 8ff8272b7a5e43d123f71693edafa11cf0988810f8af4c3041cedcf7ae5906af
+ci_event: pull_request
+ci_executed_sha: 25d96d8e4e525be6ba0495c7dae62755f21a7ba1
+ci_executed_ref: refs/pull/126/merge
+remaining_validated_p1_p2: []
+remaining_blocks_approval: []
+remaining_changes_required: []
+local_ci_parity: Local macOS Python 3.12.16 installed-wheel witnesses complement hosted Linux Python 3.11 and the platform matrix.
+acceptance_gate_inventory:
+  - Static Analysis, Package Smoke and Observation Ledger Activation
+  - Scoped Context Integration, Hermes Installed Image Lifecycle and Hermes Level 2 Product
+  - Unit Tests, all six unit shards, Unit Timing Inventory and Host Container Certification
+  - Semantic Ingestion, Benchmark Contracts and their dependencies
+github_run_urls:
+  - https://github.com/nrag/Memorii/actions/runs/46184522131
+pr_head_sha: a31d04477ea42310353195448ce84fad4a74f8ac
+pr_base_sha: 885c7db7ad8bba1aa0dd7d88c8f162d26c3bed0d
+merge_base_sha: 885c7db7ad8bba1aa0dd7d88c8f162d26c3bed0d
+required_checks_green: true
+```
