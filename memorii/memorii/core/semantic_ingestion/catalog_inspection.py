@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable, Iterable
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -13,12 +14,19 @@ from pydantic import (
     Field,
     RootModel,
     SerializerFunctionWrapHandler,
+    ValidationError,
     field_validator,
     model_serializer,
     model_validator,
 )
 
-from memorii.core.semantic_ingestion.catalog_authority import CatalogAuthorityError
+from memorii.core.semantic_ingestion.catalog_authority import (
+    AgentLocalCatalogAuthorityScope,
+    AuthenticatedPrincipalAgent,
+    CatalogAuthorityError,
+    CatalogAuthorityScope,
+    catalog_version_memory_id,
+)
 from memorii.core.semantic_ingestion.catalog_capture_pin import (
     SeedCatalogBundleLocator,
     VerifiedCatalogBundle,
@@ -27,8 +35,17 @@ from memorii.core.semantic_ingestion.default_catalog_corpus import (
     load_default_catalog_acceptance_corpus,
 )
 from memorii.core.semantic_ingestion.default_catalog_package import load_packaged_default_catalog_release
-from memorii.core.semantic_ingestion.learned_relation import OntologyCatalogVersion
+from memorii.core.semantic_ingestion.learned_relation import (
+    OntologyActivation,
+    OntologyCatalogVersion,
+    learned_catalog_pointer_memory_id,
+    learned_catalog_version_memory_id,
+)
 from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadItem
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.writer_admission import CatalogBundleLocator
+    from memorii.core.memory_plane.models import CanonicalMemoryRecord
 
 _PredicateId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")]
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -362,3 +379,56 @@ def project_learned_catalog_relations(
     if tuple(relation.predicate_id for relation in ordered) != version.relation_ids:
         raise CatalogAuthorityError("learned declaration projection is incomplete")
     return ordered
+
+
+def resolve_learned_catalog_relations(
+    version: OntologyCatalogVersion,
+    *,
+    record_at: Callable[[str], CanonicalMemoryRecord | None],
+    locator: CatalogBundleLocator,
+    authenticated: AuthenticatedPrincipalAgent,
+) -> tuple[CatalogRelationDescriptor, ...]:
+    """Follow immutable learned parents to one exact package-indexed base."""
+    visited = {version.version_digest}
+    digest = version.parent_version_digest
+    while digest is not None and digest not in visited:
+        visited.add(digest)
+        learned = record_at(learned_catalog_version_memory_id(digest))
+        packaged = record_at(catalog_version_memory_id(digest))
+        if learned is not None and packaged is None:
+            parent = locator.locate_historical(
+                (learned,), version_id=f"ontology-catalog:{digest}", version_digest=digest,
+                scope=version.catalog_scope, authenticated=authenticated,
+            ).version
+            if not isinstance(parent, OntologyCatalogVersion) or parent.relation_ids != version.relation_ids:
+                break
+            digest = parent.parent_version_digest
+            continue
+        if learned is None and packaged is not None:
+            serialized = packaged.content.get("catalog_version")
+            version_id = serialized.get("version_id") if isinstance(serialized, dict) else None
+            if isinstance(version_id, str):
+                parent_bundle = locator.locate_historical(
+                    (packaged,), version_id=version_id, version_digest=digest,
+                    scope=CatalogAuthorityScope(schema_version=1, kind="base"),
+                )
+                return project_learned_catalog_relations(version=version, packaged_parent=parent_bundle)
+        break
+    raise CatalogAuthorityError("the exact learned catalog parent is unavailable")
+
+
+def has_agent_local_catalog_control(
+    records: Iterable[CanonicalMemoryRecord], scope: AgentLocalCatalogAuthorityScope,
+) -> bool:
+    pointer_id = learned_catalog_pointer_memory_id(scope)
+    for record in records:
+        if record.memory_id == pointer_id:
+            return True
+        if record.source_kind == "learned_ontology_activation_attempt_v1":
+            try:
+                attempt = OntologyActivation.model_validate(record.content.get("activation"))
+            except ValidationError:
+                continue
+            if attempt.catalog_scope == scope and attempt.status == "selected":
+                return True
+    return False

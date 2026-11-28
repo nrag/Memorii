@@ -39,7 +39,11 @@ from memorii.core.semantic_ingestion.coverage_recurrence import (
     RelationGapSignature,
     VerifiedCoverageGapRepository,
 )
-from memorii.core.semantic_ingestion.coverage_validation import CoreCoverageGapValidator
+from memorii.core.semantic_ingestion.coverage_validation import (
+    LOCAL_DIRECT_OBSERVER_BINDING,
+    CoreCoverageGapValidator,
+    direct_relation_grounding,
+)
 
 _BINDING = ObserverBindingIdentity(
     binding_version="observer:v1",
@@ -85,6 +89,7 @@ def _observation(
     lineage: str,
     session_id: str,
     catalog_digest: str = _CATALOG_VERSION_DIGEST,
+    observer_binding: ObserverBindingIdentity = _BINDING,
 ) -> CoverageObservation:
     return new_coverage_observation(
         source_id=f"semantic_ingestion:source:{ordinal}",
@@ -99,12 +104,13 @@ def _observation(
         + timedelta(minutes=ordinal),
         catalog_scope=CatalogAuthorityScope(schema_version=1, kind="base"),
         catalog_digest=catalog_digest,
-        observer_binding=_BINDING,
+        observer_binding=observer_binding,
     )
 
 
 def _runner(
     plane: MemoryPlaneService, result: object, *, candidate_admitter: object | None = None,
+    observer_binding: ObserverBindingIdentity = _BINDING,
 ) -> CoverageObserverRunner:
     SelectedCatalogAuthorityRepository(
         plane,
@@ -115,7 +121,7 @@ def _runner(
         gap_repository=VerifiedCoverageGapRepository(plane),
         recurrence_repository=CoverageRecurrenceRepository(plane),
         result_repository=OntologyObservationResultRepository(plane),
-        capability=_Observer(result),
+        capability=_Observer(result, binding=observer_binding),
         gap_validator=CoreCoverageGapValidator(plane),
         candidate_admitter=candidate_admitter,
     )
@@ -373,3 +379,42 @@ def test_retry_rebuilds_incomplete_classified_projections(
     )
     assert recovered.recurrence_group is not None
     assert recovered.recurrence_group.independent_lineage_count == 1
+
+
+def test_local_grounding_rejects_a_fabricated_signature_with_an_exact_quote() -> None:
+    plane = MemoryPlaneService(record_store=InMemoryMemoryPlaneStore())
+    text = "Alice mentors Bob."
+    shadow = direct_relation_grounding("Bob job-shadows Alice.")
+    assert shadow is not None
+    span, signature = shadow
+    assert span == CoverageSourceSpan(start=0, end=21)
+    assert (signature.normalized_relation_meaning, signature.direction) == ("job_shadows", "subject_to_object")
+    for rejected in (
+        '"Bob job-shadows Alice."', "Does Bob job-shadow Alice?", "Bob job-shadows Bob.",
+        "Bob stated Bob job-shadows Alice.", "Bob job-shadows Alice. Yesterday.",
+    ):
+        assert direct_relation_grounding(rejected) is None
+    fabricated = OntologyObservationResult.create(
+        semantic_outcome=CoverageSemanticOutcome.UNSUPPORTED_RELATION,
+        source_span=CoverageSourceSpan(start=0, end=len(text) - 1), source_quote=text[:-1],
+        signature=signature,
+    )
+    observation = _observation(
+        1, lineage="a" * 64, session_id="session:one", observer_binding=LOCAL_DIRECT_OBSERVER_BINDING,
+    )
+    CoverageObservationRepository(plane).create(observation)
+    runner = _runner(plane, fabricated, observer_binding=LOCAL_DIRECT_OBSERVER_BINDING)
+    rejected = runner.run(observation=observation, source_text=text)
+    assert rejected.observation.semantic_outcome == CoverageSemanticOutcome.UNCERTAIN
+    assert rejected.recurrence_group is None
+
+
+def test_exact_stale_redelivery_joins_the_existing_observer_attempt() -> None:
+    plane = MemoryPlaneService(record_store=InMemoryMemoryPlaneStore())
+    runner = _runner(plane, _gap_result())
+    repository = CoverageObservationRepository(plane)
+    queued = repository.create(_observation(1, lineage="a" * 64, session_id="session:one"))
+    classified = runner.run(observation=queued, source_text="Alice mentors Bob.").observation
+    assert classified.attempt_count == 1
+    assert runner.run(observation=queued, source_text="Alice mentors Bob.").observation == classified
+    assert repository.load(queued.observation_id) == classified

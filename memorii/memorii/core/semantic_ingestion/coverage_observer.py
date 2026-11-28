@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -16,28 +16,39 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneRevisionConflictError,
     RecordAbsentPrecondition,
 )
+from memorii.core.semantic_ingestion.catalog_authority import CatalogAuthorityCoordinate
 from memorii.core.semantic_ingestion.coverage_observation import (
     CoverageObservation,
     CoverageObservationRepository,
+    CoverageObservationStatus,
     CoverageSemanticOutcome,
     CoverageSourceSpan,
     DiscoveryProcessingState,
     ObserverBindingIdentity,
+    bind_pending_coverage_observation,
     classify_coverage_observation,
     fail_coverage_observation,
     retry_coverage_observation,
+    same_coverage_observation_identity,
     start_coverage_observation,
 )
 from memorii.core.semantic_ingestion.coverage_recurrence import (
+    CoverageEvidenceIdentity,
     CoverageGapSignature,
     CoverageRecurrenceGroup,
     CoverageRecurrenceRepository,
     VerifiedCoverageGap,
     VerifiedCoverageGapRepository,
     build_coverage_recurrence_group,
+    independent_coverage_gaps,
+    recurrence_group_id,
     recurrence_owner_scope_digest,
 )
-from memorii.core.semantic_ingestion.coverage_validation import CoreCoverageGapValidator
+from memorii.core.semantic_ingestion.coverage_validation import (
+    LOCAL_DIRECT_OBSERVER_BINDING,
+    CoreCoverageGapValidator,
+    direct_relation_grounding,
+)
 from memorii.domain.enums import (
     CommitStatus,
     MemoryDomain,
@@ -169,6 +180,24 @@ class OntologyObserverUnavailableError(OSError):
     """The configured observer transport cannot complete this attempt."""
 
 
+class LocalDirectRelationObserver:
+    """The shipped bounded no-key discovery capability."""
+
+    binding = LOCAL_DIRECT_OBSERVER_BINDING
+
+    def observe(self, request: OntologyObservationRequest) -> OntologyObservationResult:
+        grounded = direct_relation_grounding(request.source_text)
+        if grounded is None:
+            return OntologyObservationResult.create(semantic_outcome=CoverageSemanticOutcome.UNCERTAIN)
+        span, signature = grounded
+        return OntologyObservationResult.create(
+            semantic_outcome=CoverageSemanticOutcome.UNSUPPORTED_RELATION,
+            source_span=span,
+            source_quote=request.source_text[span.start:span.end],
+            signature=signature,
+        )
+
+
 class EligibleRecurrenceCandidateAdmitter(Protocol):
     """Host-bound owner for moving an eligible group into inert candidate state."""
 
@@ -290,6 +319,103 @@ class CoverageObserverRunResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class CoverageDiscoveryGroup(BaseModel):
+    group_id: str
+    catalog_scope: CatalogAuthorityCoordinate
+    catalog_digest: str
+    signature: CoverageGapSignature
+    independent_lineage_count: int
+    distinct_session_count: int
+    proposal_eligible: bool
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class DiscoveryObservationStatus(BaseModel):
+    observation_id: str
+    processing_state: DiscoveryProcessingState
+    semantic_outcome: CoverageSemanticOutcome
+    attempt_count: int
+    catalog_scope: CatalogAuthorityCoordinate
+    catalog_digest: str
+    exclusion_reason: Literal[
+        "no_capability", "observer_unavailable", "uncertain", "already_covered", "duplicate_lineage"
+    ] | None = None
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class CoverageDiscoveryStatus(BaseModel):
+    status: Literal["ok", "unavailable"]
+    observations: tuple[DiscoveryObservationStatus, ...] = ()
+    groups: tuple[CoverageDiscoveryGroup, ...] = ()
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def project_coverage_discovery(
+    records: tuple[CanonicalMemoryRecord, ...], *, observations: tuple[CoverageObservation, ...],
+    identities: dict[str, CoverageEvidenceIdentity],
+) -> CoverageDiscoveryStatus:
+    visible = {item.observation_id: item for item in observations if item.observation_id in identities}
+    bound_coordinates = {
+        (item.source_id, item.source_digest, item.catalog_scope, item.catalog_digest)
+        for item in visible.values() if item.observer_binding is not None
+    }
+    grouped: dict[str, list[VerifiedCoverageGap]] = {}
+    grouping_scopes: dict[str, str] = {}
+    for record in records:
+        gap = VerifiedCoverageGapRepository.from_record(record)
+        if gap is None or (observation := visible.get(gap.observation_id)) is None:
+            continue
+        if (
+            observation.processing_state is not DiscoveryProcessingState.CLASSIFIED
+            or observation.semantic_outcome.value != gap.signature.kind or observation.source_span is None
+        ):
+            continue
+        if gap != VerifiedCoverageGap.from_observation(observation, signature=gap.signature):
+            continue
+        scope_digest = recurrence_owner_scope_digest(principal_id=observation.principal_id, agent_id=observation.agent_id)
+        group_id = recurrence_group_id(
+            catalog_scope=gap.catalog_scope, catalog_digest=gap.catalog_digest,
+            source_scope_digest=scope_digest, signature=gap.signature,
+        )
+        grouped.setdefault(group_id, []).append(gap)
+        grouping_scopes[group_id] = scope_digest
+    groups: list[CoverageDiscoveryGroup] = []
+    duplicates: set[str] = set()
+    accepted: set[str] = set()
+    for group_id, gaps in sorted(grouped.items()):
+        independent = independent_coverage_gaps(tuple(gaps), identities=identities)
+        members = {gap.observation_id for gap in independent}
+        accepted.update(members)
+        duplicates.update(gap.observation_id for gap in gaps if gap.observation_id not in members)
+        if independent:
+            group = build_coverage_recurrence_group(independent, recurrence_scope_digest=grouping_scopes[group_id])
+            groups.append(CoverageDiscoveryGroup.model_validate(group.model_dump(include=set(CoverageDiscoveryGroup.model_fields))))
+    statuses: list[DiscoveryObservationStatus] = []
+    for observation in sorted(visible.values(), key=lambda item: (item.observed_at, item.observation_id)):
+        coord = (observation.source_id, observation.source_digest, observation.catalog_scope, observation.catalog_digest)
+        reason = None
+        if observation.processing_state is DiscoveryProcessingState.PENDING_NO_CAPABILITY:
+            if coord in bound_coordinates:
+                continue
+            reason = "no_capability"
+        elif observation.processing_state is DiscoveryProcessingState.UNAVAILABLE:
+            reason = "observer_unavailable"
+        elif observation.processing_state is DiscoveryProcessingState.INELIGIBLE:
+            reason = "duplicate_lineage" if identities[observation.observation_id].independently_verified_origin else "uncertain"
+        elif observation.observation_id in duplicates:
+            reason = "duplicate_lineage"
+        elif observation.semantic_outcome is CoverageSemanticOutcome.COVERED:
+            reason = "already_covered"
+        elif observation.processing_state is DiscoveryProcessingState.CLASSIFIED and observation.observation_id not in accepted:
+            reason = "uncertain"
+        value = CoverageObservationStatus.from_observation(observation).model_dump(exclude={"downstream_failure_signature"})
+        statuses.append(DiscoveryObservationStatus.model_validate({**value, "exclusion_reason": reason}))
+    return CoverageDiscoveryStatus(status="ok", observations=tuple(statuses), groups=tuple(groups))
+
+
 class CoverageObserverRunner:
     """Validate one authorized observer result and update inert recurrence state."""
 
@@ -311,6 +437,14 @@ class CoverageObserverRunner:
         self._capability = capability
         self._gap_validator = gap_validator
         self._candidate_admitter = candidate_admitter
+        self._visible_evidence: Callable[
+            [tuple[CoverageObservation, ...]], dict[str, CoverageEvidenceIdentity]
+        ] | None = None
+
+    def set_visible_evidence_validator(
+        self, validator: Callable[[tuple[CoverageObservation, ...]], dict[str, CoverageEvidenceIdentity]],
+    ) -> None:
+        self._visible_evidence = validator
 
     def set_candidate_admitter(
         self, candidate_admitter: EligibleRecurrenceCandidateAdmitter | None,
@@ -328,16 +462,24 @@ class CoverageObserverRunner:
             raise ValueError("ontology observer binding is not authorized")
         persisted = self._observations.load(observation.observation_id)
         if persisted != observation:
+            if persisted is not None and same_coverage_observation_identity(observation, persisted):
+                return CoverageObserverRunResult(observation=persisted)
             raise ValueError("ontology observation is not the persisted head")
         head = observation
-        if head.processing_state == DiscoveryProcessingState.UNAVAILABLE:
-            queued = retry_coverage_observation(head)
-            self._observations.replace(queued, previous=head)
-            head = queued
-        if head.processing_state == DiscoveryProcessingState.QUEUED:
-            running = start_coverage_observation(head)
-            self._observations.replace(running, previous=head)
-            head = running
+        try:
+            if head.processing_state == DiscoveryProcessingState.UNAVAILABLE:
+                queued = retry_coverage_observation(head)
+                self._observations.replace(queued, previous=head)
+                head = queued
+            if head.processing_state == DiscoveryProcessingState.QUEUED:
+                running = start_coverage_observation(head)
+                self._observations.replace(running, previous=head)
+                head = running
+        except MemoryPlaneRevisionConflictError:
+            winner = self._observations.load(head.observation_id)
+            if winner is None or winner == head or not same_coverage_observation_identity(head, winner):
+                raise
+            return CoverageObserverRunResult(observation=winner)
         durable_result = self._results.load_for_observation(head.observation_id)
         if durable_result is None:
             if head.processing_state != DiscoveryProcessingState.RUNNING:
@@ -394,13 +536,22 @@ class CoverageObserverRunner:
             recurrence_scope_digest=grouping_scope,
             signature=gap.signature,
         )
+        if self._visible_evidence is not None:
+            observations = tuple(
+                item for entry in gaps if (item := self._observations.load(entry.observation_id)) is not None
+                and entry.observation_digest == item.observation_digest
+            )
+            gaps = independent_coverage_gaps(gaps, identities=self._visible_evidence(observations))
+            if not gaps:
+                return CoverageObserverRunResult(observation=head)
         group = build_coverage_recurrence_group(
             gaps,
             recurrence_scope_digest=grouping_scope,
         )
         previous = self._recurrence.load(group.group_id)
-        self._recurrence.write(group, previous=previous)
-        if group.proposal_eligible and self._candidate_admitter is not None:
+        if previous != group:
+            self._recurrence.write(group, previous=previous)
+        if group.proposal_eligible and self._candidate_admitter is not None and head.agent_id is not None:
             self._candidate_admitter.admit_recurrence_for_observation(
                 group_id=group.group_id,
                 principal_id=head.principal_id,
@@ -412,16 +563,28 @@ class CoverageObserverRunner:
         )
 
     def recover_interrupted(
-        self, *, source_loader: Callable[[str], str | None]
+        self, *, source_loader: Callable[[CoverageObservation], str | None],
+        can_bind_pending: Callable[[CoverageObservation], bool] | None = None,
     ) -> tuple[CoverageObserverRunResult, ...]:
         results: list[CoverageObserverRunResult] = []
+        visited: set[str] = set()
         for observation in self._observations.all():
-            if observation.observer_binding != self.binding:
+            if observation.processing_state is DiscoveryProcessingState.INELIGIBLE:
                 continue
-            source_text = source_loader(observation.source_id)
+            if observation.observer_binding != self.binding and not (
+                observation.processing_state is DiscoveryProcessingState.PENDING_NO_CAPABILITY
+                and can_bind_pending is not None and can_bind_pending(observation)
+            ):
+                continue
+            source_text = source_loader(observation)
             if source_text is None:
                 continue
             head = observation
+            if head.observer_binding is None:
+                head = self._observations.create(bind_pending_coverage_observation(head, binding=self.binding))
+            if head.observation_id in visited:
+                continue
+            visited.add(head.observation_id)
             if (
                 head.processing_state == DiscoveryProcessingState.RUNNING
                 and self._results.load_for_observation(head.observation_id) is None
@@ -456,6 +619,12 @@ class CoverageObserverRunner:
             return OntologyObservationResult.create(
                 semantic_outcome=CoverageSemanticOutcome.UNCERTAIN
             )
+        if observation.observer_binding == LOCAL_DIRECT_OBSERVER_BINDING:
+            grounded = direct_relation_grounding(source_text)
+            if grounded is None or grounded != (result.source_span, result.signature):
+                return OntologyObservationResult.create(semantic_outcome=CoverageSemanticOutcome.UNCERTAIN)
+            if self._gap_validator.covers(observation=observation, signature=grounded[1]):
+                return OntologyObservationResult.create(semantic_outcome=CoverageSemanticOutcome.COVERED)
         if result.source_span is None:
             return result
         if (

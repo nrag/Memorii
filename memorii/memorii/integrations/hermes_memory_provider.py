@@ -173,7 +173,11 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             raise TypeError("Memorii Hermes service factory must return HermesProviderRuntimeBinding")
         if not isinstance(binding.service, ProviderMemoryService) or not callable(binding.issue_ingress):
             raise TypeError("Memorii Hermes runtime binding is invalid")
-        provider = build_started_hermes_memory_provider(service=binding.service)
+        if binding.verify_source_only_startup is None:
+            provider = build_started_hermes_memory_provider(service=binding.service)
+        else:
+            binding.verify_source_only_startup()
+            provider = HermesMemoryProvider(service=binding.service)
         self._provider = provider
         self._session_id = resolved_session_id
         self._default_user_id = user_id

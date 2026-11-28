@@ -77,6 +77,58 @@ pending work on the still-selected pin. `retry_writer` owns the
 single overlapping implementation slice. The coordinator owns reporting
 and versioned artifact pins.
 
+Baseline Python 3.12.16 passed 65 learner, observation, observer, and
+recurrence tests from a clean archive of `c340addd`. The native sync-only
+path needs an atomic initial observation alongside its retained user
+source. Keep that mutable projection separate from the composite
+admission tuple's exact-replay comparison. That avoids stranding a
+retained user source on restart and preserves already-admitted turns
+across retries and catalog rotation.
+
+The first frozen product diff passed 69 focused core and catalog tests,
+full Pyright, 35 architecture tests and 19 package-preparation tests.
+Targeted correctness review confirmed two Level 2 P2 findings. Both have
+`changes_required` disposition. A normal delegated response could state
+a relation absent from its original because the trusted forwarding
+receipt and original shared a lineage token. The runtime follows the
+receipt for deduplication but cannot treat the forwarded text as an
+independent user assertion. Also, two ordinary exact retries can reach an
+already-claimed observation after durable source retention. The second
+attempt must join the recorded head without reexecuting the observer or
+failing the delivery. The same writer owns both bounded corrections.
+
+The first full installed attempt reached durable generic observation, then
+stock Hermes startup failed while draining an unrelated retryable semantic
+operation in the shared no-key store. This is an installed-path failure,
+even though the observer state is durable. Keep ordinary semantic recovery
+and authority checks separate from observation availability. The writer
+is tracing the concrete pending cause before changing startup behavior.
+
+The installed ordinary proposal transport is unconfigured without its
+credential. The no-key runtime now defers only fresh ordinary extraction.
+It still reconciles retained terminal results and local work, and verifies
+the registered activated writer, retired inventory and terminal history.
+Only valid active ordinary extraction may remain pending in this verify
+path. Initial cutover and configured recovery keep strict drain behavior.
+The independently reviewed product freeze is
+`6a305cc98bc87cb3171c01f5999310b59ee05b62b1796c82e26b8fafe0dbc543`.
+A test-only follow-up supplies the native completion's required retained
+timestamp and verifies exact sync-only redelivery. The design clarification
+digest is `b371dd0f267019be9ca6ad222b754ccff73a726b501dc7eb372bf8ca6ebc7961`.
+
+The shared-store production composition witness passed in 11.96 seconds
+without a key. It opened through both adapters, recovered one unavailable
+attempt from its pending successor, suppressed generic redelivery and
+native forwards, and exercised exact sync-only redelivery. The third
+independent user source qualified the gap. Withdrawing that source reduced
+the owner-visible count to two and removed eligibility on both bindings.
+No job-shadowing candidate, selected version, replay or fact was written.
+All 72 focused core and inspection tests and full configured Pyright
+passed on the final runtime. The independent reviewer verified the no-key
+recovery delta and confirmed no further Level 2 correctness finding.
+Hosted PR checks, the installed wheel proof and compatibility probes are
+still in progress.
+
 ## Validation matrix
 
 | Behavior | Proof and failure signal |

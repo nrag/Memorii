@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_hex
 
-from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService
+from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService, SourceAdmissionAccepted
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
@@ -56,12 +56,7 @@ from memorii.core.semantic_ingestion.contracts import (
     TextPreparationRequest,
     VerbatimTextArtifactMappingProof,
 )
-from memorii.core.semantic_ingestion.coverage_observation import (
-    CoverageObservationRepository,
-    coverage_observation_record,
-    delivery_origin_lineage_digest,
-    new_coverage_observation,
-)
+from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
 from memorii.core.semantic_ingestion.default_catalog_corpus import DefaultCatalogCorpusRow
 from memorii.core.semantic_ingestion.default_catalog_runtime import (
     DEFAULT_CATALOG_LITERAL_TYPES,
@@ -527,7 +522,7 @@ def _default_catalog_fact_only_proposal_schema() -> dict[str, object]:
 class _CompletedTurnWork:
     admitted: HermesCompletedTurnAdmission
     ingress: AuthenticatedIngressContext
-    captured_user_admission: object | None = None
+    captured_user_admission: SourceAdmissionAccepted | None = None
 
 
 @dataclass(frozen=True)
@@ -573,6 +568,8 @@ class HermesCompletedTurnRuntime:
         structured_fact_read_authority: Callable[[], StructuredFactReadAuthority | None] | None = None,
         preference_service: PreferenceService | None = None,
         recover_pending_on_start: bool = True,
+        is_forwarded_origin: Callable[[object | None], bool] | None = None,
+        ordinary_extraction_is_configured: Callable[[], bool] | None = None,
     ) -> None:
         self._service = service
         self._installation_id = installation_id
@@ -586,6 +583,8 @@ class HermesCompletedTurnRuntime:
         self._structured_tool_is_current = structured_tool_is_current
         self._structured_fact_read_authority = structured_fact_read_authority
         self._preference_service = preference_service
+        self._is_forwarded_origin = is_forwarded_origin
+        self._ordinary_extraction_is_configured = ordinary_extraction_is_configured or (lambda: True)
         self._work: queue.Queue[_CompletedTurnWork | _RecoverySweep | _StopWorker] = queue.Queue()
         self._condition = threading.Condition()
         self._outstanding = 0
@@ -1546,58 +1545,13 @@ class HermesCompletedTurnRuntime:
             evidence_only=True,
             bootstrap_language_evidence=child.request.bootstrap_language_evidence,
         )
-        selection_repository = (
-            self._service._provider_ingestion._catalog_selection_repository
+        coordinator = self._service._provider_ingestion
+        observation = coordinator.prepare_retained_coverage_observation(
+            source_id=prepared_admission.accepted.source_id,
+            source_digest=prepared_admission.accepted.source_digest,
+            session_id=session_id, observed_at=received_at, ingress=ingress, identity=identity,
+            eligible=self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt),
         )
-        selected_catalog = None
-        if selection_repository is not None:
-            selection_repository.resolve_selected_base()
-            selected_catalog = selection_repository.resolve_selected_bundle()
-        if selected_catalog is not None:
-            lineage = (
-                ingress.origin_lineage_evidence.lineage_digest
-                if ingress.origin_lineage_evidence is not None
-                else delivery_origin_lineage_digest(
-                    principal_binding_digest=(
-                        identity.delivery_principal_binding_digest
-                    ),
-                    normalized_delivery_id_digest=(
-                        identity.normalized_delivery_id.normalized_delivery_id_digest
-                    ),
-                )
-            )
-            observation = new_coverage_observation(
-                source_id=prepared_admission.accepted.source_id,
-                source_digest=prepared_admission.accepted.source_digest,
-                source_span=None,
-                source_scope_digest=(
-                    ingress.required_outcome_scopes.required_scope_set_digest
-                ),
-                origin_lineage_digest=lineage,
-                session_id=session_id,
-                principal_id=author,
-                agent_id=self._authenticated_agent_id,
-                observed_at=received_at,
-                catalog_scope=selected_catalog.catalog.catalog_scope,
-                catalog_digest=selected_catalog.version.version_digest,
-                observer_binding=(
-                    self._service._coverage_observer_runner.binding
-                    if self._service._coverage_observer_runner is not None
-                    and self._service._provider_ingestion._coverage_observer_authorizer is not None
-                    and self._service._provider_ingestion._coverage_observer_authorizer(
-                        ingress, self._service._coverage_observer_runner.binding,
-                    )
-                    else None
-                ),
-            )
-            prepared_admission = prepared_admission.model_copy(
-                update={
-                    "records": (
-                        *prepared_admission.records,
-                        coverage_observation_record(observation),
-                    )
-                }
-            )
         prepared_source = runtime.text_preparation_service.prepare(
             TextPreparationRequest(
                 observation=prepared_admission.accepted.observation,
@@ -1624,20 +1578,8 @@ class HermesCompletedTurnRuntime:
                 self._service._semantic_writer_admission.current()
             ),
         )
-        owner.capture(admission=prepared_admission, ledger=ledger)
-        observer = self._service._coverage_observer_runner
-        authorizer = self._service._provider_ingestion._coverage_observer_authorizer
-        if observation is not None and observer is not None and authorizer is not None and authorizer(
-            ingress, observer.binding,
-        ):
-            persisted_observation = CoverageObservationRepository(
-                self._service._memory_plane
-            ).load(observation.observation_id)
-            if persisted_observation is not None:
-                observer.run(
-                    observation=persisted_observation,
-                    source_text=prepared_admission.accepted.observation.text,
-                )
+        owner.capture(admission=prepared_admission, ledger=ledger, initial_coverage=observation)
+        coordinator.run_retained_coverage(source_id=ledger.source_id, source_digest=ledger.source_digest)
         with self._condition:
             if self._active_turn is not None:
                 self._active_turn_ambiguous = True
@@ -1750,7 +1692,7 @@ class HermesCompletedTurnRuntime:
                     self._service._semantic_writer_admission.current()
                 ),
             )
-            if ordinary is not None:
+            if ordinary is not None and self._ordinary_extraction_is_configured():
                 # The ordinary operation has a distinct retained-source fence;
                 # recovery owns it rather than reusing the capture admission's
                 # source-only operation.
@@ -1875,9 +1817,16 @@ class HermesCompletedTurnRuntime:
         binding = self._service._semantic_writer_admission.commit_binding(
             self._service._semantic_writer_admission.current()
         )
+        def prepare_coverage(user: SourceAdmissionAccepted) -> CoverageObservation | None:
+            return self._service._provider_ingestion.prepare_retained_coverage_observation(
+                source_id=user.source_id, source_digest=user.source_digest,
+                session_id=session_id, observed_at=user.observation.timestamp,
+                ingress=ingress, identity=user.delivery_identity,
+            )
+
         admitted = HermesCompletedTurnAdmissionService(
             atomic_store=self._service._semantic_atomic_store, writer_binding=binding
-        ).admit(request)
+        ).admit(request, prepare_coverage=prepare_coverage)
         self._enqueue(_CompletedTurnWork(admitted=admitted, ingress=ingress))
 
     def _enqueue(self, work: _CompletedTurnWork | _RecoverySweep) -> None:
@@ -1938,7 +1887,10 @@ class HermesCompletedTurnRuntime:
         deadline = time.monotonic() + 65.0
         while True:
             self._require_current_authority()
-            outcomes = self._service.reconcile_memory_evolution()
+            outcomes = (
+                self._service.reconcile_memory_evolution() if self._ordinary_extraction_is_configured()
+                else self._service.reconcile_memory_evolution(allow_new_ordinary_proposals=False)
+            )
             retryable = [outcome for outcome in outcomes if outcome.retryable]
             if not retryable:
                 return
@@ -1953,6 +1905,10 @@ class HermesCompletedTurnRuntime:
         else:
             user_admission = work.admitted.normalization_inputs.source_admissions[0]
         coordinator = self._service._provider_ingestion
+        if work.captured_user_admission is None:
+            coordinator.run_retained_coverage(source_id=user_admission.source_id, source_digest=user_admission.source_digest)
+        if not self._ordinary_extraction_is_configured():
+            return
         with self._service._new_canonical_evidence_arena() as arena:
             handoff_with_lease = coordinator._bootstrap_prepare_and_handoff(
                 prepared_admission=user_admission,

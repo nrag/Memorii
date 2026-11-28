@@ -123,6 +123,7 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.contracts import (
         SemanticArbitrationPolicyBundle,
     )
+    from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
     from memorii.core.semantic_ingestion.event_replay import SemanticMemoryEventBatch
 
     class _GraphV3AuthorityRequest(Protocol):
@@ -1282,6 +1283,7 @@ class SemanticIngestionAtomicStore:
 
     def activate_observation_ledger(
         self, *, writer_binding: SemanticWriterCommitBinding,
+        verify_existing_without_drain: bool = False,
     ) -> SemanticWriterCommitBinding:
         """Drain and activate under a full write fence, or verify the same cutover."""
         from memorii.core.memory_evolution.observation_activation_runtime import (
@@ -1302,9 +1304,12 @@ class SemanticIngestionAtomicStore:
         _, initial_snapshot = self._memory_plane.read_write_snapshot()
         recovered = self._reload_observation_ledger_activation(
             snapshot=initial_snapshot, expected=writer_binding, target=target,
+            allow_deferred_ordinary_controls=verify_existing_without_drain,
         )
         if recovered is not None:
             return recovered
+        if verify_existing_without_drain:
+            raise PreplanningStoreError("retained observation ledger is not activated")
         for _ in range(self._activation_max_rescans):
             try:
                 self._writers._begin_observation_ledger_drain(writer_binding)
@@ -1362,6 +1367,11 @@ class SemanticIngestionAtomicStore:
                     return recovered
                 raise PreplanningStoreError("observation ledger activation transaction failed") from exc
         raise PreplanningStoreError("observation ledger activation snapshot did not stabilize")
+
+    def verify_retained_observation_ledger(self, *, writer_binding: SemanticWriterCommitBinding) -> None:
+        """Verify the active writer and immutable ledger prefix without draining pending extraction."""
+        self._writers.require_current(writer_binding)
+        self.activate_observation_ledger(writer_binding=writer_binding, verify_existing_without_drain=True)
 
     def prepare_source_observation_intent(
         self, *, source_outcome: CanonicalSourceTerminalOutcomeRecord, writer_binding: SemanticWriterCommitBinding,
@@ -1424,11 +1434,27 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("observation ledger writer snapshot is corrupt") from exc
         return admission, manifest, records[0]
 
+    @staticmethod
+    def _is_deferred_ordinary_control(
+        control: PreplanningOperationControl, records: dict[str, CanonicalMemoryRecord],
+    ) -> bool:
+        fence = control.operation_fence
+        source = records.get(fence.source_id)
+        return (
+            control.state == "preplanning" and not control.graph_record_ids and not control.terminal_group_ids
+            and not control.event_ids and control.last_completed_lease_binding_digest is None
+            and f"semantic_ingestion:retained-structured-submission:{fence.operation_fence_id}" not in records
+            and source is not None and source.source_kind == "semantic_ingestion_source"
+            and source.domain is MemoryDomain.TRANSCRIPT and source.status is CommitStatus.COMMITTED
+            and source_admission_source_digest(source) == fence.source_digest
+        )
+
     def _activation_inventory_digest(
         self, snapshot: tuple[CanonicalMemoryRecord, ...], predecessor: SemanticWriterCommitBinding,
         *, activation_digest: str | None = None, activation_target_epoch: int | None = None,
         current_binding: SemanticWriterCommitBinding | None = None,
         current_previous_admission_digest: str | None = None,
+        allow_deferred_ordinary_controls: bool = False,
     ) -> str:
         """Validate retired closures and the closed post-activation lineage."""
         from memorii.core.memory_evolution.observation_activation_runtime import legacy_terminal_inventory_digest
@@ -1441,6 +1467,7 @@ class SemanticIngestionAtomicStore:
         controls: dict[str, PreplanningOperationControl] = {}
         active_fences: set[str] = set()
         active_exhausted_fences: set[str] = set()
+        active_deferred_fences: set[str] = set()
         active_record_ids: set[str] = set()
 
         def is_activation_lineage(binding: SemanticWriterCommitBinding) -> bool:
@@ -1477,7 +1504,9 @@ class SemanticIngestionAtomicStore:
                 if record.memory_id not in {_control_id(fence), _legacy_control_id(fence)} or fence.binding_digest in active_fences:
                     raise PreplanningStoreError("active observation control identity is mismatched")
                 if control.state not in {"terminal", "lease_recovery_exhausted"} or control.lease is not None:
-                    raise PreplanningStoreError("activated observation control is not drained")
+                    if not allow_deferred_ordinary_controls or not self._is_deferred_ordinary_control(control, records):
+                        raise PreplanningStoreError("activated observation control is not drained")
+                    active_deferred_fences.add(fence.binding_digest)
                 active_fences.add(fence.binding_digest)
                 if control.state == "lease_recovery_exhausted":
                     active_exhausted_fences.add(fence.binding_digest)
@@ -1518,6 +1547,8 @@ class SemanticIngestionAtomicStore:
             locator = terminal.atomic_write_locator_digest
             if terminal.operation_fence_binding_digest in active_exhausted_fences:
                 raise PreplanningStoreError("exhausted activated observation has terminal attachment")
+            if terminal.operation_fence_binding_digest in active_deferred_fences:
+                raise PreplanningStoreError("deferred activated observation has terminal attachment")
             if terminal.operation_fence_binding_digest in active_fences:
                 if (
                     control is None
@@ -1556,7 +1587,7 @@ class SemanticIngestionAtomicStore:
             )
             terminal_ids.add(_bootstrap_graph_v3_terminal_control_id(locator))
             terminal_fences.add(terminal.operation_fence_binding_digest)
-        if active_terminal_fences != active_fences - active_exhausted_fences:
+        if active_terminal_fences != active_fences - active_exhausted_fences - active_deferred_fences:
             raise PreplanningStoreError("activated observation terminal is absent")
         if terminal_ids != {record.memory_id for record in snapshot
                             if record.source_kind == "semantic_ingestion_bootstrap_graph_v3_terminal_control"
@@ -1567,6 +1598,7 @@ class SemanticIngestionAtomicStore:
     def _reload_observation_ledger_activation(
         self, *, snapshot: tuple[CanonicalMemoryRecord, ...],
         expected: SemanticWriterCommitBinding, target: VerifiedObservationActivationTargetVariant,
+        allow_deferred_ordinary_controls: bool = False,
     ) -> SemanticWriterCommitBinding | None:
         """Verify the complete cutover from one detached snapshot on every repeat."""
         from memorii.core.memory_evolution.observation_activation_runtime import (
@@ -1647,6 +1679,7 @@ class SemanticIngestionAtomicStore:
                     activation_target_epoch=activation.target_writer_epoch,
                     current_binding=self._writers.commit_binding(current),
                     current_previous_admission_digest=current.previous_admission_digest,
+                    allow_deferred_ordinary_controls=allow_deferred_ordinary_controls,
                 )
             ):
                 raise ValueError("activation successor or inventory is mismatched")
@@ -2766,6 +2799,7 @@ class SemanticIngestionAtomicStore:
         self, *, prepared: PreparedSourceAdmission, prepared_source: object,
         capture_ledger: object | None = None,
         writer_binding: SemanticWriterCommitBinding,
+        initial_coverage: CoverageObservation | None = None,
     ) -> SourceAdmissionAccepted:
         """Atomically retain a source admission and its deterministic preparation."""
         from memorii.core.semantic_ingestion.contracts import PreparedSource, encode_semantic_contract
@@ -2818,17 +2852,17 @@ class SemanticIngestionAtomicStore:
             with linearization.exclusive():
                 return self._publish_admitted_source_with_prepared_source_linearized(
                     prepared=prepared, record=record, ledger_record=ledger_record,
-                    coordination_record=coordination_record, writer_binding=writer_binding
+                    coordination_record=coordination_record, writer_binding=writer_binding, initial_coverage=initial_coverage,
                 )
         return self._publish_admitted_source_with_prepared_source_linearized(
             prepared=prepared, record=record, ledger_record=ledger_record,
-            coordination_record=coordination_record, writer_binding=writer_binding
+            coordination_record=coordination_record, writer_binding=writer_binding, initial_coverage=initial_coverage,
         )
 
     def _publish_admitted_source_with_prepared_source_linearized(
         self, *, prepared: PreparedSourceAdmission, record: CanonicalMemoryRecord,
         ledger_record: CanonicalMemoryRecord | None, coordination_record: CanonicalMemoryRecord | None,
-        writer_binding: SemanticWriterCommitBinding,
+        writer_binding: SemanticWriterCommitBinding, initial_coverage: CoverageObservation | None,
     ) -> SourceAdmissionAccepted:
         seal_member = self._mint_source_retention_seal_member(prepared)
         base_records = (*prepared.records, *( (seal_member,) if seal_member is not None else () ), record)
@@ -2862,12 +2896,13 @@ class SemanticIngestionAtomicStore:
             ):
                 raise PreplanningStoreError("captured turn coordination is partial or mismatched")
             return prepared.accepted
+        write_records = (*admission_records, *self._initial_coverage_records(prepared, initial_coverage))
         writer_record = self._writers.require_current(writer_binding)
         authorization = self._writers._authorize_atomic(writer_binding, capability=self._write_capability)
         try:
             self._memory_plane.conditionally_write_records(
-                admission_records,
-                preconditions=(*(RecordAbsentPrecondition(memory_id=item.memory_id) for item in admission_records), RecordDigestPrecondition(memory_id=writer_record.memory_id, expected_digest=record_digest(writer_record))),
+                write_records,
+                preconditions=(*(RecordAbsentPrecondition(memory_id=item.memory_id) for item in write_records), RecordDigestPrecondition(memory_id=writer_record.memory_id, expected_digest=record_digest(writer_record))),
                 authorization=authorization,
             )
         except MemoryPlaneRevisionConflictError as exc:
@@ -5368,12 +5403,41 @@ class SemanticIngestionAtomicStore:
                 writer_binding=writer_binding,
             )
 
+    @staticmethod
+    def _initial_coverage_records(
+        prepared: PreparedSourceAdmission, observation: CoverageObservation | None,
+    ) -> tuple[CanonicalMemoryRecord, ...]:
+        if observation is None:
+            return ()
+        from memorii.core.semantic_ingestion.coverage_observation import (
+            DiscoveryProcessingState,
+            coverage_observation_record,
+        )
+
+        accepted = prepared.accepted
+        source = next((record for record in prepared.records if record.memory_id == accepted.source_id), None)
+        if (
+            source is None or observation.processing_state not in {
+                DiscoveryProcessingState.PENDING_NO_CAPABILITY, DiscoveryProcessingState.QUEUED,
+                DiscoveryProcessingState.INELIGIBLE,
+            }
+            or observation.attempt_count != 0
+            or observation.source_id != accepted.source_id or observation.source_digest != accepted.source_digest
+            or observation.source_scope_digest != accepted.required_outcome_scopes.required_scope_set_digest
+            or observation.session_id != accepted.observation.session_id
+            or observation.principal_id != source.user_id or observation.agent_id != source.agent_id
+        ):
+            raise PreplanningStoreError("initial coverage does not bind the retained source")
+        # Derived state joins the first write. Exact retry validates the original admission tuple.
+        return (coverage_observation_record(observation),)
+
     def admit_source_group(
         self,
         *,
         prepared_sources: tuple[PreparedSourceAdmission, ...],
         pending_source_index: int,
         writer_binding: SemanticWriterCommitBinding,
+        initial_coverage: CoverageObservation | None = None,
     ) -> PreplanningPublication:
         """Atomically retain a closed source group and one pending operation.
 
@@ -5399,12 +5463,14 @@ class SemanticIngestionAtomicStore:
                 prepared_sources=prepared_sources,
                 pending_source_index=pending_source_index,
                 writer_binding=writer_binding,
+                initial_coverage=initial_coverage,
             )
         with linearization.exclusive():
             return self._admit_source_group_linearized(
                 prepared_sources=prepared_sources,
                 pending_source_index=pending_source_index,
                 writer_binding=writer_binding,
+                initial_coverage=initial_coverage,
             )
 
     def _admit_source_group_linearized(
@@ -5413,6 +5479,7 @@ class SemanticIngestionAtomicStore:
         prepared_sources: tuple[PreparedSourceAdmission, ...],
         pending_source_index: int,
         writer_binding: SemanticWriterCommitBinding,
+        initial_coverage: CoverageObservation | None,
     ) -> PreplanningPublication:
         pending = prepared_sources[pending_source_index]
         fence = pending.accepted.operation_fence_binding
@@ -5453,7 +5520,7 @@ class SemanticIngestionAtomicStore:
         )
         publication = _publication(control)
         publication_records = _publication_records(publication, self._now())
-        records = (*all_admission_records, *publication_records)
+        records = (*all_admission_records, *publication_records, *self._initial_coverage_records(pending, initial_coverage))
         try:
             self._memory_plane.conditionally_write_records(
                 records,
@@ -5475,6 +5542,7 @@ class SemanticIngestionAtomicStore:
                 prepared_sources=prepared_sources,
                 pending_source_index=pending_source_index,
                 writer_binding=writer_binding,
+                initial_coverage=initial_coverage,
             )
         return publication
 

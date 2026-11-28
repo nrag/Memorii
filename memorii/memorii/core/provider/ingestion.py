@@ -43,7 +43,7 @@ from memorii.core.memory_evolution.ingestion_contracts import (
     encode_typed_value,
 )
 from memorii.core.memory_evolution.ingestion_time_clock import IngestionTimeClock
-from memorii.core.memory_evolution.models import SourceObservation
+from memorii.core.memory_evolution.models import SourceModality, SourceObservation
 from memorii.core.memory_evolution.record_projection import source_observation_from_record
 from memorii.core.memory_evolution.source_admission import (
     DeliveryAuthorizationRequest,
@@ -55,6 +55,7 @@ from memorii.core.memory_evolution.source_admission import (
 )
 from memorii.core.memory_evolution.source_governance import derive_source_governance_material
 from memorii.core.memory_evolution.writer_admission import (
+    CatalogBundleLocator,
     SemanticWriterAdmissionError,
     SemanticWriterAdmissionStore,
     SemanticWriterCommitBinding,
@@ -113,6 +114,7 @@ from memorii.core.semantic_ingestion.contracts import (
     SemanticTerminalOutcome,
     SourceAuthority,
     SourceAuthorityEvidence,
+    SourceSemanticContext,
     SourceSpanReference,
     TextPreparationRequest,
     TimeInterval,
@@ -130,6 +132,8 @@ from memorii.core.semantic_ingestion.coverage_observation import (
     new_coverage_observation,
 )
 from memorii.core.semantic_ingestion.coverage_observer import CoverageObserverRunner
+from memorii.core.semantic_ingestion.coverage_recurrence import CoverageEvidenceIdentity
+from memorii.core.semantic_ingestion.coverage_validation import pinned_coverage_relations, selected_coverage_catalog
 from memorii.core.semantic_ingestion.event_replay import SemanticEventReplayError
 from memorii.core.semantic_ingestion.persistence import (
     SemanticAuthorizationReadSetError,
@@ -150,9 +154,12 @@ from memorii.core.semantic_ingestion.source_normalization_stage import (
 from memorii.core.semantic_ingestion.source_preparation import (
     BootstrapTextPreparationProducer,
 )
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.domain.enums import (
+    CommitStatus,
     ExtractionRunStatus,
     FinalExtractionSource,
+    MemoryDomain,
     MemoryRecordVisibility,
     ProviderAttemptStatus,
 )
@@ -485,6 +492,8 @@ class ProviderIngestionCoordinator:
             [AuthenticatedIngressContext, ObserverBindingIdentity], bool
         ]
         | None = None,
+        coverage_suppression_view: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
+        coverage_catalog_locator: CatalogBundleLocator | None = None,
     ) -> None:
         self._memory_plane = memory_plane
         self._admission_service = admission_service
@@ -501,6 +510,8 @@ class ProviderIngestionCoordinator:
         self._catalog_selection_repository = catalog_selection_repository
         self._coverage_observer_runner = coverage_observer_runner
         self._coverage_observer_authorizer = coverage_observer_authorizer
+        self._coverage_suppression_view = coverage_suppression_view
+        self._coverage_catalog_locator = coverage_catalog_locator
         if (coverage_observer_runner is None) != (
             coverage_observer_authorizer is None
         ):
@@ -935,59 +946,19 @@ class ProviderIngestionCoordinator:
                     )
                     bootstrap_language_evidence = request.bootstrap_language_evidence
                     projection = step_one_material.semantic_text_projection
-                selected_catalog = None
-                if self._catalog_selection_repository is not None:
-                    try:
-                        self._catalog_selection_repository.resolve_selected_base()
-                        selected_catalog = (
-                            self._catalog_selection_repository.resolve_selected_bundle()
-                        )
-                    except CatalogAuthorityError:
-                        logger.warning("catalog_authority_unavailable_for_coverage_observation")
                 def build_coverage_observation(
                     source: CanonicalMemoryRecord,
                 ) -> CoverageObservation | None:
-                    if selected_catalog is None:
+                    if delivery_event.operation.value != "chat_user_turn" or source.source_kind != "semantic_ingestion_source":
                         return None
-                    return new_coverage_observation(
+                    return self.prepare_retained_coverage_observation(
                         source_id=source.memory_id,
                         source_digest=source_admission_source_digest(source),
-                        source_span=None,
-                        source_scope_digest=(
-                            authenticated_ingress.required_outcome_scopes.required_scope_set_digest
-                        ),
-                        origin_lineage_digest=(
-                            authenticated_ingress.origin_lineage_evidence.lineage_digest
-                            if authenticated_ingress.origin_lineage_evidence is not None
-                            else delivery_origin_lineage_digest(
-                                principal_binding_digest=(
-                                    identity.delivery_principal_binding_digest
-                                ),
-                                normalized_delivery_id_digest=(
-                                    identity.normalized_delivery_id.normalized_delivery_id_digest
-                                ),
-                            )
-                        ),
                         session_id=delivery_event.session_id,
-                        principal_id=(
-                            authenticated_ingress.delivery_principal_binding.principal_subject_id
-                        ),
-                        agent_id=authenticated_ingress.authenticated_agent_id,
                         observed_at=source.timestamp,
-                        catalog_scope=selected_catalog.catalog.catalog_scope,
-                        catalog_digest=selected_catalog.version.version_digest,
-                        observer_binding=(
-                            self._coverage_observer_runner.binding
-                            if self._coverage_observer_runner is not None
-                            and self._coverage_observer_authorizer is not None
-                            and self._coverage_observer_authorizer(
-                                authenticated_ingress,
-                                self._coverage_observer_runner.binding,
-                            )
-                            else None
-                        ),
+                        ingress=authenticated_ingress, identity=identity,
                     )
-                coverage_observation = build_coverage_observation(governed_source)
+                coverage_observation = build_coverage_observation(governed_source) if include_initial_coverage else None
                 initial_coverage_record = (
                     coverage_observation_record(coverage_observation)
                     if include_initial_coverage and coverage_observation is not None
@@ -1061,8 +1032,7 @@ class ProviderIngestionCoordinator:
                     # catalog-pinned coverage member is not part of the
                     # immutable source tuple for this retry.  Reload through
                     # the authenticated replay contract, then verify and reuse
-                    # the winner before adding this caller's observation via
-                    # the independent idempotent repository below.
+                    # the winner and retain its original observation pin.
                     recovered_source = self._admission_service.replay_retained_source(
                         SemanticIngestionSourceReplayRequest(delivery_identity=identity),
                         authenticated_ingress=authenticated_ingress,
@@ -1080,7 +1050,6 @@ class ProviderIngestionCoordinator:
                             "retained admitted source has no sealed Step-1 material"
                         ) from exc
                     governed_source = recovered_source
-                    coverage_observation = build_coverage_observation(recovered_source)
                     bootstrap_language_evidence = (
                         recovered_observation.bootstrap_language_evidence
                     )
@@ -1092,30 +1061,8 @@ class ProviderIngestionCoordinator:
                             coverage_record=None,
                         )
                     )
-                if coverage_observation is not None:
-                    coverage_head = CoverageObservationRepository(
-                        self._memory_plane
-                    ).create(
-                        coverage_observation
-                    )
-                    if (
-                        self._coverage_observer_runner is not None
-                        and self._coverage_observer_authorizer is not None
-                        and self._coverage_observer_authorizer(
-                            authenticated_ingress,
-                            self._coverage_observer_runner.binding,
-                        )
-                        and coverage_head.processing_state
-                        in {
-                            DiscoveryProcessingState.QUEUED,
-                            DiscoveryProcessingState.CLASSIFIED,
-                            DiscoveryProcessingState.UNAVAILABLE,
-                        }
-                    ):
-                        self._coverage_observer_runner.run(
-                            observation=coverage_head,
-                            source_text=governed_source.text,
-                        )
+                if delivery_event.operation.value == "chat_user_turn":
+                    self.run_retained_coverage(source_id=prepared_admission.source_id, source_digest=prepared_admission.source_digest)
                 if outcome == "selected_pipeline_pending":
                     handoff_with_lease = self._bootstrap_prepare_and_handoff(
                         prepared_admission=prepared_admission,
@@ -1292,7 +1239,7 @@ class ProviderIngestionCoordinator:
         finally:
             replan_arenas.close()
 
-    def reconcile(self) -> list[ProviderEvolutionOutcome]:
+    def reconcile(self, *, allow_new_ordinary_proposals: bool = True) -> list[ProviderEvolutionOutcome]:
         """Complete retained found publications from retained durable records.
 
         Admission is marker-keyed: a retained V3 handoff marker, its recovery
@@ -1327,6 +1274,14 @@ class ProviderIngestionCoordinator:
             handoff = self._atomic_store.load_bootstrap_writer_handoff_marker_v3(
                 operation_fence_binding=control.operation_fence
             )
+            if not allow_new_ordinary_proposals:
+                runtime = self._semantic_runtime
+                bundle = runtime.source_normalization_host_bundle if runtime is not None else None
+                if handoff is None or bundle is None or bundle.recovery_repository.reload_found(
+                    recovery_key_digest=handoff.recovery_key_digest,
+                ) is None:
+                    # Keep the pending operation for a later capable host.
+                    continue
             current = self._writer_admission.current()
             expected_writer = control.writer_binding if handoff is None else handoff.writer_commit_binding
             if (
@@ -1392,6 +1347,7 @@ class ProviderIngestionCoordinator:
                             bootstrap_handoff=bootstrap_handoff,
                             canonical_evidence_arena=canonical_evidence_arena,
                             canonical_evidence_lease=lease,
+                            allow_new_ordinary_proposals=allow_new_ordinary_proposals,
                         )
                     finally:
                         if lease is not None:
@@ -1723,6 +1679,7 @@ class ProviderIngestionCoordinator:
         canonical_evidence_lease: CanonicalEvidenceLease | None = None,
         direct_proposal_producer: BootstrapV3ProposalProducer | None = None,
         captured_catalog_pin: CatalogCapturedTurnPin | None = None,
+        allow_new_ordinary_proposals: bool = True,
     ) -> tuple[SemanticTerminalOutcome, _ProviderAuthorizationReadSet | None]:
         """Invoke semantic ingestion only with a current server-owned policy snapshot.
 
@@ -2105,7 +2062,7 @@ class ProviderIngestionCoordinator:
                 temporal_closures=(),
                 attempt_count=0,
             ), None
-        if invocation is None or not isinstance(recovery, BootstrapRecoveryClaimedV3):
+        if invocation is None or not isinstance(recovery, BootstrapRecoveryClaimedV3) or not allow_new_ordinary_proposals:
             return SemanticTerminalOutcome.create(
                 operation_id=operation_id,
                 status="evidence_only",
@@ -2513,25 +2470,163 @@ class ProviderIngestionCoordinator:
         if runner is None or authorizer is None:
             return
 
-        def load_authorized_source(source_id: str) -> str | None:
-            source = self._memory_plane.get_record(source_id)
-            if source is None or source.source_kind != "semantic_ingestion_source":
+        _, records = self._memory_plane.read_snapshot()
+        by_id = {record.memory_id: record for record in records}
+        suppression = self._coverage_suppression_view(records) if self._coverage_suppression_view else None
+
+        def can_bind_pending(observation: CoverageObservation) -> bool:
+            locator = self._coverage_catalog_locator
+            if locator is None:
+                return False
+            try:
+                bundle = selected_coverage_catalog(
+                    records, principal_id=observation.principal_id, agent_id=observation.agent_id, locator=locator,
+                )
+            except CatalogAuthorityError:
+                return False
+            return bundle.catalog.catalog_scope == observation.catalog_scope and bundle.version.version_digest == observation.catalog_digest
+
+        def load_authorized_source(observation: CoverageObservation) -> str | None:
+            proof = self.retained_coverage_evidence(observation, by_id, suppression)
+            if proof is None or not authorizer(proof[0], runner.binding):
                 return None
-            source_digest = source_admission_source_digest(source)
-            ingress = self._retained_authenticated_ingress(
-                source_id=source_id,
-                source_digest=source_digest,
-            )
-            if ingress is None or not authorizer(
-                ingress,
-                runner.binding,
-            ):
+            if not self._has_exact_coverage_pin(observation, records):
                 return None
-            return source.text
+            return by_id[observation.source_id].text
 
         runner.recover_interrupted(
-            source_loader=load_authorized_source
+            source_loader=load_authorized_source, can_bind_pending=can_bind_pending,
         )
+
+    def run_retained_coverage(self, *, source_id: str, source_digest: str) -> None:
+        """Run only the recorded exact-binding observation of an admitted source."""
+        runner = self._coverage_observer_runner
+        authorizer = self._coverage_observer_authorizer
+        if runner is None or authorizer is None:
+            return
+        _, records = self._memory_plane.read_snapshot()
+        by_id = {record.memory_id: record for record in records}
+        suppression = self._coverage_suppression_view(records) if self._coverage_suppression_view else None
+        for record in records:
+            observation = CoverageObservationRepository.from_record(record)
+            if (
+                observation is not None and observation.source_id == source_id
+                and observation.source_digest == source_digest and observation.observer_binding == runner.binding
+                and observation.processing_state in {
+                    DiscoveryProcessingState.QUEUED, DiscoveryProcessingState.CLASSIFIED,
+                    DiscoveryProcessingState.UNAVAILABLE,
+                }
+                and (proof := self.retained_coverage_evidence(observation, by_id, suppression)) is not None
+                and authorizer(proof[0], runner.binding)
+                and self._has_exact_coverage_pin(observation, records)
+            ):
+                runner.run(observation=observation, source_text=by_id[source_id].text)
+
+    def _has_exact_coverage_pin(
+        self, observation: CoverageObservation, records: tuple[CanonicalMemoryRecord, ...],
+    ) -> bool:
+        locator = self._coverage_catalog_locator
+        if locator is None:
+            return False
+        return pinned_coverage_relations(observation, records=records, locator=locator) is not None
+
+    def prepare_retained_coverage_observation(
+        self, *, source_id: str, source_digest: str, session_id: str | None, observed_at: datetime,
+        ingress: AuthenticatedIngressContext, identity: DeliveryIdentity,
+        eligible: bool = True,
+    ) -> CoverageObservation | None:
+        repository = self._catalog_selection_repository
+        locator = self._coverage_catalog_locator
+        if repository is None or locator is None:
+            return None
+        principal_id = ingress.delivery_principal_binding.principal_subject_id
+        try:
+            repository.resolve_selected_base()
+            _, records = self._memory_plane.read_snapshot()
+            catalog = selected_coverage_catalog(
+                records, principal_id=principal_id, agent_id=ingress.authenticated_agent_id, locator=locator,
+            )
+        except CatalogAuthorityError:
+            logger.warning("catalog_authority_unavailable_for_coverage_observation")
+            return None
+        runner = self._coverage_observer_runner
+        authorizer = self._coverage_observer_authorizer
+        origin = ingress.origin_lineage_evidence
+        return new_coverage_observation(
+            source_id=source_id, source_digest=source_digest, source_span=None,
+            source_scope_digest=ingress.required_outcome_scopes.required_scope_set_digest,
+            origin_lineage_digest=origin.lineage_digest if origin is not None else delivery_origin_lineage_digest(
+                principal_binding_digest=identity.delivery_principal_binding_digest,
+                normalized_delivery_id_digest=identity.normalized_delivery_id.normalized_delivery_id_digest,
+            ),
+            session_id=session_id, principal_id=principal_id,
+            agent_id=ingress.authenticated_agent_id, observed_at=observed_at,
+            catalog_scope=catalog.catalog.catalog_scope, catalog_digest=catalog.version.version_digest,
+            observer_binding=runner.binding if runner is not None and authorizer is not None and authorizer(ingress, runner.binding) else None,
+            eligible=eligible,
+        )
+
+    @classmethod
+    def retained_coverage_evidence(
+        cls, observation: CoverageObservation, by_id: dict[str, CanonicalMemoryRecord],
+        suppression: RevokedIdentityView | None,
+    ) -> tuple[AuthenticatedIngressContext, CoverageEvidenceIdentity] | None:
+        source = by_id.get(observation.source_id)
+        if (
+            source is None or source.domain is not MemoryDomain.TRANSCRIPT or source.status is not CommitStatus.COMMITTED
+            or source.agent_id != observation.agent_id or source.session_id != observation.session_id
+            or (suppression is not None and (
+                suppression.is_revoked_source(source.memory_id) or suppression.is_revoked_record(source.memory_id)
+                or (source.task_id is not None and suppression.is_revoked_task(source.task_id))
+                or suppression.is_revoked_record(observation.observation_id)
+            ))
+        ):
+            return None
+        admission = source.content.get("source_admission")
+        if not isinstance(admission, dict) or admission.get("source_kind") != "conversation_turn":
+            return None
+        try:
+            ingress = cls.retained_authenticated_ingress_from_record(source=source, source_digest=observation.source_digest)
+            delivery = DeliveryIdentity.model_validate(admission.get("delivery_identity"))
+            retained = source_observation_from_record(source)
+        except (TypeError, ValueError):
+            return None
+        carriers = retained.segment_governance_carriers
+        if (
+            ingress is None or not isinstance(retained.semantic_context, SourceSemanticContext)
+            or not isinstance(carriers, SegmentGovernanceCarrierSet)
+            or not all(segment.modality is SourceModality.ASSERTION for segment in carriers.bindings)
+            or ingress.delivery_principal_binding.principal_subject_id != observation.principal_id
+            or ingress.delivery_principal_binding.binding_digest != delivery.delivery_principal_binding_digest
+            or source.memory_id != f"semantic_ingestion:source:{delivery.delivery_key_digest}"
+            or ingress.authenticated_agent_id != observation.agent_id
+            or ingress.required_outcome_scopes.required_scope_set_digest != observation.source_scope_digest
+            or not set(ingress.required_outcome_scopes.scopes).issubset(ingress.current_authorized_scopes.scopes)
+        ):
+            return None
+        origin = ingress.origin_lineage_evidence
+        lineage = origin.lineage_digest if origin is not None else delivery_origin_lineage_digest(
+            principal_binding_digest=delivery.delivery_principal_binding_digest,
+            normalized_delivery_id_digest=delivery.normalized_delivery_id.normalized_delivery_id_digest,
+        )
+        if lineage != observation.origin_lineage_digest:
+            return None
+        return ingress, CoverageEvidenceIdentity(sha256(source.text.encode("utf-8")).hexdigest(), origin is not None)
+
+    def visible_coverage_evidence(
+        self, observations: tuple[CoverageObservation, ...],
+    ) -> dict[str, CoverageEvidenceIdentity]:
+        _, records = self._memory_plane.read_snapshot()
+        by_id = {record.memory_id: record for record in records}
+        suppression = self._coverage_suppression_view(records) if self._coverage_suppression_view else None
+        authorizer, runner = self._coverage_observer_authorizer, self._coverage_observer_runner
+        if authorizer is None or runner is None:
+            return {}
+        return {
+            observation.observation_id: proof[1] for observation in observations
+            if (proof := self.retained_coverage_evidence(observation, by_id, suppression)) is not None
+            and authorizer(proof[0], runner.binding)
+        }
 
 
 def _governed_source(

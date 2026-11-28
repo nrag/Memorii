@@ -151,6 +151,7 @@ class HermesProviderRuntimeBinding:
     reject_learned_candidate: Callable[[str], Literal["rejected"]] | None = None
     prepare_learned_rebase: Callable[[], OntologyCandidateReceipt] | None = None
     retry_learned_catalog_refresh: Callable[[], bool] | None = None
+    verify_source_only_startup: Callable[[], None] | None = None
 
 
 __all__ = [

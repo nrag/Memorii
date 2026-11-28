@@ -8,6 +8,7 @@ remain owned by later stages.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from typing import Literal
@@ -40,6 +41,7 @@ from memorii.core.memory_evolution.source_governance import (
 from memorii.core.memory_evolution.writer_admission import SemanticWriterCommitBinding
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.provider.models import ProviderEvent, ProviderOperation
+from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
 from memorii.core.semantic_ingestion.source_authority_retention import (
     retain_source_authority_evidence,
 )
@@ -180,7 +182,10 @@ class HermesCompletedTurnAdmissionService:
         self._atomic_store = atomic_store
         self._writer_binding = writer_binding
 
-    def admit(self, request: HermesCompletedTurnAdmissionRequest) -> HermesCompletedTurnAdmission:
+    def admit(
+        self, request: HermesCompletedTurnAdmissionRequest, *,
+        prepare_coverage: Callable[[SourceAdmissionAccepted], CoverageObservation | None] | None = None,
+    ) -> HermesCompletedTurnAdmission:
         """Publish both sources, their delivery ledgers, and one pending operation atomically."""
 
         principal = request.ingress.delivery_principal_binding
@@ -229,6 +234,7 @@ class HermesCompletedTurnAdmissionService:
             prepared_sources=prepared_admissions,
             pending_source_index=0,
             writer_binding=self._writer_binding,
+            initial_coverage=(prepare_coverage(prepared_admissions[0].accepted) if prepare_coverage is not None else None),
         )
         return HermesCompletedTurnAdmission(
             publication=publication,

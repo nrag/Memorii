@@ -4,13 +4,33 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from hashlib import sha256
 
+from memorii.core.memory_evolution.writer_admission import CatalogBundleLocator
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.semantic_ingestion.catalog_authority import (
-    CatalogChildVersionV2,
-    CatalogVersion,
+    AgentLocalCatalogAuthorityScope,
+    AuthenticatedPrincipalAgent,
+    CatalogAuthorityError,
+    CatalogAuthorityScope,
+    catalog_version_memory_id,
 )
-from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
+from memorii.core.semantic_ingestion.catalog_capture_pin import (
+    PackageIndexedCatalogBundleLocator,
+    VerifiedCatalogBundle,
+)
+from memorii.core.semantic_ingestion.catalog_inspection import (
+    CatalogRelationDescriptor,
+    has_agent_local_catalog_control,
+    project_catalog_relations,
+    resolve_learned_catalog_relations,
+)
+from memorii.core.semantic_ingestion.coverage_observation import (
+    CoverageObservation,
+    CoverageSourceSpan,
+    ObserverBindingIdentity,
+)
 from memorii.core.semantic_ingestion.coverage_recurrence import (
     EntityTypeGapSignature,
     RelationGapSignature,
@@ -18,9 +38,36 @@ from memorii.core.semantic_ingestion.coverage_recurrence import (
 from memorii.core.semantic_ingestion.default_catalog_corpus import (
     load_default_catalog_acceptance_corpus,
 )
+from memorii.core.semantic_ingestion.learned_relation import OntologyCatalogVersion
 
 _ALIAS_SEPARATOR = re.compile(r"[^a-z0-9]+")
-_SEED_RELATIONS = frozenset({"project_deadline", "project_owner", "project_status"})
+_DIRECT_ASSERTION = re.compile(
+    r"(?P<subject>[A-Z][A-Za-z'-]{0,63}) (?P<relation>mentors|job-shadows) (?P<object>[A-Z][A-Za-z'-]{0,63})\."
+)
+LOCAL_DIRECT_OBSERVER_BINDING = ObserverBindingIdentity(
+    binding_version="memorii.local.direct-relation-observer.v2",
+    provider="memorii_local", model="none", prompt_version="direct-relation:v2",
+    transport="deterministic_local",
+    egress_policy_digest=sha256(b"memorii.local.direct-relation-observer.egress.v2").hexdigest(),
+    output_schema_digest=sha256(b"memorii.local.direct-relation-observer.schema.v2").hexdigest(),
+)
+
+
+def direct_relation_grounding(text: str) -> tuple[CoverageSourceSpan, RelationGapSignature] | None:
+    """Recognize unambiguous ordered roles in one complete retained assertion."""
+    match = _DIRECT_ASSERTION.fullmatch(text)
+    if match is None:
+        return None
+    relation = match["relation"]
+    if relation == "job-shadows" and match["subject"].casefold() == match["object"].casefold():
+        return None
+    return CoverageSourceSpan(start=0, end=len(text) - 1), RelationGapSignature.create(
+        normalized_relation_meaning=relation.replace("-", "_"),
+        subject_type_id="Person", object_type_id="Person", domain_id="organization",
+        evidence_rule_id="direct_assertion:v1",
+    )
+
+
 _RELATION_ROLE_ALIASES = {
     "approved_by": "approver",
     "assigned_to": "assignee",
@@ -63,8 +110,13 @@ def _relation_alias_keys(relation_id: str) -> frozenset[str]:
 class CoreCoverageGapValidator:
     """Validate a gap against the observation's persisted historical catalog."""
 
-    def __init__(self, memory_plane: MemoryPlaneService) -> None:
+    def __init__(self, memory_plane: MemoryPlaneService, locator: CatalogBundleLocator | None = None) -> None:
         self._memory_plane = memory_plane
+        self._locator = locator if locator is not None else PackageIndexedCatalogBundleLocator()
+
+    def covers(self, *, observation: CoverageObservation, signature: RelationGapSignature) -> bool:
+        relations = self._pinned_relations(observation)
+        return relations is not None and self._represented(signature, relations)
 
     def validates(
         self,
@@ -72,8 +124,8 @@ class CoreCoverageGapValidator:
         observation: CoverageObservation,
         signature: RelationGapSignature | EntityTypeGapSignature,
     ) -> bool:
-        predicate_ids = self._pinned_predicate_ids(observation)
-        if predicate_ids is None:
+        relations = self._pinned_relations(observation)
+        if relations is None:
             return False
         corpus = load_default_catalog_acceptance_corpus()
         known_types = {item.type_id for item in corpus.entity_types}
@@ -90,46 +142,71 @@ class CoreCoverageGapValidator:
             not in known_types | {"LocalDate", "Money", "StatusText", "TimeInterval"}
         ):
             return False
-        rows = {row.relation_id: row for row in corpus.rows}
-        requested_alias = _alias_key(signature.normalized_relation_meaning)
-        matches = tuple(
-            predicate_id
-            for predicate_id in predicate_ids
-            if requested_alias in _relation_alias_keys(predicate_id)
-        )
-        if len(matches) != 0:
-            # A registered relation or its normalized display alias is coverage,
-            # including an endpoint mismatch that requires attribution review.
-            return False
-        return all(
-            predicate_id in _SEED_RELATIONS or predicate_id in rows
-            for predicate_id in predicate_ids
+        return not self._represented(signature, relations)
+
+    @staticmethod
+    def _represented(signature: RelationGapSignature, relations: tuple[CatalogRelationDescriptor, ...]) -> bool:
+        meaning = _alias_key(signature.normalized_relation_meaning)
+        return any(
+            meaning in _relation_alias_keys(row.predicate_id)
+            or meaning in {_alias_key(alias) for alias in (row.label, *row.lookup_aliases)}
+            for row in relations
         )
 
-    def _pinned_predicate_ids(
-        self, observation: CoverageObservation
-    ) -> tuple[str, ...] | None:
-        candidates: list[CatalogVersion | CatalogChildVersionV2] = []
-        for record in self._memory_plane.list_records(
-            source_kind="semantic_ingestion_catalog_version"
-        ):
-            try:
-                payload = record.content["catalog_version"]
-                version = (
-                    CatalogVersion.model_validate(payload)
-                    if payload.get("schema_version") == 1
-                    else CatalogChildVersionV2.model_validate(payload)
-                )
-            except (AttributeError, KeyError, TypeError, ValueError):
+    def _pinned_relations(self, observation: CoverageObservation) -> tuple[CatalogRelationDescriptor, ...] | None:
+        _, records = self._memory_plane.read_snapshot()
+        return pinned_coverage_relations(observation, records=records, locator=self._locator)
+
+
+def pinned_coverage_relations(
+    observation: CoverageObservation, *, records: tuple[CanonicalMemoryRecord, ...], locator: CatalogBundleLocator,
+) -> tuple[CatalogRelationDescriptor, ...] | None:
+    """Resolve immutable declarations from the exact historical catalog closure."""
+    scope = observation.catalog_scope
+    digest = observation.catalog_digest
+    by_id = {record.memory_id: record for record in records}
+    try:
+        if isinstance(scope, AgentLocalCatalogAuthorityScope):
+            if (observation.principal_id, observation.agent_id) != (scope.principal_id, scope.agent_id):
                 return None
-            if (
-                version.catalog_scope == observation.catalog_scope
-                and version.version_digest == observation.catalog_digest
-            ):
-                candidates.append(version)
-        if len(candidates) != 1:
+            authenticated = AuthenticatedPrincipalAgent(principal_id=scope.principal_id, agent_id=scope.agent_id)
+            bundle = locator.locate_historical(
+                records, version_id=f"ontology-catalog:{digest}", version_digest=digest,
+                scope=scope, authenticated=authenticated,
+            )
+            if not isinstance(bundle.version, OntologyCatalogVersion):
+                return None
+            return resolve_learned_catalog_relations(
+                bundle.version, record_at=by_id.get, locator=locator, authenticated=authenticated,
+            )
+        record = by_id.get(catalog_version_memory_id(digest))
+        payload = record.content.get("catalog_version") if record is not None else None
+        version_id = payload.get("version_id") if isinstance(payload, dict) else None
+        if not isinstance(version_id, str):
             return None
-        return candidates[0].predicate_ids
+        bundle = locator.locate_historical(records, version_id=version_id, version_digest=digest, scope=scope)
+        return project_catalog_relations(bundle) if bundle.catalog.catalog_scope == scope else None
+    except (CatalogAuthorityError, ValueError):
+        return None
+
+
+def selected_coverage_catalog(
+    records: tuple[CanonicalMemoryRecord, ...], *, principal_id: str, agent_id: str | None,
+    locator: CatalogBundleLocator,
+) -> VerifiedCatalogBundle:
+    """Resolve the effective intake catalog before pinning a coverage observation."""
+    if agent_id is not None:
+        scope = AgentLocalCatalogAuthorityScope(principal_id=principal_id, agent_id=agent_id)
+        if has_agent_local_catalog_control(records, scope):
+            authenticated = AuthenticatedPrincipalAgent(principal_id=principal_id, agent_id=agent_id)
+            bundle, _ = locator.locate_selected(records, scope=scope, authenticated=authenticated)
+            if not isinstance(bundle.version, OntologyCatalogVersion):
+                raise CatalogAuthorityError("selected learned coverage catalog is unavailable")
+            by_id = {record.memory_id: record for record in records}
+            resolve_learned_catalog_relations(bundle.version, record_at=by_id.get, locator=locator, authenticated=authenticated)
+            return bundle
+    return locator.locate_selected(records, scope=CatalogAuthorityScope(schema_version=1, kind="base"))[0]
+
 
 
 __all__ = ["CoreCoverageGapValidator"]

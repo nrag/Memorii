@@ -738,6 +738,15 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         return capability, LocalLevel2BootstrapV3MaterialVerifier(capability=capability)
 
 
+def _configured_project_assertions_api_key() -> str | None:
+    return os.getenv("OPENAI_API_KEY")
+
+
+def local_ordinary_extraction_is_configured() -> bool:
+    """Report the availability of this installation's ordinary proposal transport."""
+    return bool(_configured_project_assertions_api_key())
+
+
 def _normalization_builder(
     *, authorization: LocalLevel2BootstrapV3Authorization,
     resource_policy: VerifiedBootstrapV3ResourcePolicy,
@@ -770,7 +779,7 @@ def _normalization_builder(
             and request.proposer_manifest.runtime_fingerprint
             == resource_policy.component_fingerprint_digest
         ),
-        credential_resolver=lambda: os.getenv("OPENAI_API_KEY"),
+        credential_resolver=_configured_project_assertions_api_key,
     )
     return SourceNormalizationHostBundleBuilder(
         authority_provider=dynamic,

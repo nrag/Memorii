@@ -3708,3 +3708,182 @@ def test_generic_authenticated_source_reaches_the_local_candidate_and_owner_path
     assert hermes_activation.target_version_digest == activation.target_version_digest
     hermes.shutdown()
     runtime.close()
+
+
+def test_dual_binding_discovery_recovers_and_counts_only_independent_user_sources(
+    bridge_module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository
+    from memorii.core.semantic_ingestion.coverage_observer import CoverageDiscoveryStatus, LocalDirectRelationObserver
+    from memorii.core.storage_administration.suppression_journal import (
+        SuppressionCoordinate,
+        SuppressionRecord,
+        write_suppression_record,
+    )
+    from memorii.integrations.authenticated_source import AuthenticatedSourceSubmission
+    from memorii.integrations.hermes_factory import (
+        build_local_level2_authenticated_source_runtime,
+        build_local_level2_runtime_binding,
+    )
+    from memorii.integrations.hermes_local_authority import authorize_local_level2, authorize_local_structured_tool
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def deny_network(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("local coverage discovery attempted network access")
+
+    monkeypatch.setattr(socket, "getaddrinfo", deny_network)
+    monkeypatch.setattr(socket.socket, "connect", deny_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", deny_network)
+    authorize_local_level2(hermes_home=tmp_path)
+    authorize_local_structured_tool(hermes_home=tmp_path)
+    monkeypatch.setattr(
+        bridge_module.importlib.metadata,
+        "entry_points",
+        lambda *, group: (_FactoryEntryPoint(build_local_level2_runtime_binding),),
+    )
+    storage_root = tmp_path / "memorii"
+    identity = dict(
+        hermes_home=tmp_path, user_id="raw:user:one", agent_identity="profile:primary",
+        platform="cli", agent_context="primary", agent_workspace="hermes",
+    )
+    context = SimpleNamespace(
+        **identity, storage_root=storage_root, session_id="generic:discovery", parent_session_id=None,
+    )
+    first = "Avery job-shadows Morgan."
+    second = "Casey job-shadows Robin."
+    copy = "Robin job-shadows Casey."
+    third = "Devin job-shadows Riley."
+    generic = build_local_level2_authenticated_source_runtime(context)
+    hermes = None
+
+    def submit(text: str, delivery: str, operation: ProviderOperation = ProviderOperation.CHAT_USER_TURN) -> None:
+        generic.submit(AuthenticatedSourceSubmission(
+            operation=operation, content=text, operation_id=delivery,
+            session_id=context.session_id, user_id=context.user_id,
+            timestamp=datetime(2026, 9, 27, tzinfo=UTC),
+        ))
+
+    def discovery(host) -> CoverageDiscoveryStatus:
+        return CoverageDiscoveryStatus.model_validate(host.lookup_learned_ontology_status()["discovery"])
+
+    def counts(host) -> tuple[int, int, bool]:
+        group, = discovery(host).groups
+        assert group.signature.normalized_relation_meaning == "job_shadows"
+        return group.independent_lineage_count, group.distinct_session_count, group.proposal_eligible
+
+    def complete(provider, user: str, assistant: str, *, repeat: bool = False) -> None:
+        finished_at = datetime.now(UTC).isoformat()
+        messages = [
+            {"role": "user", "content": user, "timestamp": finished_at},
+            {"role": "assistant", "content": assistant, "timestamp": finished_at},
+        ]
+        for _ in range(2 if repeat else 1):
+            provider.sync_turn(user, assistant, messages=messages)
+            provider._completed_turn_runtime.wait_for_idle()
+
+    try:
+        plane = generic._adapter._service._memory_plane
+        repository = CoverageObservationRepository(plane)
+        submit(first, "discovery-first")
+        pending, = repository.all()
+        assert discovery(generic).observations[0].exclusion_reason == "no_capability"
+        assert discovery(generic).groups == ()
+        generic.close()
+        local_catalog_management(hermes_home=tmp_path, state="enabled")
+
+        execute = LocalDirectRelationObserver.observe
+        outage = []
+
+        def unavailable_once(self, request):
+            if request.source_text == first and not outage:
+                outage.append(request.source_text)
+                raise OSError("observer temporarily unavailable")
+            return execute(self, request)
+
+        monkeypatch.setattr(LocalDirectRelationObserver, "observe", unavailable_once)
+        generic = build_local_level2_authenticated_source_runtime(context)
+        assert discovery(generic).observations[0].exclusion_reason == "observer_unavailable"
+        assert discovery(generic).groups == ()
+        assert repository.load(pending.observation_id) == pending
+        generic.close()
+
+        hermes = bridge_module.MemoriiHermesMemoryProvider()
+        hermes.initialize("native:direct", **identity)
+        assert counts(hermes) == (1, 1, False)
+        recovered, = discovery(hermes).observations
+        assert recovered.attempt_count == 2 and recovered.observation_id != pending.observation_id
+        assert repository.load(pending.observation_id) == pending
+        hermes.on_turn_start(1, second)
+        assert counts(hermes) == (2, 2, False)
+        live_count = len(repository.all())
+        complete(hermes, second, "Assistant job-shadows Ren.")
+        assert len(repository.all()) == live_count
+        hermes.on_delegation("Restate the source", copy, child_session_id="native:forwarded")
+        hermes.on_session_switch("native:forwarded")
+        hermes.on_turn_start(1, copy, parent_session_id="native:direct", parent_turn_number=1)
+        complete(hermes, copy, "Noted.")
+        assert counts(hermes) == (2, 2, False)
+
+        hermes.on_session_switch("native:uncertain")
+        unrelated = "Summarize the meeting."
+        hermes.on_turn_start(1, unrelated)
+        complete(hermes, unrelated, "Noted.")
+        fabricated = "Blair job-shadows Pat."
+        hermes.on_delegation("Restate the source", fabricated, child_session_id="native:derived")
+        hermes.on_session_switch("native:derived")
+        hermes.on_turn_start(1, fabricated, parent_session_id="native:uncertain", parent_turn_number=1)
+        complete(hermes, fabricated, "Noted.")
+        assert counts(hermes) == (2, 2, False)
+
+        generic = build_local_level2_authenticated_source_runtime(context)
+        submit(first, "discovery-copy")
+        submit(first, "discovery-copy")
+        assert counts(generic) == (2, 2, False)
+        assert sum(item.exclusion_reason == "duplicate_lineage" for item in discovery(generic).observations) == 3
+        submit("Assistant job-shadows Bev.", "discovery-assistant", ProviderOperation.CHAT_ASSISTANT_TURN)
+        submit('"Avery job-shadows Morgan."', "discovery-quoted")
+        submit("Avery job-shadows Morgan?", "discovery-question")
+        submit("Avery job-shadows Avery.", "discovery-ambiguous")
+        submit("Atlas owner is Ada.", "discovery-packaged")
+        assert counts(generic) == (2, 2, False)
+
+        hermes.on_session_switch("native:sync-only")
+        complete(hermes, third, "Only the user turn counts.", repeat=True)
+        assert counts(hermes) == (3, 3, True)
+        assert discovery(generic) == discovery(hermes)
+        assert outage == [first]
+        assert len(repository.all()) == 12
+
+        before = plane.read_snapshot()[0]
+        state = discovery(hermes)
+        for content in (first, second, copy, third, "native:", "generic:", "semantic_ingestion:source:"):
+            assert content not in state.model_dump_json()
+        assert plane.read_snapshot()[0] == before
+        no_scope = hermes._provider._service.read_local_ontology_discovery(
+            tenant_partition_id="foreign", principal_id=hermes._absent_author_id,
+            agent_id=hermes._completed_turn_runtime._authenticated_agent_id,
+        )
+        assert no_scope.groups == () and no_scope.observations == ()
+        assert generic.lookup_learned_ontology_status()["candidate_count"] == 0
+        assert all(not plane.list_records(source_kind=kind) for kind in (
+            "learned_ontology_evaluation_attempt_v1", "learned_ontology_catalog_pointer_v1",
+            "learned_ontology_replay_operation_v1",
+        ))
+        for record in plane.list_records():
+            slot = record.content.get("claim_identity", {}).get("assertion_key_at_recording", {}).get("slot", {})
+            assert slot.get("predicate_id") != "job_shadows"
+
+        revoked, = [row for row in repository.all() if plane.get_record(row.source_id).text == third]
+        write_suppression_record(storage_root / "control", SuppressionRecord(
+            suppression_id="1" * 64, plan_digest="2" * 64, closure_digest="3" * 64,
+            scope_note="discovery source", applied_at_unix=1,
+            suppressed=(SuppressionCoordinate(coordinate_kind="source", coordinate_id=revoked.source_id),),
+        ))
+        assert counts(hermes) == (2, 2, False)
+        assert discovery(generic) == discovery(hermes)
+        assert not any(item.observation_id == revoked.observation_id for item in discovery(generic).observations)
+    finally:
+        if hermes is not None:
+            hermes.shutdown()
+        generic.close()

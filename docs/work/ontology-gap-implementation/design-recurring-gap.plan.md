@@ -40,27 +40,27 @@ identifies a forwarded source, use its verified origin lineage. The
 mixed-host witness uses native forwarding for the verified copy and
 independent generic authenticated intake for a separate origin. Generic
 callers cannot declare origin identity through untrusted envelope fields.
-Repeated delivery and verified copies count once. Coalesce identical
+Retain a forwarded source as ineligible for independent assertion
+classification, even when it has plausible new wording. Repeated
+delivery and verified copies cannot increase the count. Coalesce identical
 original text bytes unless each separate origin is independently
 verified. Use a digest of the original UTF-8 content for that comparison.
 The retained artifact digest includes delivery identity on some paths
 and serves the different purpose of validating the evidence reference.
-Use the
-existing owner/agent, catalog scope and pinned version group key, with
+Use the existing owner/agent, catalog scope and pinned version group key, with
 three independent lineages in at least two sessions. Suppress duplicate and
 terminal `mentors` proposals through the existing candidate owner. Publish
 the second relation only as an eligible recurring gap. Check the existing
 candidate service's registered signature before dispatch. Revalidate
 current visibility of the contributing evidence before allowing handoff.
-Its declaration,
-evaluation and selection belong to the later creation work.
+Its declaration, evaluation and selection belong to the later creation work.
 
 ## Recovery and status
 
 A capability outage leaves the original source and durable unavailable
 observation. Recovery requires the same observer binding, original
-resolvable historical catalog pin and live authorization. An originally pending observation
-with no binding can gain a separately identified observation under a
+resolvable historical catalog pin and live authorization. An originally
+pending observation with no binding can gain a separate observation under a
 newly authorized capability for the same retained source and version.
 Keep the pending record in history and show the bound successor as
 current. First binding of pending work requires that version to still be
@@ -81,11 +81,23 @@ unproven assertion, already represented coverage, and duplicate lineage
 where supported by recorded evidence. Unknown causes stay uncertain.
 Use a single read snapshot, with no writer, replay, or model call.
 
+Use the canonical selected catalog closure under the authenticated owner,
+including an exactly verified learned overlay when selected. Resolve an
+older observation against its recorded version. A delivery whose observer
+claim is already held joins that exact attempt without another invocation.
+
 Protected recall and agent exposure diagnostics do not open coverage
 observations. An extraction miss for an already represented relation also
 supplies no gap evidence. These layers retain their own existing diagnosis
 owners. The discovery status never guesses a downstream attribution from
 the transcript or exposes source text, raw source IDs or session IDs.
+
+If ordinary fact extraction has no configured transport credential, resume
+retained terminal publication and local recovery under their existing
+authority. Existing activated stores verify their writer and history while
+valid active extraction work can remain pending. Source retention, local
+discovery and protected reads proceed without a new model invocation.
+Configured extraction retains its existing recovery and cutover rules.
 
 ## Acceptance
 

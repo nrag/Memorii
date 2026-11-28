@@ -15,11 +15,13 @@ from memorii.core.semantic_ingestion.coverage_observation import (
     start_coverage_observation,
 )
 from memorii.core.semantic_ingestion.coverage_recurrence import (
+    CoverageEvidenceIdentity,
     CoverageRecurrenceRepository,
     RelationGapSignature,
     VerifiedCoverageGap,
     VerifiedCoverageGapRepository,
     build_coverage_recurrence_group,
+    independent_coverage_gaps,
 )
 
 _CATALOG_SCOPE = CatalogAuthorityScope(schema_version=1, kind="base")
@@ -111,6 +113,22 @@ def test_copied_lineage_cannot_satisfy_lineage_or_session_threshold() -> None:
     assert group.distinct_session_count == 1
     assert group.example_diversity_count == 2
     assert group.proposal_eligible is False
+
+
+def test_equal_raw_text_requires_independently_verified_origins_within_the_group() -> None:
+    originals = (
+        _gap(1, lineage="a" * 64, session_id="session:one"),
+        _gap(2, lineage="b" * 64, session_id="session:two"),
+    )
+    copy = _gap(3, lineage="a" * 64, session_id="session:copy")
+    unrelated = _gap(4, lineage="d" * 64, session_id="session:other")
+    identical = "e" * 64
+    identities = {gap.observation_id: CoverageEvidenceIdentity(identical, False) for gap in originals}
+    identities[unrelated.observation_id] = CoverageEvidenceIdentity(identical, True)
+    assert independent_coverage_gaps(originals, identities=identities) == originals[:1]
+    identities.update({gap.observation_id: CoverageEvidenceIdentity(identical, True) for gap in originals})
+    identities[copy.observation_id] = CoverageEvidenceIdentity("f" * 64, True)
+    assert independent_coverage_gaps((*originals, copy), identities=identities) == originals
 
 
 def test_recurrence_rejects_cross_scope_and_semantic_grouping() -> None:

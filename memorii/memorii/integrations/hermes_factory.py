@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 import time
 import unicodedata
@@ -67,20 +66,12 @@ from memorii.core.semantic_ingestion.catalog_authority import (
 from memorii.core.semantic_ingestion.catalog_capture_pin import PackageIndexedCatalogBundleLocator
 from memorii.core.semantic_ingestion.catalog_management import CatalogManagementRepository
 from memorii.core.semantic_ingestion.contracts import contract_digest
-from memorii.core.semantic_ingestion.coverage_observation import (
-    CoverageSemanticOutcome,
-    CoverageSourceSpan,
-    ObserverBindingIdentity,
-    delivery_origin_lineage_digest,
-)
-from memorii.core.semantic_ingestion.coverage_observer import (
-    OntologyObservationRequest,
-    OntologyObservationResult,
-)
-from memorii.core.semantic_ingestion.coverage_recurrence import RelationGapSignature
+from memorii.core.semantic_ingestion.coverage_observation import delivery_origin_lineage_digest
+from memorii.core.semantic_ingestion.coverage_observer import LocalDirectRelationObserver
 from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
     CurrentReleaseBootstrapV3HostMaterialBuilder,
     local_level2_bootstrap_authorization_from_sidecar,
+    local_ordinary_extraction_is_configured,
 )
 from memorii.core.semantic_ingestion.hermes_completed_turn_runtime import (
     HermesCompletedTurnRuntime,
@@ -172,44 +163,6 @@ def _replay_status(value: str) -> Literal["committed", "abstained", "revoked", "
     if value == "revoked":
         return "revoked"
     return "deleted"
-
-
-class _LocalNoKeyMentorsObserver:
-    """Closed local observer for direct `Person mentors Person` evidence."""
-
-    _DIRECT_MENTORS = re.compile(
-        r"(?P<subject>[A-Z][A-Za-z'-]{0,63}) mentors (?P<object>[A-Z][A-Za-z'-]{0,63})\."
-    )
-    binding = ObserverBindingIdentity(
-        binding_version="memorii.hermes.local-no-key-mentors-observer.v1",
-        provider="memorii_local", model="none", prompt_version="direct-mentors:v1",
-        transport="deterministic_local", egress_policy_digest=sha256(
-            b"memorii.hermes.local-no-key-mentors-observer.egress.v1"
-        ).hexdigest(),
-        output_schema_digest=sha256(
-            b"memorii.hermes.local-no-key-mentors-observer.schema.v1"
-        ).hexdigest(),
-    )
-
-    def observe(self, request: OntologyObservationRequest) -> OntologyObservationResult:
-        match = self._DIRECT_MENTORS.fullmatch(request.source_text)
-        if match is None:
-            return OntologyObservationResult.create(
-                semantic_outcome=CoverageSemanticOutcome.UNCERTAIN
-            )
-        quote = request.source_text[:-1]
-        return OntologyObservationResult.create(
-            semantic_outcome=CoverageSemanticOutcome.UNSUPPORTED_RELATION,
-            source_span=CoverageSourceSpan(start=0, end=len(quote)),
-            source_quote=quote,
-            signature=RelationGapSignature.create(
-                normalized_relation_meaning="mentors",
-                subject_type_id="Person",
-                object_type_id="Person",
-                domain_id="organization",
-                evidence_rule_id="direct_assertion:v1",
-            ),
-        )
 
 
 def _preference_topic_identity_resolver(
@@ -655,7 +608,7 @@ def _build_local_level2_runtime_binding(
     if context_kind == "delegated" and not delegation_repository.active(operator_id, agent_id):
         raise LocalLevel2AuthorityError("Hermes preference agent delegation is unavailable")
     scoped_read_authority = InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
-    observer = _LocalNoKeyMentorsObserver() if _enable_ontology_observer else None
+    observer = LocalDirectRelationObserver() if _enable_ontology_observer else None
     service = build_provider_memory_service_from_env(
         memory_plane=memory_plane,
         host_bootstrap_capability=capability,
@@ -686,12 +639,15 @@ def _build_local_level2_runtime_binding(
         for record in memory_plane.list_records()
     )
 
-    def recover_pending_semantic_work() -> None:
+    def recover_pending_semantic_work(*, allow_new_ordinary_proposals: bool = True) -> None:
         recovery_deadline = time.monotonic() + 65.0
         while True:
             if not authority_is_current():
                 raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
-            recovery_outcomes = service.reconcile_memory_evolution()
+            recovery_outcomes = (
+                service.reconcile_memory_evolution() if allow_new_ordinary_proposals
+                else service.reconcile_memory_evolution(allow_new_ordinary_proposals=False)
+            )
             if not any(outcome.retryable for outcome in recovery_outcomes):
                 return
             if time.monotonic() >= recovery_deadline:
@@ -701,8 +657,12 @@ def _build_local_level2_runtime_binding(
     # Verify an existing activation before agent-scoped startup writes change
     # the live catalog or grant view used by this new runtime instance.
     if has_observation_ledger_activation and _recover_pending_semantic_work:
-        recover_pending_semantic_work()
-        service.activate_observation_ledger()
+        if local_ordinary_extraction_is_configured():
+            recover_pending_semantic_work()
+            service.activate_observation_ledger()
+        else:
+            recover_pending_semantic_work(allow_new_ordinary_proposals=False)
+            service.verify_retained_observation_ledger()
     # Both the seed and generated default bundle are governed startup fences.
     # A captured turn therefore pins one persisted catalog version before the
     # tool schema is advertised.
@@ -733,7 +693,7 @@ def _build_local_level2_runtime_binding(
     # A prior process can stop after atomic callback admission but before the
     # worker creates its handoff. Drain that retained operation before the
     # activation reload verifies that every active control is terminal.
-    if not has_observation_ledger_activation and _recover_pending_semantic_work:
+    if not has_observation_ledger_activation and _recover_pending_semantic_work and local_ordinary_extraction_is_configured():
         recover_pending_semantic_work()
     # The current Bootstrap capability owns the canonical registry and the
     # installation-bound local activation target. Complete the cutover before
@@ -978,6 +938,8 @@ def _build_local_level2_runtime_binding(
         ) -> object:
             if (principal_id, agent_id) != (operator_id, agent_id_outer):
                 raise LocalLevel2AuthorityError("learned recurrence owner is unavailable")
+            if not candidate_service.supports_recurrence(group_id):
+                return None
             try:
                 return candidate_service.admit_recurrence(
                     group_id=group_id,
@@ -1011,7 +973,9 @@ def _build_local_level2_runtime_binding(
             structured_resolver.issued_read_authority if structured_resolver is not None else None
         ),
         preference_service=preference_service,
-        recover_pending_on_start=_recover_pending_semantic_work,
+        recover_pending_on_start=_recover_pending_semantic_work and local_ordinary_extraction_is_configured(),
+        is_forwarded_origin=lambda receipt: isinstance(receipt, HermesAuthenticatedForwardingReceipt),
+        ordinary_extraction_is_configured=local_ordinary_extraction_is_configured,
     )
     replay_writer.runtime = completed_runtime
     paired_evaluator.bind_executor(IsolatedMentorsEvaluationExecutor(
@@ -1067,6 +1031,9 @@ def _build_local_level2_runtime_binding(
         result = {
             **learned_runtime.status(learned_scope),
             "catalog_management": catalog_management.status(),
+            "discovery": service.read_local_ontology_discovery(
+                tenant_partition_id=f"local:{authorization.installation_id}", principal_id=operator_id, agent_id=agent_id,
+            ).model_dump(mode="json"),
         }
         selected_attempt_id = result.get("selected_attempt_id")
         if isinstance(selected_attempt_id, str):
@@ -1225,6 +1192,9 @@ def _build_local_level2_runtime_binding(
         reject_learned_candidate=reject_learned_candidate,
         prepare_learned_rebase=prepare_learned_rebase,
         retry_learned_catalog_refresh=retry_learned_catalog_refresh,
+        verify_source_only_startup=(
+            service.verify_retained_observation_ledger if not local_ordinary_extraction_is_configured() else None
+        ),
     )
 
 

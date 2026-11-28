@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, overload
@@ -33,18 +33,17 @@ from memorii.core.semantic_ingestion.catalog_inspection import (
     CatalogBrowseResponse,
     CatalogReadDirection,
     CatalogReadStatus,
-    CatalogRelationDescriptor,
     CatalogRelationInspectionRequest,
     CatalogRelationInspectionResponse,
     StructuredRecallDiagnosisRequest,
     StructuredRecallDiagnosisResponse,
+    has_agent_local_catalog_control,
     normalize_relation_name,
     project_catalog_relations,
-    project_learned_catalog_relations,
+    resolve_learned_catalog_relations,
 )
 from memorii.core.semantic_ingestion.learned_relation import (
     CatalogPointer,
-    OntologyActivation,
     OntologyCatalogVersion,
     learned_catalog_pointer_memory_id,
     learned_catalog_version_memory_id,
@@ -97,23 +96,6 @@ def _current_grant_states(
     return states
 
 
-def _has_agent_local_catalog_control(
-    records: Iterable[CanonicalMemoryRecord], scope: AgentLocalCatalogAuthorityScope,
-) -> bool:
-    pointer_id = learned_catalog_pointer_memory_id(scope)
-    for record in records:
-        if record.memory_id == pointer_id:
-            return True
-        if record.source_kind == "learned_ontology_activation_attempt_v1":
-            try:
-                attempt = OntologyActivation.model_validate(record.content.get("activation"))
-            except ValidationError:
-                continue
-            if attempt.catalog_scope == scope and attempt.status == "selected":
-                return True
-    return False
-
-
 def _selected_metadata_records(
     snapshot: CatalogMetadataSnapshot,
     scope: CatalogAuthorityScope | AgentLocalCatalogAuthorityScope,
@@ -132,42 +114,6 @@ def _selected_metadata_records(
     selection = CatalogSelectionPointer.model_validate(base_pointer.content.get("catalog_selection_pointer"))
     version = snapshot.record(catalog_version_memory_id(selection.selected_version_digest))
     return (base_pointer,) if version is None else (base_pointer, version)
-
-
-def _project_selected_learned_relations(
-    version: OntologyCatalogVersion,
-    *,
-    record_at: Callable[[str], CanonicalMemoryRecord | None],
-    locator: CatalogBundleLocator,
-    authenticated: AuthenticatedPrincipalAgent,
-) -> tuple[CatalogRelationDescriptor, ...]:
-    """Follow immutable learned parents to one exact package-indexed base."""
-    visited = {version.version_digest}
-    digest = version.parent_version_digest
-    while digest is not None and digest not in visited:
-        visited.add(digest)
-        learned = record_at(learned_catalog_version_memory_id(digest))
-        packaged = record_at(catalog_version_memory_id(digest))
-        if learned is not None and packaged is None:
-            parent = locator.locate_historical(
-                (learned,), version_id=f"ontology-catalog:{digest}", version_digest=digest,
-                scope=version.catalog_scope, authenticated=authenticated,
-            ).version
-            if not isinstance(parent, OntologyCatalogVersion) or parent.relation_ids != version.relation_ids:
-                break
-            digest = parent.parent_version_digest
-            continue
-        if learned is None and packaged is not None:
-            serialized = packaged.content.get("catalog_version")
-            version_id = serialized.get("version_id") if isinstance(serialized, dict) else None
-            if isinstance(version_id, str):
-                parent_bundle = locator.locate_historical(
-                    (packaged,), version_id=version_id, version_digest=digest,
-                    scope=CatalogAuthorityScope(schema_version=1, kind="base"),
-                )
-                return project_learned_catalog_relations(version=version, packaged_parent=parent_bundle)
-        break
-    raise CatalogAuthorityError("the exact learned catalog parent is unavailable")
 
 
 @overload
@@ -306,9 +252,9 @@ def read_catalog_workflow(
             return finish(CatalogReadStatus.NEEDS_CLARIFICATION)
 
         has_child_control = (
-            _has_agent_local_catalog_control(records, child) if metadata is None else
+            has_agent_local_catalog_control(records, child) if metadata is None else
             metadata.record(learned_catalog_pointer_memory_id(child)) is not None
-            or _has_agent_local_catalog_control(metadata.activation_attempts(
+            or has_agent_local_catalog_control(metadata.activation_attempts(
                 principal_id=child.principal_id, agent_id=child.agent_id,
             ), child)
         )
@@ -319,7 +265,7 @@ def read_catalog_workflow(
             selected_records = records if metadata is None else _selected_metadata_records(metadata, scope)
             bundle, _ = locator.locate_selected(selected_records, scope=scope, authenticated=authenticated)
             if isinstance(bundle.version, OntologyCatalogVersion):
-                descriptors = _project_selected_learned_relations(
+                descriptors = resolve_learned_catalog_relations(
                     bundle.version,
                     record_at=by_id.get if metadata is None else metadata.record,
                     locator=locator,

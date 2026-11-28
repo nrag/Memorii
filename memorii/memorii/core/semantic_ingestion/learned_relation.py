@@ -44,6 +44,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
 from memorii.core.semantic_ingestion.contracts import contract_digest
 from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository
 from memorii.core.semantic_ingestion.coverage_recurrence import (
+    CoverageGapSignature,
     CoverageRecurrenceRepository,
     RelationGapSignature,
     VerifiedCoverageGapRepository,
@@ -1907,6 +1908,17 @@ class LearnedRelationCandidateService:
         self._observations = CoverageObservationRepository(memory_plane)
         self._evaluator = evaluator
 
+    @staticmethod
+    def _accepts_signature(signature: CoverageGapSignature) -> bool:
+        return signature == RelationGapSignature.create(
+            normalized_relation_meaning=_RELATION_ID, subject_type_id="Person", object_type_id="Person",
+            domain_id="organization", evidence_rule_id="direct_assertion:v1",
+        )
+
+    def supports_recurrence(self, group_id: str) -> bool:
+        group = self._recurrence.load(group_id)
+        return group is not None and self._accepts_signature(group.signature)
+
     def admit_recurrence(
         self, *, group_id: str, authenticated: AuthenticatedPrincipalAgent,
         recovery_proposals: set[str] | None = None,
@@ -1914,12 +1926,7 @@ class LearnedRelationCandidateService:
         group = self._recurrence.load(group_id)
         if group is None or not group.proposal_eligible:
             raise LearnedRelationError("recurrence group is not eligible")
-        if not isinstance(group.signature, RelationGapSignature) or (
-            group.signature.normalized_relation_meaning != _RELATION_ID
-            or group.signature.subject_type_id != "Person"
-            or group.signature.object_type_id != "Person"
-            or group.signature.evidence_rule_id != "direct_assertion:v1"
-        ):
+        if not self._accepts_signature(group.signature):
             raise LearnedRelationError("recurrence group is outside the frozen relation")
         scope = AgentLocalCatalogScope(
             principal_id=authenticated.principal_id, agent_id=authenticated.agent_id,

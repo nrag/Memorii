@@ -232,9 +232,12 @@ from memorii.core.semantic_ingestion.coverage_observation import (
     ObserverBindingIdentity,
 )
 from memorii.core.semantic_ingestion.coverage_observer import (
+    CoverageDiscoveryStatus,
     CoverageObserverRunner,
+    LocalDirectRelationObserver,
     OntologyObservationResultRepository,
     OntologyObserverCapability,
+    project_coverage_discovery,
 )
 from memorii.core.semantic_ingestion.coverage_recurrence import (
     CoverageRecurrenceRepository,
@@ -817,7 +820,7 @@ class ProviderMemoryService:
                     self._memory_plane
                 ),
                 capability=ontology_observer_capability,
-                gap_validator=CoreCoverageGapValidator(self._memory_plane),
+                gap_validator=CoreCoverageGapValidator(self._memory_plane, self._catalog_bundle_locator),
             )
             if ontology_observer_capability is not None
             else None
@@ -838,9 +841,14 @@ class ProviderMemoryService:
             catalog_selection_repository=self._catalog_selection_repository,
             coverage_observer_runner=coverage_observer_runner,
             coverage_observer_authorizer=ontology_observer_authorizer,
+            coverage_suppression_view=self._catalog_read_suppression_view,
+            coverage_catalog_locator=self._catalog_bundle_locator,
         )
         if coverage_observer_runner is not None:
-            self._provider_ingestion.recover_coverage_observations()
+            if isinstance(ontology_observer_capability, LocalDirectRelationObserver):
+                coverage_observer_runner.set_visible_evidence_validator(self._provider_ingestion.visible_coverage_evidence)
+            else:
+                self._provider_ingestion.recover_coverage_observations()
         self._capability_monitor = CapabilityMonitor(
             writers=self._semantic_writer_admission,
             now=self._clock.now_utc,
@@ -940,6 +948,14 @@ class ProviderMemoryService:
         self._writer_admission_record_initialized = True
         self._initialize_pending_capability_monitoring()
         return activated
+
+    def verify_retained_observation_ledger(self) -> None:
+        """Open the existing protected ledger while ordinary extraction is unconfigured."""
+        self._validate_semantic_runtime_after_ingress()
+        writer = self._semantic_writer_admission
+        self._semantic_atomic_store.verify_retained_observation_ledger(
+            writer_binding=writer.commit_binding(writer.current()),
+        )
 
     def _initialize_pending_capability_monitoring(self) -> None:
         """Persist signed monitor status only after any retained cutover succeeds."""
@@ -1701,6 +1717,32 @@ class ProviderMemoryService:
         return CoverageObservationStatusResponse(
             status="ok", observations=observations
         )
+
+    def read_local_ontology_discovery(
+        self, *, tenant_partition_id: str, principal_id: str, agent_id: str,
+    ) -> CoverageDiscoveryStatus:
+        """Project retained evidence for a factory-authenticated installation owner."""
+        def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> CoverageDiscoveryStatus:
+            if self._catalog_read_suppression_view is None:
+                return CoverageDiscoveryStatus(status="unavailable")
+            suppression = self._catalog_read_suppression_view(records)
+            by_id = {record.memory_id: record for record in records}
+            observations = tuple(
+                item for record in records if (item := CoverageObservationRepository.from_record(record)) is not None
+                and (item.principal_id, item.agent_id) == (principal_id, agent_id)
+            )
+            identities = {
+                item.observation_id: proof[1] for item in observations
+                if (proof := self._provider_ingestion.retained_coverage_evidence(item, by_id, suppression)) is not None
+                and proof[0].delivery_principal_binding.tenant_partition_id == tenant_partition_id
+            }
+            return project_coverage_discovery(records, observations=observations, identities=identities)
+
+        try:
+            result = self._memory_plane.read_snapshot_linearized(read)
+        except (OSError, ValueError):
+            return CoverageDiscoveryStatus(status="unavailable")
+        return result if isinstance(result, CoverageDiscoveryStatus) else CoverageDiscoveryStatus(status="unavailable")
 
     def _resolve_catalog_read_ingress(self, host_ingress: AuthenticatedHostIngress | None):
         try:
@@ -2899,12 +2941,14 @@ class ProviderMemoryService:
             statuses=statuses,
         )
 
-    def reconcile_memory_evolution(self) -> list[ProviderEvolutionOutcome]:
+    def reconcile_memory_evolution(self, *, allow_new_ordinary_proposals: bool = True) -> list[ProviderEvolutionOutcome]:
         """Retry pending and retryable failed evolution operations."""
 
         self.process_capability_monitoring(max_items=16)
         self.process_pending_conflict_clarifications(max_items=16)
-        return self._provider_ingestion.reconcile()
+        if allow_new_ordinary_proposals:
+            return self._provider_ingestion.reconcile()
+        return self._provider_ingestion.reconcile(allow_new_ordinary_proposals=False)
 
     def process_pending_conflict_clarifications(self, *, max_items: int = 1) -> int:
         """Run a bounded scheduler tick over durable clarification work."""
