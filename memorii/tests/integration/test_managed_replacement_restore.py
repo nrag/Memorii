@@ -20,6 +20,7 @@ from memorii.core.memory_evolution.writer_admission import (
 )
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
+from memorii.core.memory_plane.store import SEMANTIC_CHECKPOINT_SECRET_PURPOSE
 from memorii.core.persistence.contracts import canonical_json_digest
 from memorii.core.persistence.factory import ManagedPartitionError, PublishedMemoryPlaneStore, open_managed_partition
 from memorii.core.persistence.key_owner import (
@@ -675,6 +676,84 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         assert not denied.stdout
     finally:
         hidden.rename(activation_file)
+    source_grant_id = "fixture-provider-source"
+    source_key = structured_grant_state_record_id("source", source_grant_id)
+    revoke_arguments = [
+        *operator_command[3:], "revoke-structured-grant", *recovery_media, "--grant-kind", "source",
+        "--grant-id", source_grant_id, "--operation-id", "seal-source-grant-denial",
+    ]
+    commit_cut = """
+import os
+import signal
+import sys
+from memorii.stores.sqlite.partition import PartitionWriteTransaction
+from memorii.tools.runtime_operator import main
+def cut(*args, **kwargs):
+    os.kill(os.getpid(), signal.SIGKILL)
+PartitionWriteTransaction.commit = cut
+raise SystemExit(main(sys.argv[1:]))
+"""
+    finalize_cut = """
+import os
+import signal
+import sys
+from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.tools.runtime_operator import main
+def cut(*args, **kwargs):
+    os.kill(os.getpid(), signal.SIGKILL)
+StorageAdministrationService._finalize_publication = cut
+raise SystemExit(main(sys.argv[1:]))
+"""
+    with StorageAdministrationService(destination) as replacement:
+        pre_revoke_state = replacement._control_state()
+        assert pre_revoke_state.pending_epoch_increments > 0
+    checkpoint_key = hashlib.sha256(SEMANTIC_CHECKPOINT_SECRET_PURPOSE.encode()).hexdigest() + ".key"
+    protected = destination / "partition" / ".protected"
+    assert not (protected / checkpoint_key).exists()
+    for cut in (commit_cut, finalize_cut):
+        interruption = subprocess.run(
+            [sys.executable, "-c", cut, *revoke_arguments], capture_output=True, timeout=30, check=False,
+        )
+        assert interruption.returncode == -9, interruption.stderr
+        assert not interruption.stdout
+        assert custody.current().payload.state == "pending"
+        assert not (protected / checkpoint_key).exists()
+    command = [*operator_command[:3], *revoke_arguments]
+    pending = custody.current()
+    conflicting = command.copy()
+    conflicting[conflicting.index("--grant-kind") + 1] = "fact"
+    refused = subprocess.run(conflicting, capture_output=True, timeout=30, check=False)
+    assert refused.returncode == 3
+    assert not refused.stdout
+    assert custody.current() == pending
+    first, retried = [subprocess.run(command, capture_output=True, timeout=30, check=False) for _ in range(2)]
+    assert first.returncode == 0, first.stderr
+    assert retried.returncode == 0, retried.stderr
+    assert first.stdout == retried.stdout
+    assert source_grant_id.encode() not in first.stdout
+    assert not (protected / checkpoint_key).exists()
+    already_denied = conflicting.copy()
+    already_denied[already_denied.index("--grant-id") + 1] = fact_grant.grant_id
+    already_denied[already_denied.index("--operation-id") + 1] = "confirm-retained-fact-denial"
+    unchanged = subprocess.run(already_denied, capture_output=True, timeout=30, check=False)
+    assert unchanged.returncode == 0, unchanged.stderr
+    assert unchanged.stdout == first.stdout
+    with StorageAdministrationService(destination) as replacement:
+        assert replacement._control_state() == pre_revoke_state
+        changed = replacement.memory_plane_store().get_record(source_key)
+        assert changed is not None and not StructuredGrantState.model_validate(changed.content["state"]).active
+        publication = replacement._control.read_publication_state(replacement._repository_id())
+        assert publication is not None
+        owner = ReadGrantRecoveryOwner(replacement, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY)
+        with replacement._publication_fence():
+            current_provider = owner._current_provider_authority(publication)
+        assert current_provider is not None
+        changed_id = hashlib.sha256(source_key.encode()).hexdigest()
+        [source_denial] = [entry for entry in current_provider.records if entry.record_id_digest == changed_id]
+        assert source_denial.terminally_revoked
+        assert [entry for entry in current_provider.records if entry.record_id_digest != changed_id] == [
+            entry for entry in provider.records if entry.record_id_digest != changed_id
+        ]
     enforced = subprocess.run([
         *operator_command, "enforce-suppression", *recovery_media, "--suppression-id", suppressed.suppression_id,
         "--operation-id", "enforce-after-restore",

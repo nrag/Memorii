@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
+from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import Literal
@@ -25,6 +26,7 @@ from memorii.core.harness_state.native_sources import (
 )
 from memorii.core.harness_state.sidecar import RuntimeSidecar
 from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority, NativeSourceScope
+from memorii.core.memory_plane.store import SEMANTIC_CHECKPOINT_SECRET_PURPOSE
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService
 from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandReceipt, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
@@ -671,6 +673,8 @@ raise SystemExit(main(sys.argv[1:]))
     unaffected = requested_capture.model_copy(update={"delivery_id": "unaffected-turn", "text": "unaffected replacement message"})
     serve = [*receiver_args, "serve", *authority, "--port", "0"]
     capture_route, recall_route = "/v1/runtime/source/capture", "/v1/runtime/source/recall"
+    checkpoint_key = receiver / "partition" / ".protected" / f"{sha256(SEMANTIC_CHECKPOINT_SECRET_PURPOSE.encode()).hexdigest()}.key"
+    assert not checkpoint_key.exists()
     with _running_recovery_sidecar(serve) as (endpoint, _):
         status, content = _recovery_socket_post(endpoint, "/v1/runtime/state", rotated_bearer, json.dumps({
             "task_id": task_id, "view": "summary", "include_task_version": True,
@@ -694,6 +698,7 @@ raise SystemExit(main(sys.argv[1:]))
         assert receipt.source_admission is not None
         status, content = _recovery_socket_post(endpoint, capture_route, rotated_bearer, unaffected.model_dump_json())
         assert status == 200, content
+    assert not checkpoint_key.exists()
     proof = invoke(*receiver_args, "recovery", "verify-ordinary", *authority)
     with StorageAdministrationService(receiver, use_registered_writers=True) as service:
         assert proof["publication_digest"] == service.acquire_verified_snapshot().tuple_digest

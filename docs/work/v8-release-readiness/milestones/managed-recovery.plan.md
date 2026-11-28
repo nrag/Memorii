@@ -280,9 +280,32 @@ Independent review confirmed signed-scope and lock ordering, and reproduced
 the restart requirement after a seal change. Scoped Ruff and Pyright passed.
 The wheel from `1afdd737` passed 30 selected clean-install tests. Its SHA-256
 was `7d0e7d0dea1cb1cdfe07ff589a3d31d48d4aaf7643636cc6a62a378495212b02`.
+The `dbfc856e` wheel passed 13 selected installed tests, including idle
+listener retirement following an online revocation. Its SHA-256 was
+`47f603229cdf071ef7740746968f9e699ef4516e2a26435c30acd4447bb6ee4e`.
 
-Next action: seal the authoritative provider, catalog and writer mutation
-owners and semantic graph suppression, then qualify the provider profile.
+`recovery revoke-structured-grant` seals an exact existing provider grant
+denial using the canonical semantic writer CAS. On an older replacement,
+the latest retained terminal denial wins over the archived row, and the
+owner can add a verified terminal denial without changing other provider
+authority. The installed rehearsal interrupts both sides of the partition
+commit, verifies exact retry and conflicting-operation denial, and preserves
+the queued suppression epoch. The provider gate stays closed. Native
+admission and structured revocation prepare without provisioning an unrelated
+checkpoint signing key. The existing backend authority initializes only on
+first checkpoint use.
+
+Next action: define how a replacement obtains exact current catalog and
+writer authority when the archive contains older versions. The current
+content-free inventory cannot reconstruct that state. Provider activation
+also requires custody-backed catalog and writer mutations and the canonical
+semantic graph suppression path with its retained policy and ledger proof.
+Observation-ledger installations need a typed governance commit that binds
+the graph event, projection successor and ledger receipt together.
+Until that contract exists, the canonical governance owner refuses projected
+revocation before writing an inconsistent successor. An activated native
+graph fixture confirms the signed tuple, replay authority and active
+temporal and trust projections stay unchanged after refusal.
 The native release checks reread bounded authority metadata on each socket
 write. Representative live custody latency and unattended listener restart
 after a seal change remain open.

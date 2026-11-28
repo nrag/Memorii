@@ -1,5 +1,6 @@
 """Authority and recovery for signed native observations."""
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -22,6 +23,7 @@ from memorii.core.harness_state.write_authority import (
     ManagedHostCommandAuthority,
     NativeSourceScope,
 )
+from memorii.core.memory_plane.store import SEMANTIC_CHECKPOINT_SECRET_PURPOSE
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService, RuntimeCommandError
 from memorii.core.persistence.runtime_contracts import RuntimeCommandReceipt, RuntimeCommandRequest, TaskRecord
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository, publish_runtime_change
@@ -256,7 +258,11 @@ def test_native_source_issuance_stays_private_until_independent_seal(tmp_path: P
         native = NativeSourceService(administration, credentials, spool, lambda principal: RuntimeReadGrant(
             grant_id="read", principal=principal, expires_at=now + timedelta(hours=1), allowed_task_ids=(task.task_id,), epoch=1,
         ))
+        checkpoint_key = hashlib.sha256(SEMANTIC_CHECKPOINT_SECRET_PURPOSE.encode()).hexdigest() + ".key"
+        protected = root / "partition" / ".protected"
+        assert not (protected / checkpoint_key).exists()
         observed = native.capture(secret, NativeSourceCaptureRequest(task_id=task.task_id, source=scope, delivery_id="issue-1", text="exact source"))
+        assert not (protected / checkpoint_key).exists()
         assert observed.operation_origin is not None and observed.source_admission is not None
         entry = spool.find(observed.operation_origin)
         assert entry is not None

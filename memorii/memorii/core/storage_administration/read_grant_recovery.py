@@ -240,8 +240,11 @@ class ReadGrantRecoveryOwner:
         if marker is None:
             return pin_provider_authority_inventory(self._service, publication)
         retained = _replacement_provider_authority(self._service, marker)
-        require_retained_provider_coverage(retained, pin_provider_authority_inventory(self._service, publication))
-        return retained
+        observed = pin_provider_authority_inventory(self._service, publication)
+        if retained is None:
+            require_retained_provider_coverage(retained, observed)
+            return None
+        return retained.merge_verified_terminal_denials(observed)
 
     def _pin_control(self, stack: ExitStack, *, include_active: bool = True) -> _PinnedControl:
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))

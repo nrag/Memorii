@@ -81,6 +81,17 @@ class ProviderAuthorityInventory(BaseModel):
             if old.terminally_revoked and not latest.terminally_revoked:
                 raise RecoveryAuthorityError("integrity_error: retained provider authority would undo a terminal denial")
 
+    def merge_verified_terminal_denials(self, observed: ProviderAuthorityInventory) -> ProviderAuthorityInventory:
+        """Keep archived authority inert and adopt only additional verified denials."""
+        combined = {item.record_id_digest: item for item in self.records}
+        for record in observed.records:
+            retained = combined.get(record.record_id_digest)
+            if retained is None or (retained.source_kind, retained.grant_scope_digest) != (record.source_kind, record.grant_scope_digest):
+                raise RecoveryAuthorityError("integrity_error: current provider authority is outside retained scope")
+            if record.terminally_revoked and not retained.terminally_revoked:
+                combined[record.record_id_digest] = record
+        return ProviderAuthorityInventory(records=tuple(combined[key] for key in sorted(combined)))
+
 
 def require_retained_provider_coverage(
     retained: ProviderAuthorityInventory | None, historical: ProviderAuthorityInventory,
@@ -95,8 +106,6 @@ def read_provider_authority_inventory(
     connection: sqlite3.Connection, partition: PartitionDataRepository,
 ) -> ProviderAuthorityInventory:
     """Project authority from an exact SQLite view verified by the caller."""
-    from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState, structured_grant_state_record_id
-
     coordinates = []
     for key, kind, raw in partition.iter_memory_authority_rows(
         connection, source_kinds=tuple(sorted(PROVIDER_AUTHORITY_SOURCE_KINDS)),
@@ -107,19 +116,25 @@ def read_provider_authority_inventory(
         record = CanonicalMemoryRecord.model_validate_json(raw)
         if (record.memory_id, record.source_kind) != (key, kind):
             raise RecoveryAuthorityError("integrity_error: provider authority row has substituted identity")
-        revoked, scope = None, None
-        if kind == "semantic_ingestion_structured_grant_state":
-            state = StructuredGrantState.model_validate(record.content.get("state"))
-            if structured_grant_state_record_id(state.grant_kind, state.grant.grant_id) != key:
-                raise RecoveryAuthorityError("integrity_error: structured grant has substituted identity")
-            revoked = not state.active
-            scope = canonical_json_digest(state.grant.model_dump(mode="json"))
-        coordinates.append(ProviderAuthorityCoordinate(
-            source_kind=kind, record_id_digest=hashlib.sha256(key.encode()).hexdigest(),
-            record_digest=canonical_json_digest(record.model_dump(mode="json")),
-            grant_scope_digest=scope, terminally_revoked=revoked,
-        ))
+        coordinates.append(provider_authority_coordinate(record))
     return ProviderAuthorityInventory(records=tuple(sorted(coordinates, key=lambda item: item.record_id_digest)))
+
+
+def provider_authority_coordinate(record: CanonicalMemoryRecord) -> ProviderAuthorityCoordinate:
+    from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState, structured_grant_state_record_id
+
+    revoked, scope = None, None
+    if record.source_kind == "semantic_ingestion_structured_grant_state":
+        state = StructuredGrantState.model_validate(record.content.get("state"))
+        if structured_grant_state_record_id(state.grant_kind, state.grant.grant_id) != record.memory_id:
+            raise RecoveryAuthorityError("integrity_error: structured grant has substituted identity")
+        revoked = not state.active
+        scope = canonical_json_digest(state.grant.model_dump(mode="json"))
+    return ProviderAuthorityCoordinate(
+        source_kind=record.source_kind, record_id_digest=hashlib.sha256(record.memory_id.encode()).hexdigest(),
+        record_digest=canonical_json_digest(record.model_dump(mode="json")),
+        grant_scope_digest=scope, terminally_revoked=revoked,
+    )
 
 
 def pin_provider_authority_inventory(

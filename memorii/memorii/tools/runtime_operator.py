@@ -280,6 +280,11 @@ def main(argv: list[str] | None = None) -> int:
     _recovery_media(issue_source)
     issue_source.add_argument("--entry-file", type=Path, required=True)
     issue_source.add_argument("--operation-id", required=True)
+    revoke_structured = maintenance.add_parser("revoke-structured-grant", help="Seal one exact structured grant revocation")
+    _recovery_media(revoke_structured)
+    revoke_structured.add_argument("--grant-kind", choices=("source", "fact", "catalog_visibility"), required=True)
+    revoke_structured.add_argument("--grant-id", required=True)
+    revoke_structured.add_argument("--operation-id", required=True)
     recovery_enrollment = maintenance.add_parser("enroll-native", help="Seal fresh native enrollment on a stopped replacement")
     _recovery_media(recovery_enrollment)
     recovery_enrollment.add_argument("--operation-id", required=True)
@@ -769,6 +774,15 @@ def _run_recovery_maintenance(
                 )
                 print(grant.model_dump_json())
                 return 0
+            elif arguments.recovery_command == "revoke-structured-grant":
+                from memorii.core.storage_administration.structured_grant_recovery import (
+                    revoke_structured_grant_with_recovery,
+                )
+
+                head = revoke_structured_grant_with_recovery(
+                    owner, grant_kind=arguments.grant_kind, grant_id=arguments.grant_id,
+                    operation_id=arguments.operation_id, capability=capability,
+                )
             elif arguments.recovery_command == "enroll-native":
                 enrollment = HostEnrollmentRequest.model_validate({
                     "operation_id": arguments.operation_id, "task_id": arguments.task_id,

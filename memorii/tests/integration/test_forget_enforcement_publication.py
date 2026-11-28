@@ -4,9 +4,16 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore  # noqa: E402
+import pytest
+from memorii.core.memory_evolution.atomic_store import (  # noqa: E402
+    PreplanningStoreError,
+    SemanticIngestionAtomicStore,
+)
 from memorii.core.memory_evolution.graph_records import (  # noqa: E402
+    ClaimRevocationTarget,
+    RevocationDirectiveRecord,
     canonical_graph_codec_manifest,
+    graph_digest,
 )
 from memorii.core.memory_evolution.writer_admission import (  # noqa: E402
     SemanticWriterAdmissionStore,
@@ -14,10 +21,13 @@ from memorii.core.memory_evolution.writer_admission import (  # noqa: E402
 )
 from memorii.core.memory_plane.models import CanonicalMemoryRecord  # noqa: E402
 from memorii.core.memory_plane.service import MemoryPlaneService  # noqa: E402
+from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.persistence.factory import (  # noqa: E402
     PublishedMemoryPlaneStore,
 )
+from memorii.core.provider.models import ProviderOperation
 from memorii.core.scoped_context.service import record_is_current  # noqa: E402
+from memorii.core.semantic_ingestion.contracts import BootstrapGraphGroupCommitRequestV3
 from memorii.core.storage_administration.operator import (  # noqa: E402
     ModeChangeRequest,
 )
@@ -29,6 +39,8 @@ from memorii.core.storage_administration.revoked_identity_view import (  # noqa:
     view_from_control_root,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain  # noqa: E402
+from tests.integration.test_observation_ledger_activation import _provider_factory, _seed_provider
+from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
 from tests.unit.core.test_storage_administration_operator import (  # noqa: E402
     _capability,
     _operator,
@@ -171,5 +183,61 @@ def test_forget_enforcement_publication_appends_the_directive(tmp_path: Path) ->
         status = operator.status()
         assert status.pending_epoch_increments == 0
         assert status.eligibility_epoch >= 1
+    finally:
+        service.close()
+
+
+def test_governance_revocation_preserves_active_projection_authority_when_unsupported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, service = _operator(tmp_path)
+    try:
+        plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(service, SqliteMemoryPlaneStore(service.partition())))
+        build, _, _ = _provider_factory(tmp_path, monkeypatch, normalization=True, complete_registry=True)
+        provider = build(plane)
+        _seed_provider(provider)
+        provider.activate_observation_ledger()
+        store = provider._semantic_atomic_store
+        requests: list[BootstrapGraphGroupCommitRequestV3] = []
+        commit = store.commit_or_reload_bootstrap_graph_group_v3
+
+        def capture_request(*, request: BootstrapGraphGroupCommitRequestV3):
+            requests.append(request)
+            return commit(request=request)
+
+        with monkeypatch.context() as setup:
+            setup.setattr(store, "commit_or_reload_bootstrap_graph_group_v3", capture_request)
+            provider.sync_event(
+                operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+                operation_id="governance-projection-source", task_id="task:one", user_id="user:alice",
+                authenticated_host_ingress=_host_ingress(),
+            )
+        request, = requests
+        owner = request.ordered_operation_inputs[0].reduction.native_compilation.operation_input.planning_construction_authority
+        assert owner is not None
+        bundle = owner.arbitration_policy_bundle
+        assert bundle is not None
+        prior = store.semantic_replay_authority()
+        target, = (row.record_id for row in prior.graph_state.materialized_records if row.record_kind == "claim_assertion")
+        assert prior.projection_history_bindings
+        temporal_before = store._projection_history.active_temporal_authority()
+        trust_before = store._projection_history.active_trust_authority()
+        codec, = (item for item in canonical_graph_codec_manifest().entries if item.record_kind == "revocation_directive")
+        suppression_id = "a" * 64
+        directive = RevocationDirectiveRecord.create(
+            operation_id=f"governance:forget:{suppression_id}", revocation_id=f"revocation:{suppression_id}",
+            suppression_id=suppression_id, revoked_targets=(ClaimRevocationTarget(claim_assertion_id=target),),
+            closure_coordinates=(), closure_digest=graph_digest(b"memorii.revocation-closure.v1\0", ()),
+            authority_capability_digest=_capability(service).capability_digest,
+            control_journal_position=service._control_state().control_revision,
+            applied_at=store.authoritative_commit_timestamp(), scope_note_digest="b" * 64, codec_fingerprint=codec.codec_fingerprint,
+        )
+        previous_publication = service.acquire_verified_snapshot()
+        with pytest.raises(PreplanningStoreError, match="canonical governance projection write is unsupported"):
+            store.commit_governance_revocation(directive=directive, policy_bundle=bundle)
+        assert service.acquire_verified_snapshot() == previous_publication
+        assert store.semantic_replay_authority() == prior
+        assert store._projection_history.active_temporal_authority() == temporal_before
+        assert store._projection_history.active_trust_authority() == trust_before
     finally:
         service.close()

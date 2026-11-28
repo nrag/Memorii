@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import cached_property
 from hashlib import sha256
 from secrets import token_hex
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, TypedDict, Unpack, cast
@@ -119,6 +120,7 @@ if TYPE_CHECKING:
     from memorii.core.memory_evolution.typed_value_publication import (
         VerifiedTypedValuePublication,
     )
+    from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState
     from memorii.core.semantic_ingestion.catalog_capture_pin import CatalogCapturedTurnPin
     from memorii.core.semantic_ingestion.contracts import (
         SemanticArbitrationPolicyBundle,
@@ -1098,6 +1100,14 @@ class BootstrapHandoffAccessDenied(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+@dataclass(frozen=True)
+class _PreparedStructuredGrantRevocation:
+    prior: CanonicalMemoryRecord
+    replacement: CanonicalMemoryRecord
+    preconditions: tuple[RecordDigestPrecondition, RecordDigestPrecondition]
+    authorization: SemanticWriterWriteAuthorization
+
+
 class SemanticIngestionAtomicStore:
     """The only writer-safe preplanning owner permitted to publish preplanning control evidence."""
 
@@ -1234,17 +1244,6 @@ class SemanticIngestionAtomicStore:
             raise TypeError("current bootstrap release verifier is invalid")
         self._current_bootstrap_release_verifier = current_bootstrap_release_verifier
 
-        self._checkpoint_resume_authority = _store_checkpoint_authority(
-            registry=event_schema_registry,
-            registry_history=event_schema_registry_history,
-            signature_authority=(
-                self._memory_plane._claim_semantic_checkpoint_signature_authority(
-                    owner=_SEMANTIC_CHECKPOINT_SIGNATURE_OWNER,
-                )
-            ),
-            persistence_scope=("durable" if self._memory_plane.is_durable_store else "ephemeral"),
-            current_time_provider=self._now,
-        )
         from memorii.core.memory_evolution.projection_history import (
             ProjectionHistoryRepository,
         )
@@ -1279,6 +1278,19 @@ class SemanticIngestionAtomicStore:
             repository_id=_SEMANTIC_EVENT_REPOSITORY_ID,
             now_provider=self._now,
             publication_capability=self._write_capability,
+        )
+
+    @cached_property
+    def _checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
+        """Provision backend signing authority only when a checkpoint needs it."""
+        return _store_checkpoint_authority(
+            registry=self._event_schema_registry,
+            registry_history=self._event_schema_registry_history,
+            signature_authority=self._memory_plane._claim_semantic_checkpoint_signature_authority(
+                owner=_SEMANTIC_CHECKPOINT_SIGNATURE_OWNER,
+            ),
+            persistence_scope="durable" if self._memory_plane.is_durable_store else "ephemeral",
+            current_time_provider=self._now,
         )
 
     def activate_observation_ledger(
@@ -3646,19 +3658,48 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("structured submission grant state is substituted")
         if not state.active:
             return
-        replacement = self._structured_grant_state_record(state.model_copy(update={"active": False}), timestamp=self._now())
-        writer_record = self._writers.require_current(writer_binding)
+        prepared = self._prepare_structured_grant_revocation(current, state, writer_binding, timestamp=self._now())
         try:
             self._memory_plane.conditionally_write_records(
-                (replacement,), preconditions=(
-                    RecordDigestPrecondition(memory_id=current.memory_id, expected_digest=record_digest(current)),
-                    RecordDigestPrecondition(memory_id=writer_record.memory_id, expected_digest=record_digest(writer_record)),
-                ), authorization=self._writers._authorize_atomic(writer_binding, capability=self._write_capability),
+                (prepared.replacement,), preconditions=prepared.preconditions, authorization=prepared.authorization,
             )
         except MemoryPlaneRevisionConflictError as exc:
             refreshed = self._memory_plane.get_record(record_id)
-            if refreshed is None or not self._same_structured_grant_state(refreshed, replacement):
+            if refreshed is None or not self._same_structured_grant_state(refreshed, prepared.replacement):
                 raise PreplanningStoreError("structured submission grant revoke CAS conflicted") from exc
+
+    def prepare_existing_structured_grant_revocation(
+        self, *, grant_kind: str, grant_id: str, writer_binding: SemanticWriterCommitBinding, timestamp: datetime,
+    ) -> _PreparedStructuredGrantRevocation:
+        """Build the same typed, writer-bound revoke CAS for the custody publisher."""
+        from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState
+
+        identity = self._structured_grant_state_record_id(grant_kind, grant_id)
+        prior = self._memory_plane.get_record(identity)
+        if prior is None or prior.source_kind != "semantic_ingestion_structured_grant_state":
+            raise PreplanningStoreError("structured submission grant state is unavailable")
+        try:
+            state = StructuredGrantState.model_validate(prior.content["state"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PreplanningStoreError("structured submission grant state is invalid") from exc
+        if not state.active or state.grant_kind != grant_kind or state.grant.grant_id != grant_id:
+            raise PreplanningStoreError("structured submission grant is no longer active in this scope")
+        return self._prepare_structured_grant_revocation(prior, state, writer_binding, timestamp=timestamp)
+
+    def _prepare_structured_grant_revocation(
+        self, prior: CanonicalMemoryRecord, state: StructuredGrantState, writer_binding: SemanticWriterCommitBinding,
+        *, timestamp: datetime,
+    ) -> _PreparedStructuredGrantRevocation:
+        writer = self._writers.require_current(writer_binding)
+        replacement = self._structured_grant_state_record(state.model_copy(update={"active": False}), timestamp=timestamp)
+        return _PreparedStructuredGrantRevocation(
+            prior, replacement,
+            (
+                RecordDigestPrecondition(memory_id=prior.memory_id, expected_digest=record_digest(prior)),
+                RecordDigestPrecondition(memory_id=writer.memory_id, expected_digest=record_digest(writer)),
+            ),
+            self._writers._authorize_atomic(writer_binding, capability=self._write_capability),
+        )
 
     @staticmethod
     def _structured_grant_state_record_id(grant_kind: str, grant_id: str) -> str:
@@ -18430,6 +18471,10 @@ class SemanticIngestionAtomicStore:
                 policy_bundle=policy_bundle,
                 require_policy_bundle=True,
             )
+            if prepared_records or projection_bindings != prior_authority.projection_history_bindings:
+                # Governance admission does not authorize projection records. Do
+                # not publish replay bindings whose sidecars cannot be committed.
+                raise PreplanningStoreError("canonical governance projection write is unsupported")
         reconstructed = self._reconstruct_semantic_replay_authority(
             graph_state=next_state,
             bindings=(

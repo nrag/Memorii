@@ -73,9 +73,11 @@ from memorii.stores.sqlite.private_storage import (
 )
 
 if TYPE_CHECKING:
+    from memorii.core.memory_evolution.atomic_store import _PreparedStructuredGrantRevocation
     from memorii.core.memory_evolution.semantic_index import SemanticIndexProjection
     from memorii.core.semantic_ingestion.ontology_index import OntologyIndexProjection
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+    from memorii.core.storage_administration.structured_grant_recovery import StructuredGrantRecoveryPlan
     from memorii.core.storage_administration.suppression_journal import SuppressionRecord
 
 _CONTROL_FORMAT_VERSION = 1
@@ -950,6 +952,43 @@ class StorageAdministrationService:
             authorize_suppression=require_pending,
         )
 
+    def _publish_structured_grant_revocation_in_fence(
+        self, prepared: _PreparedStructuredGrantRevocation, *, memory_store: SqliteMemoryPlaneStore,
+        custody: IndependentRecoveryCustody, authorize_candidate: Callable[[RuntimePublicationState], StructuredGrantRecoveryPlan],
+    ) -> PublicationOutcome:
+        from memorii.core.storage_administration.provider_authority_recovery import provider_authority_coordinate
+        from memorii.core.storage_administration.recovery_authority import PendingRecoveryHead
+        from memorii.core.storage_administration.structured_grant_recovery import STRUCTURED_GRANT_REVOCATION_BINDING
+
+        before, after = (provider_authority_coordinate(record) for record in (prepared.prior, prepared.replacement))
+        if not (
+            before.terminally_revoked is False and after.terminally_revoked is True
+            and (before.record_id_digest, before.grant_scope_digest) == (after.record_id_digest, after.grant_scope_digest)
+        ):
+            raise StorageAdministrationError("denied: recovery publication must revoke one exact structured grant")
+        if self._writer_enrollment is not None:
+            self._writer_enrollment.require_enrolled("memory_plane_batch")
+
+        def require_pending(candidate: RuntimePublicationState) -> str:
+            plan = authorize_candidate(candidate)
+            head = custody._read().payload
+            prior = self._control.read_publication_state(candidate.repository_id)
+            if (
+                not isinstance(head, PendingRecoveryHead) or head.operation != "grant"
+                or head.operation_digest != plan.digest() or head.predecessor != plan.predecessor
+                or head.participants != (plan.effect.participant(),) or plan.effect.prior != before or plan.effect.revoked != after
+                or prior != plan.prior_publication or plan.publication != candidate
+                or head.prior_anchor.publication_digest != plan.prior_publication.payload_digest()
+                or (head.prior_anchor.installation_id, head.prior_anchor.repository_id) != (candidate.installation_id, candidate.repository_id)
+            ):
+                raise StorageAdministrationError("denied: structured revocation lacks exact independent pending authority")
+            return plan.digest()
+
+        return self._publish_memory_plane_batch_in_fence(
+            (prepared.replacement,), memory_store=memory_store, operation_binding=STRUCTURED_GRANT_REVOCATION_BINDING,
+            preconditions=prepared.preconditions, authorization=prepared.authorization, authorize_structured_revocation=require_pending,
+        )
+
     def _publish_memory_plane_batch_in_fence(
         self, records: tuple[CanonicalMemoryRecord, ...], *,
         memory_store: SqliteMemoryPlaneStore, operation_binding: str,
@@ -962,18 +1001,20 @@ class StorageAdministrationService:
         derived_semantic_index: SemanticIndexProjection | None = None,
         derived_ontology_index: OntologyIndexProjection | None = None,
         authorize_suppression: Callable[[RuntimePublicationState], str] | None = None,
+        authorize_structured_revocation: Callable[[RuntimePublicationState], str] | None = None,
     ) -> PublicationOutcome:
         # Mode re-checked under the fence: a writer that passed the
         # entry check before an owner flipped read_only cannot commit
         # across the barrier.
         fenced_state = self._require_operational()
-        if fenced_state.mode == "read_only" and operation_binding != "migrate" and authorize_suppression is None:
+        authorize_recovery = authorize_suppression or authorize_structured_revocation
+        if fenced_state.mode == "read_only" and operation_binding != "migrate" and authorize_recovery is None:
             raise InstallationQuarantinedError(
                 "installation is read_only; data publication is denied"
             )
         registered = self._recovery_registered()
-        if authorize_suppression is not None and (not registered or fenced_state.mode != "read_only"):
-            raise InstallationQuarantinedError("suppression enforcement requires registered read-only maintenance")
+        if authorize_recovery is not None and (not registered or fenced_state.mode != "read_only"):
+            raise InstallationQuarantinedError("recovery publication requires registered read-only maintenance")
         if operation_binding == "migrate":
             self.require_unregistered_recovery()
         resolution = self.resolve_pending_publication()
@@ -988,7 +1029,7 @@ class StorageAdministrationService:
         state = self._require_operational()
         if validate_authority is not None:
             validate_authority()
-        ordinary = registered and authorize_suppression is None
+        ordinary = registered and authorize_recovery is None
         source_admission = ordinary and authorization is not None and validate_authority is not None and _is_ordinary_source_admission(
             memory_store, records, preconditions, authorization,
         )
@@ -1004,7 +1045,7 @@ class StorageAdministrationService:
             self._require_materialization_base(connection, finalized)
             if ordinary and not partition.uses_raw_memory_payloads(connection):
                 raise StorageAdministrationError("denied: ordinary publication proof requires v8 verified materialization")
-            if registered and authorize_suppression is None:
+            if registered and authorize_recovery is None:
                 from memorii.core.memory_plane.semantic_control import (
                     SEMANTIC_CONTROL_SOURCE_KINDS,
                     is_semantic_control_record,
@@ -1037,7 +1078,7 @@ class StorageAdministrationService:
                     authorization=authorization,
                     transaction_precondition=transaction_precondition,
                     verified_partition=True,
-                    created_at=records[0].timestamp if authorize_suppression is not None else None,
+                    created_at=records[0].timestamp if authorize_recovery is not None else None,
                 )
                 if derived_semantic_index is not None:
                     index_write_revision, index_data_revision = (
@@ -1054,10 +1095,11 @@ class StorageAdministrationService:
                         connection, derived_ontology_index
                     )
             forest = None if capture is None else capture.result
+            epoch = finalized.eligibility_epoch if authorize_structured_revocation is not None else self._effective_epoch(state)
             candidate = self._candidate_from_transaction(
                 connection,
                 generation_id=finalized.data_generation_id,
-                epoch=self._effective_epoch(state),
+                epoch=epoch,
                 manifest=None if forest is None else forest.manifest,
             )
             partition.write_publication_row(
@@ -1071,16 +1113,16 @@ class StorageAdministrationService:
                 vector_json=candidate.vector.model_dump_json(),
                 manifest_digest=candidate.manifest_digest,
             )
-            intent_id = uuid.uuid4().hex if authorize_suppression is None else authorize_suppression(candidate)
-            if authorize_suppression is not None and (len(intent_id) != 64 or any(char not in "0123456789abcdef" for char in intent_id)):
-                raise StorageAdministrationError("denied: suppression enforcement lacks a bound custody digest")
+            intent_id = uuid.uuid4().hex if authorize_recovery is None else authorize_recovery(candidate)
+            if authorize_recovery is not None and (len(intent_id) != 64 or any(char not in "0123456789abcdef" for char in intent_id)):
+                raise StorageAdministrationError("denied: recovery publication lacks a bound custody digest")
             intent = RuntimePublicationIntent(
                 intent_id=intent_id,
                 repository_id=self._repository_id(),
                 expected_old_discriminator=finalized.payload_digest(),
                 candidate_state=candidate,
                 operation_binding=operation_binding,
-                authority_epoch=self._effective_epoch(state),
+                authority_epoch=epoch,
                 fence_token=finalized.vector.partition_ordinal + 1,
             )
             self._prepare_publication(intent, ordinary=ordinary)
