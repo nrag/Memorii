@@ -8,7 +8,6 @@ are accepted. Machine JSON and readable output carry the same status.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import sqlite3
@@ -53,11 +52,10 @@ def _read_secret(path: Path, *, size: int, label: str) -> bytes:
     return value
 
 
-def _recovery_media(parser: ArgumentParser, *, control_key: bool = True) -> None:
+def _recovery_media(parser: ArgumentParser) -> None:
     parser.add_argument("--custody-root", type=Path, required=True)
     parser.add_argument("--trust-file", type=Path, required=True)
-    if control_key:
-        parser.add_argument("--control-recovery-key-file", type=Path, required=True)
+    parser.add_argument("--control-recovery-key-file", type=Path, required=True)
 
 
 def _reviewed_replacement(parser: ArgumentParser) -> None:
@@ -105,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("--archive-root", type=Path, required=True)
     restore.add_argument("--data-loss-acknowledged", action="store_true")
     replacement_plan = backup_sub.add_parser("replacement-plan", help="Review an exact offline replacement")
-    _recovery_media(replacement_plan, control_key=False)
+    _recovery_media(replacement_plan)
     replacement_plan.add_argument("--archive-root", type=Path, required=True)
     replacement_plan.add_argument("--isolation-evidence-file", type=Path, required=True)
     replacement_plan.add_argument("--data-loss-acknowledged", action="store_true", required=True)
@@ -708,6 +706,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
         decode_recovery_json,
     )
     from memorii.core.storage_administration.replacement_restore import (
+        PriorHostIsolationAttestation,
         ReplacementRestorePlan,
         abort_unpublished_replacement,
         activate_sealed_replacement,
@@ -719,11 +718,9 @@ def _run_replacement_operator(arguments: Namespace) -> int:
 
     command = arguments.backup_command
     destination = arguments.installation_root.parent.resolve() / arguments.installation_root.name
-    media = [destination, arguments.custody_root, arguments.trust_file]
+    media = [destination, arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file]
     if command in ("replacement-plan", "replacement-stage"):
-        media.append(arguments.archive_root)
-    if command != "replacement-plan":
-        media.append(arguments.control_recovery_key_file)
+        media.extend((arguments.archive_root, arguments.isolation_evidence_file))
     if command == "replacement-stage":
         media.extend((arguments.retained_signing_keys, arguments.data_recovery_key_file))
     _require_separate_media(*media)
@@ -731,12 +728,15 @@ def _run_replacement_operator(arguments: Namespace) -> int:
         decode_recovery_json(_private_recovery_input(arguments.trust_file, limit=8192)),
     )
     custody = trust.open_custody(arguments.custody_root)
+    control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     if command in ("replacement-plan", "replacement-stage"):
-        isolation = hashlib.sha256(_private_recovery_input(arguments.isolation_evidence_file, limit=64 << 10)).hexdigest()
+        isolation = PriorHostIsolationAttestation.model_validate(
+            decode_recovery_json(_private_recovery_input(arguments.isolation_evidence_file, limit=64 << 10)),
+        )
     if command == "replacement-plan":
         preview = plan_replacement_restore(
             archive=arguments.archive_root, destination=destination, custody=custody, trust_key=trust.public_key,
-            isolation_evidence_digest=isolation, data_loss_acknowledged=True,
+            isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=control_key,
         )
         print(preview.model_dump_json())
         return 0
@@ -746,7 +746,6 @@ def _run_replacement_operator(arguments: Namespace) -> int:
         )
         if plan.digest() != arguments.plan_digest:
             raise _CliError("conflict: recovery plan differs from the reviewed digest")
-        control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
         if command == "replacement-abort":
             head = abort_unpublished_replacement(
                 plan, destination=destination, custody=custody, trust_key=trust.public_key,
@@ -754,7 +753,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
             )
             print(head.model_dump_json())
             return 0
-        if plan.isolation_evidence_digest != isolation:
+        if plan.isolation_attestation != isolation:
             raise _CliError("conflict: prior-host isolation evidence differs from review")
         current = custody.current()
         payload = current.payload
@@ -769,7 +768,6 @@ def _run_replacement_operator(arguments: Namespace) -> int:
             "status": "staged", "plan_digest": marker.plan.digest(), "generation_id": marker.publication.data_generation_id,
         }, sort_keys=True))
         return 0
-    control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     if command == "replacement-seal":
         head = seal_staged_replacement(destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key)
         print(head.model_dump_json())

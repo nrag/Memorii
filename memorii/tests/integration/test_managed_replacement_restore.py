@@ -38,6 +38,7 @@ from memorii.core.storage_administration.recovery_authority import (
 )
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle, seal_recovery_bundle
 from memorii.core.storage_administration.replacement_restore import (
+    PriorHostIsolationAttestation,
     ReplacementRestorePlan,
     abort_unpublished_replacement,
     activate_sealed_replacement,
@@ -173,11 +174,26 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         key_name = f"{source._signer_key_id}.key"
         copy_private_restore_media(original / "control" / "keys" / key_name, media / key_name)
     original.rename(tmp_path / "unavailable-original")
-    plan = ReplacementRestorePlan(
-        archive_digest=manifest.manifest_digest, predecessor=custody.current_sealed().digest(),
-        custody_id=bundle.custody_id, destination=str(destination), signer_fingerprint=bundle.signer_fingerprint,
-        isolation_evidence_digest="f" * 64, data_loss_acknowledged=True,
+    isolation = PriorHostIsolationAttestation(
+        installation_id=bundle.installation_id, repository_id=bundle.repository_id,
+        method="verified_isolation", evidence_digest="f" * 64,
     )
+    with pytest.raises(RecoveryAuthorityError, match="different installation or repository"):
+        plan_replacement_restore(
+            archive=archive, destination=destination, custody=custody, trust_key=public_key,
+            isolation_attestation=isolation.model_copy(update={"repository_id": "unrelated"}),
+            data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
+        )
+    preview = plan_replacement_restore(
+        archive=archive, destination=destination, custody=custody, trust_key=public_key,
+        isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
+    )
+    assert preview.latest_anchored_data.publication_digest == bundle.publication_digest
+    assert preview.latest_anchored_data.memory_write_revision > preview.archive_memory_write_revision
+    assert preview.latest_publication_differs_from_archive
+    assert preview.post_anchor_history == "unknown"
+    assert not destination.exists()
+    plan = preview.plan
 
     def stage():
         return stage_replacement_restore(
@@ -198,10 +214,28 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         with pytest.raises(RecoveryAuthorityError, match="could not be verified"):
             stage()
     assert not destination.exists()
+    assert not tuple(tmp_path.glob(".managed-replacement-*"))
     with pytest.raises(RecoveryAuthorityError, match="pending"):
         custody.current_sealed()
 
     if abort_after_prepare:
+        prepared = tmp_path / f".replacement-{plan.digest()}"
+        discarded = tmp_path / f".replacement-aborted-{plan.digest()}"
+        assert (prepared / "control" / "keys" / key_name).exists()
+        rmtree = replacement_restore.shutil.rmtree
+
+        def cut_private_cleanup(path: Path, *args, **kwargs) -> None:
+            if Path(path) == discarded:
+                raise OSError("interrupted after signed abort")
+            rmtree(path, *args, **kwargs)
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="after signed abort"):
+            patch.setattr(replacement_restore.shutil, "rmtree", cut_private_cleanup)
+            abort_unpublished_replacement(
+                plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+            )
+        assert not prepared.exists()
+        assert discarded.exists()
         aborted = abort_unpublished_replacement(
             plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
         )
@@ -212,11 +246,12 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         assert aborted.payload.outcome == "aborted"
         assert aborted.payload.anchor == bundle.anchor()
         assert not destination.exists()
-        with pytest.raises(RecoveryAuthorityError, match="different independent recovery transition"):
+        assert not discarded.exists()
+        with pytest.raises(RecoveryAuthorityError, match="independent authority changed since review"):
             stage()
         preview = plan_replacement_restore(
             archive=archive, destination=destination, custody=custody, trust_key=public_key,
-            isolation_evidence_digest="f" * 64, data_loss_acknowledged=True,
+            isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
         )
         assert preview.plan_digest == preview.plan.digest()
         assert preview.plan.archive_digest == manifest.manifest_digest
@@ -249,6 +284,11 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         assert marker.activation_state.mode == "read_only"
         assert marker.publication.data_generation_id != bundle.generation_id
         assert read_suppression_records(destination / "control") == (suppression,)
+    next((destination / "control" / "suppressions").glob("forget-*.json")).unlink()
+    with pytest.raises(RecoveryAuthorityError, match="replacement suppression changed"):
+        activate_sealed_replacement(
+            destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+        )
 
 
 def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -358,7 +398,11 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         ReplacementRestorePlan(
             archive_digest=manifest.manifest_digest, predecessor=successor.digest(), custody_id=anchor.custody_id,
             destination=str(destination), signer_fingerprint=anchor.signer_fingerprint,
-            isolation_evidence_digest="b" * 64, data_loss_acknowledged=True,
+            isolation_attestation=PriorHostIsolationAttestation(
+                installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+                method="decommissioned", evidence_digest="b" * 64,
+            ),
+            data_loss_acknowledged=True,
         ),
         custody=custody, archive=archive, bundle=bundle_path, destination=destination,
         trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY,

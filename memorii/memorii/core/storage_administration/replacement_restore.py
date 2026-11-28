@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import shutil
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -19,6 +21,7 @@ from memorii.core.persistence.contracts import (
     InstallationControlJournalEntry,
     InstallationControlState,
     InstalledManagedSpoolBinding,
+    PublicationPosition,
     RuntimePublicationState,
     canonical_json_digest,
 )
@@ -49,6 +52,7 @@ from memorii.core.storage_administration.operator_backup import (
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     InstallationControlRecoveryBundle,
+    InstallationRecoveryAnchor,
     InstallationRecoveryHead,
     PendingRecoveryHead,
     RecoveryAuthorityError,
@@ -77,6 +81,23 @@ _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _ACTIVATION_FILE = "replacement-activation.json"
 _CAP_BYTES = 256 * 1024
 _SUPPRESSION_RECORDS = TypeAdapter(tuple[SuppressionRecord, ...])
+_PUBLICATION_RECORDS = TypeAdapter(tuple[RuntimePublicationState, ...])
+
+
+class PriorHostIsolationAttestation(BaseModel):
+    """The owner attests fencing outside the authority of the lost host."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    installation_id: str = Field(min_length=1, max_length=512)
+    repository_id: str = Field(min_length=1, max_length=512)
+    method: Literal["decommissioned", "verified_isolation"]
+    evidence_digest: _Digest
+
+    def require_authority(self, anchor: InstallationRecoveryAnchor) -> None:
+        if (self.installation_id, self.repository_id) != (anchor.installation_id, anchor.repository_id):
+            raise RecoveryAuthorityError("denied: prior-host isolation names a different installation or repository")
 
 
 class ReplacementRestorePlan(BaseModel):
@@ -90,11 +111,24 @@ class ReplacementRestorePlan(BaseModel):
     custody_id: str = Field(min_length=1)
     destination: str = Field(min_length=1)
     signer_fingerprint: _Digest
-    isolation_evidence_digest: _Digest
+    isolation_attestation: PriorHostIsolationAttestation
     data_loss_acknowledged: Literal[True]
 
     def digest(self) -> str:
         return canonical_json_digest(self.model_dump(mode="json"))
+
+
+class AnchoredDataWatermark(BaseModel):
+    """Data coordinates verified against the current independently sealed bundle."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    publication_digest: _Digest
+    generation_id: str
+    partition_ordinal: int
+    runtime_position: PublicationPosition
+    memory_write_revision: int
+    memory_data_revision: int
 
 
 class ReplacementRestorePreview(BaseModel):
@@ -108,6 +142,9 @@ class ReplacementRestorePreview(BaseModel):
     archive_memory_write_revision: int
     archive_control_revision: int
     current_control_revision: int
+    latest_anchored_data: AnchoredDataWatermark
+    latest_publication_differs_from_archive: bool
+    post_anchor_history: Literal["unknown"] = "unknown"
 
 
 def _require_separate_replacement_locations(destination: Path, custody: IndependentRecoveryCustody, *inputs: Path) -> None:
@@ -123,7 +160,8 @@ def _require_separate_replacement_locations(destination: Path, custody: Independ
 
 def plan_replacement_restore(
     *, archive: Path, destination: Path, custody: IndependentRecoveryCustody, trust_key: bytes,
-    isolation_evidence_digest: str, data_loss_acknowledged: Literal[True],
+    isolation_attestation: PriorHostIsolationAttestation, data_loss_acknowledged: Literal[True],
+    control_recovery_key: bytes,
 ) -> ReplacementRestorePreview:
     """Bind the reviewed source and isolated destination to independent authority."""
     require_private_directory(destination.parent)
@@ -133,6 +171,7 @@ def plan_replacement_restore(
     predecessor = custody.current_sealed()
     assert isinstance(predecessor.payload, SealedRecoveryHead)
     anchor = predecessor.payload.anchor
+    isolation_attestation.require_authority(anchor)
     if hashlib.sha256(trust_key).hexdigest() != anchor.signer_fingerprint:
         raise RecoveryAuthorityError("denied: review trust does not match independent authority")
     manifest = verify_recovery_backup(archive, public_key=trust_key)
@@ -146,12 +185,41 @@ def plan_replacement_restore(
     plan = ReplacementRestorePlan(
         archive_digest=manifest.manifest_digest, predecessor=predecessor.digest(),
         custody_id=anchor.custody_id, destination=str(destination), signer_fingerprint=anchor.signer_fingerprint,
-        isolation_evidence_digest=isolation_evidence_digest, data_loss_acknowledged=data_loss_acknowledged,
+        isolation_attestation=isolation_attestation, data_loss_acknowledged=data_loss_acknowledged,
     )
+    with tempfile.TemporaryDirectory(prefix=".replacement-preview-", dir=destination.parent) as scratch:
+        verified = Path(scratch) / "authority"
+        bundle = open_recovery_bundle(
+            custody.bundle_path(anchor), anchor=anchor, public_key=trust_key, recovery_key=control_recovery_key,
+            destination=verified,
+        )
+        for index, member in enumerate(bundle.members):
+            if (member.owner_id, member.kind) == ("storage-owner", "finalized_publications"):
+                publications = _PUBLICATION_RECORDS.validate_python(
+                    _bounded_record(verified / f"member-{index:03d}.snapshot"),
+                )
+                break
+        else:
+            raise RecoveryAuthorityError("integrity_error: independently anchored data watermark is missing")
+    if (
+        len(publications) != 1 or publications[0].payload_digest() != anchor.publication_digest
+        or (publications[0].installation_id, publications[0].repository_id, publications[0].data_generation_id)
+        != (anchor.installation_id, anchor.repository_id, bundle.generation_id)
+    ):
+        raise RecoveryAuthorityError("integrity_error: independently anchored data watermark does not match")
+    if custody.current() != predecessor:
+        raise RecoveryAuthorityError("conflict: independent authority changed during review")
+    latest = publications[0]
     return ReplacementRestorePreview(
         plan=plan, plan_digest=plan.digest(), archive_runtime_revision=manifest.runtime_revision,
         archive_memory_write_revision=manifest.memory_write_revision, archive_control_revision=manifest.control_revision,
         current_control_revision=anchor.control_revision,
+        latest_anchored_data=AnchoredDataWatermark(
+            publication_digest=anchor.publication_digest, generation_id=latest.data_generation_id,
+            partition_ordinal=latest.vector.partition_ordinal, runtime_position=latest.vector.runtime_position,
+            memory_write_revision=latest.vector.memory_write_revision, memory_data_revision=latest.vector.memory_data_revision,
+        ),
+        latest_publication_differs_from_archive=manifest.publication_digest != anchor.publication_digest,
     )
 
 
@@ -256,12 +324,14 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
         trust_key, INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE, marker.unsigned_digest(), marker.signature,
     ):
         raise RecoveryAuthorityError("integrity_error: replacement activation marker is invalid")
+    pending = marker.pending_head.payload
+    if not isinstance(pending, PendingRecoveryHead):
+        raise RecoveryAuthorityError("integrity_error: replacement activation lacks its pending authority")
+    marker.plan.isolation_attestation.require_authority(pending.prior_anchor)
     return marker
 
 
 def _require_inert_root(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
-    from memorii.core.harness_state.managed_spool_store import managed_spool_store_path
-
     state = service._control_state()
     expected = marker.activation_state
     publication = marker.publication
@@ -275,6 +345,15 @@ def _require_inert_root(service: StorageAdministrationService, marker: Installat
         or marker.activation_journal.after_digest != canonical_json_digest(expected.model_dump(mode="json"))
     ):
         raise RecoveryAuthorityError("integrity_error: inert replacement control changed since staging")
+    _require_replacement_data(service, marker)
+
+
+def _require_replacement_data(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
+    from memorii.core.harness_state.managed_spool_store import managed_spool_store_path
+
+    publication = marker.publication
+    if service._control.read_publication_state(publication.repository_id) != publication:
+        raise RecoveryAuthorityError("integrity_error: replacement publication changed since staging")
     control = service.installation_root / "control"
     if marker.read_grant_denials_digest is not None:
         registry = GrantEpochRegistry(control / "grants")
@@ -358,6 +437,7 @@ def stage_replacement_restore(
     predecessor = custody.current_sealed()
     assert isinstance(predecessor.payload, SealedRecoveryHead)
     anchor = predecessor.payload.anchor
+    plan.isolation_attestation.require_authority(anchor)
     if (
         plan.predecessor != predecessor.digest()
         or plan.custody_id != anchor.custody_id
@@ -367,7 +447,8 @@ def stage_replacement_restore(
     ):
         raise RecoveryAuthorityError("conflict: independent authority changed since review")
     try:
-        with tempfile.TemporaryDirectory(prefix=".managed-replacement-", dir=destination.parent) as scratch:
+        with ExitStack() as media:
+            scratch = media.enter_context(tempfile.TemporaryDirectory(prefix=".managed-replacement-", dir=destination.parent))
             workspace = Path(scratch)
             authority_root = workspace / "authority"
             authority = open_recovery_bundle(
@@ -519,6 +600,9 @@ def stage_replacement_restore(
                     raise RecoveryAuthorityError("conflict: a prepared replacement already exists")
                 os.rename(working, prepared)
                 fsync_directory(destination.parent)
+                # No decrypted source or authority workspace may survive the
+                # independent prepare or public-root rename crash cuts.
+                media.close()
                 _publish_replacement(prepared, destination, activation, custody)
             return activation
     except (InvalidTag, OSError, ValueError) as exc:
@@ -529,48 +613,61 @@ def abort_unpublished_replacement(
     plan: ReplacementRestorePlan, *, destination: Path, custody: IndependentRecoveryCustody,
     trust_key: bytes, control_recovery_key: bytes,
 ) -> InstallationRecoveryHead:
-    """Seal an exact no-effect abort before the destination was published."""
+    """Seal an exact no-effect abort and discard only the unpublished clone."""
     require_private_directory(destination.parent)
     _require_separate_replacement_locations(destination, custody)
     if str(destination.absolute()) != plan.destination:
         raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
     prepared = destination.parent / f".replacement-{plan.digest()}"
+    discarded = destination.parent / f".replacement-aborted-{plan.digest()}"
     with locked_file(destination.parent / ".replacement-publish.lock", exclusive=True, private=True):
         if destination.exists() or destination.is_symlink():
             raise RecoveryAuthorityError("conflict: published replacement requires forward reconciliation")
-        require_private_directory(prepared)
-        marker = _read_activation(prepared, trust_key)
-        if marker.plan != plan:
-            raise RecoveryAuthorityError("conflict: prepared replacement differs from review")
         current = custody.current()
-        pending = marker.pending_head.payload
-        already_aborted = (
-            isinstance(current.payload, SealedRecoveryHead)
-            and current.payload.outcome == "aborted"
-            and current.payload.pending_digest == marker.pending_head.digest()
-        )
-        if not isinstance(pending, PendingRecoveryHead) or (not already_aborted and current != marker.pending_head):
-            raise RecoveryAuthorityError("conflict: replacement is not the exact pending cutover")
-        prior = pending.prior_anchor
-        with (
-            tempfile.TemporaryDirectory(prefix=".replacement-abort-", dir=destination.parent) as scratch,
-            StorageAdministrationService(prepared, signer_key_id=marker.signer_key_id) as service,
+        payload = current.payload
+        if isinstance(payload, SealedRecoveryHead) and (
+            payload.outcome == "aborted" and payload.predecessor == plan.predecessor
+            and payload.operation_digest == plan.digest()
         ):
+            prior, successor, pending_digest = payload.anchor, current, payload.pending_digest
+        elif isinstance(payload, PendingRecoveryHead) and (
+            payload.operation == "generation" and payload.predecessor == plan.predecessor
+            and payload.operation_digest == plan.digest()
+        ):
+            prior, successor, pending_digest = payload.prior_anchor, None, current.digest()
+        else:
+            raise RecoveryAuthorityError("conflict: replacement is not the exact pending cutover")
+        plan.isolation_attestation.require_authority(prior)
+        with tempfile.TemporaryDirectory(prefix=".replacement-abort-", dir=destination.parent) as scratch:
             open_recovery_bundle(
                 custody.bundle_path(prior), anchor=prior, public_key=trust_key, recovery_key=control_recovery_key,
                 destination=Path(scratch) / "verified",
             )
-            _require_inert_root(service, marker)
-            if already_aborted:
-                return current
-            successor = sign_recovery_head(
-                SealedRecoveryHead(
-                    anchor=prior, predecessor=plan.predecessor,
-                    pending_digest=current.digest(), operation_digest=plan.digest(), outcome="aborted",
-                ),
-                signer=service._signing, signer_key_id=marker.signer_key_id,
-            )
-        custody.seal(successor, effects={})
+        if prepared.exists() or prepared.is_symlink() or successor is None:
+            require_private_directory(prepared)
+            marker = _read_activation(prepared, trust_key)
+            if marker.plan != plan or marker.pending_head.digest() != pending_digest:
+                raise RecoveryAuthorityError("conflict: prepared replacement differs from review")
+            if discarded.exists() or discarded.is_symlink():
+                raise RecoveryAuthorityError("conflict: replacement cleanup destination already exists")
+            with StorageAdministrationService(prepared, signer_key_id=marker.signer_key_id) as service:
+                _require_inert_root(service, marker)
+                if successor is None:
+                    successor = sign_recovery_head(
+                        SealedRecoveryHead(
+                            anchor=prior, predecessor=plan.predecessor, pending_digest=pending_digest,
+                            operation_digest=plan.digest(), outcome="aborted",
+                        ),
+                        signer=service._signing, signer_key_id=marker.signer_key_id,
+                    )
+                    custody.seal(successor, effects={})
+            os.rename(prepared, discarded)
+            fsync_directory(destination.parent)
+        if discarded.exists() or discarded.is_symlink():
+            require_private_directory(discarded)
+            shutil.rmtree(discarded)
+            fsync_directory(destination.parent)
+        assert successor is not None
         return successor
 
 
@@ -691,6 +788,7 @@ def activate_sealed_replacement(
             service._control_state() == expected
             and service._control.next_journal_position() == (anchor.journal_ordinal + 1, anchor.journal_tip)
         ):
+            _require_replacement_data(service, marker)
             return
         _require_inert_root(service, marker)
         service._control.write_control_state(expected, marker.activation_journal)

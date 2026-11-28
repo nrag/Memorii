@@ -52,8 +52,16 @@ read-only. The custodian is a trusted separate failure domain selected by
 the operator. The local container rehearsal demonstrates source isolation
 and does not qualify physical custody redundancy.
 
-Next action: freeze the complete maintenance-profile changes, then rerun
-the installed rehearsal and review the authority mutation guards.
+The frozen `f7123a58` wheel reproduced that probe and reconciled forward
+after a second process kill after the replacement rename. The independent
+specification, correctness and test reviews found release-relevant gaps in
+the owner fencing attestation, loss preview, unpublished staging copy
+cleanup, activation retry readiness, and legacy backup and forget
+acknowledgment under concurrent custody registration. These findings
+require a remediation delta before the maintenance slice is approved.
+
+Next action: verify the remediation delta and repeat the clean receiver
+rehearsal on its committed wheel.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
@@ -102,12 +110,11 @@ its suppression write and seals the exact suppression and signed epoch
 effect. The focused proof restarts after the file-only and local control
 cuts, then reconciles one suppression and one journal effect. Legacy direct
 forget and retention deny after custody selection. Nineteen related focused
-tests passed. The active-mode custody composition, erasure and the installed
-replacement bootstrap remain open.
+tests passed. Active-mode custody composition and erasure remain open.
 
-Installed replacement recovery still needs the complete authoritative live
-deny-state writers and codecs, independently configured custody and isolation,
-historical signer rotation, a bounded streaming journal reader, and process
-cuts through each public opener and rollback path. The current offline
-reader fails closed above its 16 MiB metadata bound. The installed
-operator does not expose replacement bootstrap from this partial state.
+Full production replacement recovery still needs the complete authoritative
+live deny-state writers and codecs, physical custody failure-domain
+qualification, historical signer rotation, a bounded streaming journal
+reader, and process cuts across every public opener and delivery worker.
+The offline reader fails closed above its 16 MiB metadata bound. The
+installed maintenance route cannot activate live serving.

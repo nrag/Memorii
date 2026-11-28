@@ -225,19 +225,18 @@ class GovernanceOperator:
         control_root = service.installation_root / "control"
         with service._publication_fence():
             self._require_unselected_suppression_owner()
-
-        # Retry of the same plan reuses the existing suppression identity and
-        # performs no second journal or epoch write.
-        existing = find_record_by_plan_digest(control_root, plan.plan_digest)
-        if existing is not None:
-            return ForgetReceipt(
-                suppression_id=existing.suppression_id,
-                newly_revoked_count=0,
-                already_revoked_count=len(existing.suppressed),
-                historical_bytes_retained=True,
-                enforcement_publication_pending=True,
-                applied_at_unix=existing.applied_at_unix,
-            )
+            # Registration must not race a retry into acknowledging a pending
+            # suppression written by the independent custody owner.
+            existing = find_record_by_plan_digest(control_root, plan.plan_digest)
+            if existing is not None:
+                return ForgetReceipt(
+                    suppression_id=existing.suppression_id,
+                    newly_revoked_count=0,
+                    already_revoked_count=len(existing.suppressed),
+                    historical_bytes_retained=True,
+                    enforcement_publication_pending=True,
+                    applied_at_unix=existing.applied_at_unix,
+                )
 
         # Drift fence: every enumerated coordinate must still resolve, or
         # already be revoked by an earlier suppression.

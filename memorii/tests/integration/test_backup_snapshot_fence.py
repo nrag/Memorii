@@ -23,6 +23,8 @@ from memorii.core.storage_administration.operator import (
 )
 from memorii.core.storage_administration.operator_backup import BackupRestoreOperator, RestorePlan
 from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
+from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain
 from memorii.stores.sqlite.partition import LEGACY_RUNTIME_UPGRADE_SCHEMA_VERSION
@@ -40,9 +42,11 @@ def _record(identity: str) -> CanonicalMemoryRecord:
 
 
 def _set_mode(operator: StorageAdministrationOperator, owner: OwnerCapability, mode: InstallationMode) -> None:
+    revision = operator.status().control_revision
+    assert revision is not None
     operator.change_mode(
         ModeChangeRequest(
-            target_mode=mode, expected_control_revision=operator.status().control_revision,
+            target_mode=mode, expected_control_revision=revision,
             reason="backup concurrency fixture",
         ),
         capability=owner,
@@ -370,6 +374,40 @@ def test_backup_refuses_a_suppression_committed_during_copy(
                 capability=owner, archive_root=archive, reason="fail closed after forget", recovery_key=_RECOVERY_KEY,
             )
     assert len(suppressed) == 1
+    assert not archive.exists()
+    assert not list(tmp_path.glob(".backup-*"))
+
+
+def test_backup_refuses_independent_custody_registered_during_copy(
+    installation: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    custody_root = tmp_path / "custody"
+    custody_root.mkdir(mode=0o700)
+    archive = tmp_path / "archive"
+    original_copy = operator_backup.copy_sqlite_backup
+    with StorageAdministrationService(installation) as service:
+        owner = mint_owner_capability(service, _OWNER)
+        signer = service._signer_key_id
+        pubkey = service._signing.public_key_bytes(signer)
+        custody = IndependentRecoveryCustody(
+            custody_root, custody_id="independent", installation_id=service._control_state().installation_id,
+            repository_id=service._repository_id(), trusted_public_keys={signer: pubkey},
+        )
+
+        def register_before_copy(source: sqlite3.Connection, destination: Path) -> None:
+            if destination.name == "control.sqlite3":
+                with StorageAdministrationService(installation) as registering:
+                    ReadGrantRecoveryOwner(
+                        registering, custody=custody, public_key=pubkey, recovery_key=b"c" * 32,
+                    ).register(capability=owner)
+            original_copy(source, destination)
+
+        monkeypatch.setattr(operator_backup, "copy_sqlite_backup", register_before_copy)
+        with pytest.raises(OperatorError, match="backup authority changed before archive publication"):
+            BackupRestoreOperator(StorageAdministrationOperator(service)).create_backup(
+                capability=owner, archive_root=archive, reason="fail closed after registration", recovery_key=_RECOVERY_KEY,
+            )
+        assert custody.current_sealed().payload.state == "sealed"
     assert not archive.exists()
     assert not list(tmp_path.glob(".backup-*"))
 

@@ -800,6 +800,7 @@ class BackupRestoreOperator:
             )
             try:
                 with service._publication_fence():
+                    service.require_unregistered_recovery()
                     _require_backup_authority(service, capability, authority)
                     current_binding = service._control.read_managed_spool_binding()
                     if (None if current_binding is None else current_binding.store_id) != (
