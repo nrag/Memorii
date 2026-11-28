@@ -1484,6 +1484,7 @@ def test_installed_no_key_paired_evaluator_executes_all_cases_without_control_mu
             "candidate_ids": (),
             "replay_outcomes": {}, "last_error": None,
             "catalog_management": {"state": "disabled", "generation": 0, "origin": None},
+            "discovery": {"status": "ok", "observations": [], "groups": []},
         }
     finally:
         runtime.close()

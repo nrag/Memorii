@@ -144,6 +144,35 @@ immutable source mismatch or qualify it as independent evidence. Targeted
 review confirmed the complete native forwarding entrypoint family for
 the stated callback shapes.
 
+The product and test candidate is
+`ba4a2f295254c5e23ce8cef96d5eddf6db07039d`.
+All 126 focused, architecture and package-preparation tests passed from a
+clean archive with warnings treated as errors. Ruff, configured Pyright
+and identity hygiene passed, and all 1,968 candidate source and test
+hashes match. The shared-store witness passed from its installed wheel
+under the cached native Hermes image, with network disabled and no API key.
+The wheel SHA-256 is
+`969805f6b5db098a80eedbe789726a60b20cd09ab74510c7c9dafbc25efd2f29`.
+[PR Gates run 46169336187](https://github.com/nrag/Memorii/actions/runs/46169336187)
+owns hosted verification for this candidate.
+
+The exact offline wheel also passed the signed-in household bill retrieval
+check. The work and household pair completed in 417.00 seconds. The
+immutable pre-provenance compatibility snapshot passed no-key explicit
+legacy rebase, protected learned recall, and the existing exact evaluation
+retry with both installed bindings (2 tests in 803.28 seconds). The
+final forwarding delta has its own passing installed regressions.
+
+The earlier hosted [Unit Test Shard 5](https://github.com/nrag/Memorii/actions/runs/46168868963/job/141052486647)
+found two issues. The new coverage hook read coordinates from the writer
+retry's publication result. The validated observation already owns the
+exact retained source ID and digest, so use that coordinate after the
+write. The paired-evaluator status fixture also asserted the old response
+shape. The expected empty discovery projection now preserves all the
+original no-mutation assertions. The targeted clock test, scoped Ruff
+and whitespace checks passed. The same evaluator test and the hosted
+gate run for the repaired head are the remaining verification.
+
 ## Validation matrix
 
 | Behavior | Proof and failure signal |

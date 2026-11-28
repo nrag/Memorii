@@ -41,13 +41,16 @@ The canonical source and memory-domain distinctions in `docs/design/memorii_spec
 
 ### Ontology lifecycle gap analysis
 
-The [current lifecycle audit](../work/learned-ontology/ontology-capability-audit.md)
-traces packaged and learned ontology from creation through protected recall.
-V8 closed exact packaged inspection and recall diagnosis for the two
-authenticated bindings. Broader tool discovery, learned catalog reads, and
-schema creation beyond the deterministic no-key `mentors` case remain open.
-The [gap closure WorkPlan](../work/learned-ontology/design-gap-closure.plan.md)
-records the proposed delivery order and acceptance evidence.
+The [lifecycle audit](../work/learned-ontology/ontology-capability-audit.md)
+records the baseline from creation through protected recall. The two installed
+bindings expose packaged discovery, exact inspection, and protected recall
+diagnosis. An authorized owner can also review, select, and read the bounded
+no-key `mentors` edit. Both bindings now reach the same local recurrence
+owner for a separate `job_shadows` witness. The witness qualifies a gap
+for later proposal work after enough independent retained assertions.
+Candidate authoring and paired evaluation for that relation remain open.
+The [implementation evidence](../work/ontology-gap-implementation/implementation.plan.md)
+records the precise scope, revision, and verification status.
 
 #### Read workflow analysis before v8
 

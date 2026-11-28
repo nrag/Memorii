@@ -1061,8 +1061,11 @@ class ProviderIngestionCoordinator:
                             coverage_record=None,
                         )
                     )
-                if delivery_event.operation.value == "chat_user_turn":
-                    self.run_retained_coverage(source_id=prepared_admission.source_id, source_digest=prepared_admission.source_digest)
+                if delivery_event.operation.value == "chat_user_turn" and governed_source.source_kind == "semantic_ingestion_source":
+                    self.run_retained_coverage(
+                        source_id=governed_source.memory_id,
+                        source_digest=source_admission_source_digest(governed_source),
+                    )
                 if outcome == "selected_pipeline_pending":
                     handoff_with_lease = self._bootstrap_prepare_and_handoff(
                         prepared_admission=prepared_admission,
