@@ -128,7 +128,7 @@ class GrantEpochRegistry:
             raise GrantRegistryError("grant id must be nonempty")
         if not reason.strip():
             raise GrantRegistryError("revocation reason must be nonempty")
-        with locked_file(self._directory / "registry.lock", exclusive=True):
+        with locked_file(self._directory / "registry.lock", exclusive=True, private=True):
             if self._custody_required.exists() or self._custody_required.is_symlink():
                 raise GrantRegistryError("unavailable: read grant revocation requires independent custody")
             epochs = self._read_epochs()
@@ -263,7 +263,7 @@ class GrantEpochRegistry:
     @contextmanager
     def current_read(self, grant_id: str, epoch: int, *, blocking: bool = True) -> Iterator[None]:
         """Linearize assembling an authorized read result with grant revocation."""
-        with locked_file(self._directory / "registry.lock", exclusive=False, blocking=blocking):
+        with locked_file(self._directory / "registry.lock", exclusive=False, private=True, blocking=blocking):
             self.require_current(grant_id, epoch)
             yield
 

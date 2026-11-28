@@ -260,6 +260,7 @@ def _run_managed_with_store(
 
     try:
         stack.enter_context(managed_spool_lease(administration))
+        administration.require_unregistered_recovery()
         spool = open_managed_spool(administration, directory=arguments.spool_directory)
         if arguments.drain:
             refused = 0

@@ -25,7 +25,7 @@ from memorii.core.storage_administration.operator import (
     mint_owner_capability,
 )
 from memorii.core.storage_administration.operator_backup import BackupRestoreOperator
-from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.stores.sqlite.private_storage import finish_private_handoff, read_private_file, write_private_file
 from memorii.tools.runtime_operator import main
 
@@ -497,8 +497,16 @@ raise SystemExit(main(sys.argv[1:]))
     assert invoke(*arguments) == fresh
     assert main([*arguments[:-1], str(tmp_path / "substituted-bearer")]) == 3
     assert main([*receiver_args, "serve", "--port", "0"]) == 3
+    drain = subprocess.run(
+        [sys.executable, "-m", "memorii.tools.runtime_consume", "--installation-root", str(receiver), "--managed", "--drain"],
+        capture_output=True, timeout=15, check=False,
+    )
+    assert drain.returncode == 3
+    assert drain.stdout == b""
 
     with StorageAdministrationService(receiver) as service:
+        with pytest.raises(StorageAdministrationError, match="requires independent recovery custody"):
+            _managed_sidecar(service)
         enrolled = ManagedHostEnrollment(service)
         with service.verified_operation_context() as (state, publication):
             assert state.mode == "read_only"

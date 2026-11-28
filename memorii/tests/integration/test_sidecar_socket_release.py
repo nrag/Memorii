@@ -19,10 +19,16 @@ from memorii.core.harness_state import sidecar as transport
 from memorii.core.harness_state.consumer import ManagedRuntimeSpool
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
-from memorii.core.harness_state.sidecar import RuntimeSidecar, build_sidecar_handler
+from memorii.core.harness_state.sidecar import RuntimeSidecar, SidecarRequest, build_sidecar_handler
 from memorii.core.harness_state.write_authority import NativeSourceScope
-from memorii.core.storage_administration.operator import mint_owner_capability
-from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.core.storage_administration.operator import (
+    ModeChangeRequest,
+    StorageAdministrationOperator,
+    mint_owner_capability,
+)
+from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 
 
 class _SmallSendBufferServer(ThreadingHTTPServer):
@@ -82,6 +88,46 @@ def enrolled(tmp_path: Path) -> Iterator[_EnrolledSocket]:
             administration, sidecar, GrantEpochRegistry(administration.installation_root / "control" / "grants"),
             credential_file.read_text(), receipt.task_id, receipt.read_grant_id, receipt.command_grant_id, source,
         )
+
+
+def test_already_composed_sidecar_cannot_release_after_custody_registration(
+    enrolled: _EnrolledSocket, tmp_path: Path,
+) -> None:
+    administration, sidecar = enrolled.administration, enrolled.sidecar
+    capability = mint_owner_capability(administration, "local-owner")
+    operator = StorageAdministrationOperator(administration)
+    operator.change_mode(ModeChangeRequest(
+        target_mode="read_only", expected_control_revision=administration._control_state().control_revision,
+        reason="prepare recovery custody",
+    ), capability=capability)
+    request = SidecarRequest(task_id=enrolled.task_id)
+
+    def assemble() -> tuple[int, bytes]:
+        return sidecar.handle_state_request(
+            bearer_token=enrolled.secret, origin=None, body=request.model_dump_json().encode(),
+        )
+
+    status, _, permit = sidecar.prepare_socket_response(request, secret=enrolled.secret, assemble=assemble, mutates=False)
+    assert status == 200 and permit is not None
+    with sidecar.socket_release(permit, enrolled.secret):
+        pass
+
+    location = tmp_path / "independent"
+    location.mkdir(mode=0o700)
+    signer = administration._signer_key_id
+    public_key = administration._signing.public_key_bytes(signer)
+    custody = IndependentRecoveryCustody(
+        location, custody_id="socket-custody", installation_id=administration._control_state().installation_id,
+        repository_id=administration._repository_id(), trusted_public_keys={signer: public_key},
+    )
+    ReadGrantRecoveryOwner(administration, custody=custody, public_key=public_key, recovery_key=b"c" * 32).register(
+        capability=capability,
+    )
+    with (
+        pytest.raises(StorageAdministrationError, match="requires independent recovery custody"),
+        sidecar.socket_release(permit, enrolled.secret),
+    ):
+        pytest.fail("retained sidecar cannot release after recovery registration")
 
 
 def test_rotation_after_assembly_denies_before_first_response_byte(

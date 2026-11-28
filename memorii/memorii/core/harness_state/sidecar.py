@@ -229,6 +229,8 @@ class RuntimeSidecar:
         native_sources: NativeSourceService | None = None,
         enrollment: ManagedHostEnrollment | None = None,
     ) -> None:
+        if administration is not None:
+            administration.require_unregistered_recovery()
         self._repository = repository
         self._administration = administration
         self._native_sources = native_sources
@@ -389,6 +391,7 @@ class RuntimeSidecar:
         if administration is None or not isinstance(credentials, SidecarCredentialStore):
             raise StorageAdministrationError("protected socket authority is unavailable")
         with administration.publication_release_context() as verified, credentials.current_credential(secret) as issued:
+            administration.require_unregistered_recovery()
             state, finalized = verified
             task_id = request.task_id
             source = request.source if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest) else None
