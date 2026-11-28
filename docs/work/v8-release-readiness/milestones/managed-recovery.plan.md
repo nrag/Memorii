@@ -185,10 +185,29 @@ replacement-host revalidation of older archive denials and suppression.
 All 1,971 committed package-preparation input hashes matched. The
 installed sidecar still refuses live serving on the replacement.
 
-Next action: close the custody-backed live source-release and provider,
-catalog and writer mutation paths. Credential rotation, verified
-ordinary-publication lineage drift and suppression draining during
-activation remain required before releasing live serving.
+Checkpoints `0ea24231`, `3fb32810` and `898b202c` add exact credential
+rotation on stopped replacements, retain opaque provider authority and
+seal source-release revocation in read-only maintenance. Rotation retires
+the old bearer and advances its command and read epochs before private
+handoff. Source-release tests cover cuts on both sides of the SQLite commit
+and verify terminal denial after an older restore. The restored provider
+inventory retains a postarchive structured grant revocation even while
+the historical SQLite row remains active. Managed provider startup refuses
+that state. Catalog selection and writer activation are also protected
+authority records. A bundle that omits provider authority can restore only
+an archive without those protected records.
+
+The clean, out-of-checkout macOS install from `898b202c` passed 12
+selected warning-as-error tests. Its wheel SHA-256 was
+`a8cbe635500ee452d1fc1b7ab4a00e0b22e31ee5af9a570f3687f967dd3121ac`.
+All 1,973 committed package-preparation input hashes matched. The
+catalog-selection follow-up passed 50 focused tests with warnings as errors.
+
+Next action: implement sealed writes for the provider, catalog and writer
+owners using the canonical signed publication path. Live source-release
+issuance, rotation while serving, verified ordinary-publication lineage
+drift and suppression draining at activation still need closure before
+the installed serving guard can be lifted.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 PROVIDER_AUTHORITY_SOURCE_KINDS = frozenset({
     "catalog_management_policy_v1",
     "semantic_ingestion_capability_status",
+    "semantic_ingestion_catalog_selection_pointer",
+    "semantic_ingestion_observation_ledger_activation",
     "semantic_ingestion_structured_grant_state",
     "semantic_ingestion_writer_admission",
     "user_preference_delegation_v1",
@@ -79,6 +81,15 @@ class ProviderAuthorityInventory(BaseModel):
                 raise RecoveryAuthorityError("integrity_error: retained provider grant changed its immutable scope")
             if old.terminally_revoked and not latest.terminally_revoked:
                 raise RecoveryAuthorityError("integrity_error: retained provider authority would undo a terminal denial")
+
+
+def require_retained_provider_coverage(
+    retained: ProviderAuthorityInventory | None, historical: ProviderAuthorityInventory,
+) -> None:
+    if retained is not None:
+        retained.require_historical_coverage(historical)
+    elif historical.records:
+        raise RecoveryAuthorityError("needs_reconciliation: retained recovery bundle lacks historical provider authority")
 
 
 def read_provider_authority_inventory(

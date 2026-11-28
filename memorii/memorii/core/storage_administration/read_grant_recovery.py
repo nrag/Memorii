@@ -48,6 +48,7 @@ from memorii.core.storage_administration.operator_backup import (
 from memorii.core.storage_administration.provider_authority_recovery import (
     ProviderAuthorityInventory,
     pin_provider_authority_inventory,
+    require_retained_provider_coverage,
 )
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -200,8 +201,7 @@ class ReadGrantRecoveryOwner:
         if marker is None:
             return pin_provider_authority_inventory(self._service, publication)
         retained = _replacement_provider_authority(self._service, marker)
-        if retained is not None:
-            retained.require_historical_coverage(pin_provider_authority_inventory(self._service, publication))
+        require_retained_provider_coverage(retained, pin_provider_authority_inventory(self._service, publication))
         return retained
 
     def _pin_control(self, stack: ExitStack) -> sqlite3.Connection:
@@ -392,7 +392,10 @@ class ReadGrantRecoveryOwner:
                 raise RecoveryAuthorityError("unsupported_configuration: historical custody lacks the source-release inventory")
         elif retained.source_release_denial_digest != watermark.source_release_denials.digest():
             raise RecoveryAuthorityError("needs_reconciliation: source release denials differ from retained state")
-        if retained.provider_authority_digest is not None and (
+        if retained.provider_authority_digest is None:
+            if watermark.provider_authority is not None and watermark.provider_authority.records:
+                raise RecoveryAuthorityError("needs_reconciliation: retained recovery bundle lacks live provider authority")
+        elif (
             watermark.provider_authority is None or retained.provider_authority_digest != watermark.provider_authority.digest()
         ):
             raise RecoveryAuthorityError("needs_reconciliation: provider authority differs from retained state")

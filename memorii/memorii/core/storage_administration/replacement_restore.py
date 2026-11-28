@@ -66,6 +66,7 @@ from memorii.core.storage_administration.operator_backup import (
 from memorii.core.storage_administration.provider_authority_recovery import (
     ProviderAuthorityInventory,
     read_provider_authority_inventory,
+    require_retained_provider_coverage,
 )
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -475,8 +476,7 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
         except RuntimeSourceAuthorityError as exc:
             raise RecoveryAuthorityError("integrity_error: replacement source release inventory is invalid") from exc
         provider = _replacement_provider_authority(service, marker)
-        if provider is not None:
-            provider.require_historical_coverage(read_provider_authority_inventory(connection, partition))
+        require_retained_provider_coverage(provider, read_provider_authority_inventory(connection, partition))
 
 
 def _provider_authority_path(root: Path) -> Path:
@@ -735,8 +735,9 @@ def stage_replacement_restore(
                         source_release_denials,
                         RuntimeSourceReleaseAuthority.recovery_rows_in(connection, data, publication), publication=publication,
                     )
-                    if provider_authority is not None:
-                        provider_authority.require_historical_coverage(read_provider_authority_inventory(connection, data))
+                    require_retained_provider_coverage(
+                        provider_authority, read_provider_authority_inventory(connection, data),
+                    )
                 candidate = state.model_copy(update={
                     "mode": "read_only", "control_revision": state.control_revision + 1,
                     "quarantined_reason": REPLACEMENT_RECOVERY_QUARANTINE,

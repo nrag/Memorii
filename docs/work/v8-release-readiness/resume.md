@@ -23,9 +23,10 @@ operator. Installed replacement recovery now has verified read-only
 maintenance, including pre-publication abort and post-publication forward
 recovery on `19fa0924`. The later recovery checkpoints seal command
 revocation, retain source-release denials and hand off a fresh exact native
-credential on a sealed replacement. Installed proof on `273576c3` covers
-these pre-activation paths. Live replacement serving, complete authority
-composition and release signing remain open.
+credential on a sealed replacement. Installed proof on `898b202c` covers
+read-only rotation, source-release revocation and retained provider
+authority. Live replacement serving, complete authority composition and
+release signing remain open.
 The [qualification milestone](milestones/release-qualification.plan.md)
 records both fresh-v8 workloads on each native platform for the same
 `f2b1e25a` wheel and the owner's acceptance of the 47.36 ms Linux overage.

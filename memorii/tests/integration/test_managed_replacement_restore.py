@@ -33,6 +33,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     FactScopeGrant,
     ResolvedCatalogAuthority,
     ResolvedStructuredSubmissionAuthority,
+    SelectedCatalogAuthorityRepository,
     SourceScopeGrant,
     StructuredGrantState,
     structured_grant_state_record_id,
@@ -418,6 +419,7 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
             admission_id="fixture-provider-writer", writer_implementation_fingerprint="evidence-only",
             graph_schema_fingerprint="fixture-graph",
         )
+        SelectedCatalogAuthorityRepository(plane, writer_admission=writers).ensure_seed_genesis()
         principal = AuthenticatedPrincipalAgent(principal_id="former-reader", agent_id="fixture-provider")
         catalog_scope = CatalogAuthorityScope(schema_version=1, kind="base")
         fact_grant = FactScopeGrant(
@@ -567,7 +569,8 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     assert b"user:former-reader" not in provider_bytes
     provider = ProviderAuthorityInventory.model_validate_json(provider_bytes)
     fact_key = structured_grant_state_record_id("fact", fact_grant.grant_id)
-    assert len(provider.records) == 4
+    assert len(provider.records) == 5
+    assert sum(item.source_kind == "semantic_ingestion_catalog_selection_pointer" for item in provider.records) == 1
     fact_coordinate, = (
         entry for entry in provider.records if entry.record_id_digest == hashlib.sha256(fact_key.encode()).hexdigest()
     )
