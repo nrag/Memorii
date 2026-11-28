@@ -35,10 +35,16 @@ from memorii.core.persistence.key_owner import (
     INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE,
     verify_public_signature,
 )
+from memorii.core.provider.runtime_source_authority import RuntimeSourceAuthorityError
+from memorii.core.provider.runtime_source_release import (
+    RuntimeSourceReleaseAuthority,
+    RuntimeSourceReleaseDenialSnapshot,
+)
 from memorii.core.storage_administration.backup_cipher import decrypt_backup_participant
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
+    SOURCE_RELEASE_DENIAL_MEMBER,
     export_control_recovery,
     read_recovery_suppressions,
 )
@@ -245,6 +251,7 @@ class InstallationRecoveryActivation(BaseModel):
     managed_spool_digest: _Digest | None = None
     read_grant_denials_digest: _Digest | None = None
     command_grant_denials_digest: _Digest | None = None
+    source_release_denials_digest: _Digest | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
@@ -254,6 +261,8 @@ class InstallationRecoveryActivation(BaseModel):
         excluded = {"signature"}
         if self.command_grant_denials_digest is None:
             excluded.add("command_grant_denials_digest")
+        if self.source_release_denials_digest is None:
+            excluded.add("source_release_denials_digest")
         return canonical_json_digest(self.model_dump(mode="json", exclude=excluded))
 
 
@@ -361,10 +370,9 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
     return marker
 
 
-def expected_replacement_command_denials(
+def _replacement_marker_for_authority(
     service: StorageAdministrationService, *, installation_id: str, repository_id: str,
-) -> str | None:
-    """Bind restored command tombstones to their signed replacement, not only its signer."""
+) -> InstallationRecoveryActivation | None:
     root = service.installation_root
     try:
         require_private_file(root / "control" / _ACTIVATION_FILE)
@@ -376,8 +384,25 @@ def expected_replacement_command_denials(
         (marker.publication.installation_id, marker.publication.repository_id) != (installation_id, repository_id)
         or current is None or current.data_generation_id != marker.publication.data_generation_id
     ):
-        raise RecoveryAuthorityError("integrity_error: replacement command grant proof belongs to different authority")
-    return marker.command_grant_denials_digest
+        raise RecoveryAuthorityError("integrity_error: replacement denial proof belongs to different authority")
+    return marker
+
+
+def expected_replacement_command_denials(
+    service: StorageAdministrationService, *, installation_id: str, repository_id: str,
+) -> str | None:
+    """Bind restored command tombstones to their signed replacement, not only its signer."""
+    marker = _replacement_marker_for_authority(service, installation_id=installation_id, repository_id=repository_id)
+    return None if marker is None else marker.command_grant_denials_digest
+
+
+def expected_replacement_source_release_denials(
+    service: StorageAdministrationService, publication: RuntimePublicationState,
+) -> str | None:
+    marker = _replacement_marker_for_authority(
+        service, installation_id=publication.installation_id, repository_id=publication.repository_id,
+    )
+    return None if marker is None else marker.source_release_denials_digest
 
 
 def _require_inert_root(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
@@ -434,6 +459,34 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
             or not service._matches_materialization(connection, publication, partition=partition)
         ):
             raise RecoveryAuthorityError("integrity_error: inert replacement partition changed since staging")
+        try:
+            _require_source_release_history(
+                _replacement_source_release_denials(service, marker),
+                RuntimeSourceReleaseAuthority.recovery_rows_in(connection, partition, publication), publication=publication,
+            )
+        except RuntimeSourceAuthorityError as exc:
+            raise RecoveryAuthorityError("integrity_error: replacement source release inventory is invalid") from exc
+
+
+def _require_source_release_history(
+    retained: RuntimeSourceReleaseDenialSnapshot | None, observed: RuntimeSourceReleaseDenialSnapshot,
+    *, publication: RuntimePublicationState,
+) -> None:
+    if retained is not None:
+        retained.require_historical_coverage(observed, new_generation_id=publication.data_generation_id)
+    elif observed.denials:
+        raise RecoveryAuthorityError("unsupported_configuration: historical custody lacks the archived source-release inventory")
+
+
+def _replacement_source_release_denials(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+) -> RuntimeSourceReleaseDenialSnapshot | None:
+    try:
+        return RuntimeSourceReleaseAuthority(service).retained_recovery_snapshot(
+            expected_digest=marker.source_release_denials_digest,
+        )
+    except RuntimeSourceAuthorityError as exc:
+        raise RecoveryAuthorityError("integrity_error: replacement source release denials are invalid") from exc
 
 
 def _replacement_command_denials(
@@ -539,7 +592,7 @@ def stage_replacement_restore(
                 ("archived", "suppression"),
             }
             read_denial_key = ("read-grants", "deny_state")
-            if set(sources) - {read_denial_key, COMMAND_GRANT_DENIAL_MEMBER} != recognized or any(
+            if set(sources) - {read_denial_key, COMMAND_GRANT_DENIAL_MEMBER, SOURCE_RELEASE_DENIAL_MEMBER} != recognized or any(
                 member.schema_version != 1 for member in authority.members
             ):
                 raise RecoveryAuthorityError("unsupported_configuration: replacement authority codecs are incomplete")
@@ -569,6 +622,14 @@ def stage_replacement_restore(
                 member = next(item for item in authority.members if (item.owner_id, item.kind) == COMMAND_GRANT_DENIAL_MEMBER)
                 if member.source_coordinate != command_denials.digest():
                     raise RecoveryAuthorityError("integrity_error: anchored command grant denials do not match their coordinate")
+            source_release_denials = None
+            if SOURCE_RELEASE_DENIAL_MEMBER in sources:
+                source_release_denials = RuntimeSourceReleaseDenialSnapshot.model_validate(
+                    _bounded_record(sources[SOURCE_RELEASE_DENIAL_MEMBER]),
+                )
+                member = next(item for item in authority.members if (item.owner_id, item.kind) == SOURCE_RELEASE_DENIAL_MEMBER)
+                if member.source_coordinate != source_release_denials.digest():
+                    raise RecoveryAuthorityError("integrity_error: anchored source release denials do not match their coordinate")
             staged_archive = workspace / "archive"
             ensure_private_directory(staged_archive)
             with StorageAdministrationService(working, signer_key_id=authority.signer_key_id) as service:
@@ -627,6 +688,10 @@ def stage_replacement_restore(
                 ):
                     if not service._matches_materialization(connection, publication, partition=data):
                         raise RecoveryAuthorityError("integrity_error: replacement data closure is invalid")
+                    _require_source_release_history(
+                        source_release_denials,
+                        RuntimeSourceReleaseAuthority.recovery_rows_in(connection, data, publication), publication=publication,
+                    )
                 candidate = state.model_copy(update={
                     "mode": "read_only", "control_revision": state.control_revision + 1,
                     "quarantined_reason": REPLACEMENT_RECOVERY_QUARANTINE,
@@ -642,6 +707,8 @@ def stage_replacement_restore(
                     ManagedHostCommandAuthority(service).restore_recovery_snapshot(
                         command_denials, installation_id=anchor.installation_id, repository_id=anchor.repository_id,
                     )
+                if source_release_denials is not None:
+                    RuntimeSourceReleaseAuthority(service).restore_recovery_snapshot(source_release_denials)
                 ready = candidate.model_copy(update={
                     "control_revision": candidate.control_revision + 1, "quarantined_reason": None,
                 })
@@ -667,6 +734,7 @@ def stage_replacement_restore(
                     ), managed_spool_digest=spool_digest,
                     read_grant_denials_digest=None if read_denials is None else read_denials.digest(),
                     command_grant_denials_digest=None if command_denials is None else command_denials.digest(),
+                    source_release_denials_digest=None if source_release_denials is None else source_release_denials.digest(),
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -688,7 +756,7 @@ def stage_replacement_restore(
                 media.close()
                 _publish_replacement(prepared, destination, activation, custody)
             return activation
-    except (HostCommandAuthorityError, InvalidTag, OSError, ValueError) as exc:
+    except (HostCommandAuthorityError, InvalidTag, OSError, RuntimeSourceAuthorityError, ValueError) as exc:
         raise RecoveryAuthorityError("integrity_error: replacement inputs could not be verified") from exc
 
 
@@ -894,6 +962,7 @@ def _snapshot_successor(
         service, snapshot=destination, state=marker.activation_state, publication=marker.publication,
         custody_id=marker.plan.custody_id, output=scratch, grant_denials=denials,
         command_denials=_replacement_command_denials(service, marker),
+        source_release_denials=_replacement_source_release_denials(service, marker),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),
             read_recovery_suppressions(root / "suppressions-archive"),

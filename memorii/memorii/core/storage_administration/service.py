@@ -351,13 +351,27 @@ class StorageAdministrationService:
             self._partition = partition
         return self._partition
 
-    def _active_partition_selection(self) -> tuple[Path, RuntimePublicationState | None]:
+    def _active_partition_selection(
+        self, *, recovery_publication: RuntimePublicationState | None = None,
+    ) -> tuple[Path, RuntimePublicationState | None]:
         """Resolve only a selector signed for the currently finalized generation."""
         partition_root = self._root / "partition"
         try:
             current = self._control.read_control_state()
+            if recovery_publication is not None and (
+                current is None or current.quarantined_reason not in (None, MODE_RECOVERY_QUARANTINE)
+                or current.installation_id != recovery_publication.installation_id
+                or recovery_publication.repository_id != f"{current.installation_id}:default-partition"
+                or self._control.read_publication_state(recovery_publication.repository_id) != recovery_publication
+                or self._control.read_pending_intent(recovery_publication.repository_id) is not None
+                or not self._signing.verify(
+                    self._signer_key_id, RUNTIME_PUBLICATION_SIGNATURE_PURPOSE,
+                    recovery_publication.payload_digest(), recovery_publication.signature,
+                )
+            ):
+                raise InstallationIntegrityError("private recovery selection requires the exact signed publication")
             if current is not None:
-                if current.quarantined_reason == MODE_RECOVERY_QUARANTINE:
+                if current.quarantined_reason == MODE_RECOVERY_QUARANTINE and recovery_publication is None:
                     raise InstallationQuarantinedError(MODE_RECOVERY_QUARANTINE)
                 change = self._control.read_generation_change(f"{current.installation_id}:default-partition")
                 if change is not None and change.phase == "prepared":
@@ -365,7 +379,10 @@ class StorageAdministrationService:
             selector = read_partition_generation_selector(self._root / "control")
             if selector is None:
                 return partition_root / "partition.sqlite3", None
-            state = self._require_operational()
+            # The offline recovery caller has already verified the exact
+            # control and publication pair. Normal readers always use the gate.
+            state = self._require_operational() if recovery_publication is None else current
+            assert state is not None
             repository_id = f"{state.installation_id}:default-partition"
             finalized = self._control.read_publication_state(repository_id)
             if (

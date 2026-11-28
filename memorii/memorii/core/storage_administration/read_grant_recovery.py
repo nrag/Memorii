@@ -24,8 +24,15 @@ from memorii.core.persistence.contracts import (
     RuntimePublicationState,
     canonical_json_digest,
 )
+from memorii.core.provider.runtime_source_authority import RuntimeSourceAuthorityError
+from memorii.core.provider.runtime_source_release import (
+    RuntimeSourceReleaseAuthority,
+    RuntimeSourceReleaseDenialSnapshot,
+)
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
+    MAX_RECOVERY_METADATA_BYTES,
+    SOURCE_RELEASE_DENIAL_MEMBER,
     export_control_recovery,
     read_recovery_suppressions,
     recovery_suppression_digests,
@@ -66,6 +73,7 @@ class RecoveryWatermark(NamedTuple):
     position: tuple[int, str]
     suppressions: _Suppressions
     command_denials: CommandGrantDenialSnapshot
+    source_release_denials: RuntimeSourceReleaseDenialSnapshot
 
     def digest(self) -> str:
         authority = {
@@ -76,6 +84,8 @@ class RecoveryWatermark(NamedTuple):
         }
         if self.command_denials.tombstones:
             authority["command_denials"] = self.command_denials.digest()
+        if self.source_release_denials.denials:
+            authority["source_release_denials"] = self.source_release_denials.digest()
         return canonical_json_digest(authority)
 
 
@@ -85,6 +95,7 @@ class _RetainedGrantProof(NamedTuple):
     suppression_digests: tuple[str, str]
     control: InstallationControlState
     command_denial_digest: str | None
+    source_release_denial_digest: str | None
 
 
 class ReadGrantRecoveryRevocation(BaseModel):
@@ -145,6 +156,12 @@ class ReadGrantRecoveryOwner:
         except HostCommandAuthorityError as exc:
             raise RecoveryAuthorityError("integrity_error: command grant inventory could not be verified") from exc
 
+    def _current_source_release_denials(self, publication: RuntimePublicationState) -> RuntimeSourceReleaseDenialSnapshot:
+        try:
+            return RuntimeSourceReleaseAuthority(self._service).recovery_snapshot(publication)
+        except RuntimeSourceAuthorityError as exc:
+            raise RecoveryAuthorityError("integrity_error: source release denial inventory could not be verified") from exc
+
     def _maintenance_watermark(self, capability: OwnerCapability) -> RecoveryWatermark:
         service = self._service
         require_owner_capability(service, capability)
@@ -156,7 +173,10 @@ class ReadGrantRecoveryOwner:
         ):
             raise RecoveryAuthorityError("conflict: read-grant recovery requires settled read-only maintenance")
         position = service._control.next_journal_position()
-        return RecoveryWatermark(state, publication, position, self._current_suppressions(), self._current_command_denials(publication))
+        return RecoveryWatermark(
+            state, publication, position, self._current_suppressions(),
+            self._current_command_denials(publication), self._current_source_release_denials(publication),
+        )
 
     def _pin_control(self, stack: ExitStack) -> sqlite3.Connection:
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))
@@ -169,7 +189,7 @@ class ReadGrantRecoveryOwner:
     ) -> InstallationRecoveryAnchor:
         snapshot = workspace / "control.sqlite3"
         copy_sqlite_backup(pinned, snapshot)
-        state, publication, _, suppressions, command_denials = watermark
+        state, publication, _, suppressions, command_denials, source_release_denials = watermark
         if activation is not None:
             with ControlDatabase(snapshot, journal_verifier=self._service._verify_journal_signature) as control:
                 control.write_control_state(state, activation)
@@ -178,6 +198,7 @@ class ReadGrantRecoveryOwner:
             self._service, snapshot=snapshot, state=state, publication=publication, output=workspace,
             custody_id=self._custody._identity[0], suppressions=suppressions, grant_denials=denials,
             command_denials=command_denials,
+            source_release_denials=source_release_denials,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -273,6 +294,7 @@ class ReadGrantRecoveryOwner:
         archived = members.get(("archived", "suppression"))
         snapshot = members.get(("storage-owner", "control_snapshot"))
         command_member = members.get(COMMAND_GRANT_DENIAL_MEMBER)
+        source_release_member = members.get(SOURCE_RELEASE_DENIAL_MEMBER)
         if grant_member is None or active is None or archived is None or snapshot is None or any(
             member.schema_version != 1 for member in (grant_member, active, archived, snapshot)
         ):
@@ -298,7 +320,22 @@ class ReadGrantRecoveryOwner:
             command_digest = command_denials.digest()
             if command_digest != command_member.source_coordinate:
                 raise RecoveryAuthorityError("integrity_error: retained command grant denial coordinate differs")
-        return _RetainedGrantProof(anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest)
+        source_release_digest = None
+        if source_release_member is not None:
+            position = manifest.members.index(source_release_member)
+            if source_release_member.schema_version != 1:
+                raise RecoveryAuthorityError("unsupported_configuration: retained source release denial schema is unknown")
+            if source_release_member.size_bytes > MAX_RECOVERY_METADATA_BYTES:
+                raise RecoveryAuthorityError("resource_exhausted: retained source release denial inventory exceeds its byte bound")
+            content = read_private_file(
+                workspace / "previous" / f"member-{position:03d}.snapshot", limit=source_release_member.size_bytes,
+            )
+            source_release_digest = RuntimeSourceReleaseDenialSnapshot.model_validate(decode_recovery_json(content)).digest()
+            if source_release_digest != source_release_member.source_coordinate:
+                raise RecoveryAuthorityError("integrity_error: retained source release denial coordinate differs")
+        return _RetainedGrantProof(
+            anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest, source_release_digest,
+        )
 
     @staticmethod
     def _require_retained_watermark(
@@ -310,6 +347,11 @@ class ReadGrantRecoveryOwner:
                 raise RecoveryAuthorityError("unsupported_configuration: historical custody lacks the live command grant inventory")
         elif retained.command_denial_digest != watermark.command_denials.digest():
             raise RecoveryAuthorityError("needs_reconciliation: live command grants differ from retained state")
+        if retained.source_release_denial_digest is None:
+            if watermark.source_release_denials.denials:
+                raise RecoveryAuthorityError("unsupported_configuration: historical custody lacks the source-release inventory")
+        elif retained.source_release_denial_digest != watermark.source_release_denials.digest():
+            raise RecoveryAuthorityError("needs_reconciliation: source release denials differ from retained state")
         if (
             (anchor.control_revision, anchor.journal_ordinal + 1, anchor.journal_tip)
             != (watermark.state.control_revision, *watermark.position)

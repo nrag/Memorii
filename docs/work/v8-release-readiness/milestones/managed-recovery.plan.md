@@ -156,8 +156,19 @@ rehearsal used separately installed native environments on the same Mac.
 The exact local Durable Storage Integration selection passed 87 tests,
 with scoped Ruff and identity hygiene also passing.
 
-Next action: implement independent terminal recovery inventory for native
-source-release grants. Grant issuance, credential rotation, source
+The source-release inventory now retains opaque grant and immutable scope
+digests, generation and terminal revocation. The installer verifies that
+those authorities cover the historical archive's source-release rows and
+that the new generation has no usable source-release grant. Historical
+bundles without this member can restore only an empty source-release
+catalog. Tests revoke after an older archive, restore without the original
+root, verify the terminal denial and refuse a tampered retained inventory.
+The bounded scan keeps the existing private mode-recovery view behind the
+verified offline selector. The focused provider and recovery set passed
+30 tests.
+
+Next action: verify custody-sealed issuance for an existing task and exact
+native source on the sealed replacement. Credential rotation, live source
 release writers and structured provider/writer authorities remain open
 before switching the installed live gate.
 

@@ -32,7 +32,11 @@ from memorii.core.memory_evolution.writer_admission import (
 )
 from memorii.core.persistence.managed_delivery import MemoryPlaneCandidateScope
 from memorii.core.persistence.runtime_api import RuntimeCommandError
-from memorii.core.persistence.runtime_contracts import OperationOriginCoordinate, RuntimeCommandRequest
+from memorii.core.persistence.runtime_contracts import (
+    OperationOriginCoordinate,
+    RuntimeCommandRequest,
+    canonical_runtime_digest,
+)
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.persistence.writeback_decisions import WritebackDecisionRequest, WritebackHostBinding
 from memorii.core.provider.runtime_candidate_delivery import ManagedCandidateDeliveryWorker
@@ -55,10 +59,25 @@ from memorii.core.semantic_ingestion.hermes_completed_turn_admission import (
 )
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
+    OwnerCapability,
     StorageAdministrationOperator,
     mint_owner_capability,
 )
-from memorii.core.storage_administration.operator_backup import BackupRestoreOperator
+from memorii.core.storage_administration.operator_backup import BackupRestoreOperator, copy_private_restore_media
+from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+from memorii.core.storage_administration.recovery_authority import (
+    IndependentRecoveryCustody,
+    RecoveryAuthorityError,
+    SealedRecoveryHead,
+)
+from memorii.core.storage_administration.replacement_restore import (
+    PriorHostIsolationAttestation,
+    _require_source_release_history,
+    activate_sealed_replacement,
+    plan_replacement_restore,
+    seal_staged_replacement,
+    stage_replacement_restore,
+)
 from memorii.core.storage_administration.revoked_identity_view import (
     RefreshingRevokedIdentityView,
     RevokedIdentities,
@@ -109,7 +128,7 @@ def _request(installation_id: str) -> HermesCompletedTurnAdmissionRequest:
     )
 
 
-@pytest.mark.parametrize("revoke_at", ["source_suppression", "pause", "decision", "effect", "delivered", "restore"])
+@pytest.mark.parametrize("revoke_at", ["source_suppression", "pause", "decision", "effect", "delivered", "restore", "replacement"])
 def test_managed_runtime_source_requires_exact_provider_admission_and_live_scope(
     tmp_path: Path, revoke_at: str,
 ) -> None:
@@ -253,9 +272,11 @@ def test_managed_runtime_source_requires_exact_provider_admission_and_live_scope
 
     with StorageAdministrationService(root) as reopened:
         assert reopened.acquire_verified_snapshot() == observed
-        if revoke_at == "restore":
+        if revoke_at in ("restore", "replacement"):
             assert release_id is not None
-            _exercise_revocation_across_restore(root, tmp_path, task.task_id, release_id, user.source_id)
+            _exercise_revocation_across_restore(
+                root, tmp_path, task.task_id, release_id, user.source_id, replacement=(revoke_at == "replacement"),
+            )
             return
         if revoke_at != "source_suppression":
             assert release_id is not None
@@ -282,15 +303,17 @@ def test_managed_runtime_source_requires_exact_provider_admission_and_live_scope
 
 
 def _exercise_revocation_across_restore(
-    root: Path, workspace: Path, task_id: str, grant_id: str, source_id: str,
+    root: Path, workspace: Path, task_id: str, grant_id: str, source_id: str, *, replacement: bool,
 ) -> None:
     archive, stage = workspace / "archive", workspace / "stage"
     key = b"k" * 32
 
     def set_mode(service: StorageAdministrationService, mode: Literal["active", "read_only"]) -> None:
         operator = StorageAdministrationOperator(service)
+        revision = operator.status().control_revision
+        assert revision is not None
         operator.change_mode(ModeChangeRequest(
-            target_mode=mode, expected_control_revision=operator.status().control_revision,
+            target_mode=mode, expected_control_revision=revision,
             reason="rehearse grant revocation across restore",
         ), capability=mint_owner_capability(service, "runtime:one"))
 
@@ -300,7 +323,7 @@ def _exercise_revocation_across_restore(
             with repository.partition.transaction(write=False) as connection:
                 return tuple(ref.source_id for ref in list_runtime_released_sources(
                     connection, repository, task_id=task_id, principal="runtime:one",
-                    now=datetime.now(UTC), revoked=RefreshingRevokedIdentityView(root / "control"),
+                    now=datetime.now(UTC), revoked=RefreshingRevokedIdentityView(service.installation_root / "control"),
                 ))
 
     def stored_grant(service: StorageAdministrationService) -> RuntimeSourceReleaseGrant:
@@ -332,6 +355,14 @@ def _exercise_revocation_across_restore(
         assert (revoked.status, revoked.version) == ("revoked", 2)
         set_mode(service, "read_only")
         owner = mint_owner_capability(service, "runtime:one")
+        if replacement:
+            destination = _restore_independently_retained_source_release(service, workspace, archive, owner, key, grant_id)
+            with StorageAdministrationService(destination) as recovered:
+                assert recovered.memory_plane_store().get_record(source_id) is not None
+                archived = stored_grant(recovered)
+                assert archived.status == "active" and archived.binding.generation_id == revoked.binding.generation_id
+                assert visible_sources(recovered) == ()
+            return
         backups = BackupRestoreOperator(StorageAdministrationOperator(service))
         plan = backups.plan_restore(capability=owner, archive_root=archive, data_loss_acknowledged=True)
         backups.apply_restore(capability=owner, plan=plan, staging_root=stage, recovery_key=key)
@@ -350,6 +381,64 @@ def _exercise_revocation_across_restore(
         assert archived.status == "active" and archived.binding.generation_id == revoked.binding.generation_id
         assert restored.candidate_publication.data_generation_id != archived.binding.generation_id
         assert visible_sources(service) == ()
+
+
+def _restore_independently_retained_source_release(
+    service: StorageAdministrationService, workspace: Path, archive: Path, owner: OwnerCapability,
+    data_key: bytes, grant_id: str,
+) -> Path:
+    custody_root, media, destination = (workspace / name for name in ("custody", "keys", "replacement"))
+    custody_root.mkdir(mode=0o700)
+    media.mkdir(mode=0o700)
+    signer = service._signer_key_id
+    pubkey = service._signing.public_key_bytes(signer)
+    custody = IndependentRecoveryCustody(
+        custody_root, custody_id="source-release-custody", installation_id=service._control_state().installation_id,
+        repository_id=service._repository_id(), trusted_public_keys={signer: pubkey},
+    )
+    key_name = f"{signer}.key"
+    copy_private_restore_media(service.installation_root / "control" / "keys" / key_name, media / key_name)
+    control_key = b"c" * 32
+    retained = ReadGrantRecoveryOwner(service, custody=custody, public_key=pubkey, recovery_key=control_key)
+    head = retained.register(capability=owner)
+    assert isinstance(head.payload, SealedRecoveryHead)
+    anchor = head.payload.anchor
+    service.installation_root.rename(workspace / "isolated-original")
+    preview = plan_replacement_restore(
+        archive=archive, destination=destination, custody=custody, trust_key=pubkey, data_loss_acknowledged=True,
+        control_recovery_key=control_key,
+        isolation_attestation=PriorHostIsolationAttestation(
+            installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+            method="verified_isolation", evidence_digest="a" * 64,
+        ),
+    )
+    marker = stage_replacement_restore(
+        preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+        trust_key=pubkey, retained_signing_keys=media, data_recovery_key=data_key, control_recovery_key=control_key,
+    )
+    assert marker.source_release_denials_digest is not None
+    seal_staged_replacement(destination, custody=custody, trust_key=pubkey, control_recovery_key=control_key)
+    activate_sealed_replacement(destination, custody=custody, trust_key=pubkey, control_recovery_key=control_key)
+    with StorageAdministrationService(destination) as replacement:
+        with replacement.verified_operation_context() as (_, publication):
+            source_owner = RuntimeSourceReleaseAuthority(replacement)
+            snapshot = source_owner.recovery_snapshot(publication)
+            partition = replacement.partition()
+            with partition.transaction(write=False) as connection:
+                archived = source_owner.recovery_rows_in(connection, partition, publication)
+            with pytest.raises(RecoveryAuthorityError, match="historical custody lacks the archived source-release inventory"):
+                _require_source_release_history(None, archived, publication=publication)
+        entry, = snapshot.denials
+        assert entry.grant_digest == canonical_runtime_digest(grant_id)
+        assert entry.terminally_revoked and entry.generation_id != marker.publication.data_generation_id
+        assert grant_id not in snapshot.model_dump_json()
+    file = destination / "control" / "retained-source-release-denials.json"
+    displaced = file.rename(file.with_suffix(".displaced"))
+    with pytest.raises(RecoveryAuthorityError, match="replacement source release denials are invalid"):
+        activate_sealed_replacement(destination, custody=custody, trust_key=pubkey, control_recovery_key=control_key)
+    displaced.rename(file)
+    activate_sealed_replacement(destination, custody=custody, trust_key=pubkey, control_recovery_key=control_key)
+    return destination
 
 
 def _exercise_durable_offer(

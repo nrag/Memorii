@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
 
@@ -39,10 +41,70 @@ from memorii.core.storage_administration.revoked_identity_view import (
 )
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, TemporalValidityStatus
+from memorii.stores.sqlite.partition import PartitionDataRepository
+from memorii.stores.sqlite.private_storage import read_private_file, write_private_file
 
 _GrantID = Annotated[str, Field(pattern=r"^runtime-source-release:[0-9a-f]{64}:[0-9a-f]{64}$")]
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _MAX_ACTIVE_PER_TASK = MAX_CONSOLIDATION_SOURCE_REFERENCES
+_MAX_RECOVERY_ENTRIES = 32_768
+_MAX_RECOVERY_BYTES = 16 << 20
+_MAX_RECOVERY_ROW_BYTES = 64 << 10
+
+
+class RuntimeSourceReleaseDenial(BaseModel):
+    """A generation-bound historical identity with no reusable source authority."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    grant_digest: _Digest
+    generation_id: str = Field(min_length=1, max_length=512)
+    scope_digest: _Digest
+    terminally_revoked: bool = Field(strict=True)
+
+
+class RuntimeSourceReleaseDenialSnapshot(BaseModel):
+    """A bounded, ordered inventory of current and previously retired release identities."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    denials: tuple[RuntimeSourceReleaseDenial, ...] = Field(default=(), max_length=_MAX_RECOVERY_ENTRIES)
+
+    @model_validator(mode="after")
+    def ordered_unique_denials(self) -> Self:
+        ids = tuple(item.grant_digest for item in self.denials)
+        if ids != tuple(sorted(set(ids))):
+            raise ValueError("source release recovery identities must be ordered and unique")
+        if len(json.dumps(self.model_dump(mode="json")).encode("utf-8")) > _MAX_RECOVERY_BYTES:
+            raise ValueError("source release recovery inventory exceeds its byte bound")
+        return self
+
+    def digest(self) -> str:
+        return canonical_runtime_digest(self.model_dump(mode="json"))
+
+    def require_historical_coverage(self, archived: RuntimeSourceReleaseDenialSnapshot, *, new_generation_id: str) -> None:
+        retained = {item.grant_digest: item for item in self.denials}
+        if any(item.generation_id == new_generation_id for item in self.denials):
+            raise RuntimeSourceAuthorityError("integrity_error: replacement source release authority names the new generation")
+        for item in archived.denials:
+            known = retained.get(item.grant_digest)
+            if known not in (item, item.model_copy(update={"terminally_revoked": True})):
+                raise RuntimeSourceAuthorityError("integrity_error: archived source release is outside independently retained history")
+
+    def merge(self, observed: RuntimeSourceReleaseDenialSnapshot, *, current_generation_id: str) -> RuntimeSourceReleaseDenialSnapshot:
+        combined = {item.grant_digest: item for item in self.denials}
+        for item in observed.denials:
+            previous = combined.get(item.grant_digest)
+            if previous is None or previous == item:
+                combined[item.grant_digest] = item
+            elif previous.model_copy(update={"terminally_revoked": item.terminally_revoked}) != item or (
+                previous.terminally_revoked and item.generation_id == current_generation_id
+            ):
+                raise RuntimeSourceAuthorityError("integrity_error: source release recovery identity or denial changed")
+            elif item.terminally_revoked:
+                combined[item.grant_digest] = item
+        return RuntimeSourceReleaseDenialSnapshot(denials=tuple(combined[key] for key in sorted(combined)))
 
 
 class RuntimeSourceReleaseGrant(BaseModel):
@@ -264,6 +326,101 @@ class RuntimeSourceReleaseAuthority:
 
     def __init__(self, administration: StorageAdministrationService) -> None:
         self._administration = administration
+        self._retained_path = administration.installation_root / "control" / "retained-source-release-denials.json"
+
+    @staticmethod
+    def recovery_rows_in(
+        connection: sqlite3.Connection, partition: PartitionDataRepository, publication: RuntimePublicationState,
+    ) -> RuntimeSourceReleaseDenialSnapshot:
+        """Project typed deny metadata from a caller-verified partition view."""
+        if not partition.supports_runtime_source_release(connection):
+            return RuntimeSourceReleaseDenialSnapshot()
+        generations = {publication.data_generation_id, *(item.generation_id for item in publication.runtime_history_ancestry)}
+        entries = []
+        for key, raw in partition.iter_runtime_source_release_recovery_rows(
+            connection, limit=_MAX_RECOVERY_ENTRIES + 1, row_bytes=_MAX_RECOVERY_ROW_BYTES,
+        ):
+            if len(entries) >= _MAX_RECOVERY_ENTRIES or raw is None:
+                raise RuntimeSourceAuthorityError("resource_exhausted: source release recovery inventory exceeds its bound")
+            grant = RuntimeSourceReleaseGrant.model_validate_json(raw)
+            if grant.grant_id != key or (
+                (grant.binding.installation_id, grant.binding.repository_id) != (publication.installation_id, publication.repository_id)
+                or grant.binding.generation_id not in generations
+            ):
+                raise RuntimeSourceAuthorityError("integrity_error: source release recovery row has foreign authority")
+            entries.append(RuntimeSourceReleaseDenial(
+                grant_digest=canonical_runtime_digest(key), generation_id=grant.binding.generation_id,
+                scope_digest=canonical_runtime_digest(grant.model_dump(mode="json", exclude={"status", "version", "revoked_at"})),
+                terminally_revoked=grant.status == "revoked",
+            ))
+        return RuntimeSourceReleaseDenialSnapshot(denials=tuple(sorted(entries, key=lambda item: item.grant_digest)))
+
+    def recovery_snapshot(self, publication: RuntimePublicationState) -> RuntimeSourceReleaseDenialSnapshot:
+        """Read and authenticate the selected SQLite image under the owner publication fence."""
+        from memorii.core.storage_administration.replacement_restore import expected_replacement_source_release_denials
+
+        service = self._administration
+        path, _ = service._active_partition_selection(recovery_publication=publication)
+        # SQLite verification cookies are connection-local. Reuse the
+        # canonical handle in normal maintenance; privately reopen and fully
+        # verify during exact mode-recovery quarantine.
+        with ExitStack() as stack:
+            canonical = not service.mode_recovery_pending()
+            if canonical:
+                partition = service.partition()
+            else:
+                partition = stack.enter_context(PartitionDataRepository(
+                    path, require_existing=True, protected_storage_root=service.installation_root / "partition",
+                ))
+            connection = stack.enter_context(partition.transaction(write=False))
+            row = partition.read_publication_row(connection)
+            cookie = partition.verification_cookie(connection)
+            digest = publication.payload_digest()
+            verified = (
+                canonical and service._verified_tuples.get(digest) == cookie
+                and partition.has_verified_manifest_base(connection, publication.manifest_digest)
+            )
+            if (
+                row is None or row["tuple_digest"] != digest
+                or (partition.supports_runtime_history(connection) and not service._matches_signed_publication(row, publication))
+                or (not verified and not service._matches_materialization(connection, publication, partition=partition, cookie=cookie))
+            ):
+                raise RuntimeSourceAuthorityError("integrity_error: source release recovery catalog is unverified")
+            observed = self.recovery_rows_in(connection, partition, publication)
+            if partition.verification_cookie(connection) != cookie:
+                raise RuntimeSourceAuthorityError("integrity_error: source release recovery catalog changed")
+            if canonical:
+                service._verified_tuples = {digest: cookie}
+        expected = expected_replacement_source_release_denials(service, publication)
+        retained = self.retained_recovery_snapshot(expected_digest=expected)
+        return observed if retained is None else retained.merge(observed, current_generation_id=publication.data_generation_id)
+
+    def retained_recovery_snapshot(self, *, expected_digest: str | None) -> RuntimeSourceReleaseDenialSnapshot | None:
+        from memorii.core.storage_administration.recovery_authority import decode_recovery_json
+
+        try:
+            content = read_private_file(self._retained_path, limit=_MAX_RECOVERY_BYTES + 1)
+        except FileNotFoundError as exc:
+            if expected_digest is not None:
+                raise RuntimeSourceAuthorityError("integrity_error: retained source release denials are missing") from exc
+            return None
+        if len(content) > _MAX_RECOVERY_BYTES:
+            raise RuntimeSourceAuthorityError("resource_exhausted: retained source release denials exceed their byte bound")
+        snapshot = RuntimeSourceReleaseDenialSnapshot.model_validate(decode_recovery_json(content))
+        if expected_digest != snapshot.digest():
+            raise RuntimeSourceAuthorityError("integrity_error: retained source release denials do not match the replacement proof")
+        return snapshot
+
+    def restore_recovery_snapshot(self, snapshot: RuntimeSourceReleaseDenialSnapshot) -> None:
+        """Retain opaque denial history only inside a private, quarantined replacement."""
+        from memorii.core.storage_administration.service import REPLACEMENT_RECOVERY_QUARANTINE
+
+        if self._administration._control_state().quarantined_reason != REPLACEMENT_RECOVERY_QUARANTINE:
+            raise RuntimeSourceAuthorityError("denied: source release denial restore requires an inert replacement")
+        contents = snapshot.model_dump_json().encode("utf-8")
+        if len(contents) > _MAX_RECOVERY_BYTES:
+            raise RuntimeSourceAuthorityError("resource_exhausted: retained source release denials exceed their byte bound")
+        write_private_file(self._retained_path, contents, exclusive=True)
 
     def issue(
         self,

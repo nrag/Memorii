@@ -1,5 +1,7 @@
 """Legacy signed runtime history remains readable across the grant catalog change."""
 
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,6 +12,17 @@ from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.provider.runtime_source_release import list_runtime_released_sources
 from memorii.core.storage_administration.revoked_identity_view import RevokedIdentities, RevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.stores.sqlite.partition import PartitionDataRepository
+
+
+def test_source_release_recovery_bounds_raw_bytes_before_returning_payloads() -> None:
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.execute("CREATE TABLE runtime_source_release_grants (grant_id TEXT PRIMARY KEY, record_json TEXT)")
+        connection.executemany(
+            "INSERT INTO runtime_source_release_grants VALUES (?, ?)", [("b", "12345"), ("a", "\u00e9" * 3), ("c", "later")],
+        )
+        rows = PartitionDataRepository.iter_runtime_source_release_recovery_rows(connection, limit=2, row_bytes=5)
+        assert list(rows) == [("a", None), ("b", "12345")]
 
 
 def test_reopen_prior_runtime_history_without_source_release_catalog(

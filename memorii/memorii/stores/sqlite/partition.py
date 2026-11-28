@@ -1129,6 +1129,18 @@ class PartitionDataRepository:
         return tuple(str(row[0]) for row in rows)
 
     @staticmethod
+    def iter_runtime_source_release_recovery_rows(
+        connection: sqlite3.Connection, *, limit: int, row_bytes: int,
+    ) -> Iterator[tuple[str, str | None]]:
+        """Stream the owner inventory in physical-key order for offline recovery."""
+        rows = connection.execute(
+            "SELECT grant_id, CASE WHEN length(CAST(record_json AS BLOB)) <= ? THEN record_json END"
+            " FROM runtime_source_release_grants ORDER BY grant_id LIMIT ?", (row_bytes, limit),
+        )
+        for grant_id, record_json in rows:
+            yield str(grant_id), None if record_json is None else str(record_json)
+
+    @staticmethod
     def write_runtime_source_release_grant(
         connection: sqlite3.Connection, *, grant_id: str, record_json: str, previous_json: str | None,
     ) -> None:
