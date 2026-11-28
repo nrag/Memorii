@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +19,13 @@ from memorii.core.persistence.key_owner import (
     COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE,
     INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE,
 )
-from memorii.core.storage_administration import read_grant_recovery, replacement_restore
+from memorii.core.storage_administration import (
+    command_grant_recovery,
+    operator_backup,
+    read_grant_recovery,
+    replacement_restore,
+)
+from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
 from memorii.core.storage_administration.control_recovery_export import COMMAND_GRANT_DENIAL_MEMBER
 from memorii.core.storage_administration.operator import (
     InstallationMode,
@@ -38,8 +46,10 @@ from memorii.core.storage_administration.read_grant_recovery import ReadGrantRec
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     InstallationControlRecoveryBundle,
+    InstallationRecoveryHead,
     RecoveryAuthorityError,
     RecoveryBundleMember,
+    RetainedRecoveryTrust,
     SealedRecoveryHead,
     sign_recovery_head,
 )
@@ -64,6 +74,7 @@ from memorii.core.storage_administration.suppression_journal import (
     write_suppression_record,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite import private_storage
 from memorii.stores.sqlite.private_storage import write_private_file
 
 _DATA_KEY = b"d" * 32
@@ -392,7 +403,6 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         manifest = BackupRestoreOperator(operator).create_backup(
             capability=cap, archive_root=archive, reason="archive before postarchive denials", recovery_key=_DATA_KEY,
         )
-        assert commands.revoke("revoked-command-scope", capability=cap) == 2
         governance = GovernanceOperator(operator)
         suppressed = governance.apply_forget(capability=cap, plan=governance.plan_forget(
             capability=cap, scope_note="do not return the forgotten record",
@@ -472,6 +482,9 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         assert owner.revoke(grant_id, operation_id=operation_id, capability=cap) == successor
         assert custody.current_sealed() == successor
         assert len(registry.revocations()) == 1
+        successor = revoke_command_grant_with_recovery(
+            owner, "revoked-command-scope", operation_id="command-after-older-archive", capability=cap,
+        )
     original.rename(tmp_path / "isolated-original")
 
     assert isinstance(successor.payload, SealedRecoveryHead)
@@ -548,3 +561,113 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
     write_private_file(tombstones, current_tombstones)
     activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+
+
+def test_installed_command_grant_revoke_resumes_signed_pending_effect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, custody_root = tmp_path / "source", tmp_path / "custody"
+    custody_root.mkdir(mode=0o700)
+    with StorageAdministrationService(root) as source:
+        source.initialize()
+        cap = mint_owner_capability(source, _OWNER)
+        commands = ManagedHostCommandAuthority(source)
+        grant = commands.issue(HostCommandGrantRequest(
+            grant_id="revoke-only-this-command", credential_id="credential:one", principal="principal:one",
+            client_namespace="namespace:one", allowed_kinds=("start_task",),
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        ), capability=cap)
+        _set_mode(source, "read_only")
+        signer = source._signer_key_id
+        trust = RetainedRecoveryTrust(
+            custody_id="independent", installation_id=source._control_state().installation_id,
+            repository_id=source._repository_id(), signer_key_id=signer,
+            public_key_hex=source._signing.public_key_bytes(signer).hex(),
+        )
+        custody = trust.open_custody(custody_root)
+        owner = ReadGrantRecoveryOwner(source, custody=custody, public_key=trust.public_key, recovery_key=_CONTROL_KEY)
+        baseline = owner.register(capability=cap)
+        with pytest.raises(RecoveryAuthorityError, match="does not exist"):
+            revoke_command_grant_with_recovery(owner, "unknown", operation_id="unknown", capability=cap)
+        assert custody.current_sealed() == baseline
+
+        operation_id = "same-command-operation"
+        operations = root / "control" / "command-grant-recovery"
+        sync_private = private_storage._sync_private_directory
+
+        def interrupt_after_plan(directory: Path) -> None:
+            if directory == operations:
+                raise OSError("interrupted before command grant plan directory fsync")
+            sync_private(directory)
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="before command grant plan directory fsync"):
+            patch.setattr(private_storage, "_sync_private_directory", interrupt_after_plan)
+            revoke_command_grant_with_recovery(owner, grant.grant_id, operation_id=operation_id, capability=cap)
+        assert next(operations.glob("*.json")).stat().st_nlink == 1
+        assert custody.current_sealed() == baseline
+        assert commands.inspect_grant(grant.grant_id, capability=cap) == (grant, 1)
+
+        prepare = custody._prepare_locked
+        synced: list[Path] = []
+
+        def record_sync(directory: Path) -> None:
+            operator_backup.fsync_directory(directory)
+            synced.append(directory)
+
+        def interrupt_before_effect(head: InstallationRecoveryHead) -> None:
+            assert synced == [operations, root / "control"]
+            prepare(head)
+            raise OSError("interrupted after independent prepare")
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="after independent prepare"):
+            patch.setattr(command_grant_recovery, "fsync_directory", record_sync)
+            patch.setattr(custody, "_prepare_locked", interrupt_before_effect)
+            revoke_command_grant_with_recovery(owner, grant.grant_id, operation_id=operation_id, capability=cap)
+        pending = custody.current()
+        assert pending.payload.state == "pending"
+        assert pending.payload.participants[0].participant_id == "command-grants"
+        assert commands.inspect_grant(grant.grant_id, capability=cap) == (grant, 1)
+
+        registry_dir = root / "control" / "runtime-write-grants"
+
+        def interrupt_after_effect(directory: Path) -> None:
+            if directory == registry_dir:
+                raise OSError("interrupted before command epoch directory fsync")
+            sync_private(directory)
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="before command epoch directory fsync"):
+            patch.setattr(private_storage, "_sync_private_directory", interrupt_after_effect)
+            revoke_command_grant_with_recovery(owner, grant.grant_id, operation_id=operation_id, capability=cap)
+        assert custody.current() == pending
+        assert commands.inspect_grant(grant.grant_id, capability=cap) == (grant, 2)
+        with pytest.raises(RecoveryAuthorityError, match="pending command grant intent is unavailable"):
+            revoke_command_grant_with_recovery(owner, grant.grant_id, operation_id="another-operation", capability=cap)
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="before command epoch directory fsync"):
+            patch.setattr(operator_backup, "fsync_directory", interrupt_after_effect)
+            revoke_command_grant_with_recovery(owner, grant.grant_id, operation_id=operation_id, capability=cap)
+        assert custody.current() == pending
+
+    capability_file, trust_file, key_file = (tmp_path / name for name in ("capability", "trust", "control-key"))
+    write_private_file(capability_file, cap.capability_digest.encode(), exclusive=True)
+    write_private_file(trust_file, trust.model_dump_json().encode(), exclusive=True)
+    write_private_file(key_file, _CONTROL_KEY, exclusive=True)
+    command = [
+        sys.executable, "-m", "memorii.tools.runtime_operator",
+        "--installation-root", str(root), "--owner-principal", _OWNER, "--capability-file", str(capability_file),
+        "recovery", "revoke-command-grant", "--custody-root", str(custody_root), "--trust-file", str(trust_file),
+        "--control-recovery-key-file", str(key_file), "--grant-id", grant.grant_id, "--operation-id", operation_id,
+    ]
+    first, second = [subprocess.run(command, capture_output=True, check=True, timeout=15).stdout for _ in range(2)]
+    assert json.loads(first) == json.loads(second) == custody.current_sealed().model_dump(mode="json")
+    with StorageAdministrationService(root) as source:
+        commands = ManagedHostCommandAuthority(source)
+        assert commands.inspect_grant(grant.grant_id, capability=cap) == (grant, 2)
+    registry_file = root / "control" / "runtime-write-grants" / "grants.json"
+    contents = registry_file.read_bytes()
+    tampered = json.loads(contents)
+    tampered["grants"][0]["allowed_operation_ids"] = ["unreviewed-operation"]
+    write_private_file(registry_file, json.dumps(tampered).encode())
+    denied = subprocess.run(command, capture_output=True, check=False, timeout=15)
+    assert denied.returncode == 3 and b"needs_reconciliation" in denied.stderr
+    assert not denied.stdout
+    write_private_file(registry_file, contents)

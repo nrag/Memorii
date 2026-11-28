@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from memorii.core.harness_state.grant_registry import GrantDenialSnapshot
-from memorii.core.harness_state.write_authority import CommandGrantDenialSnapshot
+from memorii.core.harness_state.write_authority import COMMAND_GRANT_OWNER_ID, CommandGrantDenialSnapshot
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.key_owner import INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE
 from memorii.core.storage_administration.recovery_authority import (
@@ -29,7 +29,7 @@ from memorii.stores.sqlite.private_storage import (
 
 _SUPPRESSION_RECORD = TypeAdapter(SuppressionRecord)
 MAX_RECOVERY_METADATA_BYTES = 16 * 1024 * 1024
-COMMAND_GRANT_DENIAL_MEMBER = ("command-grants", "deny_state")
+COMMAND_GRANT_DENIAL_MEMBER = (COMMAND_GRANT_OWNER_ID, "deny_state")
 
 
 def read_recovery_suppressions(directory: Path) -> tuple[SuppressionRecord, ...]:

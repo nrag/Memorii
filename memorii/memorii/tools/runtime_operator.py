@@ -257,6 +257,10 @@ def main(argv: list[str] | None = None) -> int:
     _recovery_media(revoke_read)
     revoke_read.add_argument("--grant-id", required=True)
     revoke_read.add_argument("--operation-id", required=True)
+    revoke_command = maintenance.add_parser("revoke-command-grant", help="Seal one exact command-grant revocation")
+    _recovery_media(revoke_command)
+    revoke_command.add_argument("--grant-id", required=True)
+    revoke_command.add_argument("--operation-id", required=True)
     recover_forget = maintenance.add_parser("apply-forget", help="Seal one exact reviewed suppression")
     _recovery_media(recover_forget)
     recover_forget.add_argument("--plan-file", type=Path, required=True)
@@ -641,6 +645,7 @@ def _run_recovery_maintenance(
     arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
 ) -> int:
     from memorii.core.harness_state.consumer import ConsumerDeliveryError
+    from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
     from memorii.core.storage_administration.managed_spool_selection import managed_spool_lease
     from memorii.core.storage_administration.operator import require_owner_capability
     from memorii.core.storage_administration.operator_governance import ForgetPlan
@@ -687,6 +692,10 @@ def _run_recovery_maintenance(
                 head = owner.register(capability=capability)
             elif arguments.recovery_command == "revoke-read-grant":
                 head = owner.revoke(arguments.grant_id, operation_id=arguments.operation_id, capability=capability)
+            elif arguments.recovery_command == "revoke-command-grant":
+                head = revoke_command_grant_with_recovery(
+                    owner, arguments.grant_id, operation_id=arguments.operation_id, capability=capability,
+                )
             else:
                 plan = ForgetPlan.model_validate(
                     decode_recovery_json(_private_recovery_input(arguments.plan_file, limit=1 << 20)),

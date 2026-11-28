@@ -119,8 +119,23 @@ The code mapper and test reviewer inspect independent boundaries. The
 recovery writer owns the command denial slice. The coordinator owns the
 work-plan update, exact candidate checks and branch publication.
 
-Next action: implement and verify the canonical terminal command-grant
-denial codec through independent export and replacement materialization.
+The first checkpoint `5a3a6f92` connects the canonical command registry to
+the signed custody bundle. The new participant retains only ID digests and
+effective epochs. Replacement installs authenticated tombstones bound to
+the reviewed generation and exact inventory. Prior scopes and credential
+material stay out of the bundle. The integrated tests carry an issued ID and
+a separately revoked ID across an older restore, and refuse activation when
+the restored inventory is missing or replaced by an older signed snapshot.
+
+The signed generic publication journal can establish a lineage continuation.
+Live authority recovery also needs an authenticated owner classification
+of those publications and a verified inventory delta. Activation must
+account for the suppression enforcement that consumes queued epochs when
+leaving read-only. The command snapshot work preserves the installed
+activation and enrollment guards.
+
+Next action: route installed command revocation through the exact
+independently prepared and sealed maintenance mutation.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

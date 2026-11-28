@@ -27,7 +27,12 @@ from memorii.core.storage_administration.operator import (
     OwnerCapability,
     require_owner_capability,
 )
-from memorii.core.storage_administration.recovery_authority import decode_recovery_json
+from memorii.core.storage_administration.recovery_authority import (
+    IndependentRecoveryCustody,
+    PendingRecoveryHead,
+    RecoveryParticipantExpectation,
+    decode_recovery_json,
+)
 from memorii.core.storage_administration.service import (
     REPLACEMENT_RECOVERY_QUARANTINE,
     InstallationControlState,
@@ -54,6 +59,7 @@ RuntimeCommandKind = Literal[
     "pause_task",
     "abort_task",
 ]
+COMMAND_GRANT_OWNER_ID = "command-grants"
 
 
 class HostCommandAuthorityError(RuntimeError):
@@ -242,6 +248,60 @@ class CommandGrantDenialSnapshot(BaseModel):
     def digest(self) -> str:
         return canonical_json_digest(self.model_dump(mode="json"))
 
+    def with_epoch(self, identity: str, epoch: int) -> CommandGrantDenialSnapshot:
+        if not any(entry.grant_id_digest == identity for entry in self.tombstones):
+            raise HostCommandAuthorityError("integrity_error: command grant recovery identity is missing")
+        return CommandGrantDenialSnapshot(tombstones=tuple(
+            CommandGrantTombstone(grant_id_digest=identity, epoch=epoch) if entry.grant_id_digest == identity else entry
+            for entry in self.tombstones
+        ))
+
+
+class CommandGrantRevocationEffect(BaseModel):
+    """The exact scoped grant and epoch transition authorized by independent custody."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    grant_id_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scope_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    before_epoch: int = Field(ge=1, strict=True)
+    before_count: int = Field(ge=1, strict=True)
+    before_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    effect_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def matches_grant(self, grant_id: str) -> bool:
+        return self.grant_id_digest == _grant_id_digest(grant_id)
+
+    def prior_snapshot(self, current: CommandGrantDenialSnapshot) -> CommandGrantDenialSnapshot:
+        digest = current.digest()
+        if digest not in (self.before_digest, self.effect_digest) or len(current.tombstones) != self.before_count:
+            raise HostCommandAuthorityError("needs_reconciliation: command grant inventory differs from its planned effect")
+        before = current.with_epoch(self.grant_id_digest, self.before_epoch)
+        if before.digest() != self.before_digest:
+            raise HostCommandAuthorityError("needs_reconciliation: command grant recovery does not match its predecessor")
+        return before
+
+    def participant(self) -> RecoveryParticipantExpectation:
+        return RecoveryParticipantExpectation(
+            participant_id=COMMAND_GRANT_OWNER_ID, revision=self.before_count,
+            pre_state_digest=self.before_digest, effect_digest=self.effect_digest,
+        )
+
+
+class CommandGrantRecoveryRevocation(BaseModel):
+    """Private exact intent shared by the custody and command registry owners."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    operation_id: str = Field(min_length=1, max_length=512)
+    predecessor: str = Field(pattern=r"^[0-9a-f]{64}$")
+    local_authority_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    effect: CommandGrantRevocationEffect
+
+    def digest(self) -> str:
+        return canonical_json_digest(self.model_dump(mode="json"))
+
 
 class _RetainedCommandGrantDenials(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -283,7 +343,14 @@ class ManagedHostCommandAuthority:
         """Pin a complete deny-only projection under the canonical registry lease."""
         with self._locked():
             payload = self._read_payload_locked()
-            retained = self._read_denials_locked(installation_id, repository_id, required=require_deny_only)
+            return self._recovery_snapshot_locked(
+                payload, installation_id=installation_id, repository_id=repository_id, require_deny_only=require_deny_only,
+            )
+
+    def _recovery_snapshot_locked(
+        self, payload: _RegistryPayload, *, installation_id: str, repository_id: str, require_deny_only: bool = False,
+    ) -> CommandGrantDenialSnapshot:
+        retained = self._read_denials_locked(installation_id, repository_id, required=require_deny_only)
         issued = {grant.grant_id: grant for grant in payload.grants}
         if (
             (require_deny_only and (payload.grants or payload.revoked))
@@ -301,6 +368,79 @@ class ManagedHostCommandAuthority:
                 grant_id_digest=digest, epoch=payload.revoked.get(identity, grant.epoch),
             )
         return CommandGrantDenialSnapshot(tombstones=tuple(tombstones[key] for key in sorted(tombstones)))
+
+    @staticmethod
+    def _current_recovery_grant(payload: _RegistryPayload, publication: RuntimePublicationState, grant_id: str) -> HostCommandGrant:
+        for grant in payload.grants:
+            if grant.grant_id == grant_id:
+                if (
+                    grant.installation_id != publication.installation_id
+                    or grant.data_generation_id != publication.data_generation_id
+                ):
+                    raise HostCommandAuthorityError("denied: command grant is outside the current generation")
+                return grant
+        raise HostCommandAuthorityError("not_found: command grant does not exist")
+
+    def plan_recovery_revocation(
+        self, grant_id: str, *, publication: RuntimePublicationState,
+    ) -> CommandGrantRevocationEffect:
+        """Read one grant and compute a complete before/after recovery effect."""
+        with self._locked():
+            payload = self._read_payload_locked()
+            before = self._recovery_snapshot_locked(
+                payload, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            grant = self._current_recovery_grant(payload, publication, grant_id)
+            epoch = payload.revoked.get(grant_id, grant.epoch)
+            identity = _grant_id_digest(grant_id)
+            return CommandGrantRevocationEffect(
+                grant_id_digest=identity, scope_digest=canonical_json_digest(grant.model_dump(mode="json")),
+                before_epoch=epoch, before_count=len(before.tombstones), before_digest=before.digest(),
+                effect_digest=before.with_epoch(identity, epoch + 1).digest(),
+            )
+
+    def _apply_recovery_revocation(
+        self, grant_id: str, *, publication: RuntimePublicationState, plan: CommandGrantRecoveryRevocation,
+        custody: IndependentRecoveryCustody,
+    ) -> CommandGrantDenialSnapshot:
+        """Apply only a matching signed pending effect with custody and publication held."""
+        from memorii.core.storage_administration.operator_backup import fsync_directory
+
+        pending = custody._read().payload
+        state, current_publication = self._administration.current_publication_in_fence()
+        effect = plan.effect
+        if (
+            not isinstance(pending, PendingRecoveryHead) or pending.operation != "grant"
+            or pending.operation_digest != plan.digest() or pending.predecessor != plan.predecessor
+            or pending.participants != (effect.participant(),)
+            or pending.prior_anchor.installation_id != publication.installation_id
+            or pending.prior_anchor.repository_id != publication.repository_id
+            or state.mode != "read_only" or current_publication != publication
+        ):
+            raise HostCommandAuthorityError("needs_reconciliation: command grant revocation lacks its exact pending authority")
+        with self._locked():
+            payload = self._read_payload_locked()
+            current = self._recovery_snapshot_locked(
+                payload, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            grant = self._current_recovery_grant(payload, publication, grant_id)
+            if not effect.matches_grant(grant_id) or canonical_json_digest(grant.model_dump(mode="json")) != effect.scope_digest:
+                raise HostCommandAuthorityError("needs_reconciliation: command grant recovery scope changed")
+            before = effect.prior_snapshot(current)
+            successor = before.with_epoch(effect.grant_id_digest, effect.before_epoch + 1)
+            if successor.digest() != effect.effect_digest:
+                raise HostCommandAuthorityError("integrity_error: command grant recovery effect is invalid")
+            if current == before:
+                self._write_payload_locked(payload.model_copy(update={
+                    "revoked": {**payload.revoked, grant_id: effect.before_epoch + 1},
+                }))
+            elif current != successor:
+                raise HostCommandAuthorityError("needs_reconciliation: command grant recovery effect is unexpected")
+            else:
+                # A previously observed replace can precede its directory
+                # fsync. Make the local effect durable before it can seal.
+                fsync_directory(self._directory)
+            return successor
 
     def restore_recovery_snapshot(
         self, snapshot: CommandGrantDenialSnapshot, *, installation_id: str, repository_id: str,
