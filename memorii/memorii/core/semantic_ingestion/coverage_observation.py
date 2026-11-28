@@ -292,6 +292,15 @@ def bind_pending_coverage_observation(
     )
 
 
+def confirm_coverage_observation_retention(
+    observation: CoverageObservation, *, source_id: str, source_digest: str, retained_at: datetime,
+) -> CoverageObservation:
+    """Keep a first caller's pin and use the winning source's retention time."""
+    if (observation.source_id, observation.source_digest) != (source_id, source_digest):
+        raise ValueError("coverage observation does not match retained source")
+    return _replace_observation(observation, observed_at=retained_at)
+
+
 def classify_coverage_observation(
     observation: CoverageObservation,
     *,

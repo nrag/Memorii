@@ -170,8 +170,31 @@ exact retained source ID and digest, so use that coordinate after the
 write. The paired-evaluator status fixture also asserted the old response
 shape. The expected empty discovery projection now preserves all the
 original no-mutation assertions. The targeted clock test, scoped Ruff
-and whitespace checks passed. The same evaluator test and the hosted
-gate run for the repaired head are the remaining verification.
+and whitespace checks passed. On the frozen repair, the no-key
+paired-evaluator test passed in 110.14 seconds and the shared-store
+discovery/restart test passed in 11.24 seconds. Independent delta review
+confirmed that the original retained identity and evaluation invariants
+hold. The repaired head `6508e45c966c7b5ea5b953ec698160f896b4bcfd`
+is pushed. [PR Gates run 46170690195](https://github.com/nrag/Memorii/actions/runs/46170690195)
+owns hosted verification for that revision.
+
+The earlier hosted unit shards also found two retained-source coverage
+compatibility cases. Competing first deliveries can each have a valid,
+different exact version pin. Preserve both observations after the winning
+source is verified. An exact retained delivery with no prior observation
+can attach its first coverage record once catalog authority returns,
+without running extraction again. Explicit authenticated redelivery
+after catalog rotation can create a distinct current-version observation.
+Each existing observation keeps its original pin and bytes through
+retry or recovery. The legacy Hermes composite fixture now needs to
+assert both retained messages and exactly one observation for the
+admitted user child.
+
+All four targeted regressions passed in 10.89 seconds on the final
+compatibility delta. This includes explicit redelivery with actual
+packaged catalog rotation, concurrent competing first pins, the
+composite user's exact retained digest, and the writer clock race.
+Independent delta review confirmed no further Level 2 finding.
 
 ## Validation matrix
 

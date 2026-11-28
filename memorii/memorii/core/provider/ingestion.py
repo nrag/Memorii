@@ -127,6 +127,7 @@ from memorii.core.semantic_ingestion.coverage_observation import (
     CoverageObservationRepository,
     DiscoveryProcessingState,
     ObserverBindingIdentity,
+    confirm_coverage_observation_retention,
     coverage_observation_record,
     delivery_origin_lineage_digest,
     new_coverage_observation,
@@ -1032,7 +1033,7 @@ class ProviderIngestionCoordinator:
                     # catalog-pinned coverage member is not part of the
                     # immutable source tuple for this retry.  Reload through
                     # the authenticated replay contract, then verify and reuse
-                    # the winner and retain its original observation pin.
+                    # the winner and preserve this first caller's distinct pin.
                     recovered_source = self._admission_service.replay_retained_source(
                         SemanticIngestionSourceReplayRequest(delivery_identity=identity),
                         authenticated_ingress=authenticated_ingress,
@@ -1061,7 +1062,16 @@ class ProviderIngestionCoordinator:
                             coverage_record=None,
                         )
                     )
+                    if coverage_observation is not None:
+                        CoverageObservationRepository(self._memory_plane).create(
+                            confirm_coverage_observation_retention(
+                                coverage_observation, source_id=recovered_source.memory_id,
+                                source_digest=source_admission_source_digest(recovered_source), retained_at=recovered_source.timestamp,
+                            )
+                        )
                 if delivery_event.operation.value == "chat_user_turn" and governed_source.source_kind == "semantic_ingestion_source":
+                    if not include_initial_coverage and (current_observation := build_coverage_observation(governed_source)) is not None:
+                        CoverageObservationRepository(self._memory_plane).create(current_observation)
                     self.run_retained_coverage(
                         source_id=governed_source.memory_id,
                         source_digest=source_admission_source_digest(governed_source),

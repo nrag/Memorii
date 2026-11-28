@@ -1520,19 +1520,9 @@ def test_direct_provider_root_publishes_and_reloads_bootstrap_v3_normalization()
     assert "Atlas owner is Bob" not in status.model_dump_json()
     assert coverage.source_id not in status.model_dump_json()
 
-    class _RotatedCatalog:
-        def resolve_selected_base(self):
-            selected = selection_repository.resolve_selected_base()
-            return selected.model_copy(update={"catalog_digest": "f" * 64})
-
-        def resolve_selected_bundle(self):
-            selected = self.resolve_selected_base()
-            return SimpleNamespace(
-                catalog=selected,
-                version=SimpleNamespace(version_digest="f" * 64),
-            )
-
-    service._provider_ingestion._catalog_selection_repository = _RotatedCatalog()
+    selection_repository.install_default_catalog_release()
+    rotated_digest = selection_repository.resolve_selected_bundle().version.version_digest
+    assert rotated_digest != coverage.catalog_digest
     service.sync_event(
         operation=ProviderOperation.CHAT_USER_TURN,
         content="Atlas owner is Bob.",
@@ -1545,15 +1535,18 @@ def test_direct_provider_root_publishes_and_reloads_bootstrap_v3_normalization()
         source_kind="learned_ontology_coverage_observation_v1"
     )
     assert len(rotated_records) == 2
-    assert coverage.observation_id in {record.memory_id for record in rotated_records}
+    assert coverage_records[0] in rotated_records
+    assert {record.content["observation"]["catalog_digest"] for record in rotated_records} == {
+        coverage.catalog_digest, rotated_digest,
+    }
+    assert calls == {"proposal": 1, "stanza": 1, "spacy": 1, "predicate": 1, "temporal": 1}
 
     # A crash after the first admission CAS cannot lose the initial pending
-    # member. The separate reobservation write is only a retry/backfill path.
-    service._provider_ingestion._catalog_selection_repository = selection_repository
+    # member, even if the first attempt to run the observer fails.
     with (
         patch.object(
-            CoverageObservationRepository,
-            "create",
+            service._provider_ingestion,
+            "run_retained_coverage",
             side_effect=OSError("injected post-admission failure"),
         ),
         pytest.raises(OSError, match="post-admission failure"),
@@ -1585,30 +1578,25 @@ def test_concurrent_first_admission_recovers_across_catalog_rotation() -> None:
     )
     selection_repository = service._provider_ingestion._catalog_selection_repository
     assert selection_repository is not None
-    selected = selection_repository.resolve_selected_base()
-    selected_bundle = selection_repository.resolve_selected_bundle()
-    catalog_digests = (selected_bundle.version.version_digest, "f" * 64)
+    selection_repository.resolve_selected_base()
+    seed_bundle = selection_repository.resolve_selected_bundle()
+    selection_repository.install_default_catalog_release()
+    released_bundle = selection_repository.resolve_selected_bundle()
+    bundles = (seed_bundle, released_bundle)
+    catalog_digests = tuple(bundle.version.version_digest for bundle in bundles)
+    assert catalog_digests[0] != catalog_digests[1]
     selection_lock = Lock()
     selection_count = 0
 
     class _RotatingCatalog:
-        def resolve_selected_base(self):
-            return selected
-
-        def resolve_selected_bundle(self):
+        def locate_selected(self, *_args, **_kwargs):
             nonlocal selection_count
             with selection_lock:
-                digest = catalog_digests[min(selection_count, 1)]
+                bundle = bundles[min(selection_count, 1)]
                 selection_count += 1
-            return selected_bundle.model_copy(
-                update={
-                    "version": selected_bundle.version.model_copy(
-                        update={"version_digest": digest}
-                    )
-                }
-            )
+            return bundle, None
 
-    service._provider_ingestion._catalog_selection_repository = _RotatingCatalog()
+    service._provider_ingestion._coverage_catalog_locator = _RotatingCatalog()
     replay_barrier = Barrier(2)
     replay_lock = Lock()
     replay_count = 0

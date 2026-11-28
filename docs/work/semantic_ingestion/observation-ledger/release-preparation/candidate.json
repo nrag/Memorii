@@ -1706,7 +1706,7 @@
     "memorii/memorii/core/provider/bm25.py": "1d96f70e5c0b4ea9009416cc624270cc92c8bb8ec8f289cf83f85a8f080b267d",
     "memorii/memorii/core/provider/classifier.py": "125d601a8c2bde28006d68ad96991b8e3cfbc411371632453d9902b99f6bb60a",
     "memorii/memorii/core/provider/factory.py": "cfe99f50775d2b8de2c2cb67a18f70252a8bcc325f2fcc4d9a2e2ab4532020d5",
-    "memorii/memorii/core/provider/ingestion.py": "ef90fdbf1632026463eaae502b091fce84702f926e3f717c54115b7b01d9bce2",
+    "memorii/memorii/core/provider/ingestion.py": "043693d645c5237e85547c2730a3d8ef7814940014fb4fbff2269c494bb9a74d",
     "memorii/memorii/core/provider/models.py": "72ab93e3b40dbdfc26fb0bc9322ed04ad82f54dc917fd93c5e79cf7ecf6760df",
     "memorii/memorii/core/provider/prefetch.py": "5055d0572a7cc9dfe06c66bafaccecb3da665220320a87002b071aae570c42c0",
     "memorii/memorii/core/provider/reranking.py": "76dad31b7eb242a4d574e2e056b2e4dce4e16cd7ff93d0d2cabaaab46b0e918f",
