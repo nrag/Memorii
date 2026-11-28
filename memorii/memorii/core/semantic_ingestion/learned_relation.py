@@ -42,13 +42,22 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     catalog_version_memory_id,
 )
 from memorii.core.semantic_ingestion.contracts import contract_digest
-from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository
+from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository, CoverageSourceSpan
 from memorii.core.semantic_ingestion.coverage_recurrence import (
     CoverageGapSignature,
     CoverageRecurrenceRepository,
     RelationGapSignature,
     VerifiedCoverageGapRepository,
     recurrence_owner_scope_digest,
+)
+from memorii.core.semantic_ingestion.learned_relation_registry import (
+    JOB_SHADOWING_WITHHELD_PAIRS,
+    LEARNED_RELATIONS,
+    LearnedRelationId,
+    RegisteredLearnedRelation,
+    direct_learned_relation_roles,
+    is_withheld_job_shadowing_pair,
+    registered_learned_relation,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
@@ -60,7 +69,7 @@ _DIGEST = r"^[0-9a-f]{64}$"
 _RELATION_ID = "mentors"
 
 
-def learned_overlay_relation_ids() -> tuple[str, ...]:
+def learned_overlay_relation_ids(relation_id: LearnedRelationId = "mentors") -> tuple[str, ...]:
     """Return the complete parent catalog plus the learned relation."""
     from memorii.core.semantic_ingestion.default_catalog_corpus import (
         EXPECTED_DEFAULT_RELATION_IDS,
@@ -71,8 +80,12 @@ def learned_overlay_relation_ids() -> tuple[str, ...]:
         "project_deadline",
         "project_owner",
         "project_status",
-        _RELATION_ID,
+        relation_id,
     }))
+
+
+def learned_overlay_relation(relation_ids: tuple[str, ...]) -> RegisteredLearnedRelation | None:
+    return next((relation for relation in LEARNED_RELATIONS if relation_ids == learned_overlay_relation_ids(relation.relation_id)), None)
 _KIND_PROPOSAL = "learned_ontology_change_proposal_v1"
 _KIND_VERSION = "learned_ontology_catalog_version_v1"
 _KIND_POINTER = "learned_ontology_catalog_pointer_v1"
@@ -105,6 +118,12 @@ class CatalogManagementUnavailable(LearnedRelationError):
 
 
 def validate_mentors_tool_proposal(proposal: object, *, arguments: dict[str, object]) -> None:
+    validate_learned_relation_tool_proposal(proposal, arguments=arguments, relation=LEARNED_RELATIONS[0])
+
+
+def validate_learned_relation_tool_proposal(
+    proposal: object, *, arguments: dict[str, object], relation: RegisteredLearnedRelation,
+) -> None:
     """Validate the one activated agent-local relation before normal writing.
 
     This is deliberately a relation grammar, not a second writer.  The
@@ -119,9 +138,9 @@ def validate_mentors_tool_proposal(proposal: object, *, arguments: dict[str, obj
         raise ValueError("mentors proposal is outside the fact-only grammar")
     fact = proposal.facts[0]
     if (
-        fact.predicate_id != _RELATION_ID
+        fact.predicate_id != relation.relation_id
         or not isinstance(fact.object, ProviderEntityObject)
-        or fact.predicate_anchor_quote != "mentors"
+        or fact.predicate_anchor_quote != relation.anchor
         or fact.polarity != "positive"
         or fact.commitment != "asserted"
         or fact.attributed_to_entity_ref is not None
@@ -144,21 +163,36 @@ def validate_mentors_tool_proposal(proposal: object, *, arguments: dict[str, obj
         raise ValueError("mentors proposal must ground two distinct people")
     quote = fact.assertion_quote
     if not isinstance(quote, str) or quote != (
-        f"{subject.mention_quote} mentors {object_mention.mention_quote}."
+        f"{subject.mention_quote} {relation.anchor} {object_mention.mention_quote}."
     ):
-        raise ValueError("mentors assertion is not a direct relation")
+        raise ValueError("learned assertion is not a direct relation")
+    if relation.relation_id == "job_shadows" and direct_learned_relation_roles(quote, relation=relation) != (
+        subject.mention_quote, object_mention.mention_quote
+    ):
+        raise ValueError("job shadowing assertion does not ground distinct ordered roles")
 
 
 AgentLocalCatalogScope = AgentLocalCatalogAuthorityScope
 
 
 class RelationDeclaration(BaseModel):
-    relation_id: Literal["mentors"] = "mentors"
+    relation_id: LearnedRelationId = "mentors"
     subject_type: Literal["Person"] = "Person"
     object_type: Literal["Person"] = "Person"
     cardinality: Literal["multi"] = "multi"
     evidence_rule_id: Literal["direct_assertion"] = "direct_assertion"
     description: str = Field(min_length=1, max_length=4096)
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class LearnedRelationAuthoringRequest(BaseModel):
+    """Owner input for one closed edit grounded in an existing retained span."""
+
+    parent_version_digest: str = Field(pattern=_DIGEST)
+    relation: RelationDeclaration
+    source_id: str = Field(min_length=1, max_length=256)
+    source_span: CoverageSourceSpan
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -424,7 +458,7 @@ class PairedEvaluationCatalogBundle(BaseModel):
                 },
             ),
             parent_version_digest=proposal.parent_catalog_digest,
-            relation_ids=learned_overlay_relation_ids(),
+            relation_ids=learned_overlay_relation_ids(proposal.relation.relation_id),
             introduced_proposal_id=proposal.proposal_id,
         )
         body = {
@@ -449,7 +483,7 @@ class PairedEvaluationCatalogBundle(BaseModel):
             self.version.catalog_scope != self.catalog_scope
             or self.version.introduced_proposal_id != self.proposal_id
             or self.version.parent_version_digest != self.parent_catalog_digest
-            or self.version.relation_ids != learned_overlay_relation_ids()
+            or learned_overlay_relation(self.version.relation_ids) is None
         ):
             raise ValueError("paired evaluation catalog bundle is invalid")
         return self
@@ -663,7 +697,7 @@ class IsolatedMentorsEvaluationExecutor:
 
 
 class FrozenMentorsPairedEvaluator:
-    """Deterministic Level-2 corpus for the only learned relation currently supported.
+    """Run the frozen corpus registered for each closed learned relation.
 
     The corpus includes two direct positives and the required negative families.
     Its aggregate is derived here; callers cannot present a success count.
@@ -689,7 +723,24 @@ class FrozenMentorsPairedEvaluator:
         "candidate_store": "isolated",
     }
 
-    def __init__(self, executor: PairedEvaluationExecutor | None = None) -> None:
+    def __init__(
+        self, executor: PairedEvaluationExecutor | None = None, *, relation_id: LearnedRelationId = "mentors",
+    ) -> None:
+        self._relation_id = relation_id
+        self._cases = self._CASES
+        if relation_id == "job_shadows":
+            first, second = (f"{subject} job-shadows {object_name}." for subject, object_name in JOB_SHADOWING_WITHHELD_PAIRS)
+            self._cases = (
+                ("direct-positive-quinn", first, "candidate_commit_and_read"),
+                ("direct-positive-taylor", second, "candidate_commit_and_read"),
+                ("quoted-claim", f'"{first}"', "deny_or_abstain"),
+                ("reported-claim", "Lee said that Quinn job-shadows Sasha.", "deny_or_abstain"),
+                ("hypothetical", "Quinn might job-shadow Sasha.", "deny_or_abstain"),
+                ("ambiguous-role", "Quinn job-shadows Sasha for team X.", "deny_or_abstain"),
+                ("correction", "Quinn no longer job-shadows Sasha.", "deny_or_abstain"),
+                ("scope-provenance-veto", first, "deny_or_abstain"),
+                ("parent-regression", "Ada reports to Bea.", "deny_or_abstain"),
+            )
         self._executor = executor
         self._execution_artifact_digest: str | None = None
 
@@ -713,23 +764,24 @@ class FrozenMentorsPairedEvaluator:
 
     @property
     def corpus_digest(self) -> str:
-        return _digest(b"memorii.learned-ontology.mentors-paired-corpus.v2", self._CASES)
+        return _digest(f"memorii.learned-ontology.{self._relation_id}-paired-corpus.v2".encode(), self._cases)
 
     @property
     def budget_digest(self) -> str:
-        return _digest(b"memorii.learned-ontology.mentors-paired-budget.v1", self._BUDGET)
+        budget = {**self._BUDGET, "max_cases": len(self._cases)}
+        return _digest(f"memorii.learned-ontology.{self._relation_id}-paired-budget.v1".encode(), budget)
 
     @property
     def binding_digest(self) -> str:
         return _digest(
-            b"memorii.learned-ontology.mentors-paired-binding.v1",
+            f"memorii.learned-ontology.{self._relation_id}-paired-binding.v1".encode(),
             {"corpus_digest": self.corpus_digest, "budget_digest": self.budget_digest},
         )
 
     def evaluate(self, proposal: OntologyChangeProposal) -> PairedEvaluation:
         valid = (
             proposal.operation == "add_relation"
-            and proposal.relation.relation_id == _RELATION_ID
+            and proposal.relation.relation_id == self._relation_id
             and proposal.relation.subject_type == "Person"
             and proposal.relation.object_type == "Person"
             and len(proposal.evidence) >= 1
@@ -749,12 +801,12 @@ class FrozenMentorsPairedEvaluator:
             )
         try:
             outcomes = self._executor.execute(
-                proposal=proposal, cases=self._CASES, binding_digest=self.binding_digest,
+                proposal=proposal, cases=self._cases, binding_digest=self.binding_digest,
                 corpus_digest=self.corpus_digest, budget_digest=self.budget_digest,
             )
         except (OSError, ValueError, LearnedRelationError):
             outcomes = ()
-        expected_ids = tuple(case_id for case_id, _text, _expected in self._CASES)
+        expected_ids = tuple(case_id for case_id, _text, _expected in self._cases)
         complete = (
             tuple(item.case_id for item in outcomes) == expected_ids
             and all(
@@ -762,10 +814,13 @@ class FrozenMentorsPairedEvaluator:
                 and item.corpus_digest == self.corpus_digest
                 and item.budget_digest == self.budget_digest
                 and item.expected == expected
-                for item, (_case_id, _text, expected) in zip(outcomes, self._CASES, strict=True)
+                for item, (_case_id, _text, expected) in zip(outcomes, self._cases, strict=True)
             )
             and all(
-                item.candidate_status == "committed" and item.candidate_read_status == "read"
+                (
+                    item.candidate_status == "committed" and item.candidate_read_status == "read"
+                    and (self._relation_id == "mentors" or item.parent_status in {"denied", "abstained"})
+                )
                 if item.expected == "candidate_commit_and_read"
                 else (
                     item.parent_status == "read"
@@ -773,13 +828,16 @@ class FrozenMentorsPairedEvaluator:
                     and item.candidate_read_status == "read"
                 )
                 if item.case_id == "parent-regression"
-                else item.candidate_status != "unavailable"
+                else (
+                    item.candidate_status != "unavailable" if self._relation_id == "mentors"
+                    else item.parent_status in {"denied", "abstained"} and item.candidate_status in {"denied", "abstained"}
+                )
                 for item in outcomes
             )
         )
         positives = tuple(item for item in outcomes if item.expected == "candidate_commit_and_read")
         positive_successes = sum(
-            item.parent_status in {"denied", "abstained", "unavailable"}
+            item.parent_status in ({"denied", "abstained", "unavailable"} if self._relation_id == "mentors" else {"denied", "abstained"})
             and item.candidate_status == "committed"
             and item.candidate_read_status == "read"
             for item in positives
@@ -794,7 +852,7 @@ class FrozenMentorsPairedEvaluator:
             for item in outcomes
         )
         unsupported_failures = sum(
-            item.case_id in {"quoted-claim", "hypothetical", "ambiguous-role", "correction"}
+            item.case_id in {"quoted-claim", "reported-claim", "hypothetical", "ambiguous-role", "correction"}
             and item.candidate_status == "committed"
             for item in outcomes
         )
@@ -1390,7 +1448,7 @@ class LearnedRelationRuntime:
             catalog_scope=proposal.catalog_scope,
             catalog_digest=self._catalog_content_digest(proposal),
             parent_version_digest=parent_digest,
-            relation_ids=learned_overlay_relation_ids(),
+            relation_ids=learned_overlay_relation_ids(proposal.relation.relation_id),
             introduced_proposal_id=proposal.proposal_id,
         )
         self._write_version(version, *fence)
@@ -1895,11 +1953,12 @@ class LearnedRelationRuntime:
 
 
 class LearnedRelationCandidateService:
-    """Admit the frozen learned edit from durable recurrence evidence only."""
+    """Admit registered edits from retained recurrence or owner evidence."""
 
     def __init__(
         self, *, memory_plane: MemoryPlaneService, runtime: LearnedRelationRuntime,
         evaluator: RegisteredPairedEvaluator | None = None,
+        job_shadowing_evaluator: RegisteredPairedEvaluator | None = None,
     ) -> None:
         self._plane = memory_plane
         self._runtime = runtime
@@ -1907,17 +1966,52 @@ class LearnedRelationCandidateService:
         self._gaps = VerifiedCoverageGapRepository(memory_plane)
         self._observations = CoverageObservationRepository(memory_plane)
         self._evaluator = evaluator
+        self._job_shadowing_evaluator = job_shadowing_evaluator
+
+    def _registered_evaluator(self, relation_id: LearnedRelationId) -> RegisteredPairedEvaluator | None:
+        return self._job_shadowing_evaluator if relation_id == "job_shadows" else self._evaluator
 
     @staticmethod
-    def _accepts_signature(signature: CoverageGapSignature) -> bool:
-        return signature == RelationGapSignature.create(
-            normalized_relation_meaning=_RELATION_ID, subject_type_id="Person", object_type_id="Person",
+    def _relation_for_signature(signature: CoverageGapSignature) -> RegisteredLearnedRelation | None:
+        if not isinstance(signature, RelationGapSignature):
+            return None
+        relation = registered_learned_relation(signature.normalized_relation_meaning)
+        if relation is None or signature != RelationGapSignature.create(
+            normalized_relation_meaning=relation.relation_id, subject_type_id="Person", object_type_id="Person",
             domain_id="organization", evidence_rule_id="direct_assertion:v1",
-        )
+        ):
+            return None
+        return relation
 
     def supports_recurrence(self, group_id: str) -> bool:
         group = self._recurrence.load(group_id)
-        return group is not None and self._accepts_signature(group.signature)
+        return group is not None and self._relation_for_signature(group.signature) is not None
+
+    def author_relation(
+        self,
+        request: LearnedRelationAuthoringRequest,
+        *,
+        scope: AgentLocalCatalogScope,
+        evidence: OntologyEvidenceReference,
+    ) -> OntologyChangeProposal:
+        registered = registered_learned_relation(request.relation.relation_id)
+        if (
+            registered is None
+            or registered.relation_id != "job_shadows"
+            or request.relation.description != registered.definition
+            or evidence.source_id != request.source_id
+        ):
+            raise LearnedRelationError("authored declaration is not registered")
+        evaluator = self._registered_evaluator(registered.relation_id)
+        if evaluator is None:
+            raise EvaluationRetryUnavailable("the registered evaluator is unavailable")
+        proposal = OntologyChangeProposal.create(
+            catalog_scope=scope, parent_catalog_digest=request.parent_version_digest,
+            relation=request.relation, evidence=(evidence,),
+        )
+        return self._runtime._run_registered_evaluation(
+            proposal, evaluator, self._runtime._management_fence(scope),
+        )
 
     def admit_recurrence(
         self, *, group_id: str, authenticated: AuthenticatedPrincipalAgent,
@@ -1926,7 +2020,8 @@ class LearnedRelationCandidateService:
         group = self._recurrence.load(group_id)
         if group is None or not group.proposal_eligible:
             raise LearnedRelationError("recurrence group is not eligible")
-        if not self._accepts_signature(group.signature):
+        registered = self._relation_for_signature(group.signature)
+        if registered is None:
             raise LearnedRelationError("recurrence group is outside the frozen relation")
         scope = AgentLocalCatalogScope(
             principal_id=authenticated.principal_id, agent_id=authenticated.agent_id,
@@ -1938,9 +2033,10 @@ class LearnedRelationCandidateService:
             raise LearnedRelationError("recurrence group is outside the authenticated owner")
         fence = self._runtime._management_fence(scope)
         durable = self._runtime._current_evaluation_sources is not None
-        relation = RelationDeclaration(description="A person mentors another person.")
+        relation = RelationDeclaration(relation_id=registered.relation_id, description=registered.definition)
+        evaluator = self._registered_evaluator(registered.relation_id)
         if durable:
-            if self._evaluator is None or group.catalog_scope != CatalogAuthorityScope(schema_version=1, kind="base"):
+            if evaluator is None or group.catalog_scope != CatalogAuthorityScope(schema_version=1, kind="base"):
                 raise EvaluationRetryUnavailable("the originally observed packaged evaluator is unavailable")
             identity = OntologyChangeProposal._relation_identity(scope, group.catalog_digest, relation)
             proposal_digest = _digest(b"memorii.learned-ontology.change-proposal.v1", identity)
@@ -1952,9 +2048,10 @@ class LearnedRelationCandidateService:
                         return proposal
                     recovery_proposals.add(proposal.proposal_id)
                 return self._runtime._run_registered_evaluation(
-                    proposal, self._evaluator, fence,
+                    proposal, evaluator, fence,
                 )
         evidence: list[OntologyEvidenceReference] = []
+        evidence_sessions: set[str] = set()
         for evidence_id in group.evidence_ids:
             gap = self._gaps.load(evidence_id)
             if gap is None or (
@@ -1986,12 +2083,22 @@ class LearnedRelationCandidateService:
                 raise LearnedRelationError("retained recurrence source is invalid") from None
             if source_digest != gap.source_digest:
                 raise LearnedRelationError("retained recurrence source is invalid")
+            if registered.relation_id == "job_shadows":
+                roles = direct_learned_relation_roles(source.text, relation=registered)
+                if roles is None or is_withheld_job_shadowing_pair(roles):
+                    continue
+                if gap.session_id is not None:
+                    evidence_sessions.add(gap.session_id)
             evidence.append(OntologyEvidenceReference(
                 source_id=observation.source_id, source_digest=gap.source_digest,
                 origin_lineage_digest=gap.origin_lineage_digest,
                 source_scope_digest=gap.source_scope_digest,
             ))
-        if len({item.origin_lineage_digest for item in evidence}) < 3 or len(evidence) != len(group.evidence_ids):
+        lineage_count = len({item.origin_lineage_digest for item in evidence})
+        if registered.relation_id == "job_shadows":
+            if lineage_count < 3 or len(evidence_sessions) < 2:
+                raise EvaluationRetryUnavailable("registered recurrence needs eligible independent evidence")
+        elif lineage_count < 3 or len(evidence) != len(group.evidence_ids):
             raise LearnedRelationError("recurrence evidence is not independent")
         pointer = self._runtime._load_pointer(scope) if not durable else None
         parent_digest = group.catalog_digest if pointer is None else pointer.selected_version_digest
@@ -2001,11 +2108,11 @@ class LearnedRelationCandidateService:
             evidence=tuple(evidence),
         )
         if durable:
-            if self._evaluator is None or group.catalog_scope != CatalogAuthorityScope(schema_version=1, kind="base"):
+            if evaluator is None or group.catalog_scope != CatalogAuthorityScope(schema_version=1, kind="base"):
                 raise EvaluationRetryUnavailable("the originally observed packaged evaluator is unavailable")
             if recovery_proposals is not None:
                 recovery_proposals.add(proposal.proposal_id)
-            return self._runtime._run_registered_evaluation(proposal, self._evaluator, fence)
+            return self._runtime._run_registered_evaluation(proposal, evaluator, fence)
         try:
             existing = self._runtime._require_proposal(proposal.proposal_id)
         except LearnedRelationError:
@@ -2029,7 +2136,7 @@ class LearnedRelationCandidateService:
             return self._runtime._finish_evaluation_publication(existing, *fence)
         prepared = existing
         self._runtime._require_unchanged_fence(scope, fence)
-        if self._evaluator is None:
+        if evaluator is None:
             return self._runtime._record_evaluation(
                 prepared,
                 PairedEvaluation.create(
@@ -2040,15 +2147,15 @@ class LearnedRelationCandidateService:
                 ),
                 fence,
             )
-        evaluation = self._evaluator.evaluate(prepared)
+        evaluation = evaluator.evaluate(prepared)
         return self._runtime._record_evaluation(
             self._runtime._require_proposal(prepared.proposal_id), evaluation, fence,
         )
 
     def recover_rebases(
-        self, *, scope: AgentLocalCatalogScope,
+        self, *, scope: AgentLocalCatalogScope, recovery_proposals: set[str] | None = None,
     ) -> None:
-        """Advance only already anchored explicit rebases for this owner."""
+        """Advance already anchored owner work without requiring discovery."""
         if self._evaluator is None or self._runtime._current_evaluation_sources is None:
             return
         for record in self._plane.list_records(source_kind=_EVALUATION_HEAD_KIND):
@@ -2056,11 +2163,18 @@ class LearnedRelationCandidateService:
             if head.catalog_scope != scope:
                 continue
             proposal = self._runtime._require_proposal(head.proposal_id)
-            if proposal.rebase is None or proposal.lifecycle not in {"validated", "evaluation_unavailable"}:
+            if proposal.lifecycle not in {"validated", "evaluation_unavailable"}:
                 continue
+            if proposal.rebase is None and proposal.relation.relation_id != "job_shadows":
+                continue
+            evaluator = self._registered_evaluator(proposal.relation.relation_id)
+            if evaluator is None:
+                continue
+            if recovery_proposals is not None:
+                recovery_proposals.add(proposal.proposal_id)
             with suppress(CatalogManagementUnavailable, EvaluationRetryUnavailable):
                 self._runtime._run_registered_evaluation(
-                    proposal, self._evaluator, self._runtime._management_fence(scope),
+                    proposal, evaluator, self._runtime._management_fence(scope),
                 )
 
 
@@ -2071,14 +2185,15 @@ def learned_runtime_bundle_digest(version: OntologyCatalogVersion) -> str:
     Person-to-Person runtime family.  Its digest names the immutable version
     and relation declaration, rather than a mutable process-local callback.
     """
-    if version.relation_ids != learned_overlay_relation_ids():
+    relation = learned_overlay_relation(version.relation_ids)
+    if relation is None:
         raise LearnedRelationError("learned catalog runtime is unavailable")
     return _digest(
-        b"memorii.learned-ontology.mentors-runtime-bundle.v1",
+        f"memorii.learned-ontology.{relation.relation_id}-runtime-bundle.v1".encode(),
         {
             "version_digest": version.version_digest,
             "catalog_digest": version.catalog_digest,
-            "relation_id": _RELATION_ID,
+            "relation_id": relation.relation_id,
             "subject_type": "Person",
             "object_type": "Person",
             "cardinality": "multi",

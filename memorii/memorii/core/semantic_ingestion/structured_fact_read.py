@@ -40,6 +40,7 @@ from memorii.core.semantic_ingestion.catalog_capture_pin import (
 )
 from memorii.core.semantic_ingestion.contracts import SourceAuthorityEvidence
 from memorii.core.semantic_ingestion.default_catalog_corpus import load_default_catalog_acceptance_corpus
+from memorii.core.semantic_ingestion.learned_relation_registry import registered_learned_relation
 from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, TemporalValidityStatus
 
@@ -236,9 +237,9 @@ def _catalog_row(predicate_id: str) -> _ReadPolicy | None:
     )
     if row is not None:
         return _ReadPolicy(read_derivation_policy=row.read_derivation_policy)
-    # The frozen first learned relation is directional.  Each returned item is
+    # The registered learned relations are directional. Each returned item is
     # still joined to its agent-local binding and captured pin below.
-    if predicate_id == "mentors":
+    if registered_learned_relation(predicate_id) is not None:
         return _ReadPolicy(read_derivation_policy="none")
     return None
 

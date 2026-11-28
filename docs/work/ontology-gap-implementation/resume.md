@@ -27,5 +27,10 @@ M3 is closed at Level 2. The
 records the no-key `job_shadows` witness across the native and
 authenticated-source bindings, scoped owner status, and the household
 bill regression. The installed wheel passed offline and all 60 hosted
-jobs passed at `71d6ee88`. The next action is to freeze and review
-the M4 relation authoring and paired-evaluation contract.
+jobs passed at `71d6ee88`.
+
+M4 is active. The [reviewed relation contract](design-grounded-relation-creation.plan.md)
+binds observed and manual `job_shadows` candidates to the same scope and
+exact packaged parent. The implementation and Level 2 review are complete.
+The frozen candidate is in installed verification. The active packet owns
+the test results, current branch identity, and gate status.

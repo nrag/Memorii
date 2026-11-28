@@ -4468,11 +4468,12 @@ class SemanticIngestionAtomicStore:
             return "seed"
         if isinstance(bundle.catalog.catalog_scope, AgentLocalCatalogAuthorityScope):
             from memorii.core.semantic_ingestion.learned_relation import (
-                learned_overlay_relation_ids,
+                learned_overlay_relation,
             )
 
-            if getattr(bundle.version, "relation_ids", ()) == learned_overlay_relation_ids():
-                return "learned_overlay"
+            relation = learned_overlay_relation(bundle.version.predicate_ids)
+            if relation is not None:
+                return "job_shadows_overlay" if relation.relation_id == "job_shadows" else "learned_overlay"
         from memorii.core.semantic_ingestion.default_catalog_package import (
             load_packaged_default_catalog_release,
         )

@@ -40,6 +40,7 @@ from memorii.core.semantic_ingestion.learned_relation import (
     OntologyCatalogVersion,
     learned_catalog_pointer_memory_id,
     learned_catalog_version_memory_id,
+    learned_overlay_relation,
 )
 from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadItem
 
@@ -363,18 +364,21 @@ def project_learned_catalog_relations(
     *, version: OntologyCatalogVersion, packaged_parent: VerifiedCatalogBundle,
 ) -> tuple[CatalogRelationDescriptor, ...]:
     """Project the closed installed learned grammar without candidate prose."""
-    mentors = CatalogRelationDescriptor(
-        predicate_id="mentors",
-        label="mentors",
+    relation = learned_overlay_relation(version.relation_ids)
+    if relation is None:
+        raise CatalogAuthorityError("learned declaration projection is incomplete")
+    descriptor = CatalogRelationDescriptor(
+        predicate_id=relation.relation_id,
+        label=relation.anchor,
         lookup_aliases=(),
-        definition="A person mentors another person.",
+        definition=relation.definition,
         subject_type_ids=("Person",),
         object_endpoint=_EntityEndpoint(type_ids=("Person",)),
         read_direction=CatalogReadDirection.FORWARD_ONLY,
         read_form=CatalogReadForm.SET,
     )
     ordered = tuple(
-        sorted((*project_catalog_relations(packaged_parent), mentors), key=lambda relation: relation.predicate_id)
+        sorted((*project_catalog_relations(packaged_parent), descriptor), key=lambda relation: relation.predicate_id)
     )
     if tuple(relation.predicate_id for relation in ordered) != version.relation_ids:
         raise CatalogAuthorityError("learned declaration projection is incomplete")

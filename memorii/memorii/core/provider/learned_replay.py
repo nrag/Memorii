@@ -24,22 +24,41 @@ from memorii.core.semantic_ingestion.contracts import (
     VerbatimTextArtifactMappingProof,
 )
 from memorii.core.semantic_ingestion.learned_relation import AgentLocalCatalogScope
+from memorii.core.semantic_ingestion.learned_relation_registry import (
+    LearnedRelationId,
+    direct_learned_relation_roles,
+    registered_learned_relation,
+)
 
 
 def mentors_replay_arguments(prepared: PreparedSource) -> dict[str, object]:
-    """Materialize the frozen direct ``Person mentors Person`` proposal."""
+    return learned_replay_arguments(prepared, relation_id="mentors")
+
+
+def learned_replay_arguments(prepared: PreparedSource, *, relation_id: LearnedRelationId) -> dict[str, object]:
+    """Materialize the verified catalog's direct relation from retained evidence."""
+    relation = registered_learned_relation(relation_id)
+    if relation is None:
+        raise ValueError("learned replay relation is unavailable")
     matches = []
     for span in prepared.sentence_spans:
         quote = prepared.semantic_text[
             span.projection_span.start : span.projection_span.end
         ]
-        if not quote.endswith(".") or quote.count(" mentors ") != 1:
-            continue
-        subject, object_quote = quote[:-1].split(" mentors ", 1)
-        if subject and object_quote:
+        if relation_id == "mentors":
+            prefix, separator, suffix = quote[:-1].partition(" mentors ")
+            roles = (
+                (prefix, suffix)
+                if quote.endswith(".") and separator and prefix and suffix and separator not in suffix
+                else None
+            )
+        else:
+            roles = direct_learned_relation_roles(quote, relation=relation)
+        if roles is not None:
+            subject, object_quote = roles
             matches.append((quote, subject, object_quote, span))
     if len(matches) != 1:
-        raise ValueError("retained replay is not a unique mentors sentence")
+        raise ValueError("retained replay is not a unique learned assertion")
     quote, subject, object_quote, span = matches[0]
     proof = span.text_mapping_proof
     if not isinstance(proof, VerbatimTextArtifactMappingProof):
@@ -52,7 +71,7 @@ def mentors_replay_arguments(prepared: PreparedSource) -> dict[str, object]:
         "source_quote": quote,
         "source_quote_start": source_start,
         "subject_quote": subject,
-        "predicate_anchor_quote": "mentors",
+        "predicate_anchor_quote": relation.anchor,
         "object_quote": object_quote,
         "proposal": {
             "abstained": False,
@@ -73,12 +92,12 @@ def mentors_replay_arguments(prepared: PreparedSource) -> dict[str, object]:
             "facts": [
                 {
                     "kind": "fact",
-                    "local_id": "mentors",
-                    "predicate_id": "mentors",
+                    "local_id": relation_id,
+                    "predicate_id": relation_id,
                     "subject_entity_ref": "subject",
                     "object": {"kind": "entity", "entity_ref": "object"},
                     "assertion_quote": quote,
-                    "predicate_anchor_quote": "mentors",
+                    "predicate_anchor_quote": relation.anchor,
                     "polarity": "positive",
                     "commitment": "asserted",
                     "attributed_to_entity_ref": None,
@@ -131,18 +150,40 @@ class LearnedRetainedSourceReplayService:
     ) -> str:
         if not replay_operation_id.startswith("ontology-replay:"):
             return "revoked"
-        prepared = self._service.load_retained_prepared_source(
-            source_id=source_id,
-            source_digest=source_digest,
-        )
         session_id = self._service.retained_source_session_id(
             source_id=source_id,
             source_digest=source_digest,
         )
-        if prepared is None or session_id is None:
+        if session_id is None:
             return "deleted"
         try:
-            arguments = mentors_replay_arguments(prepared)
+            authority_request = self._authority_request()
+            ingress = self._issue_ingress(
+                session_id,
+                catalog_scope.principal_id,
+                datetime.now(UTC),
+            )
+            prepared = self._service.load_retained_prepared_source(
+                source_id=source_id, source_digest=source_digest, authenticated_host_ingress=ingress,
+            )
+            if prepared is None:
+                return "deleted"
+            pin = self._service.pin_retained_source_catalog(
+                source_id=source_id,
+                source_digest=source_digest,
+                authority_request=authority_request,
+                authenticated_host_ingress=ingress,
+            )
+            if (
+                pin is None
+                or pin.catalog_scope != catalog_scope
+                or pin.catalog_digest != catalog_digest
+            ):
+                return "revoked"
+            dispatch = self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
+            if dispatch not in {"learned_overlay", "job_shadows_overlay"}:
+                return "revoked"
+            arguments = learned_replay_arguments(prepared, relation_id="job_shadows" if dispatch == "job_shadows_overlay" else "mentors")
             proposal = ProviderSemanticProposal.model_validate(
                 _json_arrays_to_tuples(arguments["proposal"])
             )
@@ -167,26 +208,6 @@ class LearnedRetainedSourceReplayService:
             )
             if len(spans) != 1:
                 return "deleted"
-            authority_request = self._authority_request()
-            ingress = self._issue_ingress(
-                session_id,
-                catalog_scope.principal_id,
-                datetime.now(UTC),
-            )
-            pin = self._service.pin_retained_source_catalog(
-                source_id=source_id,
-                source_digest=source_digest,
-                authority_request=authority_request,
-                authenticated_host_ingress=ingress,
-            )
-            if (
-                pin is None
-                or pin.catalog_scope != catalog_scope
-                or pin.catalog_digest != catalog_digest
-                or self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
-                != "learned_overlay"
-            ):
-                return "revoked"
             raw = encode_typed_value(arguments)
             request = StructuredFactSubmissionRequest(
                 source_id=source_id,
@@ -227,4 +248,4 @@ class LearnedRetainedSourceReplayService:
         return "deleted"
 
 
-__all__ = ["LearnedRetainedSourceReplayService", "mentors_replay_arguments"]
+__all__ = ["LearnedRetainedSourceReplayService", "learned_replay_arguments", "mentors_replay_arguments"]

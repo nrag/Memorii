@@ -49,6 +49,10 @@ from memorii.core.semantic_ingestion.default_catalog_corpus import (
     load_default_catalog_acceptance_corpus,
 )
 from memorii.core.semantic_ingestion.default_catalog_runtime import DEFAULT_CATALOG_LITERAL_TYPES
+from memorii.core.semantic_ingestion.learned_relation_registry import (
+    LearnedRelationId,
+    registered_learned_relation,
+)
 from memorii.core.semantic_ingestion.source_normalization_authority import BootstrapV3RuntimeAuthority
 
 
@@ -180,8 +184,13 @@ class CurrentBootstrapV3RequestMaterializer:
         source: PreparedSource,
         default_catalog: bool = False,
         learned_mentors: bool = False,
+        learned_relation_id: LearnedRelationId | None = None,
     ) -> CurrentBootstrapV3Materialization:
-        if default_catalog and learned_mentors:
+        if learned_mentors:
+            if learned_relation_id is not None:
+                raise CurrentBootstrapV3MaterializationError("catalog dispatch is ambiguous")
+            learned_relation_id = "mentors"
+        if default_catalog and learned_relation_id is not None:
             raise CurrentBootstrapV3MaterializationError("catalog dispatch is ambiguous")
         routes = source.segment_language_routes.routes
         segments = {segment.segment_id: segment for segment in source.segments}
@@ -229,8 +238,8 @@ class CurrentBootstrapV3RequestMaterializer:
                 provider_egress_decision_digest=segment.segment_governance.provider_egress_decision_digest,
                 proposal_capability_fingerprint=self._capability,
                 predicate_catalog=(
-                    self._learned_mentors_predicate_catalog()
-                    if learned_mentors
+                    self._learned_predicate_catalog(learned_relation_id)
+                    if learned_relation_id is not None
                     else self._default_predicate_catalog()
                     if default_catalog
                     else self._predicate_catalog
@@ -293,12 +302,15 @@ class CurrentBootstrapV3RequestMaterializer:
             catalog_schema_fingerprint="7c2fef7072d3996b93949eab7db1701d5458379a6b65d96f5851415d748fb0e0",
         )
 
-    def _learned_mentors_predicate_catalog(self) -> PredicateProposalCatalog:
-        """Issue the sole M5 learned relation grammar from a pinned version."""
+    def _learned_predicate_catalog(self, relation_id: LearnedRelationId) -> PredicateProposalCatalog:
+        """Issue the registered relation grammar from a pinned version."""
+        relation = registered_learned_relation(relation_id)
+        if relation is None:
+            raise CurrentBootstrapV3MaterializationError("learned relation is unavailable")
         predicates = tuple(sorted(
             (*self._default_predicate_catalog().predicates, PredicatePromptContract.create(
-                predicate_id="mentors",
-                description="a person mentors another person",
+                predicate_id=relation_id,
+                description=relation.definition[0].lower() + relation.definition[1:-1],
                 subject_value_kind="entity",
                 object_value_kind="entity",
                 object_literal_type=None,

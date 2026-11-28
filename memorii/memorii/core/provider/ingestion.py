@@ -16,6 +16,8 @@ from memorii.core.memory_evolution.admission import (
     PreparedSourceAdmission,
     RetainedSourceOperationAccepted,
     SemanticIngestionSourceReplayRequest,
+    SourceAdmissionAccepted,
+    source_admission_index_record_id,
     source_admission_source_digest,
 )
 from memorii.core.memory_evolution.atomic_store import (
@@ -1469,19 +1471,13 @@ class ProviderIngestionCoordinator:
                     raise
         raise AssertionError("unreachable writer retry loop")
 
-    def _bootstrap_prepare_and_handoff(
+    def _publish_bootstrap_preparation(
         self,
         *,
-        prepared_admission,
+        prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
         authenticated_ingress: AuthenticatedIngressContext,
-        canonical_evidence_arena: CanonicalEvidenceArena,
-    ) -> tuple[BootstrapWriterHandoffResult, CanonicalEvidenceLease | None] | None:
-        """Bridge admitted Step-1 authority to the only writer-start boundary.
-
-        On success the sealed lease stays open for the caller's semantic
-        ingestion pass, mirroring the recovery loop's lease lifetime; every
-        failure path releases it exactly once.
-        """
+    ) -> tuple[PreparedSource, int, BootstrapAdmissionPin, BootstrapAuthenticatedLanguageEvidence, DeliveryAuthorizationRequest] | None:
+        """Publish exact retained Step-1 evidence with the current release fence."""
         profile = self._bootstrap_profile
         release_evidence = self._bootstrap_release_evidence
         runtime = self._semantic_runtime
@@ -1539,6 +1535,65 @@ class ProviderIngestionCoordinator:
             published_prepared = certified_roundtrip(published)
         except (AttributeError, TypeError, ValueError):
             return None
+        if not isinstance(published_prepared, PreparedSource):
+            return None
+        return published_prepared, prepared_generation, pin, language_evidence, authorization
+
+    def prepare_source_for_replay(
+        self, *, source_id: str, source_digest: str, authenticated_ingress: AuthenticatedIngressContext,
+    ) -> PreparedSource | None:
+        """Recover exact retained Step-1 authority without starting ordinary extraction."""
+        source = self._memory_plane.get_record(source_id)
+        if source is None:
+            return None
+        sealed = self.retained_authenticated_ingress_from_record(source=source, source_digest=source_digest)
+        if (
+            sealed is None
+            or sealed.delivery_principal_binding != authenticated_ingress.delivery_principal_binding
+            or sealed.authenticated_agent_id != authenticated_ingress.authenticated_agent_id
+            or sealed.required_outcome_scopes != authenticated_ingress.required_outcome_scopes
+        ):
+            return None
+        delivery_key = source.content.get("source_admission", {}).get("delivery_key_digest")
+        if not isinstance(delivery_key, str):
+            return None
+        index = self._memory_plane.get_record(source_admission_index_record_id(delivery_key))
+        if index is None:
+            return None
+        fence = OperationFenceBinding.model_validate(index.content.get("operation_fence_binding"))
+        if (fence.source_id, fence.source_digest) != (source_id, source_digest):
+            return None
+        admission = GovernedSourceAdmissionService(self._memory_plane).recover_pending_admission(
+            operation_fence=fence, authenticated_ingress=authenticated_ingress,
+        )
+        if admission is None:
+            return None
+        publication = self._publish_bootstrap_preparation(
+            prepared_admission=admission, authenticated_ingress=authenticated_ingress,
+        )
+        return None if publication is None else publication[0]
+
+    def _bootstrap_prepare_and_handoff(
+        self,
+        *,
+        prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
+        authenticated_ingress: AuthenticatedIngressContext,
+        canonical_evidence_arena: CanonicalEvidenceArena,
+    ) -> tuple[BootstrapWriterHandoffResult, CanonicalEvidenceLease | None] | None:
+        """Bridge admitted Step-1 authority to the only writer-start boundary.
+
+        The caller owns the sealed lease for the semantic ingestion pass.
+        """
+        release_evidence = self._bootstrap_release_evidence
+        if release_evidence is None:
+            return None
+        admission = prepared_admission
+        publication = self._publish_bootstrap_preparation(
+            prepared_admission=admission, authenticated_ingress=authenticated_ingress,
+        )
+        if publication is None:
+            return None
+        published_prepared, prepared_generation, pin, language_evidence, authorization = publication
         retry_assertion = self._atomic_store.assert_current_bootstrap_release(
             authorization=authorization,
             release_evidence=release_evidence,

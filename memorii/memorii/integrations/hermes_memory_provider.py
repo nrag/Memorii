@@ -47,7 +47,11 @@ from memorii.integrations.hermes_runtime_binding import (
 )
 
 if TYPE_CHECKING:
-    from memorii.core.semantic_ingestion.learned_relation import OntologyCandidateReceipt, OntologyCandidateReview
+    from memorii.core.semantic_ingestion.learned_relation import (
+        LearnedRelationAuthoringRequest,
+        OntologyCandidateReceipt,
+        OntologyCandidateReview,
+    )
 
 _SERVICE_FACTORY_ENTRY_POINT_GROUP = "memorii.hermes.provider_service"
 _FIRST_PARTY_FACTORY_VALUE = "memorii.integrations.hermes_factory:build_local_level2_runtime_binding"
@@ -104,6 +108,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._review_learned_candidate: Callable[[str], OntologyCandidateReview] | None = None
         self._reject_learned_candidate: Callable[[str], Literal["rejected"]] | None = None
         self._prepare_learned_rebase: Callable[[], OntologyCandidateReceipt] | None = None
+        self._author_learned_relation: Callable[[LearnedRelationAuthoringRequest], OntologyCandidateReceipt] | None = None
         self._retry_learned_catalog_refresh: Callable[[], bool] | None = None
         self._select_prior_learned_version: Callable[[str], object] | None = None
         self._learned_ontology_runtime: object | None = None
@@ -194,6 +199,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._review_learned_candidate = binding.review_learned_candidate
         self._reject_learned_candidate = binding.reject_learned_candidate
         self._prepare_learned_rebase = binding.prepare_learned_rebase
+        self._author_learned_relation = binding.author_learned_relation
         self._retry_learned_catalog_refresh = binding.retry_learned_catalog_refresh
         self._select_prior_learned_version = binding.select_prior_learned_version
         self._learned_ontology_runtime = binding.learned_ontology_runtime
@@ -248,6 +254,12 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         if action is None:
             raise RuntimeError("learned ontology rejection is unavailable")
         return action(proposal_id)
+
+    def author_learned_relation(self, request: LearnedRelationAuthoringRequest) -> OntologyCandidateReceipt:
+        action = self._author_learned_relation
+        if action is None:
+            raise RuntimeError("learned relation authoring is unavailable")
+        return action(request)
 
     def prepare_learned_rebase(self) -> OntologyCandidateReceipt:
         action = self._prepare_learned_rebase
@@ -603,6 +615,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             self._review_learned_candidate = None
             self._reject_learned_candidate = None
             self._prepare_learned_rebase = None
+            self._author_learned_relation = None
             self._retry_learned_catalog_refresh = None
             self._select_prior_learned_version = None
             self._learned_ontology_runtime = None

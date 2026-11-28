@@ -1,5 +1,14 @@
 # Ontology production entrypoint bindings
 
+## Grounded relation creation preflight at `3370cdd4`
+
+| Trigger | Canonical production route and authority | Required proof |
+| --- | --- | --- |
+| Observed authoring | Both installed provider paths converged on `coverage_observer.py` and `learned_relation.py:1922`. The callback in `integrations/hermes_factory.py:936` was restricted to the registered mentor signature. | Add the registered job shadowing signature to that owner. Revalidate the exact parent, retained evidence and current scoped grant. |
+| Manual authoring | The two installed adapter owner facades have approve and rebase ports, with zero manual candidate callers at baseline. | Bind both owner facades to the same candidate owner using authenticated installation, exact current packaged parent and sealed direct-user source evidence. |
+| Evaluate and approve | `learned_relation.py:1004` owns durable attempts. `integrations/hermes_factory.py:195` executes separate real parent and candidate roots. The owner approves and explicitly selects. | Bind the job shadowing corpus and executor. A protected candidate read must match the exact target; unavailable results grant no approval. |
+| Replay, inspect and recall | `learned_relation.py:1361` selects by scope and pointer. Replay dispatches through the generic retained-source service or `hermes_completed_turn_runtime.py:812`. `catalog_inspection.py:362` and `structured_fact_read.py:232` project compatible selected bytes through protected reads. | Both replay routes execute under the existing writer's authority. Verify one selected historical meaning and protected recall after restart, with exact registered mentor behavior preserved. |
+
 Read-only preflight at `80fc585228cf0b7d3e59067012f3d6998f34bbf8`.
 The fast code mapper traced the two package factory surfaces and the service
 and store seams. The coordinator owns the plan. This map grants no
@@ -71,3 +80,12 @@ production caller.
 | Observe and group | `core/provider/ingestion.py:2504,2573` revalidates the retained source, session, scope, suppression and lineage before execution. `coverage_validation.py:56` grounds a complete direct assertion. `coverage_recurrence.py:327` coalesces verified forwarding origins and identical original text without independent receipts. | Third independent lineage qualified the work witness. Revocation removes eligibility. Existing candidate owner accepts its registered `mentors` signature. The second relation has no candidate, replay or fact. |
 | Reopen and retry | `coverage_observer.py:565` resumes original bound work or creates one bound successor to an authorized, still-current unbound observation. `core/provider/service.py:952,2944` verifies activated ledger history and reconciles retained terminals even without new ordinary extraction. | Installed reopen preserves pending history, joins exact claims, and retries the same observer after a transient outage. Configured extraction retains its existing strict recovery. |
 | Owner status | Both installed owner methods reach `integrations/hermes_factory.py:1029` and `core/provider/service.py:1721`, using the factory-verified installation, principal and agent. The core derives group counts from currently visible evidence inside one linearized snapshot. | Status parity across both adapters. Hidden or revoked sources leave no status row or raw identifier. Reads leave the durable revision unchanged. |
+
+## Grounded relation candidate on `e154eb81`
+
+| Trigger | Bound production path and authority | Proof boundary |
+| --- | --- | --- |
+| Observed recurrence | Both existing source routes feed `LearnedRelationCandidateService.admit_recurrence`. `learned_relation_registry.py` defines the closed declaration, held-out pairs and phrases. The existing core validates independent eligible sources, exact parent, typed roles and source span. | No new observation entrypoint. Repeated or reserved evidence cannot satisfy the threshold. |
+| Manual declaration | `MemoriiHermesMemoryProvider.author_learned_relation` and `AuthenticatedSourceRuntime.author_learned_relation` call the same installed factory callback. `LearnedRelationAuthoringRequest` carries the typed edit, exact source span and expected packaged parent. Owner grant and direct retained-source proof are checked under the existing authority. | Two owner callsites. The installed observer can be disabled without disabling the registered evaluator. The callback is absent from paired evaluator roots. |
+| Evaluation and selection | The existing paired executor opens isolated package and candidate roots. Both arms use ordinary writer and protected read logic. Candidate publication, owner approval and selection keep separate durable identities. | An unavailable arm leaves the candidate inert. The candidate must produce exact withheld reads while both arms preserve the packaged positive and deny or abstain on vetoes. |
+| Replay and recall | `core/provider/learned_replay.py` resolves the retained source and registered relation. Native sync-only replay and authenticated-source replay use the existing prepared writer, catalog version pin and protected recall. | Both read bindings use the same scope checks. Closed ordinary native captures preserve their terminal ownership. Revoked evidence yields no visible fact. |

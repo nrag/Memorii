@@ -45,10 +45,13 @@ The [lifecycle audit](../work/learned-ontology/ontology-capability-audit.md)
 records the baseline from creation through protected recall. The two installed
 bindings expose packaged discovery, exact inspection, and protected recall
 diagnosis. An authorized owner can also review, select, and read the bounded
-no-key `mentors` edit. Both bindings now reach the same local recurrence
-owner for a separate `job_shadows` witness. The witness qualifies a gap
-for later proposal work after enough independent retained assertions.
-Candidate authoring and paired evaluation for that relation remain open.
+no-key `mentors` edit. Both bindings share the same local recurrence owner
+for `job_shadows`. A qualified group of independent retained assertions or
+an owner's grounded declaration can create a candidate against the exact
+packaged parent. The local paired evaluator compares ordinary writer and
+protected recall outcomes under the two catalogs without an API key.
+Owner approval and selection remain separate. After selection, eligible
+retained sources replay through the protected semantic writer.
 The [implementation evidence](../work/ontology-gap-implementation/implementation.plan.md)
 records the precise scope, revision, and verification status.
 

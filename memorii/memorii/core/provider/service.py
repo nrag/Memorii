@@ -1921,7 +1921,7 @@ class ProviderMemoryService:
             return None
 
     def load_retained_prepared_source(
-        self, *, source_id: str, source_digest: str,
+        self, *, source_id: str, source_digest: str, authenticated_host_ingress: AuthenticatedHostIngress,
     ) -> PreparedSource | None:
         """Load exact prepared evidence for a provider-owned retained replay."""
         runtime = self._provider_ingestion._semantic_runtime
@@ -1933,6 +1933,12 @@ class ProviderMemoryService:
                 source_id=source_id,
                 source_digest=source_digest,
             )
+            if prepared is None:
+                ingress = self._preflight_ingress(authenticated_host_ingress)
+                if ingress is not None:
+                    prepared = self._provider_ingestion.prepare_source_for_replay(
+                        source_id=source_id, source_digest=source_digest, authenticated_ingress=ingress,
+                    )
         except (OSError, ValueError):
             return None
         if (

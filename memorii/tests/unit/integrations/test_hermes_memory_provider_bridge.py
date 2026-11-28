@@ -3714,8 +3714,14 @@ def test_generic_authenticated_source_reaches_the_local_candidate_and_owner_path
 def test_dual_binding_discovery_recovers_and_counts_only_independent_user_sources(
     bridge_module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository
+    from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository, CoverageSourceSpan
     from memorii.core.semantic_ingestion.coverage_observer import CoverageDiscoveryStatus, LocalDirectRelationObserver
+    from memorii.core.semantic_ingestion.learned_relation import (
+        LearnedRelationAuthoringRequest,
+        LearnedRelationError,
+        RelationDeclaration,
+    )
+    from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadRequest
     from memorii.core.storage_administration.suppression_journal import (
         SuppressionCoordinate,
         SuppressionRecord,
@@ -3850,6 +3856,16 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         hermes.on_session_switch("native:unverified-sync")
         complete(hermes, "Nico job-shadows Parker.", "Noted.", parent="native:uncertain")
         assert counts(hermes) == (2, 2, False)
+        relation = RelationDeclaration(
+            relation_id="job_shadows", description="A person observes another person's work through job shadowing.",
+        )
+        for ineligible in (copy, forwarded_sync, unverified):
+            (observation,) = [row for row in repository.all() if plane.get_record(row.source_id).text == ineligible]
+            with pytest.raises(LearnedRelationError, match="authorized retained assertion"):
+                hermes.author_learned_relation(LearnedRelationAuthoringRequest(
+                    parent_version_digest=pending.catalog_digest, relation=relation,
+                    source_id=observation.source_id, source_span=CoverageSourceSpan(start=0, end=len(ineligible)),
+                ))
 
         generic = build_local_level2_authenticated_source_runtime(context)
         submit(first, "discovery-copy")
@@ -3862,13 +3878,16 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         submit("Avery job-shadows Avery.", "discovery-ambiguous")
         submit("Atlas owner is Ada.", "discovery-packaged")
         assert counts(generic) == (2, 2, False)
+        submit("Quinn job-shadows Sasha.", "discovery-held-out-pair")
+        assert counts(generic) == (3, 2, True)
+        assert generic.lookup_learned_ontology_status()["candidate_count"] == 0
 
         hermes.on_session_switch("native:sync-only")
         complete(hermes, third, "Only the user turn counts.", repeat=True)
-        assert counts(hermes) == (3, 3, True)
+        assert counts(hermes) == (4, 3, True)
         assert discovery(generic) == discovery(hermes)
         assert outage == [first]
-        assert len(repository.all()) == 15
+        assert len(repository.all()) == 16
 
         before = plane.read_snapshot()[0]
         state = discovery(hermes)
@@ -3880,25 +3899,225 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
             agent_id=hermes._completed_turn_runtime._authenticated_agent_id,
         )
         assert no_scope.groups == () and no_scope.observations == ()
-        assert generic.lookup_learned_ontology_status()["candidate_count"] == 0
+        (proposal_id,) = generic.lookup_learned_ontology_status()["candidate_ids"]
+        review = hermes.review_learned_candidate(proposal_id)
+        assert review == generic.review_learned_candidate(proposal_id)
+        assert review.relation.relation_id == "job_shadows"
+        assert review.parent_version_digest == pending.catalog_digest
+        assert review.lifecycle == "awaiting_decision"
+        assert len(review.evidence) == 3
+        assert {plane.get_record(ref.source_id).text for ref in review.evidence} == {first, second, third}
+        assert review.evaluation is not None and review.evaluation.passes
         assert all(not plane.list_records(source_kind=kind) for kind in (
-            "learned_ontology_evaluation_attempt_v1", "learned_ontology_catalog_pointer_v1",
+            "learned_ontology_catalog_pointer_v1",
             "learned_ontology_replay_operation_v1",
         ))
         for record in plane.list_records():
             slot = record.content.get("claim_identity", {}).get("assertion_key_at_recording", {}).get("slot", {})
             assert slot.get("predicate_id") != "job_shadows"
 
+        assert generic.approve_learned_candidate(proposal_id).lifecycle == "approved_for_activation"
+        activation = hermes.activate_learned_candidate(proposal_id)
+        assert activation.status == "selected"
+        assert generic.lookup_learned_ontology_status()["replay_outcomes"] == {"committed": 2, "revoked": 1}
+        replay_by_source = {
+            plane.get_record(record.content["source_id"]).text: record.content["outcome"]
+            for record in plane.list_records(source_kind="learned_ontology_replay_operation_v1")
+        }
+        assert replay_by_source == {first: "committed", second: "revoked", third: "committed"}
+        _, records = plane.read_snapshot()
+        claims = [
+            record for record in records
+            if record.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+            and record.content.get("claim_identity", {}).get("assertion_key_at_recording", {})
+            .get("slot", {}).get("predicate_id") == "job_shadows"
+        ]
+        claims_by_source = {plane.get_record(claim.content["source_id"]).text: claim for claim in claims}
+        assert set(claims_by_source) == {first, third}
+        opt_in = _catalog_read_opt_in(tmp_path, user_id=context.user_id, projection=claims_by_source[first], records=records)
+        native_opt_in = _catalog_read_opt_in(
+            tmp_path, user_id=context.user_id, projection=claims_by_source[third], records=records,
+        )
+        if native_opt_in.rows != opt_in.rows:
+            opt_in = replace(opt_in, rows=opt_in.rows + native_opt_in.rows)
+        active_opt_in = opt_in
+
+        def current_opt_in() -> CatalogReadOptIn:
+            return active_opt_in
+
+        context.catalog_read_opt_in = current_opt_in
+        generic.close()
+        generic = build_local_level2_authenticated_source_runtime(context)
+        hermes.shutdown()
+        hermes = bridge_module.MemoriiHermesMemoryProvider()
+        hermes.initialize("native:job-shadow-recall", **identity, catalog_read_opt_in=current_opt_in)
+        hosts = (hermes, generic)
+        for host in hosts:
+            inspection = host.inspect_catalog_relation({"kind": "predicate_id", "predicate_id": "job_shadows"})
+            assert inspection.status == "matched"
+            assert inspection.catalog_version_digest == activation.target_version_digest
+            (descriptor,) = inspection.relations
+            assert descriptor.read_direction == "forward_only"
+        diagnosis_by_source = {}
+        for source_text, claim in claims_by_source.items():
+            identity_at_assertion = claim.content["claim_identity"]
+            subject_id = identity_at_assertion["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+            object_id = identity_at_assertion["object_assertion_ref"]["logical_entity_id_at_assertion"]
+            read_request = StructuredFactReadRequest(predicate_id="job_shadows", subject_entity_id=subject_id)
+            diagnosis_request = {
+                "kind": "exact", "predicate_id": "job_shadows", "subject_entity_id": subject_id,
+                "expected_catalog_version_digest": activation.target_version_digest,
+            }
+            diagnosis_by_source[source_text] = diagnosis_request
+            for host in hosts:
+                recall = host.diagnose_structured_recall(diagnosis_request)
+                assert recall.status == "found"
+                (item,) = recall.items
+                assert (item.predicate_id, item.subject_entity_id, item.object_value, item.derived_direction) == (
+                    "job_shadows", subject_id, object_id, "forward",
+                )
+                assert host.read_structured_facts(read_request).items == recall.items
         revoked, = [row for row in repository.all() if plane.get_record(row.source_id).text == third]
         write_suppression_record(storage_root / "control", SuppressionRecord(
             suppression_id="1" * 64, plan_digest="2" * 64, closure_digest="3" * 64,
             scope_note="discovery source", applied_at_unix=1,
             suppressed=(SuppressionCoordinate(coordinate_kind="source", coordinate_id=revoked.source_id),),
         ))
-        assert counts(hermes) == (2, 2, False)
+        assert counts(hermes) == (3, 2, True)
         assert discovery(generic) == discovery(hermes)
         assert not any(item.observation_id == revoked.observation_id for item in discovery(generic).observations)
+        for host in hosts:
+            withheld = host.diagnose_structured_recall(diagnosis_by_source[third])
+            assert withheld.status != "found"
+            assert withheld.items == ()
+            assert host.diagnose_structured_recall(diagnosis_by_source[first]).status == "found"
+        active_opt_in = replace(opt_in, user_id="raw:user:other")
+        for host in hosts:
+            assert host.diagnose_structured_recall(diagnosis_by_source[first]).status == "denied"
     finally:
         if hermes is not None:
             hermes.shutdown()
         generic.close()
+
+
+def test_owner_authors_job_shadowing_without_discovery_or_model_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository, CoverageSourceSpan
+    from memorii.core.semantic_ingestion.learned_relation import (
+        LearnedRelationAuthoringRequest,
+        LearnedRelationError,
+        RelationDeclaration,
+    )
+    from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadRequest
+    from memorii.integrations.authenticated_source import AuthenticatedSourceSubmission
+    from memorii.integrations.hermes_factory import build_local_level2_authenticated_source_runtime
+    from memorii.integrations.hermes_local_authority import authorize_local_level2, authorize_local_structured_tool
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    def deny_network(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("owner authoring attempted network access")
+
+    monkeypatch.setattr(socket, "getaddrinfo", deny_network)
+    monkeypatch.setattr(socket.socket, "connect", deny_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", deny_network)
+    authorize_local_level2(hermes_home=tmp_path)
+    authorize_local_structured_tool(hermes_home=tmp_path)
+    context = SimpleNamespace(
+        hermes_home=tmp_path, storage_root=tmp_path / "memorii", user_id="raw:user:one",
+        agent_identity="profile:primary", platform="cli", agent_context="primary",
+        agent_workspace="hermes", session_id="manual:job-shadowing", parent_session_id=None,
+    )
+    runtime = build_local_level2_authenticated_source_runtime(context, enable_ontology_observer=False)
+    try:
+        local_catalog_management(hermes_home=tmp_path, state="enabled")
+        plane = runtime._adapter._service._memory_plane
+        repository = CoverageObservationRepository(plane)
+
+        def submit(text: str, operation: ProviderOperation = ProviderOperation.CHAT_USER_TURN) -> str:
+            result = runtime.submit(AuthenticatedSourceSubmission(
+                operation=operation, content=text, operation_id=f"authored:{text}", session_id=context.session_id,
+                user_id=context.user_id, timestamp=datetime(2026, 9, 27, tzinfo=UTC),
+            ))
+            source_id, = result.transcript_ids
+            return source_id
+
+        sentence = "Jordan job-shadows Avery."
+        source = submit(sentence)
+        (retained,) = [item for item in repository.all() if item.source_id == source]
+        relation = RelationDeclaration(
+            relation_id="job_shadows", description="A person observes another person's work through job shadowing.",
+        )
+        request = LearnedRelationAuthoringRequest(
+            parent_version_digest=retained.catalog_digest, relation=relation, source_id=source,
+            source_span=CoverageSourceSpan(start=0, end=len(sentence)),
+        )
+        assert runtime.lookup_learned_ontology_status()["candidate_count"] == 0
+        assert runtime.lookup_learned_ontology_status()["discovery"]["groups"] == []
+        assistant = "Bailey job-shadows Jamie."
+        overlap = "Quinn job-shadows Sasha."
+        wrong_sources = (
+            request.model_copy(update={"source_span": CoverageSourceSpan(start=1, end=len(sentence))}),
+            request.model_copy(update={"parent_version_digest": "0" * 64}),
+            request.model_copy(update={
+                "source_id": submit(assistant, ProviderOperation.CHAT_ASSISTANT_TURN),
+                "source_span": CoverageSourceSpan(start=0, end=len(assistant)),
+            }),
+            request.model_copy(update={
+                "source_id": submit(overlap), "source_span": CoverageSourceSpan(start=0, end=len(overlap)),
+            }),
+        )
+        for invalid in wrong_sources:
+            with pytest.raises(LearnedRelationError, match="authorized retained assertion"):
+                runtime.author_learned_relation(invalid)
+        assert runtime.lookup_learned_ontology_status()["candidate_count"] == 0
+
+        authored = runtime.author_learned_relation(request)
+        assert authored.lifecycle == "awaiting_decision"
+        review = runtime.review_learned_candidate(authored.proposal_id)
+        assert review.relation == relation
+        assert review.parent_version_digest == retained.catalog_digest
+        assert tuple(item.source_id for item in review.evidence) == (source,)
+        assert review.evaluation is not None and review.evaluation.passes
+        evaluated = review.evaluation.case_outcomes
+        assert len(evaluated) == 9
+        (reported,) = [item for item in evaluated if item.case_id == "reported-claim"]
+        assert reported.parent_status in {"denied", "abstained"}
+        assert reported.candidate_status in {"denied", "abstained"}
+        assert sum(item.candidate_read_status == "read" for item in evaluated) == 3
+        assert runtime.lookup_learned_ontology_status()["active_version_digest"] is None
+        attempts = plane.list_records(source_kind="learned_ontology_evaluation_result_v1")
+        assert len(attempts) == 1
+        assert runtime.author_learned_relation(request) == authored
+        assert plane.list_records(source_kind="learned_ontology_evaluation_result_v1") == attempts
+
+        runtime.approve_learned_candidate(authored.proposal_id)
+        activation = runtime.activate_learned_candidate(authored.proposal_id)
+        assert activation.status == "selected"
+        assert runtime.lookup_learned_ontology_status()["replay_outcomes"] == {"committed": 1}
+        (_, records) = plane.read_snapshot()
+        (claim,) = [
+            record for record in records
+            if record.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+            and record.content.get("claim_identity", {}).get("assertion_key_at_recording", {})
+            .get("slot", {}).get("predicate_id") == "job_shadows"
+        ]
+        subject_id = claim.content["claim_identity"]["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+        read = StructuredFactReadRequest(predicate_id="job_shadows", subject_entity_id=subject_id)
+        response = runtime.read_structured_facts(read)
+        assert response.status == "ok"
+        (item,) = response.items
+        assert (item.predicate_id, item.subject_entity_id, item.derived_direction) == (
+            "job_shadows", subject_id, "forward",
+        )
+        runtime.close()
+        runtime = build_local_level2_authenticated_source_runtime(context, enable_ontology_observer=False)
+        assert runtime.read_structured_facts(read) == response
+        assert runtime.review_learned_candidate(authored.proposal_id).owner_decision == "approved"
+        replay = plane.list_records(source_kind="learned_ontology_replay_operation_v1")
+        assert len(replay) == 1
+        assert runtime.activate_learned_candidate(authored.proposal_id) == activation
+        assert plane.list_records(source_kind="learned_ontology_replay_operation_v1") == replay
+    finally:
+        runtime.close()

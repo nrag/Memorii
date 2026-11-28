@@ -38,7 +38,11 @@ from memorii.integrations.catalog_read_binding import (
 )
 
 if TYPE_CHECKING:
-    from memorii.core.semantic_ingestion.learned_relation import OntologyCandidateReceipt, OntologyCandidateReview
+    from memorii.core.semantic_ingestion.learned_relation import (
+        LearnedRelationAuthoringRequest,
+        OntologyCandidateReceipt,
+        OntologyCandidateReview,
+    )
 
 
 class AuthenticatedSourceSubmission(BaseModel):
@@ -105,6 +109,7 @@ class AuthenticatedSourceLearnedOntologyBinding:
     reject_candidate: Callable[[str], Literal["rejected"]] | None = None
     select_prior_version: Callable[[str], object] | None = None
     prepare_rebase: Callable[[], OntologyCandidateReceipt] | None = None
+    author_relation: Callable[[LearnedRelationAuthoringRequest], OntologyCandidateReceipt] | None = None
     retry_refresh: Callable[[], bool] | None = None
 
 
@@ -118,16 +123,20 @@ class AuthenticatedSourceRuntime:
         issue_ingress: Callable[[AuthenticatedSourceSubmission], AuthenticatedHostIngress],
         learned_ontology: AuthenticatedSourceLearnedOntologyBinding | None = None,
         catalog_read: CatalogReadBinding | None = None,
+        bound_user_id: str | None = None,
     ) -> None:
         self._adapter = adapter
         self._issue_ingress = issue_ingress
         self._learned_ontology = learned_ontology
         self._catalog_read = catalog_read
+        self._bound_user_id = bound_user_id
 
     def submit(self, submission: AuthenticatedSourceSubmission) -> ProviderSyncResult:
         ingress = self._issue_ingress(submission)
         if not isinstance(ingress, AuthenticatedHostIngress):
             raise TypeError("authenticated source host returned invalid ingress")
+        if self._bound_user_id is not None:
+            submission = submission.model_copy(update={"user_id": self._bound_user_id})
         return self._adapter.submit(
             submission,
             authenticated_host_ingress=ingress,
@@ -159,6 +168,12 @@ class AuthenticatedSourceRuntime:
         if self._learned_ontology is None or self._learned_ontology.select_prior_version is None:
             raise RuntimeError("learned ontology rollback is unavailable")
         return self._learned_ontology.select_prior_version(target_version_digest)
+
+    def author_learned_relation(self, request: LearnedRelationAuthoringRequest) -> OntologyCandidateReceipt:
+        binding = self._learned_ontology
+        if binding is None or binding.author_relation is None:
+            raise RuntimeError("learned relation authoring is unavailable")
+        return binding.author_relation(request)
 
     def prepare_learned_rebase(self) -> OntologyCandidateReceipt:
         if self._learned_ontology is None or self._learned_ontology.prepare_rebase is None:
@@ -231,6 +246,7 @@ def build_authenticated_source_runtime(
     ] = (),
     learned_ontology: AuthenticatedSourceLearnedOntologyBinding | None = None,
     catalog_read: CatalogReadBinding | None = None,
+    bound_user_id: str | None = None,
 ) -> AuthenticatedSourceRuntime:
     """Build the public non-Hermes source root from verified host authority."""
 
@@ -261,6 +277,7 @@ def build_authenticated_source_runtime(
         issue_ingress=issue_ingress,
         learned_ontology=learned_ontology,
         catalog_read=catalog_read,
+        bound_user_id=bound_user_id,
     )
 
 

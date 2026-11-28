@@ -77,7 +77,7 @@ the push range before publication.
 | 1 | [Packaged catalog discovery](milestones/packaged-catalog-discovery.plan.md) | Both installed bindings expose discover/clarify/recall without a key, starting with a bill due date. | Complete for Level 2. Hosted scoped context, static analysis and Package Smoke passed. |
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
 | 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Complete for Level 2. The offline installed work and household witnesses and all 60 hosted jobs passed. |
-| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Ready for bounded relation authoring and evaluation design |
+| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Active at Level 2. Implementation and focused review are complete. The frozen candidate is in installed verification. |
 | 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Queued behind 4 |
 
 ## Requirement coverage
@@ -107,11 +107,11 @@ recall boundary.
 
 ## Change impact and authority
 
-The only observed new surfaces are planning documents. Each packet forecasts
-its Python contracts, test and composition surfaces. Runtime/schema changes
-and serialized field names await the relevant design. CLI, deployment,
-external providers, dependency changes and packaged catalog edits are outside
-scope unless a linked design and impact review identify a required change.
+The entrypoint preflight records the observed production and test surfaces
+for each active slice. The linked designs govern changes to Python contracts,
+composition and serialized fields. CLI, deployment, external providers,
+dependency changes and packaged catalog edits are outside scope unless a
+linked design and impact review identify a required change.
 
 | Surface | Owner and authority chain | Gate | State |
 | --- | --- | --- | --- |
@@ -190,5 +190,5 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
 
 ## Next action
 
-Freeze and review the bounded relation authoring and paired-evaluation
-contract for M4, using the verified `job_shadows` gap.
+Verify the frozen candidate through the installed no-key `job_shadows`
+journeys and the current PR gates.

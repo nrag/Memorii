@@ -30,7 +30,7 @@ from memorii.core.provider.ingestion import (
     StructuredFactSubmissionRequest,
     StructuredFactSubmissionStatusRequest,
 )
-from memorii.core.provider.learned_replay import mentors_replay_arguments
+from memorii.core.provider.learned_replay import learned_replay_arguments
 from memorii.core.provider.service import ProviderMemoryService
 from memorii.core.scoped_context.authority import (
     InProcessScopedReadAuthority,
@@ -79,7 +79,11 @@ from memorii.core.semantic_ingestion.hermes_completed_turn_admission import (
 )
 from memorii.core.semantic_ingestion.learned_relation import (
     AgentLocalCatalogScope,
-    validate_mentors_tool_proposal,
+    validate_learned_relation_tool_proposal,
+)
+from memorii.core.semantic_ingestion.learned_relation_registry import (
+    LearnedRelationId,
+    registered_learned_relation,
 )
 from memorii.core.semantic_ingestion.reports_to_capability import (
     validate_reports_to_tool_proposal,
@@ -414,7 +418,7 @@ def _mentors_fact_only_proposal_schema() -> dict[str, object]:
     return schema
 
 
-def _learned_overlay_fact_only_proposal_schema() -> dict[str, object]:
+def _learned_overlay_fact_only_proposal_schema(relation_id: LearnedRelationId = "mentors") -> dict[str, object]:
     """Expose the complete default parent plus the learned relation."""
     schema = _default_catalog_fact_only_proposal_schema()
     properties = schema["properties"]
@@ -429,7 +433,7 @@ def _learned_overlay_fact_only_proposal_schema() -> dict[str, object]:
     assert isinstance(predicate, dict)
     values = predicate["enum"]
     assert isinstance(values, list)
-    predicate["enum"] = sorted({*values, "mentors"})
+    predicate["enum"] = sorted({*values, relation_id})
     return schema
 
 
@@ -571,6 +575,7 @@ class HermesCompletedTurnRuntime:
         recover_pending_on_start: bool = True,
         is_forwarded_origin: Callable[[object | None], bool] | None = None,
         ordinary_extraction_is_configured: Callable[[], bool] | None = None,
+        paired_evaluation_relation_id: LearnedRelationId | None = None,
     ) -> None:
         self._service = service
         self._installation_id = installation_id
@@ -585,6 +590,7 @@ class HermesCompletedTurnRuntime:
         self._structured_fact_read_authority = structured_fact_read_authority
         self._preference_service = preference_service
         self._is_forwarded_origin = is_forwarded_origin
+        self._paired_evaluation_relation_id = paired_evaluation_relation_id
         self._ordinary_extraction_is_configured = ordinary_extraction_is_configured or (lambda: True)
         self._work: queue.Queue[_CompletedTurnWork | _RecoverySweep | _StopWorker] = queue.Queue()
         self._condition = threading.Condition()
@@ -604,6 +610,11 @@ class HermesCompletedTurnRuntime:
         self._worker.start()
         if recover_pending_on_start:
             self._enqueue(_RecoverySweep())
+
+    def _resolve_tool_catalog_dispatch(self, pin: CatalogCapturedTurnPin) -> str:
+        if pin.paired_evaluation_authority_digest is not None and self._paired_evaluation_relation_id == "job_shadows":
+            return "job_shadows_overlay"
+        return self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
 
     def get_tool_schemas(self) -> list[dict[str, object]]:
         """Persist an authorized catalog pin before advertising the fact tool."""
@@ -664,19 +675,21 @@ class HermesCompletedTurnRuntime:
                 or active.expires_at <= datetime.now(UTC)
             ):
                 return []
-        dispatch = self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
+        dispatch = self._resolve_tool_catalog_dispatch(pin)
         if dispatch == "reports_to":
             proposal_schema = _REPORTS_TO_FACT_ONLY_PROPOSAL_SCHEMA
         elif dispatch == "mentors":
             proposal_schema = _mentors_fact_only_proposal_schema()
-        elif dispatch == "learned_overlay":
-            proposal_schema = _learned_overlay_fact_only_proposal_schema()
+        elif dispatch in {"learned_overlay", "job_shadows_overlay"}:
+            proposal_schema = _learned_overlay_fact_only_proposal_schema(
+                "job_shadows" if dispatch == "job_shadows_overlay" else "mentors",
+            )
         elif dispatch == "default_catalog":
             proposal_schema = _default_catalog_fact_only_proposal_schema()
         else:
             proposal_schema = _FACT_ONLY_PROPOSAL_SCHEMA
         if dispatch not in {
-            "seed", "reports_to", "default_catalog", "mentors", "learned_overlay",
+            "seed", "reports_to", "default_catalog", "mentors", "learned_overlay", "job_shadows_overlay",
         }:
             return []
         parameters = (
@@ -762,9 +775,9 @@ class HermesCompletedTurnRuntime:
             )
             if not isinstance(pin, CatalogCapturedTurnPin):
                 return {"status": "unavailable"}
-            dispatch = self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
+            dispatch = self._resolve_tool_catalog_dispatch(pin)
             if dispatch not in {
-                "seed", "reports_to", "default_catalog", "mentors", "learned_overlay",
+                "seed", "reports_to", "default_catalog", "mentors", "learned_overlay", "job_shadows_overlay",
             }:
                 return {"status": "denied"}
             try:
@@ -774,7 +787,8 @@ class HermesCompletedTurnRuntime:
                     reports_to=dispatch == "reports_to",
                     default_catalog=dispatch == "default_catalog",
                     mentors=dispatch == "mentors",
-                    learned_overlay=dispatch == "learned_overlay",
+                    learned_overlay=dispatch in {"learned_overlay", "job_shadows_overlay"},
+                    learned_relation_id="job_shadows" if dispatch == "job_shadows_overlay" else "mentors",
                 )
             except (TypeError, ValueError):
                 return {"status": "rejected"}
@@ -863,12 +877,14 @@ class HermesCompletedTurnRuntime:
                 pin is None
                 or pin.catalog_scope != catalog_scope
                 or pin.catalog_digest != catalog_digest
-                or self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
-                not in {"mentors", "learned_overlay"}
             ):
                 return "revoked"
             prepared = self._load_replay_prepared_source(ledger)
-            arguments = mentors_replay_arguments(prepared)
+            dispatch = self._resolve_tool_catalog_dispatch(pin)
+            if dispatch not in {"mentors", "learned_overlay", "job_shadows_overlay"}:
+                return "revoked"
+            relation_id: LearnedRelationId = "job_shadows" if dispatch == "job_shadows_overlay" else "mentors"
+            arguments = learned_replay_arguments(prepared, relation_id=relation_id)
             active = _CapturedTurnHandle(
                 session_id=ledger.session_id,
                 turn_ordinal=ledger.turn_ordinal,
@@ -878,7 +894,7 @@ class HermesCompletedTurnRuntime:
                 generation=replay_operation_id,
                 expires_at=datetime.now(UTC) + _CAPTURED_TURN_TTL,
             )
-            request = self._structured_tool_request(active=active, arguments=arguments, mentors=True)
+            request = self._structured_tool_request(active=active, arguments=arguments, mentors=True, learned_relation_id=relation_id)
             request = request.model_copy(update={"captured_pin": CapturedCatalogPinReference(
                 capture_id=pin.capture_id, pin_memory_id=pin.memory_id, pin_digest=pin.pin_digest,
                 catalog_scope=pin.catalog_scope, catalog_digest=pin.catalog_digest,
@@ -1178,6 +1194,7 @@ class HermesCompletedTurnRuntime:
         default_catalog: bool = False,
         mentors: bool = False,
         learned_overlay: bool = False,
+        learned_relation_id: LearnedRelationId = "mentors",
     ) -> StructuredFactSubmissionRequest:
         ordinary_allowed = {
             "schema_version",
@@ -1233,16 +1250,13 @@ class HermesCompletedTurnRuntime:
                 proposal=proposal,
                 arguments=arguments,
             )
-        elif mentors:
-            validate_mentors_tool_proposal(proposal, arguments=arguments)
+        elif mentors or (learned_overlay and proposal.facts and proposal.facts[0].predicate_id == learned_relation_id):
+            relation = registered_learned_relation(learned_relation_id)
+            if relation is None:
+                raise ValueError("learned relation is not registered")
+            validate_learned_relation_tool_proposal(proposal, arguments=arguments, relation=relation)
         elif learned_overlay:
-            if proposal.facts and proposal.facts[0].predicate_id == "mentors":
-                validate_mentors_tool_proposal(proposal, arguments=arguments)
-            else:
-                self._validate_default_catalog_tool_proposal(
-                    proposal=proposal,
-                    arguments=arguments,
-                )
+            self._validate_default_catalog_tool_proposal(proposal=proposal, arguments=arguments)
         else:
             HermesCompletedTurnRuntime._validate_fact_only_proposal(proposal=proposal, arguments=arguments)
         prepared = self._load_active_prepared_source(active)

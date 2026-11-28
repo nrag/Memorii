@@ -15,6 +15,7 @@ from memorii.core.memory_evolution.writer_admission import SemanticWriterCommitB
 from memorii.core.semantic_ingestion.catalog_authority import (
     AgentLocalCatalogAuthorityScope,
     AuthenticatedPrincipalAgent,
+    PairedEvaluationAuthority,
 )
 from memorii.core.semantic_ingestion.catalog_capture_pin import PackageIndexedCatalogBundleLocator
 from memorii.core.semantic_ingestion.contracts import (
@@ -40,6 +41,12 @@ from memorii.core.semantic_ingestion.current_bootstrap_v3_materializer import (
     CurrentBootstrapV3Materialization,
     CurrentBootstrapV3RequestMaterializer,
 )
+from memorii.core.semantic_ingestion.learned_relation import (
+    PairedEvaluationCatalogBundle,
+    learned_overlay_relation,
+    learned_runtime_bundle_digest,
+)
+from memorii.core.semantic_ingestion.learned_relation_registry import LearnedRelationId
 from memorii.core.semantic_ingestion.source_normalization_authority import (
     BootstrapPlanningPolicyAuthority,
     CapabilityRegistryEntry,
@@ -124,6 +131,7 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         resource_policy: VerifiedBootstrapV3ResourcePolicy,
         authorization_is_current: Callable[[], bool],
         now: Callable[[], datetime],
+        paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
     ) -> None:
         if (atomic_store is None) != (writer_binding is None):
             raise ValueError("Bootstrap V3 dynamic authority store binding is incomplete")
@@ -133,6 +141,7 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         self._resource_policy = resource_policy
         self._authorization_is_current = authorization_is_current
         self._now = now
+        self._paired_evaluation = paired_evaluation
         self._materials: dict[str, CurrentBootstrapV3Materialization] = {}
         self.quote_authority = CurrentBootstrapV3QuoteAuthority()
 
@@ -182,7 +191,7 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         ):
             return None
         coordinate = invocation.catalog_runtime_coordinate
-        learned_mentors = False
+        learned_relation_id: LearnedRelationId | None = None
         if coordinate is not None:
             try:
                 _revision, records = self._store._memory_plane.read_snapshot()
@@ -223,8 +232,11 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 or pin.source_digest != coordinate.source_digest
                 or pin.source_id != invocation.source.source_id
                 or pin.source_digest != invocation.source.source_digest
+                or pin.catalog_scope != coordinate.catalog_scope
+                or pin.catalog_digest != coordinate.catalog_digest
                 or (not evaluation_pin and (
-                    coordinate.catalog_scope != bundle.catalog.catalog_scope
+                    bundle is None
+                    or coordinate.catalog_scope != bundle.catalog.catalog_scope
                     or coordinate.catalog_digest != bundle.catalog.catalog_digest
                     or coordinate.selected_version_id != bundle.version.version_id
                     or coordinate.selected_version_digest != bundle.version.version_digest
@@ -232,16 +244,32 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 ))
             ):
                 return None
-            # The persisted learned version is the authority for this narrow
-            # M5 grammar.  No caller-selected predicate can reach this path.
-            from memorii.core.semantic_ingestion.learned_relation import (
-                learned_overlay_relation_ids,
-            )
-            learned_mentors = evaluation_pin or (
-                isinstance(bundle.catalog.catalog_scope, AgentLocalCatalogAuthorityScope)
-                and getattr(bundle.version, "relation_ids", ())
-                == learned_overlay_relation_ids()
-            )
+            if evaluation_pin:
+                if self._paired_evaluation is None:
+                    return None
+                authority, evaluation_bundle = self._paired_evaluation
+                version = evaluation_bundle.version
+                if (
+                    pin.paired_evaluation_authority_digest != authority.authority_digest
+                    or authority.evaluation_bundle_digest != evaluation_bundle.bundle_digest
+                    or coordinate.catalog_scope != version.catalog_scope
+                    or coordinate.catalog_digest != version.catalog_digest
+                    or coordinate.selected_version_id != version.version_id
+                    or coordinate.selected_version_digest != version.version_digest
+                    or coordinate.runtime_bundle_digest != learned_runtime_bundle_digest(version)
+                ):
+                    return None
+                relation = learned_overlay_relation(version.relation_ids)
+                if relation is None:
+                    return None
+            elif bundle is not None and isinstance(bundle.catalog.catalog_scope, AgentLocalCatalogAuthorityScope):
+                relation = learned_overlay_relation(bundle.version.predicate_ids)
+                if relation is None:
+                    return None
+            else:
+                relation = None
+            if relation is not None:
+                learned_relation_id = relation.relation_id
         try:
             progress, publication_coordinate, lease, operation_generation, artifact_generation = (
                 self._store.initialize_source_normalization_publication(
@@ -256,7 +284,7 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                     coordinate is not None
                     and coordinate.selected_version_id == "default-catalog-v1"
                 ),
-                learned_mentors=learned_mentors,
+                learned_relation_id=learned_relation_id,
             )
         except (TypeError, ValueError):
             return None
@@ -329,35 +357,35 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 trust_policy=trust, temporal_policy=temporal,
                 arbitration_as_of=policy.arbitration_as_of,
             )
-        elif learned_mentors:
+        elif learned_relation_id is not None:
             from memorii.core.semantic_ingestion.default_catalog_capability import (
                 selected_default_catalog_state_rules,
                 selected_default_catalog_temporal_rules,
                 selected_default_catalog_trust_rules,
             )
 
-            mentors_trust = PredicateTrustRule(
-                predicate_id="mentors",
+            learned_trust = PredicateTrustRule(
+                predicate_id=learned_relation_id,
                 eligible_authority_classes=frozenset({"official"}),
                 authority_rank_by_class={"official": 10},
             )
-            mentors_temporal = PredicateTemporalRule(
-                predicate_id="mentors", valid_time_requirement="optional", allow_open_end=True,
+            learned_temporal = PredicateTemporalRule(
+                predicate_id=learned_relation_id, valid_time_requirement="optional", allow_open_end=True,
             )
             policy = SemanticArbitrationPolicyBundle.create(
                 trust_policy=TrustPolicySnapshot.create(
-                    policy_revision="memorii.learned-ontology.mentors-trust.v1",
+                    policy_revision=f"memorii.learned-ontology.{learned_relation_id}-trust.v1",
                     system_effective_interval=policy.trust_policy.system_effective_interval,
                     rules=tuple(sorted(
-                        (*selected_default_catalog_trust_rules().values(), mentors_trust),
+                        (*selected_default_catalog_trust_rules().values(), learned_trust),
                         key=lambda rule: rule.predicate_id,
                     )),
                 ),
                 temporal_policy=TemporalPolicySnapshot.create(
-                    policy_revision="memorii.learned-ontology.mentors-temporal.v1",
+                    policy_revision=f"memorii.learned-ontology.{learned_relation_id}-temporal.v1",
                     system_effective_interval=policy.temporal_policy.system_effective_interval,
                     rules=tuple(sorted(
-                        (*selected_default_catalog_temporal_rules().values(), mentors_temporal),
+                        (*selected_default_catalog_temporal_rules().values(), learned_temporal),
                         key=lambda rule: rule.predicate_id,
                     )),
                 ),
@@ -402,16 +430,16 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 selected_default_catalog_state_rules()[predicate_id]
                 for predicate_id in sorted(selected_default_catalog_state_rules())
             )
-        elif learned_mentors:
+        elif learned_relation_id is not None:
             from memorii.core.semantic_ingestion.default_catalog_capability import (
                 selected_default_catalog_state_rules,
             )
 
             state_rules = tuple(sorted((*selected_default_catalog_state_rules().values(),
             PredicateStateRule(
-                predicate_id="mentors", cardinality="multi", conflict_behavior="accumulate_distinct_values",
-                qualifier_partition_fields=(), value_identity_policy_id="memorii.learned-ontology.mentors.value.v1",
-                policy_fingerprint=self._digest("predicate-state:mentors"),
+                predicate_id=learned_relation_id, cardinality="multi", conflict_behavior="accumulate_distinct_values",
+                qualifier_partition_fields=(), value_identity_policy_id=f"memorii.learned-ontology.{learned_relation_id}.value.v1",
+                policy_fingerprint=self._digest(f"predicate-state:{learned_relation_id}"),
             )), key=lambda rule: rule.predicate_id))
         else:
             state_rules = tuple(PredicateStateRule(

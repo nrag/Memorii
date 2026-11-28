@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -105,6 +105,11 @@ from memorii.core.semantic_ingestion.project_assertions_profile import (
 from memorii.core.semantic_ingestion.source_normalization_host import (
     SourceNormalizationHostBundleBuilder,
 )
+
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.catalog_authority import PairedEvaluationAuthority
+    from memorii.core.semantic_ingestion.learned_relation import PairedEvaluationCatalogBundle
+
 
 _DIGEST = r"^[0-9a-f]{64}$"
 _PREDICATES = ("project_deadline", "project_owner", "project_status")
@@ -664,6 +669,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         authenticated_ingress_resolver: object,
         structured_submission_authority_resolver: object | None = None,
         authorization_is_current: Callable[[], bool] | None = None,
+        paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
     ) -> tuple[LocalLevel2BootstrapV3HostCapability, LocalLevel2BootstrapV3MaterialVerifier]:
         """Build the sole local host presentation after sidecar verification.
 
@@ -695,6 +701,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
             authorization=authorization,
             resource_policy=envelope.resource_policy,
             authorization_is_current=authorization_is_current,
+            paired_evaluation=paired_evaluation,
         )
         registry_configuration, observation_activation_target_configuration = (
             _local_level2_observation_activation_configuration(
@@ -751,6 +758,7 @@ def _normalization_builder(
     *, authorization: LocalLevel2BootstrapV3Authorization,
     resource_policy: VerifiedBootstrapV3ResourcePolicy,
     authorization_is_current: Callable[[], bool] | None = None,
+    paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
 ) -> SourceNormalizationHostBundleBuilder:
     """Compose current installed lanes and the only remote proposal boundary."""
     from memorii.core.semantic_ingestion.current_bootstrap_v3_dynamic_authority import (
@@ -764,6 +772,7 @@ def _normalization_builder(
         resource_policy=resource_policy,
         authorization_is_current=is_current,
         now=lambda: datetime.now(UTC),
+        paired_evaluation=paired_evaluation,
     )
     lanes = CurrentBootstrapV3InstalledLanes(resource_policy=resource_policy)
     adapter = ProjectAssertionProviderProposalAdapter(
