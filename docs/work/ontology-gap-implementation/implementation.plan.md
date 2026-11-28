@@ -77,7 +77,7 @@ the push range before publication.
 | 1 | [Packaged catalog discovery](milestones/packaged-catalog-discovery.plan.md) | Both installed bindings expose discover/clarify/recall without a key, starting with a bill due date. | Complete for Level 2. Hosted scoped context, static analysis and Package Smoke passed. |
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
 | 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Complete for Level 2. The offline installed work and household witnesses and all 60 hosted jobs passed. |
-| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Active at Level 2. Implementation and focused review are complete. The frozen candidate is in installed verification. |
+| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Implementation, review, and all no-key witnesses passed. Hosted verification is 58/60 green. Unit Timing Inventory is waiting for a GitHub runner, and Unit Tests depends on it. |
 | 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Queued behind 4 |
 
 ## Requirement coverage
@@ -89,20 +89,20 @@ recall boundary.
 
 | Requirement | Implementation allocation | Verification owner | Other evidence or remaining work | Status |
 | --- | --- | --- | --- | --- |
-| OLE-01 | 3, 4, 5 | Observation, admission, installed host | M3 durable pending and qualified recurrence create zero proposals or facts for `job_shadows`. Later candidate and subtype paths remain open. | in progress |
+| OLE-01 | 3, 4, 5 | Observation, admission, installed host | The installed `job_shadows` path retains independent assertions and advances a qualified group to an inert proposal. Learned subtype remains open. | in progress |
 | OLE-02 | 2, 3, 4, 5 | Current grants and lineage | Exact child read grants and scoped recurrence status verified across both installed bindings. Later edit families remain open. | in progress |
-| OLE-03 | 4, 5 | Closed edits and catalog/type registry | Separate typed edit paths | not started |
-| OLE-04 | 2, 4, 5 | Review, evaluation and selection | M2 owner review, terminal rejection, exact-parent rebase, rollback and exact-binding retry complete. Broader edits remain open. | in progress |
-| OLE-05 | 2, 4, 5 | Selected catalog and protected read/write | Both installed bindings verify the historical learned fact after rollback. Generic structured admission separately tracked. | in progress |
-| OLE-06 | 2, 4, 5 | Ordinary replay writer | Replay receipt and fact survive reopen; remaining edit families stay open. | in progress |
+| OLE-03 | 4, 5 | Closed edits and catalog/type registry | The closed relation registry supports typed observed and owner-authored `job_shadows` candidates. The subtype edit path remains open. | in progress |
+| OLE-04 | 2, 4, 5 | Review, evaluation and selection | `mentors` rejection, rebase, rollback and retry are verified. Both `job_shadows` authoring routes pass paired evaluation and require explicit owner approval and selection. Subtype is open. | in progress |
+| OLE-05 | 2, 4, 5 | Selected catalog and protected read/write | Installed reads verified `mentors` history after rollback and forward-only `job_shadows` after selection. Generic standalone structured admission and subtype stay open. | in progress |
+| OLE-06 | 2, 4, 5 | Ordinary replay writer | Eligible `job_shadows` sources from both bindings use the ordinary writer after selection. Replay deduplication and suppression are verified. Subtype replay is open. | in progress |
 | OLE-07 | 2, 3 | Recovery and scoped status | Durable evaluation and observer recovery, pending successor, exact redelivery and scoped status verified in the installed journeys. | complete for Level 2 |
-| OLE-08 | 1, 3, 4, 5 | Installed dual adapter bindings | Shared durable recurrence and scoped owner status verified across both bindings. Broader relation creation and subtype journeys remain open. | in progress |
+| OLE-08 | 1, 3, 4, 5 | Installed dual adapter bindings | Both installed bindings share recurrence, owner review, and authorized relation replay and recall. The installed subtype journey remains open. | in progress |
 | OLE-09 | 1, representative regression | Packaged catalog | Work-item and ambiguous project-owner reads passed locally. Full managed persona matrix separately tracked. | in progress |
 | OLE-10 | 1, 2, isolation regression | Protected read and user-context | Signed-in bill recall passed locally. Full home/H8 matrix separately tracked. | in progress |
-| OLE-11 | 3, 4, 5 | Observation and recurrence | The three-lineage/two-session threshold, deduplication and scope withdrawal passed for the bounded relation. Later creation and subtype recurrence remain open. | in progress |
-| OLE-12 | 3, 4 | Local/host capability and semantic owner | The local deterministic observer works with no API key. Manual creation and separately tracked generic standalone fact authoring remain open. | in progress |
-| OLE-13 | 2, 4, 5 | Paired evaluator and owner review | M2 paired evaluation and explicit owner approval complete. Broader edit evidence remains open. Automatic confidence calibration is deferred. | in progress |
-| OLE-14 | 1, 3, 4 | Both installed roots | No-key packaged reads, pending discovery, and local recurrence passed on both bindings. Manual creation and independently tracked generic fact authoring remain open. | in progress |
+| OLE-11 | 3, 4, 5 | Observation and recurrence | Independent `job_shadows` evidence advances to a candidate. Held-out pairs do not qualify its draft. Subtype recurrence stays open. | in progress |
+| OLE-12 | 3, 4 | Local/host capability and semantic owner | Observed and owner-authored relation creation passed without an API key. The local manual route also passed with the observer disabled. Standalone generic fact authoring is separately tracked. | in progress |
+| OLE-13 | 2, 4, 5 | Paired evaluator and owner review | Installed paired evaluation and owner approval passed for `mentors` and `job_shadows`. Subtype evaluation stays open. Automatic confidence calibration is deferred. | in progress |
+| OLE-14 | 1, 3, 4 | Both installed roots | No-key packaged reads, pending discovery, observed and owner-authored relation creation, and protected recall passed. Standalone generic fact authoring is separately tracked. | in progress |
 | OCI-01–04 | 1, 2 | Catalog and protected recall | Level 2 packaged browse, exact recall and scoped learned inspection verified through both installed bindings. Hosted checks passed. | complete |
 
 ## Change impact and authority
@@ -190,5 +190,6 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
 
 ## Next action
 
-Verify the frozen candidate through the installed no-key `job_shadows`
-journeys and the current PR gates.
+Confirm Unit Timing Inventory and Unit Tests on the corrected
+[hosted run](https://github.com/nrag/Memorii/actions/runs/46184522131),
+then record and push milestone closure.

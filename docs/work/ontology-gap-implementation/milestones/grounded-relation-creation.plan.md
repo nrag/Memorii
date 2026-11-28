@@ -1,6 +1,6 @@
 # Create, evaluate and select a grounded relation
 
-- Order: 4. Status: active at Level 2. Baseline: `3370cdd4`. First hosted candidate: `cd08e6e7`.
+- Order: 4. Status: M4 verification held at GitHub runner assignment. Baseline: `3370cdd4`. Implementation: `7651ee8d`. Corrected hosted candidate: `a31d0447`.
 - Requirements: partial OLE-01/02/03/04/05/06/08/11/12/13/14.
 - Dependencies: scoped recurrent evidence, exact-parent protected lifecycle, and the [bounded relation authoring contract](../design-grounded-relation-creation.plan.md).
 
@@ -124,6 +124,63 @@ Focused independent review found no Level 2 blocker. On the frozen read
 delta, 75 focused lifecycle, catalog, writer, read and compatibility tests
 passed. Ruff and Pyright passed. The replay-repair checkpoint is indexed in
 [PR Gates run 46183403327](https://github.com/nrag/Memorii/actions/runs/46183403327).
+
+The final candidate `7651ee8d99d4c38ea4544184248b867132c48233` is pushed
+and being verified in [PR Gates run 46183663763](https://github.com/nrag/Memorii/actions/runs/46183663763).
+The earlier M4-only runs were superseded by the final candidate. The PR
+synthetic merge `8dd34dc26b8021762b0d1701164ffced7dafd94e` has the same
+tree `083e221a121fcdceaa87be64c85bc763554c1f0f` as the candidate. Focused
+checks on the final snapshot passed the 68-test read and lifecycle set,
+Ruff, Pyright, and identity hygiene. The source manifest verifies all
+1,969 entries. The 19 Package Smoke bootstrap and release-tool tests also
+passed from the clean committed archive.
+
+The installed wheel passed the observed witness in 554.53 seconds and the
+observer-disabled owner-authored witness in 362.45 seconds on macOS Python
+3.12.16. Both block external transport and remove the API key. The exact
+wheel SHA-256 is `caa352051c105860a923d60c7999d560b90c0fa204c857d7500f48db554ecab6`.
+The committed archive matches the wheel snapshot's Python source and test
+bytes. The generic and native sync-only observations each yielded one
+authorized fact. Reopen preserved version and recall. Suppressing the
+native source removed it from diagnosis and direct protected recall on
+both bindings. The ordinary-closed native capture yielded one revoked
+receipt. The two work witnesses independently ran the real nine-case
+paired evaluator. The same installed wheel passed the signed-in household
+bill witness in 729.24 seconds. That fixture exercises the packaged
+discover, verified subject and protected recall journey on both bindings
+with external transport disabled. The exact source snapshot also passed all
+five installed cases, including three replay failure and suppression cases.
+Hosted Static Analysis passed and its checkout log verifies the synthetic
+merge SHA.
+
+Package Smoke stopped at `proof_candidate_manifest_pin_mismatch` in run
+46183663763. The M4 manifest generator wrote a digest followed by a file
+name. The installed proof compares the complete stripped file to a bare
+SHA-256 digest. The shared v8 commit `fc35e0e1` restored that format, and
+the clean `a31d0447` archive validates the exact digest and all 1,970
+manifest entries. The actual Package Smoke preparation, installed proof
+and rejection scripts passed locally on that archive. The prepared wheel
+was installed into a new offline deployment with 23 distributions and
+6,220 installed files. Signature, manifest, protected-module and payload
+substitution checks passed. The [corrected PR Gates run 46184522131](https://github.com/nrag/Memorii/actions/runs/46184522131)
+is in progress. Hosted Package Smoke, Static Analysis and Hermes Installed
+Image Lifecycle already passed on the earlier corrected v8 head `0e8da266`
+in [run 46183959588](https://github.com/nrag/Memorii/actions/runs/46183959588).
+Both corrected revisions include the M4 product and witness changes at
+`7651ee8d`.
+
+All six hosted shards passed on `a31d0447`. Their CI timing artifacts
+also merged successfully against the clean candidate's shard configuration
+in a local replay of the hosted merge command, yielding 5,408 test timing
+rows. GitHub reports 58 successful jobs and no failures on both corrected
+runs. [Unit Timing Inventory](https://github.com/nrag/Memorii/actions/runs/46184522131/job/141112524637)
+is queued without a runner assignment. The Unit Tests aggregate depends on
+that job and will be scheduled after it completes. Both corrected runs
+remained without runner assignment for more than 30 minutes. The hosted
+checkout for `a31d0447` was `25d96d8e4e525be6ba0495c7dae62755f21a7ba1`
+from `refs/pull/126/merge`. Its tree matches the branch head at
+`67c198e81b5abf742ef6dc09565f10f61f9d3e48`. No M4 code or user input is
+required to advance the GitHub queue.
 
 | Requirement slice | Discriminating proof |
 | --- | --- |

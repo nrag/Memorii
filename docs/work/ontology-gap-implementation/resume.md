@@ -32,5 +32,7 @@ jobs passed at `71d6ee88`.
 M4 is active. The [reviewed relation contract](design-grounded-relation-creation.plan.md)
 binds observed and manual `job_shadows` candidates to the same scope and
 exact packaged parent. The implementation and Level 2 review are complete.
-The frozen candidate is in installed verification. The active packet owns
-the test results, current branch identity, and gate status.
+Both no-key work witnesses and the household bill check passed using the
+installed wheel from `7651ee8d`. The active packet records the exact
+checkout and the corrected manifest on `a31d0447` for the remaining
+hosted checks.
