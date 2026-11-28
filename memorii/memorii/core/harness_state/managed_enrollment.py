@@ -194,8 +194,8 @@ class ManagedHostEnrollment:
         from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
 
         task_id = request.task_id
-        if task_id is None or request.goal is not None or request.replaces_grant_id is not None:
-            raise HostEnrollmentError("denied: replacement enrollment requires an existing task and fresh grant")
+        if task_id is None or request.goal is not None:
+            raise HostEnrollmentError("denied: replacement enrollment requires an existing task")
         administration = self._administration
         task = RuntimeStateRepository(administration.partition()).get_task(task_id)
         revoked = RefreshingRevokedIdentityView(administration.installation_root / "control")
@@ -206,6 +206,22 @@ class ManagedHostEnrollment:
         )
         SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest()).current()
         return task_id
+
+    def require_replacement_rotation(
+        self, request: HostEnrollmentRequest, *, publication: RuntimePublicationState,
+    ) -> HostCommandGrantRequest:
+        """Identify the exact previously handed-off native credential in this generation."""
+        prior_id = request.replaces_grant_id
+        match = _HOST_CREDENTIAL.fullmatch(prior_id) if prior_id is not None else None
+        record = self._read_record(self._root / f"{match.group(1)}.json") if match else None
+        if (
+            prior_id is None or record is None or record.credential_id != prior_id
+            or not record.handoff_ready or record.read_epoch != 1
+            or record.principal != request.principal or record.task_id != request.task_id
+            or record.source != request.source or not self._in_generation(record, publication)
+        ):
+            raise HostEnrollmentError("denied: prior native enrollment is unavailable for exact rotation")
+        return record.command_scope()
 
     def resolve_read(
         self, *, credential: IssuedCredential, task_id: str,

@@ -11,9 +11,10 @@ from pathlib import Path
 
 import pytest
 from memorii.core.harness_state import native_sources
+from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
 from memorii.core.harness_state.sidecar import RuntimeSidecar
-from memorii.core.harness_state.write_authority import NativeSourceScope
+from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority, NativeSourceScope
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService
 from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
@@ -508,6 +509,78 @@ raise SystemExit(main(sys.argv[1:]))
                 credential=credential, task_id=task_id, state=state, finalized=publication, source=scope,
             )
             assert grant.grant_id == fresh["read_grant_id"]
+            with pytest.raises(RuntimeError, match="enrolled read authority"):
+                enrolled.resolve_read(
+                    credential=credential, task_id=task_id, state=state, finalized=publication,
+                    source=NativeSourceScope(kind="pi", session_id="unrelated"),
+                )
+
+    rotated_bearer = handoff_root / "rotated-bearer"
+    rotation = [
+        *receiver_args, "recovery", "enroll-native", *authority, "--operation-id", "replace-native-credential",
+        *provision, "--task-id", task_id, "--replaces-grant-id", str(fresh["command_grant_id"]),
+        "--credential-output", str(rotated_bearer),
+    ]
+    wrong_scope = rotation.copy()
+    wrong_scope[wrong_scope.index("--native-source") + 1] = NativeSourceScope(kind="pi", session_id="other").model_dump_json()
+    before = (custody / "head.json").read_bytes()
+    assert main(wrong_scope) == 3
+    assert (custody / "head.json").read_bytes() == before
+
+    cut_before_read_audit = """
+import os
+import signal
+import sys
+from memorii.core.harness_state.grant_registry import GrantEpochRegistry
+from memorii.tools.runtime_operator import main
+write = GrantEpochRegistry._write_epochs
+def cut(self, *args, **kwargs):
+    write(self, *args, **kwargs)
+    os.kill(os.getpid(), signal.SIGKILL)
+GrantEpochRegistry._write_epochs = cut
+raise SystemExit(main(sys.argv[1:]))
+"""
+    for cut in (cut_before_read_audit, cut_after_effect, cut_after_seal):
+        result = subprocess.run([sys.executable, "-c", cut, *rotation], capture_output=True, timeout=60, check=False)
+        assert result.returncode == -9, result.stderr
+        assert not result.stdout
+        assert not rotated_bearer.exists()
+        if cut == cut_after_effect:
+            with StorageAdministrationService(receiver) as interrupted:
+                assert ManagedHostEnrollment(interrupted).credentials.credential_for(fresh_bearer.read_text()) is None
+            with pytest.raises(GrantRegistryError, match="stale_grant"):
+                GrantEpochRegistry(receiver / "control" / "grants").require_current(str(fresh["read_grant_id"]), 1)
+    finished = subprocess.run(
+        [sys.executable, "-m", "memorii.tools.runtime_operator", *rotation],
+        capture_output=True, timeout=60, check=True,
+    )
+    rotated = json.loads(finished.stdout)
+    assert rotated["task_id"] == task_id
+    assert rotated["credential_id"] not in (original["credential_id"], fresh["credential_id"])
+    assert rotated_bearer.read_bytes() not in finished.stdout
+    assert rotated_bearer.stat().st_mode & 0o777 == 0o600
+    assert invoke(*rotation) == rotated
+    assert main([*receiver_args, "serve", "--port", "0"]) == 3
+
+    registry = GrantEpochRegistry(receiver / "control" / "grants")
+    with pytest.raises(GrantRegistryError, match="stale_grant"):
+        registry.require_current(str(fresh["read_grant_id"]), 1)
+    registry.require_current(str(fresh["read_grant_id"]), 2)
+    registry.require_current(str(rotated["read_grant_id"]), 1)
+    with StorageAdministrationService(receiver) as service:
+        enrolled = ManagedHostEnrollment(service)
+        assert enrolled.credentials.credential_for(fresh_bearer.read_text()) is None
+        credential = enrolled.credentials.credential_for(rotated_bearer.read_text())
+        assert credential is not None
+        grant_authority = ManagedHostCommandAuthority(service)
+        owner = mint_owner_capability(service, "operator")
+        retired = grant_authority.inspect_grant(str(fresh["command_grant_id"]), capability=owner)
+        assert retired is not None and retired[1] == 2
+        with service.verified_operation_context() as (state, publication):
+            assert state.mode == "read_only"
+            assert enrolled.resolve_read(
+                credential=credential, task_id=task_id, state=state, finalized=publication, source=scope,
+            ).grant_id == rotated["read_grant_id"]
             with pytest.raises(RuntimeError, match="enrolled read authority"):
                 enrolled.resolve_read(
                     credential=credential, task_id=task_id, state=state, finalized=publication,

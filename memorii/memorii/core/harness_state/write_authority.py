@@ -312,12 +312,16 @@ class CommandGrantEnrollmentEffect(BaseModel):
     before_count: int = Field(ge=0, strict=True)
     before_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     inventory_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    retired: HostCommandGrant | None = None
+
+    def canonical_payload(self) -> dict[str, object]:
+        return self.model_dump(mode="json", exclude={"retired"} if self.retired is None else None)
 
     def participant(self) -> RecoveryParticipantExpectation:
         return RecoveryParticipantExpectation(
             participant_id=COMMAND_GRANT_OWNER_ID, revision=self.before_count,
             pre_state_digest=self.before_digest,
-            effect_digest=canonical_json_digest(self.model_dump(mode="json")),
+            effect_digest=canonical_json_digest(self.canonical_payload()),
         )
 
     def prior_snapshot(self, current: CommandGrantDenialSnapshot) -> CommandGrantDenialSnapshot:
@@ -327,6 +331,8 @@ class CommandGrantEnrollmentEffect(BaseModel):
         before = CommandGrantDenialSnapshot(tombstones=tuple(
             item for item in current.tombstones if item.grant_id_digest != identity
         ))
+        if self.retired is not None:
+            before = before.with_epoch(_grant_id_digest(self.retired.grant_id), self.retired.epoch)
         if len(before.tombstones) != self.before_count or before.digest() != self.before_digest:
             raise HostCommandAuthorityError("needs_reconciliation: command enrollment predecessor changed")
         return before
@@ -473,6 +479,7 @@ class ManagedHostCommandAuthority:
 
     def plan_recovery_enrollment(
         self, request: HostCommandGrantRequest, *, publication: RuntimePublicationState,
+        replaces_grant_id: str | None = None,
     ) -> CommandGrantEnrollmentEffect:
         """Plan issuance without changing the registry or exposing the bearer."""
         if request.native_source is None or request.grant_id != request.credential_id:
@@ -491,13 +498,27 @@ class ManagedHostCommandAuthority:
                 **request.model_dump(), installation_id=publication.installation_id,
                 data_generation_id=publication.data_generation_id,
             )
+            retired = (
+                self._current_recovery_grant(payload, publication, replaces_grant_id)
+                if replaces_grant_id is not None else None
+            )
+            if retired is not None:
+                scope = set(HostCommandGrantRequest.model_fields) - {
+                    "grant_id", "credential_id", "client_namespace", "expires_at",
+                }
+                if (
+                    retired.grant_id in payload.revoked or retired.grant_id != retired.credential_id
+                    or retired.client_namespace != retired.credential_id
+                    or retired.model_dump(include=scope) != grant.model_dump(include=scope)
+                ):
+                    raise HostCommandAuthorityError("denied: prior command grant is unavailable for exact rotation")
             successor = self._recovery_snapshot_locked(
-                payload.model_copy(update={"grants": (*payload.grants, grant)}),
+                self._enrollment_successor_payload(payload, grant, retired),
                 installation_id=publication.installation_id, repository_id=publication.repository_id,
             )
             return CommandGrantEnrollmentEffect(
                 grant=grant, before_count=len(before.tombstones), before_digest=before.digest(),
-                inventory_digest=successor.digest(),
+                inventory_digest=successor.digest(), retired=retired,
             )
 
     def apply_recovery_enrollment(
@@ -531,7 +552,7 @@ class ManagedHostCommandAuthority:
                 return current_snapshot
             if any(item.client_namespace == grant.client_namespace for item in payload.grants):
                 raise HostCommandAuthorityError("conflict: command enrollment namespace already exists")
-            successor_payload = payload.model_copy(update={"grants": (*payload.grants, grant)})
+            successor_payload = self._enrollment_successor_payload(payload, grant, effect.retired)
             successor = self._recovery_snapshot_locked(
                 successor_payload, installation_id=publication.installation_id, repository_id=publication.repository_id,
             )
@@ -550,6 +571,22 @@ class ManagedHostCommandAuthority:
         grant = effect.grant
         if grant not in payload.grants or grant.grant_id in payload.revoked:
             raise HostCommandAuthorityError("denied: sealed command enrollment is unavailable")
+        retired = effect.retired
+        if retired is not None and (
+            retired not in payload.grants or payload.revoked.get(retired.grant_id) != retired.epoch + 1
+        ):
+            raise HostCommandAuthorityError("integrity_error: sealed command rotation retirement differs")
+
+    @staticmethod
+    def _enrollment_successor_payload(
+        payload: _RegistryPayload, grant: HostCommandGrant, retired: HostCommandGrant | None,
+    ) -> _RegistryPayload:
+        revoked = payload.revoked
+        if retired is not None:
+            if retired not in payload.grants or retired.grant_id in revoked:
+                raise HostCommandAuthorityError("denied: prior command grant differs from planned rotation")
+            revoked = {**revoked, retired.grant_id: retired.epoch + 1}
+        return payload.model_copy(update={"grants": (*payload.grants, grant), "revoked": revoked})
 
     def restore_recovery_snapshot(
         self, snapshot: CommandGrantDenialSnapshot, *, installation_id: str, repository_id: str,

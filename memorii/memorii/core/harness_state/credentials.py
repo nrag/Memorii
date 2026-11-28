@@ -45,6 +45,15 @@ class IssuedCredential(BaseModel):
 class _CredentialEntry(IssuedCredential):
     secret_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
+    def commitment(self) -> str:
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+
+
+class RecoveryCredentialRetirement(IssuedCredential):
+    """Content-free proof of the exact credential index entry to retire."""
+
+    entry_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
 
 class _CredentialIndex(BaseModel):
     entries: tuple[_CredentialEntry, ...] = ()
@@ -94,7 +103,17 @@ class SidecarCredentialStore:
             if remaining != entries:
                 self._publish(remaining)
 
-    def apply_recovery_credential(self, record: IssuedCredential, *, secret_digest: str) -> None:
+    def plan_recovery_retirement(self, record: IssuedCredential) -> RecoveryCredentialRetirement:
+        """Bind a rotation to the exact old credential index entry."""
+        with locked_file(self._lock_path, exclusive=False, private=True):
+            for item in self._read_entries():
+                if item.credential_id == record.credential_id and item.principal == record.principal:
+                    return RecoveryCredentialRetirement(**record.model_dump(), entry_digest=item.commitment())
+        raise CredentialError("denied: prior host credential is unavailable for rotation")
+
+    def apply_recovery_credential(
+        self, record: IssuedCredential, *, secret_digest: str, retirement: RecoveryCredentialRetirement | None = None,
+    ) -> None:
         """Apply or revalidate the exact digest selected by custody enrollment."""
         entry = _CredentialEntry(**record.model_dump(), secret_digest=secret_digest)
         with locked_file(self._lock_path, exclusive=True, private=True):
@@ -105,27 +124,55 @@ class SidecarCredentialStore:
             if any(item.secret_digest == secret_digest and item != entry for item in entries):
                 raise CredentialError("conflict: recovered host credential digest already exists")
             if previous is None:
+                if retirement is not None:
+                    self._require_recovery_retirement(entries, retirement)
+                    entries = tuple(item for item in entries if item.credential_id != retirement.credential_id)
                 self._publish((*entries, entry))
             else:
                 from memorii.core.storage_administration.operator_backup import fsync_directory
 
+                self._require_retired_credential(entries, retirement)
                 fsync_directory(self._directory)
 
-    def require_fresh_recovery_credential(self, record: IssuedCredential, *, secret_digest: str) -> None:
+    def require_fresh_recovery_credential(
+        self, record: IssuedCredential, *, secret_digest: str, retirement: RecoveryCredentialRetirement | None = None,
+    ) -> None:
         """Check that an exact proposed issuance is absent before pending custody."""
         with locked_file(self._lock_path, exclusive=False, private=True):
+            entries = self._read_entries()
             if any(
                 item.credential_id == record.credential_id or item.secret_digest == secret_digest
-                for item in self._read_entries()
+                for item in entries
             ):
                 raise CredentialError("conflict: proposed host credential already exists")
+            if retirement is not None:
+                self._require_recovery_retirement(entries, retirement)
 
-    def require_recovery_credential(self, record: IssuedCredential, *, secret_digest: str) -> None:
+    def require_recovery_credential(
+        self, record: IssuedCredential, *, secret_digest: str, retirement: RecoveryCredentialRetirement | None = None,
+    ) -> None:
         """Check an existing issuance without recreating a lost or revoked credential."""
         expected = _CredentialEntry(**record.model_dump(), secret_digest=secret_digest)
         with locked_file(self._lock_path, exclusive=False, private=True):
-            if expected not in self._read_entries():
+            entries = self._read_entries()
+            if expected not in entries:
                 raise CredentialError("integrity_error: sealed host credential is unavailable")
+            self._require_retired_credential(entries, retirement)
+
+    @staticmethod
+    def _require_recovery_retirement(entries: tuple[_CredentialEntry, ...], retirement: RecoveryCredentialRetirement) -> None:
+        if not any(
+            item.credential_id == retirement.credential_id and item.principal == retirement.principal
+            and item.commitment() == retirement.entry_digest for item in entries
+        ):
+            raise CredentialError("integrity_error: prior host credential differs from planned rotation")
+
+    @staticmethod
+    def _require_retired_credential(
+        entries: tuple[_CredentialEntry, ...], retirement: RecoveryCredentialRetirement | None,
+    ) -> None:
+        if retirement is not None and any(item.credential_id == retirement.credential_id for item in entries):
+            raise CredentialError("integrity_error: sealed host credential retirement differs")
 
     def principal_for(self, secret: str) -> str | None:
         """Map a presented bearer secret to its principal, or None."""

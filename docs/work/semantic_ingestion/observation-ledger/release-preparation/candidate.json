@@ -1926,7 +1926,7 @@
     "memorii/memorii/core/storage_administration/service.py": "8cdd66b4fcff6877e14ce38218b62e1e197222eabd47d441ed2664930d64beb0",
     "memorii/memorii/core/storage_administration/suppression_journal.py": "0c2cb33f207a0029150126ccf0e67e17bf4260fbfa8b475e2434081cf4d8267f",
     "memorii/memorii/stores/sqlite/control.py": "2035591d8f86905b07324f1e6527dfafbef955daebb099b4327a43dd9be98e1f",
-    "memorii/memorii/tools/runtime_operator.py": "d8f09338a235aad136baed43e06d034157db1faa2c337bbcc13eb534bddef050",
+    "memorii/memorii/tools/runtime_operator.py": "94ae8168f16112e77aa510f6bac9596a088fd5426855ef88b6b648acbfe233e5",
     "memorii/tests/integration/test_forget_enforcement_publication.py": "a102b35648d76094194c2e1b5e91dccaaa7a72f6239d74f0a9482a4d2d5d6083",
     "memorii/tests/integration/test_forget_serving_parity.py": "aa685795e45b21c29c6f84204a1a629ff0d02e46ea2f9c1bc90ca7b363e45b1a",
     "memorii/tests/unit/core/memory_evolution/test_revocation_directive_record.py": "34a6cea5d56a615bdd879a9e60eccab33c29b660f34a8712c73c54a334364d94",
@@ -1945,7 +1945,7 @@
     "memorii/memorii/core/harness_state/managed_ingress.py": "f63e5dfd9e6a997fed18bbef4cab8a90d87f5f057b98420dbdf443327c03bfb7",
     "memorii/memorii/core/harness_state/native_source_release.py": "89ee512cc36ad4de7a0b0cc0ba908bffe337cfccf1406df20c8cc838716afc43",
     "memorii/memorii/core/harness_state/native_sources.py": "4968e9e6ea656d5b083674702e72f41409c0e08b6933f78dfca246951f73a707",
-    "memorii/memorii/core/harness_state/write_authority.py": "8885aafce880997785f61738848609ad914d29d3f76502ab2fa791642a5e08d5",
+    "memorii/memorii/core/harness_state/write_authority.py": "d3f4b732fb181766a67343672e2918d26e84b5fc74ea47f0046afea60cc66134",
     "memorii/memorii/core/persistence/runtime_api.py": "0258cd92a536da8ecd59cbef9c9d5fc9f263d3914501ff918d8911c08821eaa2",
     "memorii/memorii/core/provider/native_source_admission.py": "b2a43ab464fef876d99fe2a78465f172581a53c9dde6e04898692281957dc226",
     "memorii/memorii/tools/runtime_schema_export.py": "4e797cb47cb1d6b44e5ea9942cddca990896f62433e056fbf1014b7276ef189d",
@@ -1956,7 +1956,7 @@
     "memorii/memorii/core/storage_administration/operator_backup.py": "4a50ab6b7fcc285982eb31a5678fa20da92aea718663ef584f0e17d39ef90c4e",
     "memorii/memorii/stores/sqlite/materialization_sql.py": "fc682cdfa63b9c650c787b1f19bd60ce3f6d0880ee386f6fd047f0e3b48c3b47",
     "memorii/memorii/stores/sqlite/partition.py": "fb93e6766aceb17c4da6ecbeff83d5dd86677dd304f101e9868f5600c8046285",
-    "memorii/memorii/core/harness_state/managed_enrollment.py": "b6e108f02d8e3c808e676dca71e4de158a3d8ba4b2bc5b38ee0ac8857d87b300",
+    "memorii/memorii/core/harness_state/managed_enrollment.py": "da92fda0033d6d97169822281006221ec1c784223ddd123e23cfb41c8c8a29ea",
     "memorii/memorii/core/harness_state/managed_spool_store.py": "0cb27c3624a14d39806df2ce3d836b092d83bbabe17749d6a3bd7a8f926094ab",
     "memorii/memorii/core/storage_administration/control_recovery_export.py": "5c0f6fc8a414d858f716c5c9c62683e2aa1e3596365318ddc2d7a04c07c80861",
     "memorii/memorii/core/storage_administration/managed_spool_selection.py": "a5dd85889750d66b7bdfc06ef0045a2a1b84f5156910b7f6f6e306af05777d15",
@@ -1970,7 +1970,7 @@
     "memorii/memorii/core/storage_administration/mode_recovery.py": "a70b8f06e5481b3e56461b5eababf06e524060933e3f6eb7675bb3232f7321fc",
     "memorii/memorii/core/storage_administration/suppression_recovery.py": "bf6d78149e30f9b6a791f2305bfdb2d8affb1c7b780459e49112753876be4a4e",
     "memorii/memorii/core/storage_administration/command_grant_recovery.py": "adca8b4464c884fe05ee7baa916c67907c0780c68a5dd899730c424e14ef2728",
-    "memorii/memorii/core/storage_administration/native_enrollment_recovery.py": "efca8b52065aed1f2f0fbe8b4f477a3a57b657e6a0521b1398778230bccfb03c"
+    "memorii/memorii/core/storage_administration/native_enrollment_recovery.py": "41a9bf909b6d8a443767c7e27deb673ed37f273e3e65651544db4840d898752a"
   },
   "head": "c62def7f9cf9a0c965bba856002dc8c1dec9ff9f",
   "scope": "offline deployment and target preparation only; no CAS, M5 or whole branch approval"

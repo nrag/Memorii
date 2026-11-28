@@ -269,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     recovery_enrollment.add_argument("--native-source", required=True)
     recovery_enrollment.add_argument("--expires-at", required=True)
     recovery_enrollment.add_argument("--credential-output", type=Path, required=True)
+    recovery_enrollment.add_argument("--replaces-grant-id")
     recover_forget = maintenance.add_parser("apply-forget", help="Seal one exact reviewed suppression")
     _recovery_media(recover_forget)
     recover_forget.add_argument("--plan-file", type=Path, required=True)
@@ -713,6 +714,7 @@ def _run_recovery_maintenance(
                     "principal": arguments.principal,
                     "source": NativeSourceScope.model_validate_json(arguments.native_source),
                     "expires_at": arguments.expires_at,
+                    "replaces_grant_id": arguments.replaces_grant_id,
                 })
                 receipt = enroll_replacement_native(
                     owner, enrollment, capability=capability, credential_file=arguments.credential_output,
