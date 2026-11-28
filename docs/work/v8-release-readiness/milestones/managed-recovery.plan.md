@@ -210,6 +210,11 @@ suppression would make the post-activation data diverge from the seal.
 Its verified view checks the active and archived suppression tiers.
 Retention creates the archive directory with owner-only permissions so
 older archived suppressions can participate in subsequent custody export.
+The clean macOS wheel from `58538325` passed 16 installed tests against
+SHA-256 `d5d776a5dde68ce7c75eea88bae1866496fb78bda79b1da2c35bce356dd66cb3`.
+The publication guard compares the stored type of each replaced record as
+well as its incoming type, so a batch cannot remove protected authority by
+changing the kind of an existing identifier. It reads only the touched IDs.
 
 Next action: authenticate intervening ordinary publications against the
 retained authority before permitting a protected live change. Source release

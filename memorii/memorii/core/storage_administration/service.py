@@ -890,13 +890,6 @@ class StorageAdministrationService:
                 )
             if operation_binding == "migrate":
                 self.require_unregistered_recovery()
-            else:
-                from memorii.core.storage_administration.provider_authority_recovery import (
-                    PROVIDER_AUTHORITY_SOURCE_KINDS,
-                )
-
-                if any(record.source_kind in PROVIDER_AUTHORITY_SOURCE_KINDS for record in records):
-                    self.require_unregistered_recovery()
             resolution = self.resolve_pending_publication()
             if resolution.disposition == "quarantined":
                 raise InstallationQuarantinedError("pending publication quarantined")
@@ -913,6 +906,22 @@ class StorageAdministrationService:
             with partition.manual_write_transaction() as handle:
                 connection = handle.connection
                 self._require_materialization_base(connection, finalized)
+                if operation_binding != "migrate":
+                    from memorii.core.storage_administration.provider_authority_recovery import (
+                        PROVIDER_AUTHORITY_SOURCE_KINDS,
+                    )
+
+                    for record in records:
+                        if record.source_kind in PROVIDER_AUTHORITY_SOURCE_KINDS:
+                            self.require_unregistered_recovery()
+                            break
+                        previous = connection.execute(
+                            "SELECT source_kind FROM memory_current_records WHERE memory_id = ?",
+                            (record.memory_id,),
+                        ).fetchone()
+                        if previous is not None and previous["source_kind"] in PROVIDER_AUTHORITY_SOURCE_KINDS:
+                            self.require_unregistered_recovery()
+                            break
                 with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
                     memory_store.apply_batch_in_transaction(
                         connection,
