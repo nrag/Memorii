@@ -6,7 +6,7 @@ import json
 import selectors
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
@@ -64,9 +64,11 @@ def test_running_operator_prevents_cutover_of_legacy_managed_spool(tmp_path: Pat
         capability = mint_owner_capability(administration, "owner")
         write_private_file(capability_file, capability.capability_digest.encode("ascii"), exclusive=True)
         operator = StorageAdministrationOperator(administration)
+        revision = operator.status().control_revision
+        assert revision is not None
         operator.change_mode(
             ModeChangeRequest(
-                target_mode="read_only", expected_control_revision=operator.status().control_revision,
+                target_mode="read_only", expected_control_revision=revision,
                 reason="stage a managed spool",
             ),
             capability=capability,
@@ -331,3 +333,183 @@ write_private_file(Path(sys.argv[1]), b'private bytes', exclusive=True)
     finish_private_handoff(target)
     assert target.stat().st_nlink == 1
     assert read_private_file(target, limit=64) == b"private bytes"
+
+
+@pytest.mark.parametrize("expires_while_pending", (False, True))
+def test_stopped_replacement_enrolls_only_after_sealing_exact_fresh_authority(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch, expires_while_pending: bool,
+) -> None:
+    source = tmp_path / "original"
+    receiver = tmp_path / "replacement"
+    custody = tmp_path / "custody"
+    signing = tmp_path / "signing"
+    archive = tmp_path / "archive"
+    trust = tmp_path / "trust.json"
+    control_key = tmp_path / "control-key"
+    data_key = tmp_path / "data-key"
+    original_cap = tmp_path / "original-cap"
+    replacement_cap = tmp_path / "receiver-cap"
+    old_bearer = tmp_path / "old-bearer"
+    handoff_root = tmp_path / "owner-handoff"
+    handoff_root.mkdir(mode=0o700)
+    fresh_bearer = handoff_root / "fresh-bearer"
+    isolation = tmp_path / "prior-isolation.json"
+    plan_file = tmp_path / "replacement-plan.json"
+    custody.mkdir(mode=0o700)
+    signing.mkdir(mode=0o700)
+    write_private_file(control_key, b"c" * 32)
+    write_private_file(data_key, b"d" * 32)
+    expires = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    scope = NativeSourceScope(kind="pi", session_id="recovered-session")
+    source_args = ["--installation-root", str(source), "--owner-principal", "operator"]
+    receiver_args = ["--installation-root", str(receiver), "--owner-principal", "operator"]
+    provision = [
+        "--principal", "native", "--native-source", scope.model_dump_json(), "--expires-at", expires,
+    ]
+
+    def invoke(*args: str) -> dict[str, object]:
+        capsys.readouterr()
+        assert main(list(args)) == 0
+        output = capsys.readouterr()
+        assert not output.err
+        assert "mri_" not in output.out
+        return json.loads(output.out)
+
+    invoke(*source_args, "init", "--capability-output", str(original_cap))
+    source_args.extend(("--capability-file", str(original_cap)))
+    original = invoke(
+        *source_args, "runtime-grant", "enroll-native", "--operation-id", "original", *provision,
+        "--goal", "Retain a previously enrolled native task", "--credential-output", str(old_bearer),
+    )
+    task_id = str(original["task_id"])
+    status = invoke(*source_args, "status")
+    invoke(
+        *source_args, "mode", "--target", "read_only", "--expected-revision", str(status["control_revision"]),
+        "--reason", "rehabilitate the clean replacement",
+    )
+    invoke(
+        *source_args, "backup", "create", "--archive-root", str(archive),
+        "--recovery-key-file", str(data_key), "--reason", "retain exact data",
+    )
+    invoke(
+        *source_args, "recovery", "register", "--custody-root", str(custody), "--custody-id", "independent",
+        "--trust-output", str(trust), "--retained-signing-keys", str(signing),
+        "--control-recovery-key-file", str(control_key),
+    )
+    coordinates = json.loads(trust.read_bytes())
+    write_private_file(isolation, json.dumps({
+        "installation_id": coordinates["installation_id"], "repository_id": coordinates["repository_id"],
+        "method": "decommissioned", "evidence_digest": "a" * 64,
+    }).encode())
+    authority = ["--custody-root", str(custody), "--trust-file", str(trust), "--control-recovery-key-file", str(control_key)]
+    invoke(
+        *source_args, "recovery", "revoke-read-grant", *authority,
+        "--grant-id", str(original["read_grant_id"]), "--operation-id", "retire-old-read",
+    )
+    invoke(
+        *source_args, "recovery", "revoke-command-grant", *authority,
+        "--grant-id", str(original["command_grant_id"]), "--operation-id", "retire-old-command",
+    )
+    source.rename(tmp_path / "offline-original")
+    media = ["--archive-root", str(archive), "--isolation-evidence-file", str(isolation)]
+    preview = invoke(*receiver_args, "backup", "replacement-plan", *authority, *media, "--data-loss-acknowledged")
+    write_private_file(plan_file, json.dumps(preview["plan"]).encode())
+    invoke(
+        *receiver_args, "backup", "replacement-stage", *authority, *media, "--plan-file", str(plan_file),
+        "--plan-digest", str(preview["plan_digest"]), "--retained-signing-keys", str(signing),
+        "--data-recovery-key-file", str(data_key),
+    )
+    invoke(*receiver_args, "backup", "replacement-seal", *authority)
+    invoke(*receiver_args, "backup", "replacement-activate", *authority, "--capability-output", str(replacement_cap))
+    receiver_args.extend(("--capability-file", str(replacement_cap)))
+    arguments = [
+        *receiver_args, "recovery", "enroll-native", *authority, "--operation-id", "replacement-native",
+        *provision, "--task-id", task_id, "--credential-output", str(fresh_bearer),
+    ]
+    cut_after_effect = """
+import os
+import signal
+import sys
+from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority
+from memorii.tools.runtime_operator import main
+apply = ManagedHostCommandAuthority.apply_recovery_enrollment
+def cut(self, *args, **kwargs):
+    apply(self, *args, **kwargs)
+    os.kill(os.getpid(), signal.SIGKILL)
+ManagedHostCommandAuthority.apply_recovery_enrollment = cut
+raise SystemExit(main(sys.argv[1:]))
+"""
+    cut_after_seal = """
+import os
+import signal
+import sys
+from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+from memorii.tools.runtime_operator import main
+seal = IndependentRecoveryCustody._seal_locked
+def cut(self, *args, **kwargs):
+    seal(self, *args, **kwargs)
+    os.kill(os.getpid(), signal.SIGKILL)
+IndependentRecoveryCustody._seal_locked = cut
+raise SystemExit(main(sys.argv[1:]))
+"""
+    cuts = (cut_after_effect,) if expires_while_pending else (cut_after_effect, cut_after_seal)
+    for cut in cuts:
+        attempt = subprocess.run([sys.executable, "-c", cut, *arguments], capture_output=True, timeout=60, check=False)
+        assert attempt.returncode == -9, attempt.stderr
+        assert not attempt.stdout
+        assert not fresh_bearer.exists()
+    if not expires_while_pending:
+        before = (custody / "head.json").read_bytes()
+        assert main([
+            *receiver_args, "recovery", "revoke-read-grant", *authority,
+            "--grant-id", "unrelated-read", "--operation-id", "unrelated-revocation",
+        ]) == 3
+        assert (custody / "head.json").read_bytes() == before
+    if expires_while_pending:
+        from memorii.core.storage_administration import native_enrollment_recovery
+
+        class AfterExpiry(datetime):
+            @classmethod
+            def now(cls, tz: tzinfo | None = None) -> datetime:
+                after = datetime.fromisoformat(expires) + timedelta(seconds=1)
+                return after.astimezone(tz) if tz is not None else after.replace(tzinfo=None)
+
+        monkeypatch.setattr(native_enrollment_recovery, "datetime", AfterExpiry)
+        handoff_root.rename(tmp_path / "unmounted-handoff")
+        assert main(arguments) == 3
+        assert not fresh_bearer.exists()
+        assert json.loads((custody / "head.json").read_bytes())["payload"]["state"] == "sealed"
+        assert not (custody / "native-enrollment-handoff.json").exists()
+        assert tuple((receiver / "control" / "native-enrollment-recovery").glob("*.bearer")) == ()
+        return
+    completed = subprocess.run(
+        [sys.executable, "-m", "memorii.tools.runtime_operator", *arguments],
+        capture_output=True, timeout=60, check=True,
+    )
+    fresh = json.loads(completed.stdout)
+    assert fresh["task_id"] == task_id
+    assert fresh["credential_id"] != original["credential_id"]
+    assert fresh_bearer.read_bytes() not in completed.stdout
+    assert fresh_bearer.stat().st_mode & 0o777 == 0o600
+    assert not (custody / "native-enrollment-handoff.json").exists()
+    assert invoke(*arguments) == fresh
+    assert main([*arguments[:-1], str(tmp_path / "substituted-bearer")]) == 3
+    assert main([*receiver_args, "serve", "--port", "0"]) == 3
+
+    with StorageAdministrationService(receiver) as service:
+        enrolled = ManagedHostEnrollment(service)
+        with service.verified_operation_context() as (state, publication):
+            assert state.mode == "read_only"
+            assert enrolled.credentials.credential_for(old_bearer.read_text()) is None
+            credential = enrolled.credentials.credential_for(fresh_bearer.read_text())
+            assert credential is not None
+            grant = enrolled.resolve_read(
+                credential=credential, task_id=task_id, state=state, finalized=publication, source=scope,
+            )
+            assert grant.grant_id == fresh["read_grant_id"]
+            with pytest.raises(RuntimeError, match="enrolled read authority"):
+                enrolled.resolve_read(
+                    credential=credential, task_id=task_id, state=state, finalized=publication,
+                    source=NativeSourceScope(kind="pi", session_id="unrelated"),
+                )

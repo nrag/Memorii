@@ -139,6 +139,7 @@ class ManagedHostEnrollment:
         with locked_file(self._root / "enrollments.lock", exclusive=True, private=True):
             record = self._read_record(path)
             with self._administration.verified_operation_context() as (state, finalized):
+                self._administration.require_unregistered_recovery()
                 if state.mode != "active" or datetime.now(UTC) >= request.expires_at:
                     raise HostEnrollmentError("denied: enrollment requires a current expiry and active installation")
                 if record is None:
@@ -181,6 +182,30 @@ class ManagedHostEnrollment:
                 expected_generation_id=record.generation_id,
             )
             return self._receipt(request.operation_id, record)
+
+    def validate_replacement_task(self, request: HostEnrollmentRequest) -> str:
+        """Validate an existing task and a supported, already provisioned native writer."""
+        from memorii.core.memory_evolution.writer_admission import (
+            SemanticWriterAdmissionStore,
+            bounded_preplanning_ownership_manifest,
+        )
+        from memorii.core.memory_plane.service import MemoryPlaneService
+        from memorii.core.persistence.factory import PublishedMemoryPlaneStore
+        from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
+
+        task_id = request.task_id
+        if task_id is None or request.goal is not None or request.replaces_grant_id is not None:
+            raise HostEnrollmentError("denied: replacement enrollment requires an existing task and fresh grant")
+        administration = self._administration
+        task = RuntimeStateRepository(administration.partition()).get_task(task_id)
+        revoked = RefreshingRevokedIdentityView(administration.installation_root / "control")
+        if task is None or task.principal != request.principal or revoked.is_revoked_task(task_id):
+            raise HostEnrollmentError("denied: exact enrollment task is unavailable")
+        plane = MemoryPlaneService(
+            record_store=PublishedMemoryPlaneStore(administration, administration.memory_plane_store()),
+        )
+        SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest()).current()
+        return task_id
 
     def resolve_read(
         self, *, credential: IssuedCredential, task_id: str,

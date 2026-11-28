@@ -94,6 +94,39 @@ class SidecarCredentialStore:
             if remaining != entries:
                 self._publish(remaining)
 
+    def apply_recovery_credential(self, record: IssuedCredential, *, secret_digest: str) -> None:
+        """Apply or revalidate the exact digest selected by custody enrollment."""
+        entry = _CredentialEntry(**record.model_dump(), secret_digest=secret_digest)
+        with locked_file(self._lock_path, exclusive=True, private=True):
+            entries = self._read_entries()
+            previous = next((item for item in entries if item.credential_id == entry.credential_id), None)
+            if previous is not None and previous != entry:
+                raise CredentialError("integrity_error: recovered host credential differs")
+            if any(item.secret_digest == secret_digest and item != entry for item in entries):
+                raise CredentialError("conflict: recovered host credential digest already exists")
+            if previous is None:
+                self._publish((*entries, entry))
+            else:
+                from memorii.core.storage_administration.operator_backup import fsync_directory
+
+                fsync_directory(self._directory)
+
+    def require_fresh_recovery_credential(self, record: IssuedCredential, *, secret_digest: str) -> None:
+        """Check that an exact proposed issuance is absent before pending custody."""
+        with locked_file(self._lock_path, exclusive=False, private=True):
+            if any(
+                item.credential_id == record.credential_id or item.secret_digest == secret_digest
+                for item in self._read_entries()
+            ):
+                raise CredentialError("conflict: proposed host credential already exists")
+
+    def require_recovery_credential(self, record: IssuedCredential, *, secret_digest: str) -> None:
+        """Check an existing issuance without recreating a lost or revoked credential."""
+        expected = _CredentialEntry(**record.model_dump(), secret_digest=secret_digest)
+        with locked_file(self._lock_path, exclusive=False, private=True):
+            if expected not in self._read_entries():
+                raise CredentialError("integrity_error: sealed host credential is unavailable")
+
     def principal_for(self, secret: str) -> str | None:
         """Map a presented bearer secret to its principal, or None."""
         record = self.credential_for(secret)

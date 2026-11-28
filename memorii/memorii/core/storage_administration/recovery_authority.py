@@ -277,7 +277,7 @@ class IndependentRecoveryCustody:
         ):
             raise RecoveryAuthorityError("integrity_error: recovery head identity or signature is invalid")
 
-    def _read(self) -> InstallationRecoveryHead:
+    def _read(self, *, allow_native_enrollment_handoff: bool = False) -> InstallationRecoveryHead:
         try:
             content = read_private_file(self._head_path, limit=_MAX_HEAD_BYTES + 1)
             if len(content) > _MAX_HEAD_BYTES:
@@ -286,6 +286,8 @@ class IndependentRecoveryCustody:
         except (OSError, ValueError) as exc:
             raise RecoveryAuthorityError("unavailable: recovery head could not be read") from exc
         self._verify(head)
+        if isinstance(head.payload, SealedRecoveryHead) and not allow_native_enrollment_handoff:
+            self._require_native_enrollment_handoff_complete()
         return head
 
     def _write(self, head: InstallationRecoveryHead, *, exclusive: bool = False) -> None:
@@ -307,6 +309,15 @@ class IndependentRecoveryCustody:
     @property
     def replacement_cleanup_path(self) -> Path:
         return self.directory / "replacement-cleanup.json"
+
+    @property
+    def native_enrollment_handoff_path(self) -> Path:
+        return self.directory / "native-enrollment-handoff.json"
+
+    def _require_native_enrollment_handoff_complete(self) -> None:
+        handoff = self.native_enrollment_handoff_path
+        if handoff.exists() or handoff.is_symlink():
+            raise RecoveryAuthorityError("needs_reconciliation: finish exact native enrollment handoff before advancing custody")
 
     def require_replacement_cleanup_complete(self) -> None:
         marker = self.replacement_cleanup_path
@@ -357,6 +368,7 @@ class IndependentRecoveryCustody:
 
     def _prepare_locked(self, head: InstallationRecoveryHead) -> None:
         self.require_replacement_cleanup_complete()
+        self._require_native_enrollment_handoff_complete()
         self._verify(head)
         prior = self._read()
         if (

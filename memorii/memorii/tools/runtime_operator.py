@@ -261,6 +261,14 @@ def main(argv: list[str] | None = None) -> int:
     _recovery_media(revoke_command)
     revoke_command.add_argument("--grant-id", required=True)
     revoke_command.add_argument("--operation-id", required=True)
+    recovery_enrollment = maintenance.add_parser("enroll-native", help="Seal fresh native enrollment on a stopped replacement")
+    _recovery_media(recovery_enrollment)
+    recovery_enrollment.add_argument("--operation-id", required=True)
+    recovery_enrollment.add_argument("--task-id", required=True)
+    recovery_enrollment.add_argument("--principal", required=True)
+    recovery_enrollment.add_argument("--native-source", required=True)
+    recovery_enrollment.add_argument("--expires-at", required=True)
+    recovery_enrollment.add_argument("--credential-output", type=Path, required=True)
     recover_forget = maintenance.add_parser("apply-forget", help="Seal one exact reviewed suppression")
     _recovery_media(recover_forget)
     recover_forget.add_argument("--plan-file", type=Path, required=True)
@@ -645,8 +653,11 @@ def _run_recovery_maintenance(
     arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
 ) -> int:
     from memorii.core.harness_state.consumer import ConsumerDeliveryError
+    from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest
+    from memorii.core.harness_state.write_authority import NativeSourceScope
     from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
     from memorii.core.storage_administration.managed_spool_selection import managed_spool_lease
+    from memorii.core.storage_administration.native_enrollment_recovery import enroll_replacement_native
     from memorii.core.storage_administration.operator import require_owner_capability
     from memorii.core.storage_administration.operator_governance import ForgetPlan
     from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
@@ -696,6 +707,18 @@ def _run_recovery_maintenance(
                 head = revoke_command_grant_with_recovery(
                     owner, arguments.grant_id, operation_id=arguments.operation_id, capability=capability,
                 )
+            elif arguments.recovery_command == "enroll-native":
+                enrollment = HostEnrollmentRequest.model_validate({
+                    "operation_id": arguments.operation_id, "task_id": arguments.task_id,
+                    "principal": arguments.principal,
+                    "source": NativeSourceScope.model_validate_json(arguments.native_source),
+                    "expires_at": arguments.expires_at,
+                })
+                receipt = enroll_replacement_native(
+                    owner, enrollment, capability=capability, credential_file=arguments.credential_output,
+                )
+                print(receipt.model_dump_json())
+                return 0
             else:
                 plan = ForgetPlan.model_validate(
                     decode_recovery_json(_private_recovery_input(arguments.plan_file, limit=1 << 20)),
@@ -738,11 +761,13 @@ def _run_replacement_operator(arguments: Namespace) -> int:
     )
     custody = trust.open_custody(arguments.custody_root)
     control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
+    isolation = None
     if command in ("replacement-plan", "replacement-stage"):
         isolation = PriorHostIsolationAttestation.model_validate(
             decode_recovery_json(_private_recovery_input(arguments.isolation_evidence_file, limit=64 << 10)),
         )
     if command == "replacement-plan":
+        assert isolation is not None
         preview = plan_replacement_restore(
             archive=arguments.archive_root, destination=destination, custody=custody, trust_key=trust.public_key,
             isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=control_key,
@@ -762,7 +787,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
             )
             print(head.model_dump_json())
             return 0
-        if plan.isolation_attestation != isolation:
+        if isolation is None or plan.isolation_attestation != isolation:
             raise _CliError("conflict: prior-host isolation evidence differs from review")
         current = custody.current()
         payload = current.payload

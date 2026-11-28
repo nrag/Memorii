@@ -303,6 +303,35 @@ class CommandGrantRecoveryRevocation(BaseModel):
         return canonical_json_digest(self.model_dump(mode="json"))
 
 
+class CommandGrantEnrollmentEffect(BaseModel):
+    """An exact fresh scope and its independently committed inventory change."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    grant: HostCommandGrant
+    before_count: int = Field(ge=0, strict=True)
+    before_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    inventory_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def participant(self) -> RecoveryParticipantExpectation:
+        return RecoveryParticipantExpectation(
+            participant_id=COMMAND_GRANT_OWNER_ID, revision=self.before_count,
+            pre_state_digest=self.before_digest,
+            effect_digest=canonical_json_digest(self.model_dump(mode="json")),
+        )
+
+    def prior_snapshot(self, current: CommandGrantDenialSnapshot) -> CommandGrantDenialSnapshot:
+        if current.digest() not in (self.before_digest, self.inventory_digest):
+            raise HostCommandAuthorityError("needs_reconciliation: command enrollment inventory changed")
+        identity = _grant_id_digest(self.grant.grant_id)
+        before = CommandGrantDenialSnapshot(tombstones=tuple(
+            item for item in current.tombstones if item.grant_id_digest != identity
+        ))
+        if len(before.tombstones) != self.before_count or before.digest() != self.before_digest:
+            raise HostCommandAuthorityError("needs_reconciliation: command enrollment predecessor changed")
+        return before
+
+
 class _RetainedCommandGrantDenials(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -441,6 +470,86 @@ class ManagedHostCommandAuthority:
                 # fsync. Make the local effect durable before it can seal.
                 fsync_directory(self._directory)
             return successor
+
+    def plan_recovery_enrollment(
+        self, request: HostCommandGrantRequest, *, publication: RuntimePublicationState,
+    ) -> CommandGrantEnrollmentEffect:
+        """Plan issuance without changing the registry or exposing the bearer."""
+        if request.native_source is None or request.grant_id != request.credential_id:
+            raise HostCommandAuthorityError("denied: fresh native command enrollment is required")
+        with self._locked():
+            payload = self._read_payload_locked()
+            before = self._recovery_snapshot_locked(
+                payload, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            identity = _grant_id_digest(request.grant_id)
+            if any(entry.grant_id_digest == identity for entry in before.tombstones):
+                raise HostCommandAuthorityError("conflict: command enrollment identity already exists")
+            if any(item.client_namespace == request.client_namespace for item in payload.grants):
+                raise HostCommandAuthorityError("conflict: command enrollment namespace already exists")
+            grant = HostCommandGrant(
+                **request.model_dump(), installation_id=publication.installation_id,
+                data_generation_id=publication.data_generation_id,
+            )
+            successor = self._recovery_snapshot_locked(
+                payload.model_copy(update={"grants": (*payload.grants, grant)}),
+                installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            return CommandGrantEnrollmentEffect(
+                grant=grant, before_count=len(before.tombstones), before_digest=before.digest(),
+                inventory_digest=successor.digest(),
+            )
+
+    def apply_recovery_enrollment(
+        self, effect: CommandGrantEnrollmentEffect, *, publication: RuntimePublicationState,
+        custody: IndependentRecoveryCustody, operation_digest: str, predecessor: str,
+    ) -> CommandGrantDenialSnapshot:
+        """Apply an exact independently prepared command grant while still offline."""
+        from memorii.core.storage_administration.operator_backup import fsync_directory
+
+        pending = custody._read().payload
+        state, current = self._administration.current_publication_in_fence()
+        grant = effect.grant
+        if (
+            not isinstance(pending, PendingRecoveryHead) or pending.operation != "grant"
+            or pending.operation_digest != operation_digest or pending.predecessor != predecessor
+            or effect.participant() not in pending.participants or state.mode != "read_only" or current != publication
+            or pending.prior_anchor.publication_digest != publication.payload_digest()
+            or grant.installation_id != publication.installation_id
+            or grant.data_generation_id != publication.data_generation_id
+        ):
+            raise HostCommandAuthorityError("needs_reconciliation: command enrollment lacks its pending authority")
+        with self._locked():
+            payload = self._read_payload_locked()
+            current_snapshot = self._recovery_snapshot_locked(
+                payload, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            prior = effect.prior_snapshot(current_snapshot)
+            if current_snapshot != prior:
+                self._require_issued_enrollment(payload, effect)
+                fsync_directory(self._directory)
+                return current_snapshot
+            if any(item.client_namespace == grant.client_namespace for item in payload.grants):
+                raise HostCommandAuthorityError("conflict: command enrollment namespace already exists")
+            successor_payload = payload.model_copy(update={"grants": (*payload.grants, grant)})
+            successor = self._recovery_snapshot_locked(
+                successor_payload, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            if successor.digest() != effect.inventory_digest:
+                raise HostCommandAuthorityError("integrity_error: command enrollment effect differs")
+            self._write_payload_locked(successor_payload)
+            return successor
+
+    def require_issued_enrollment(self, effect: CommandGrantEnrollmentEffect) -> None:
+        """Verify sealed issuance without recreating a revoked or missing grant."""
+        with self._locked():
+            self._require_issued_enrollment(self._read_payload_locked(), effect)
+
+    @staticmethod
+    def _require_issued_enrollment(payload: _RegistryPayload, effect: CommandGrantEnrollmentEffect) -> None:
+        grant = effect.grant
+        if grant not in payload.grants or grant.grant_id in payload.revoked:
+            raise HostCommandAuthorityError("denied: sealed command enrollment is unavailable")
 
     def restore_recovery_snapshot(
         self, snapshot: CommandGrantDenialSnapshot, *, installation_id: str, repository_id: str,
