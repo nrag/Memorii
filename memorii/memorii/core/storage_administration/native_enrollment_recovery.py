@@ -19,8 +19,8 @@ from memorii.core.harness_state.managed_enrollment import (
     HostEnrollmentError,
     HostEnrollmentReceipt,
     HostEnrollmentRequest,
+    ManagedEnrollmentRecord,
     ManagedHostEnrollment,
-    _EnrollmentRecord,
 )
 from memorii.core.harness_state.write_authority import (
     CommandGrantEnrollmentEffect,
@@ -49,7 +49,7 @@ from memorii.core.storage_administration.recovery_authority import (
     SealedRecoveryHead,
     decode_recovery_json,
 )
-from memorii.core.storage_administration.replacement_restore import _replacement_marker_for_authority
+from memorii.core.storage_administration.replacement_restore import load_replacement_activation_for_authority
 from memorii.stores.sqlite.private_storage import (
     ensure_private_directory,
     finish_private_handoff,
@@ -71,7 +71,7 @@ class _NativeEnrollmentPlan(BaseModel):
     watermark_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     operation_id: str = Field(min_length=1, max_length=512)
     handoff_path: str = Field(min_length=1, max_length=4096)
-    record: _EnrollmentRecord
+    record: ManagedEnrollmentRecord
     credential: IssuedCredential
     secret_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     command: CommandGrantEnrollmentEffect
@@ -162,7 +162,7 @@ def _require_handoff_location(
 
 def _require_replacement(owner: ReadGrantRecoveryOwner, publication: RuntimePublicationState) -> None:
     service = owner._service
-    marker = _replacement_marker_for_authority(
+    marker = load_replacement_activation_for_authority(
         service, installation_id=publication.installation_id, repository_id=publication.repository_id,
     )
     if (
@@ -342,7 +342,7 @@ def enroll_replacement_native(
                             principal=request.principal, credential_id=f"native-host-{key}.{secrets.token_hex(16)}",
                         )
                         registry.require_current(f"read:{credential.credential_id}", 1)
-                        record = _EnrollmentRecord(
+                        record = ManagedEnrollmentRecord(
                             installation_id=watermark.state.installation_id, repository_id=watermark.publication.repository_id,
                             generation_id=watermark.publication.data_generation_id, request_digest=request_digest,
                             principal=request.principal, source=request.source, task_id=task_id, expires_at=request.expires_at,

@@ -19,14 +19,14 @@ from memorii.core.storage_administration.control_recovery_export import (
 )
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import backup_lifetime_guard
-from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner, _RetainedGrantProof
+from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner, RetainedReadGrantProof
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     InstallationRecoveryHead,
     RecoveryAuthorityError,
     RecoverySealChangedError,
 )
-from memorii.core.storage_administration.replacement_restore import _replacement_marker_for_authority
+from memorii.core.storage_administration.replacement_restore import load_replacement_activation_for_authority
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.stores.sqlite.control import ControlJournalChainError, ControlStateError
 
@@ -36,7 +36,7 @@ class LiveRecoveryAuthority:
 
     def __init__(
         self, administration: StorageAdministrationService, custody: IndependentRecoveryCustody,
-        head: InstallationRecoveryHead, proof: _RetainedGrantProof, public_key: bytes,
+        head: InstallationRecoveryHead, proof: RetainedReadGrantProof, public_key: bytes,
     ) -> None:
         self.administration = administration
         self._custody = custody
@@ -110,7 +110,7 @@ class LiveRecoveryAuthority:
             raise StorageAdministrationError("unavailable: live recovery requires sealed active mode")
         control = service._control
         try:
-            marker = _replacement_marker_for_authority(
+            marker = load_replacement_activation_for_authority(
                 service, installation_id=publication.installation_id, repository_id=publication.repository_id,
             )
             if (

@@ -82,7 +82,7 @@ class HostEnrollmentReceipt(_ClosedEnrollmentModel):
     client_namespace: str
 
 
-class _EnrollmentRecord(_ClosedEnrollmentModel):
+class ManagedEnrollmentRecord(_ClosedEnrollmentModel):
     protocol_version: Literal[1] = 1
     installation_id: str
     repository_id: str
@@ -143,7 +143,7 @@ class ManagedHostEnrollment:
                 if state.mode != "active" or datetime.now(UTC) >= request.expires_at:
                     raise HostEnrollmentError("denied: enrollment requires a current expiry and active installation")
                 if record is None:
-                    record = _EnrollmentRecord(
+                    record = ManagedEnrollmentRecord(
                         installation_id=state.installation_id,
                         repository_id=finalized.repository_id,
                         generation_id=finalized.data_generation_id,
@@ -259,7 +259,7 @@ class ManagedHostEnrollment:
         return result
 
     def _task_for(
-        self, request: HostEnrollmentRequest, *, key: str, capability: OwnerCapability, record: _EnrollmentRecord,
+        self, request: HostEnrollmentRequest, *, key: str, capability: OwnerCapability, record: ManagedEnrollmentRecord,
     ) -> tuple[str, str | None]:
         task_id = request.task_id
         receipt_digest = None
@@ -292,8 +292,8 @@ class ManagedHostEnrollment:
         return task_id, receipt_digest
 
     def _handoff(
-        self, destination: Path, *, key: str, path: Path, record: _EnrollmentRecord,
-    ) -> _EnrollmentRecord:
+        self, destination: Path, *, key: str, path: Path, record: ManagedEnrollmentRecord,
+    ) -> ManagedEnrollmentRecord:
         finish_private_handoff(destination)
         try:
             previous = read_private_file(destination, limit=256).decode("ascii")
@@ -320,7 +320,7 @@ class ManagedHostEnrollment:
         return ready
 
     def _retire_previous(
-        self, grant_id: str, record: _EnrollmentRecord, *, capability: OwnerCapability,
+        self, grant_id: str, record: ManagedEnrollmentRecord, *, capability: OwnerCapability,
     ) -> None:
         previous = self._grants.inspect_grant(grant_id, capability=capability)
         if previous is None:
@@ -337,14 +337,14 @@ class ManagedHostEnrollment:
         self.credentials.retire(grant.credential_id)
 
     @staticmethod
-    def _in_generation(record: _EnrollmentRecord, finalized: RuntimePublicationState) -> bool:
+    def _in_generation(record: ManagedEnrollmentRecord, finalized: RuntimePublicationState) -> bool:
         return (
             record.installation_id == finalized.installation_id and record.repository_id == finalized.repository_id
             and record.generation_id == finalized.data_generation_id
         )
 
     @staticmethod
-    def _receipt(operation_id: str, record: _EnrollmentRecord) -> HostEnrollmentReceipt:
+    def _receipt(operation_id: str, record: ManagedEnrollmentRecord) -> HostEnrollmentReceipt:
         scope = record.command_scope()
         return HostEnrollmentReceipt(
             operation_id=operation_id, task_id=scope.allowed_task_ids[0], credential_id=scope.credential_id,
@@ -353,13 +353,13 @@ class ManagedHostEnrollment:
         )
 
     @staticmethod
-    def _write_record(path: Path, record: _EnrollmentRecord) -> None:
+    def _write_record(path: Path, record: ManagedEnrollmentRecord) -> None:
         write_private_file(path, record.model_dump_json().encode())
 
     @staticmethod
-    def _read_record(path: Path) -> _EnrollmentRecord | None:
+    def _read_record(path: Path) -> ManagedEnrollmentRecord | None:
         try:
-            return _EnrollmentRecord.model_validate_json(read_private_file(path, limit=1 << 20))
+            return ManagedEnrollmentRecord.model_validate_json(read_private_file(path, limit=1 << 20))
         except FileNotFoundError:
             return None
         except ValueError as exc:

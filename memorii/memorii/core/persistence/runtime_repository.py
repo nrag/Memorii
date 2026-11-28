@@ -736,7 +736,7 @@ def publish_runtime_change(
         )
 
 
-def _publish_source_release_in_fence(
+def publish_source_release_in_fence(
     administration: StorageAdministrationService, effect: SourceReleaseRecoveryEffect | SourceReleaseRecoveryIssuanceEffect,
     *, custody: IndependentRecoveryCustody,
     authorize_candidate: Callable[[RuntimePublicationState], SourceReleaseRecoveryRevocation | SourceReleaseRecoveryIssuance],

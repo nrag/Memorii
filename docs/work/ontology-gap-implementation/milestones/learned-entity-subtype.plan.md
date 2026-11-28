@@ -1,6 +1,6 @@
 # Create and use a learned entity subtype
 
-- Order: 5. Status: active at Level 2. Baseline: `d50221e8b9e1b76b52621a7d8cfb95bc537beac8`. Candidate head pending.
+- Order: 5. Status: active at Level 2. Baseline: `d50221e8b9e1b76b52621a7d8cfb95bc537beac8`. Candidate `7e802a9a9ba4aaf8019b0be10d8d5262d18834e6`.
 - Requirements: partial OLE-01/02/03/04/05/06/08/11/13.
 - Dependencies: generic grounded candidate and owner selection path. Freeze a real subtype witness and how its identity, protected use and exact type-registry version are proved.
 
@@ -95,6 +95,40 @@ and returned its protected proof. The focused regression set passed 97
 tests with Ruff and Pyright clean. A targeted review found no remaining
 P1/P2 issue in the lock repair. The complete installed and packaged
 work and household witnesses are in progress on those bytes.
+
+Handoff from the sole source writer confirmed the cold installed generic
+path can recall the exact `StaffEngineer` proof after selecting the prior
+catalog, and refuses the changed read binding. A further 64 checkpoint,
+store, partition, and catalog-workflow regressions passed. The candidate
+wheel passed the isolated Package Smoke scripts using the verified bare
+digest and all 1,977 source pins. The wheel SHA-256 is
+`b3e5f5764b7a6230fedbd0e803df42d35068575712515c6bc35465b5c037bb76`.
+The coordinator committed 26 owned paths after comparing the staged bytes
+to the clean candidate. The shared factory's unrelated changes stayed
+unstaged. [PR Gates run 46202953852](https://github.com/nrag/Memorii/actions/runs/46202953852)
+is the hosted candidate run on the existing v8 branch.
+
+The clean no-key installed work test passed in 410.30 seconds. It created
+the learned relation parent, ran all ten subtype paired cases, required
+owner approval and separate selection, and replayed the retained source.
+Both installed bindings returned the same typed fact after restart and
+denied the peer scope. Repeating activation kept one replay outcome.
+Selecting the prior `job_shadows` version preserved the exact historical
+subtype fact. The isolated alternate title confirms Person mention and
+endpoint equivalence within each arm's authority. Source-local graph IDs
+remain isolated across versions and stores.
+
+## Shared v8 gate repair
+
+The clean baseline and the first subtype candidate inherited nine
+cross-module imports of private recovery owner symbols. The gate repair
+makes the seven existing owner entry points explicit and updates their
+callers. It keeps recovery decisions, publication fences, and serialized
+records intact. The combined clean archive passed all 35 architecture
+checks and three focused recovery cases. An independent comparison
+confirmed the symbol-only delta and the exact source manifest pins.
+The two optional macOS native-serving failures reproduced unchanged on the
+clean baseline and are recorded separately from the hosted gate result.
 
 ## Execution boundary
 

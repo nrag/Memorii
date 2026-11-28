@@ -21,7 +21,7 @@ from memorii.core.persistence.runtime_repository import (
     SOURCE_RELEASE_RECOVERY_BINDING,
     RuntimeStateError,
     RuntimeStateRepository,
-    _publish_source_release_in_fence,
+    publish_source_release_in_fence,
 )
 from memorii.core.provider.runtime_source_authority import RuntimeSourceAuthorityError
 from memorii.core.provider.runtime_source_release import (
@@ -208,7 +208,7 @@ def revoke_source_release_with_recovery(
                             custody._prepare_locked(pending)
                         return plan
 
-                    _publish_source_release_in_fence(service, effect, custody=custody, authorize_candidate=authorize)
+                    publish_source_release_in_fence(service, effect, custody=custody, authorize_candidate=authorize)
                     assert plan is not None
                     _require_publication_suffix(service, retained.anchor, plan)
                     applied = owner._maintenance_watermark(capability)
@@ -362,7 +362,7 @@ def issue_native_source_release_with_recovery(
                             custody._prepare_locked(pending)
                         return plan
 
-                    _publish_source_release_in_fence(service, effect, custody=custody, authorize_candidate=authorize)
+                    publish_source_release_in_fence(service, effect, custody=custody, authorize_candidate=authorize)
                     applied = owner._settled_watermark(capability, read_only=False)
                 assert plan is not None and pending is not None
                 _require_exact_publication_suffix(service, plan.prior_journal_ordinal, plan.prior_journal_tip, plan)

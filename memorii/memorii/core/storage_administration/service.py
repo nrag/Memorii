@@ -73,7 +73,7 @@ from memorii.stores.sqlite.private_storage import (
 )
 
 if TYPE_CHECKING:
-    from memorii.core.memory_evolution.atomic_store import _PreparedStructuredGrantRevocation
+    from memorii.core.memory_evolution.atomic_store import PreparedStructuredGrantRevocation
     from memorii.core.memory_evolution.semantic_index import SemanticIndexProjection
     from memorii.core.semantic_ingestion.ontology_index import OntologyIndexProjection
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
@@ -953,7 +953,7 @@ class StorageAdministrationService:
         )
 
     def _publish_structured_grant_revocation_in_fence(
-        self, prepared: _PreparedStructuredGrantRevocation, *, memory_store: SqliteMemoryPlaneStore,
+        self, prepared: PreparedStructuredGrantRevocation, *, memory_store: SqliteMemoryPlaneStore,
         custody: IndependentRecoveryCustody, authorize_candidate: Callable[[RuntimePublicationState], StructuredGrantRecoveryPlan],
     ) -> PublicationOutcome:
         from memorii.core.storage_administration.provider_authority_recovery import provider_authority_coordinate

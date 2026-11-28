@@ -84,7 +84,7 @@ class ForgetReceipt(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-def _nonsemantic_forget_directive(record: SuppressionRecord) -> CanonicalMemoryRecord:
+def build_nonsemantic_forget_directive(record: SuppressionRecord) -> CanonicalMemoryRecord:
     return CanonicalMemoryRecord(
         memory_id=f"semantic_ingestion:revocation:{record.suppression_id}",
         domain=MemoryDomain.SEMANTIC,
@@ -428,7 +428,7 @@ class GovernanceOperator:
                 # presence with the index record alone via a no-target-free
                 # directive is impossible, so write the index record directly.
                 service.partition()  # composition check
-                index_record = _nonsemantic_forget_directive(record)
+                index_record = build_nonsemantic_forget_directive(record)
                 from memorii.core.memory_plane.store import (
                     RecordAbsentPrecondition,
                 )
@@ -1209,6 +1209,7 @@ class GovernanceOperator:
 
 
 __all__ = [
+    "build_nonsemantic_forget_directive",
     "DoctorFinding",
     "ErasurePlan",
     "ErasureReceipt",

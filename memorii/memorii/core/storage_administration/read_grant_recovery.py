@@ -104,7 +104,7 @@ class RecoveryWatermark(NamedTuple):
         return canonical_json_digest(authority)
 
 
-class _RetainedGrantProof(NamedTuple):
+class RetainedReadGrantProof(NamedTuple):
     anchor: InstallationRecoveryAnchor
     denial_digest: str
     suppression_digests: tuple[str, str]
@@ -230,16 +230,16 @@ class ReadGrantRecoveryOwner:
 
     def _current_provider_authority(self, publication: RuntimePublicationState) -> ProviderAuthorityInventory | None:
         from memorii.core.storage_administration.replacement_restore import (
-            _replacement_marker_for_authority,
-            _replacement_provider_authority,
+            load_replacement_activation_for_authority,
+            read_replacement_provider_authority,
         )
 
-        marker = _replacement_marker_for_authority(
+        marker = load_replacement_activation_for_authority(
             self._service, installation_id=publication.installation_id, repository_id=publication.repository_id,
         )
         if marker is None:
             return pin_provider_authority_inventory(self._service, publication)
-        retained = _replacement_provider_authority(self._service, marker)
+        retained = read_replacement_provider_authority(self._service, marker)
         observed = pin_provider_authority_inventory(self._service, publication)
         if retained is None:
             require_retained_provider_coverage(retained, observed)
@@ -356,7 +356,7 @@ class ReadGrantRecoveryOwner:
 
     def _retained_grant_proof(
         self, workspace: Path, head: InstallationRecoveryHead,
-    ) -> _RetainedGrantProof:
+    ) -> RetainedReadGrantProof:
         anchor = head.payload.anchor if isinstance(head.payload, SealedRecoveryHead) else head.payload.prior_anchor
         if hashlib.sha256(self._public_key).hexdigest() != anchor.signer_fingerprint:
             raise RecoveryAuthorityError("denied: historical signer continuity is not established")
@@ -428,14 +428,14 @@ class ReadGrantRecoveryOwner:
             provider_digest = ProviderAuthorityInventory.model_validate(decode_recovery_json(content)).digest()
             if provider_digest != provider_member.source_coordinate:
                 raise RecoveryAuthorityError("integrity_error: retained provider authority coordinate differs")
-        return _RetainedGrantProof(
+        return RetainedReadGrantProof(
             anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest,
             source_release_digest, provider_digest, publication, spool_binding,
             read_active_authority_member(manifest, workspace / "previous"),
         )
 
     def _require_unchanged_authority(
-        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark, *, planned_active_change: bool = False,
+        self, retained: RetainedReadGrantProof, watermark: RecoveryWatermark, *, planned_active_change: bool = False,
     ) -> None:
         if not planned_active_change and retained.active_authority is not None:
             retained.active_authority.require_current(self._service, watermark.publication)
@@ -465,7 +465,7 @@ class ReadGrantRecoveryOwner:
             raise RecoveryAuthorityError("needs_reconciliation: live authority differs from retained control and suppressions")
 
     def _require_retained_watermark(
-        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark, *, planned_active_change: bool = False,
+        self, retained: RetainedReadGrantProof, watermark: RecoveryWatermark, *, planned_active_change: bool = False,
     ) -> None:
         self._require_unchanged_authority(retained, watermark, planned_active_change=planned_active_change)
         anchor = retained.anchor
@@ -476,7 +476,7 @@ class ReadGrantRecoveryOwner:
             raise RecoveryAuthorityError("needs_reconciliation: live authority differs from retained control and suppressions")
 
     def _require_ordinary_watermark(
-        self, retained: _RetainedGrantProof, watermark: RecoveryWatermark, *, require_read_denials: bool = True,
+        self, retained: RetainedReadGrantProof, watermark: RecoveryWatermark, *, require_read_denials: bool = True,
     ) -> None:
         from memorii.core.storage_administration.replacement_restore import require_replacement_live_writer_enrollment
 

@@ -1102,7 +1102,7 @@ class BootstrapHandoffAccessDenied(BaseModel):
 
 
 @dataclass(frozen=True)
-class _PreparedStructuredGrantRevocation:
+class PreparedStructuredGrantRevocation:
     prior: CanonicalMemoryRecord
     replacement: CanonicalMemoryRecord
     preconditions: tuple[RecordDigestPrecondition, RecordDigestPrecondition]
@@ -3680,7 +3680,7 @@ class SemanticIngestionAtomicStore:
 
     def prepare_existing_structured_grant_revocation(
         self, *, grant_kind: str, grant_id: str, writer_binding: SemanticWriterCommitBinding, timestamp: datetime,
-    ) -> _PreparedStructuredGrantRevocation:
+    ) -> PreparedStructuredGrantRevocation:
         """Build the same typed, writer-bound revoke CAS for the custody publisher."""
         from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState
 
@@ -3699,10 +3699,10 @@ class SemanticIngestionAtomicStore:
     def _prepare_structured_grant_revocation(
         self, prior: CanonicalMemoryRecord, state: StructuredGrantState, writer_binding: SemanticWriterCommitBinding,
         *, timestamp: datetime,
-    ) -> _PreparedStructuredGrantRevocation:
+    ) -> PreparedStructuredGrantRevocation:
         writer = self._writers.require_current(writer_binding)
         replacement = self._structured_grant_state_record(state.model_copy(update={"active": False}), timestamp=timestamp)
-        return _PreparedStructuredGrantRevocation(
+        return PreparedStructuredGrantRevocation(
             prior, replacement,
             (
                 RecordDigestPrecondition(memory_id=prior.memory_id, expected_digest=record_digest(prior)),

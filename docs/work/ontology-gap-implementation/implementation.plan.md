@@ -78,7 +78,7 @@ the push range before publication.
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
 | 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Complete for Level 2. The offline installed work and household witnesses and all 60 hosted jobs passed. |
 | 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Complete for Level 2. Both no-key relation workflows and the household bill regression passed. All 60 hosted jobs passed. |
-| 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Active at Level 2. Clean baseline checks passed and installed path mapping is underway. |
+| 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Active at Level 2. `StaffEngineer` is implemented and pushed. Cold protected recall and rollback passed on retained evidence. Clean installed and hosted checks are running. |
 
 ## Requirement coverage
 
@@ -195,5 +195,5 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
 
 ## Next action
 
-Implement the scoped subtype journey through the exact catalog registry,
-existing writer, and protected recall, then verify the installed witnesses.
+Finish the installed subtype and household witnesses alongside
+[PR Gates run 46202953852](https://github.com/nrag/Memorii/actions/runs/46202953852).

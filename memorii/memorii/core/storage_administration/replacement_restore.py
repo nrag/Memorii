@@ -395,7 +395,7 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
     return marker
 
 
-def _replacement_marker_for_authority(
+def load_replacement_activation_for_authority(
     service: StorageAdministrationService, *, installation_id: str, repository_id: str,
 ) -> InstallationRecoveryActivation | None:
     root = service.installation_root
@@ -419,14 +419,14 @@ def expected_replacement_command_denials(
     service: StorageAdministrationService, *, installation_id: str, repository_id: str,
 ) -> str | None:
     """Bind restored command tombstones to their signed replacement, not only its signer."""
-    marker = _replacement_marker_for_authority(service, installation_id=installation_id, repository_id=repository_id)
+    marker = load_replacement_activation_for_authority(service, installation_id=installation_id, repository_id=repository_id)
     return None if marker is None else marker.command_grant_denials_digest
 
 
 def expected_replacement_source_release_denials(
     service: StorageAdministrationService, publication: RuntimePublicationState,
 ) -> str | None:
-    marker = _replacement_marker_for_authority(
+    marker = load_replacement_activation_for_authority(
         service, installation_id=publication.installation_id, repository_id=publication.repository_id,
     )
     return None if marker is None else marker.source_release_denials_digest
@@ -456,7 +456,7 @@ def require_replacement_live_writer_enrollment(
     service: StorageAdministrationService, publication: RuntimePublicationState,
 ) -> None:
     """Keep replacements without a sealed built-in writer registry in read-only maintenance."""
-    marker = _replacement_marker_for_authority(
+    marker = load_replacement_activation_for_authority(
         service, installation_id=publication.installation_id, repository_id=publication.repository_id,
     )
     if marker is not None:
@@ -529,7 +529,7 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
             )
         except RuntimeSourceAuthorityError as exc:
             raise RecoveryAuthorityError("integrity_error: replacement source release inventory is invalid") from exc
-        provider = _replacement_provider_authority(service, marker)
+        provider = read_replacement_provider_authority(service, marker)
         require_retained_provider_coverage(provider, read_provider_authority_inventory(connection, partition))
 
 
@@ -537,7 +537,7 @@ def _provider_authority_path(root: Path) -> Path:
     return root / "control" / "retained-provider-authority.json"
 
 
-def _replacement_provider_authority(
+def read_replacement_provider_authority(
     service: StorageAdministrationService, marker: InstallationRecoveryActivation,
 ) -> ProviderAuthorityInventory | None:
     path = _provider_authority_path(service.installation_root)
@@ -1077,7 +1077,7 @@ def _snapshot_successor(
         custody_id=marker.plan.custody_id, output=scratch, grant_denials=denials,
         command_denials=_replacement_command_denials(service, marker),
         source_release_denials=_replacement_source_release_denials(service, marker),
-        provider_authority=_replacement_provider_authority(service, marker),
+        provider_authority=read_replacement_provider_authority(service, marker),
         active_authority=ActiveAuthorityCommitments.capture_inert_replacement(service, marker.publication),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),

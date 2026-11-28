@@ -27,7 +27,7 @@ from memorii.core.storage_administration.operator_backup import backup_lifetime_
 from memorii.core.storage_administration.operator_governance import (
     ForgetPlan,
     GovernanceOperator,
-    _nonsemantic_forget_directive,
+    build_nonsemantic_forget_directive,
 )
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner, RecoveryWatermark
 from memorii.core.storage_administration.recovery_authority import (
@@ -370,7 +370,7 @@ def _nonsemantic_directive_view(
     if len(matches) != 1:
         raise RecoveryAuthorityError("denied: exactly one retained suppression is required")
     suppression = matches[0]
-    directive = _nonsemantic_forget_directive(suppression).model_copy(update={
+    directive = build_nonsemantic_forget_directive(suppression).model_copy(update={
         "timestamp": datetime.fromtimestamp(suppression.applied_at_unix, UTC),
     })
     with owner._service._verified_recovery_view(watermark.publication) as (partition, connection):
