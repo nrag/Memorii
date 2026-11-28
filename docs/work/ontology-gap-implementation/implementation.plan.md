@@ -6,7 +6,7 @@
 - Status: active
 - Coordinator: Codex
 - Created: 2026-11-27
-- Last updated: 2026-11-27
+- Last updated: 2026-11-28
 - Parent WorkPlan: [reviewed gap analysis and delivery order](../learned-ontology/design-gap-closure.plan.md)
 - Related WorkPlans: [discovery design](../learned-ontology/design-packaged-catalog-discovery.plan.md), [v8 exact read closure](../ontology-read-workflow/implementation.plan.md), [earlier learning implementation](../learned-ontology/implementation.plan.md), parallel v8 hardening
 - Canonical inputs: [learned ontology](../../design/learned_ontology.md), [base catalog](../../design/learned_ontology_base_catalog.md), [installed and legacy addendum](../../design/learned_ontology_hermes_and_legacy_addendum.md)
@@ -75,7 +75,7 @@ the push range before publication.
 | --- | --- | --- | --- |
 | 1 | [Packaged catalog discovery](milestones/packaged-catalog-discovery.plan.md) | Both installed bindings expose discover/clarify/recall without a key, starting with a bill due date. | Complete for Level 2. Hosted scoped context, static analysis and Package Smoke passed. |
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
-| 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Ready for capability binding and attribution design |
+| 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Active at Level 2. Bounded local observer design and validation reviewed. |
 | 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Queued behind 3 |
 | 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Queued behind 4 |
 
@@ -185,5 +185,5 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
 
 ## Next action
 
-Freeze and review the M3 capability binding and evidence attribution for
-the verified recurring gap across both installed adapters.
+Implement the reviewed recurring-gap contract and exercise the paired
+installed no-key witness.

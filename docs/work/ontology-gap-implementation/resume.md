@@ -21,3 +21,10 @@ explicit rebase, rollback, protected recall, and restart recovery under the
 original evaluator binding. The no-key installed witnesses and all 60 PR
 Gates jobs passed at product and test head `04c1fbd9`. The index owns the
 next action and requirement status.
+
+M3 implementation starts at `7c2aed96` under the
+[reviewed local observer and attribution design](design-recurring-gap.plan.md).
+Use the second work relation `job_shadows` through the installed native
+and authenticated-source bindings and keep the household bill as the
+packaged regression. Authoring and evaluating the new declaration remain
+in the next milestone.
