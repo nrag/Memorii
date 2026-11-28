@@ -1462,6 +1462,7 @@ class HermesCompletedTurnRuntime:
         authenticated_author_id: str,
         received_at: datetime,
         origin_receipt: object | None = None,
+        unverified_parent: bool = False,
     ) -> None:
         """Synchronously retain the user source before Hermes can dispatch tools."""
         author = authenticated_author_id.strip()
@@ -1550,7 +1551,7 @@ class HermesCompletedTurnRuntime:
             source_id=prepared_admission.accepted.source_id,
             source_digest=prepared_admission.accepted.source_digest,
             session_id=session_id, observed_at=received_at, ingress=ingress, identity=identity,
-            eligible=self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt),
+            eligible=not unverified_parent and (self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt)),
         )
         prepared_source = runtime.text_preparation_service.prepare(
             TextPreparationRequest(
@@ -1713,6 +1714,7 @@ class HermesCompletedTurnRuntime:
         session_id: str,
         authenticated_author_id: str | None,
         received_at: datetime,
+        unverified_parent: bool = False,
     ) -> None:
         with self._condition:
             if self._closed:
@@ -1822,6 +1824,7 @@ class HermesCompletedTurnRuntime:
                 source_id=user.source_id, source_digest=user.source_digest,
                 session_id=session_id, observed_at=user.observation.timestamp,
                 ingress=ingress, identity=user.delivery_identity,
+                eligible=not unverified_parent,
             )
 
         admitted = HermesCompletedTurnAdmissionService(

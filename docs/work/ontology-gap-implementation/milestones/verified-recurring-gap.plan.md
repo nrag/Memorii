@@ -129,6 +129,14 @@ recovery delta and confirmed no further Level 2 correctness finding.
 Hosted PR checks, the installed wheel proof and compatibility probes are
 still in progress.
 
+The follow-up provenance review found the same delegation boundary when a
+native callback carries a parent link but has no verified forwarding
+receipt. Treat those captured and sync-only callbacks as ineligible for
+coverage while retaining their source. The regression supplies plausible
+novel statements through both routes and verifies zero added evidence.
+The updated design digest is
+`579f9d0b42cde2124732c087da70d7af24ccc783f1c479687f264ce6a045fb03`.
+
 ## Validation matrix
 
 | Behavior | Proof and failure signal |

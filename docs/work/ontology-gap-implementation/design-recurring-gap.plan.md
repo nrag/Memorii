@@ -42,7 +42,9 @@ independent generic authenticated intake for a separate origin. Generic
 callers cannot declare origin identity through untrusted envelope fields.
 Retain a forwarded source as ineligible for independent assertion
 classification, even when it has plausible new wording. Repeated
-delivery and verified copies cannot increase the count. Coalesce identical
+delivery and verified copies cannot increase the count. A native
+parent-linked callback without a verified receipt remains ineligible
+for classification and retains its original source. Coalesce identical
 original text bytes unless each separate origin is independently
 verified. Use a digest of the original UTF-8 content for that comparison.
 The retained artifact digest includes delivery identity on some paths

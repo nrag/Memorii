@@ -371,7 +371,10 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         receipt: HermesOriginReceipt | None = self._pending_forwarding_receipts.pop(
             (session_id, source_digest), None
         )
-        if receipt is None and self._issue_origin_receipt is not None:
+        unverified_parent = receipt is None and bool(
+            kwargs.get("parent_session_id") or kwargs.get("parent_turn_number") is not None
+        )
+        if receipt is None and not unverified_parent and self._issue_origin_receipt is not None:
             receipt = self._issue_origin_receipt(
                 session_id,
                 turn_number,
@@ -394,6 +397,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
                 authenticated_author_id=self._absent_author_id,
                 received_at=datetime.now(UTC),
                 origin_receipt=receipt,
+                **({"unverified_parent": True} if unverified_parent else {}),
             )
 
     def sync_turn(
@@ -412,7 +416,6 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             _optional_text(turn_author.get("id")) if turn_author is not None else None
         ) or self._current_user_id()
         runtime = self._completed_turn_runtime
-        del parent_session_id, parent_turn_number
         if runtime is not None:
             if effective_user_id is not None and effective_user_id != self._default_user_id:
                 raise ValueError("Hermes local Level 2 author identity changed")
@@ -429,7 +432,8 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
                 received_at=datetime.now(UTC),
             )
             if not complete(**arguments):
-                sync(**arguments)
+                unverified_parent = bool(parent_session_id or parent_turn_number is not None)
+                sync(**arguments, **({"unverified_parent": True} if unverified_parent else {}))
             return
         self._require_provider().sync_turn(
             user_content,

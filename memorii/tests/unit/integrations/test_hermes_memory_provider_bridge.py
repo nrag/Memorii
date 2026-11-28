@@ -3772,14 +3772,14 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         assert group.signature.normalized_relation_meaning == "job_shadows"
         return group.independent_lineage_count, group.distinct_session_count, group.proposal_eligible
 
-    def complete(provider, user: str, assistant: str, *, repeat: bool = False) -> None:
+    def complete(provider, user: str, assistant: str, *, repeat: bool = False, parent: str = "") -> None:
         finished_at = datetime.now(UTC).isoformat()
         messages = [
             {"role": "user", "content": user, "timestamp": finished_at},
             {"role": "assistant", "content": assistant, "timestamp": finished_at},
         ]
         for _ in range(2 if repeat else 1):
-            provider.sync_turn(user, assistant, messages=messages)
+            provider.sync_turn(user, assistant, messages=messages, parent_session_id=parent)
             provider._completed_turn_runtime.wait_for_idle()
 
     try:
@@ -3836,6 +3836,14 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         complete(hermes, fabricated, "Noted.")
         assert counts(hermes) == (2, 2, False)
 
+        hermes.on_session_switch("native:unverified-capture")
+        unverified = "Logan job-shadows Terry."
+        hermes.on_turn_start(1, unverified, parent_session_id="native:uncertain", parent_turn_number=1)
+        complete(hermes, unverified, "Noted.")
+        hermes.on_session_switch("native:unverified-sync")
+        complete(hermes, "Nico job-shadows Parker.", "Noted.", parent="native:uncertain")
+        assert counts(hermes) == (2, 2, False)
+
         generic = build_local_level2_authenticated_source_runtime(context)
         submit(first, "discovery-copy")
         submit(first, "discovery-copy")
@@ -3853,7 +3861,7 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         assert counts(hermes) == (3, 3, True)
         assert discovery(generic) == discovery(hermes)
         assert outage == [first]
-        assert len(repository.all()) == 12
+        assert len(repository.all()) == 14
 
         before = plane.read_snapshot()[0]
         state = discovery(hermes)
