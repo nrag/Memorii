@@ -1,6 +1,6 @@
 # Create, evaluate and select a grounded relation
 
-- Order: 4. Status: active at Level 2. Baseline: `3370cdd4`. Candidate head pending.
+- Order: 4. Status: active at Level 2. Baseline: `3370cdd4`. First hosted candidate: `cd08e6e7`.
 - Requirements: partial OLE-01/02/03/04/05/06/08/11/12/13/14.
 - Dependencies: scoped recurrent evidence, exact-parent protected lifecycle, and the [bounded relation authoring contract](../design-grounded-relation-creation.plan.md).
 
@@ -104,6 +104,18 @@ Step-2 publication for the selected source without starting an ordinary
 writer. The previously closed native capture returned `revoked` through
 its separate existing completion boundary. Both outcomes are covered in
 the end-to-end discriminator.
+
+Focused independent review of both repairs found no Level 2 blocker.
+The first hosted candidate was pushed to the existing v8 branch and queued
+in [PR Gates run 46183179652](https://github.com/nrag/Memorii/actions/runs/46183179652).
+An installed reproduction showed that suppression after approval and
+before selection previously allowed the ordinary writer to commit from
+frozen candidate evidence. The repaired installed replay binding checks
+current source, record and task suppression before dispatch. Independent
+delta review found no Level 2 blocker. The focused regression isolates the
+replay boundary with a passing evaluation stub and checks a durable revoked
+receipt and no fact across reopen. The two separate witnesses use the real
+paired evaluator.
 
 | Requirement slice | Discriminating proof |
 | --- | --- |

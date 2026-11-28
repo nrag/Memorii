@@ -1819,7 +1819,7 @@
     "memorii/memorii/domain/solver_graph/state.py": "370a4a10b114cc8726d4870dc9123ac3552a9183b570f48bcc77a20c69af441a",
     "memorii/memorii/domain/writebacks.py": "10a95937700776d5bd65858a49d92cc44bba44574143ca18b321b3a7f643a7d1",
     "memorii/memorii/integrations/__init__.py": "80c306de49cdc2a1e276c9ad9cea83bd25473d18aec2daa4b0228f7ba6db7d0b",
-    "memorii/memorii/integrations/hermes_factory.py": "7ca0bb548b2063ac0e254f6eeb2b14d8e6a1435269ae291b91e651f865424f0a",
+    "memorii/memorii/integrations/hermes_factory.py": "fd40e672ea6a1d4831f55204b68750b1253edaada36ef67500a53aa2ab7180ce",
     "memorii/memorii/integrations/hermes_local_authority.py": "a244a40b92b31be3e5f77fddeb3205fd99f19a570bb9a723f8129005b83d251e",
     "memorii/memorii/integrations/hermes_memory_provider.py": "adde3130de2f2956141fcefcb5d88402000bbc42f7ad79255058ffc8f0c88b6e",
     "memorii/memorii/integrations/hermes_provider.py": "08003f120b57734d8fcabb967204ab1a836d6b6c7a8ebb2d3bc0b0bc1d3ec359",

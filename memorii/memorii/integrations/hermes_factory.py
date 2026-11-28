@@ -828,6 +828,17 @@ def _build_local_level2_runtime_binding(
         ) -> Literal["committed", "abstained", "revoked", "deleted"]:
             if self.runtime is None or structured_resolver is None:
                 return "deleted"
+            try:
+                _, records = memory_plane.read_snapshot()
+                suppression = revoked_view.sample_snapshot(records)
+                source = next((record for record in records if record.memory_id == source_id), None)
+                if (
+                    suppression.is_revoked_source(source_id) or suppression.is_revoked_record(source_id)
+                    or source is not None and source.task_id is not None and suppression.is_revoked_task(source.task_id)
+                ):
+                    return "revoked"
+            except (OSError, ValueError, StorageAdministrationError):
+                return "revoked"
             # Selection has changed the resolver's chosen catalog.  Publish
             # that exact grant tuple before the ordinary writer resolves the
             # captured source pin and applies its final commit fence.

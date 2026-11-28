@@ -1838,7 +1838,7 @@ def test_learned_replay_of_a_preselection_capture_reopens_jsonl(
         ))
 
 
-@pytest.mark.parametrize("outcome", ["deleted", "revoked"])
+@pytest.mark.parametrize("outcome", ["deleted", "revoked", "suppressed"])
 def test_installed_learned_replay_skip_receipt_is_durable_and_idempotent(
     bridge_module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str,
 ) -> None:
@@ -1849,6 +1849,11 @@ def test_installed_learned_replay_skip_receipt_is_durable_and_idempotent(
         OntologyEvidenceReference,
         PairedEvaluation,
         RelationDeclaration,
+    )
+    from memorii.core.storage_administration.suppression_journal import (
+        SuppressionCoordinate,
+        SuppressionRecord,
+        write_suppression_record,
     )
     from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
     from memorii.integrations.hermes_local_authority import (
@@ -1889,7 +1894,8 @@ def test_installed_learned_replay_skip_receipt_is_durable_and_idempotent(
             # This is the installed runtime's current-authority revocation
             # boundary.  The ordinary replay root sees it before source/pin
             # or semantic submission and must leave no fact behind.
-            runtime._structured_tool_is_current = lambda: False
+            if outcome == "revoked":
+                runtime._structured_tool_is_current = lambda: False
         candidate = learned.prepare_candidate(OntologyChangeProposal.create(
             catalog_scope=scope,
             parent_catalog_digest=load_packaged_default_catalog_release().child_version.version_digest,
@@ -1912,14 +1918,21 @@ def test_installed_learned_replay_skip_receipt_is_durable_and_idempotent(
             proposal_id=candidate.proposal_id,
             principal_id=scope.principal_id, agent_id=scope.agent_id,
         )
+        if outcome == "suppressed":
+            write_suppression_record(tmp_path / "memorii" / "control", SuppressionRecord(
+                suppression_id="1" * 64, plan_digest="2" * 64, closure_digest="3" * 64,
+                scope_note="revoked replay source", applied_at_unix=1,
+                suppressed=(SuppressionCoordinate(coordinate_kind="source", coordinate_id=source_id),),
+            ))
+        expected_outcome = "revoked" if outcome == "suppressed" else outcome
         provider.activate_learned_candidate(candidate.proposal_id)
 
         status = provider.lookup_learned_ontology_status()
         assert status["active_version_digest"] is not None
         assert status["activation_sequence"] == 1
         assert status["candidate_count"] == 1
-        assert status["replay_outcomes"] == {outcome: 1}
-        assert status["last_error"] == f"replay_{outcome}"
+        assert status["replay_outcomes"] == {expected_outcome: 1}
+        assert status["last_error"] == f"replay_{expected_outcome}"
         assert source_id not in repr(status)
         assert source_digest not in repr(status)
         records = tuple(provider._provider._service._memory_plane.list_records())
@@ -1940,7 +1953,7 @@ def test_installed_learned_replay_skip_receipt_is_durable_and_idempotent(
         agent_workspace="hermes",
     )
     try:
-        assert reopened.lookup_learned_ontology_status()["replay_outcomes"] == {outcome: 1}
+        assert reopened.lookup_learned_ontology_status()["replay_outcomes"] == {expected_outcome: 1}
         reopened_records = tuple(reopened._provider._service._memory_plane.list_records())
         assert sum(record.source_kind == "learned_ontology_replay_operation_v1" for record in reopened_records) == 1
         assert not any(
