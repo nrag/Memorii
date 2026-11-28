@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NoReturn
@@ -1158,6 +1158,32 @@ class StorageAdministrationService:
         if finalized is None:
             raise InstallationIntegrityError("current publication tuple is missing")
         return state, finalized
+
+    @contextmanager
+    def _verified_recovery_view(
+        self, publication: RuntimePublicationState,
+    ) -> Iterator[tuple[PartitionDataRepository, sqlite3.Connection]]:
+        """Pin a signed SQLite view for a recovery owner holding the publication fence."""
+        state = self._control_state()
+        canonical = state.quarantined_reason is None and not self.mode_recovery_pending(state)
+        if canonical:
+            owner = nullcontext(self.partition())
+        else:
+            path, _ = self._active_partition_selection(recovery_publication=publication)
+            owner = PartitionDataRepository(path, require_existing=True, protected_storage_root=self._root / "partition")
+        with owner as partition, partition.transaction(write=False) as connection:
+            cookie = partition.verification_cookie(connection)
+            digest = publication.payload_digest()
+            row = partition.read_publication_row(connection)
+            if (
+                row is None or row["tuple_digest"] != digest or not self._matches_signed_publication(row, publication)
+                or (not canonical or self._verified_tuples.get(digest) != cookie)
+                and not self._matches_materialization(connection, publication, partition=partition, cookie=cookie)
+            ):
+                raise InstallationIntegrityError("recovery publication is unverified")
+            yield partition, connection
+            if partition.verification_cookie(connection) != cookie:
+                raise InstallationIntegrityError("publication changed during recovery verification")
 
     def require_unregistered_recovery(self) -> None:
         """Deny mutations outside the registered independent recovery owners."""

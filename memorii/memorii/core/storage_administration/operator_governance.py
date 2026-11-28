@@ -32,7 +32,11 @@ from memorii.core.storage_administration.suppression_journal import (
     SuppressionRecord,
     suppression_identifier,
 )
-from memorii.stores.sqlite.private_storage import require_private_directory, require_private_sqlite
+from memorii.stores.sqlite.private_storage import (
+    ensure_private_directory,
+    require_private_directory,
+    require_private_sqlite,
+)
 
 
 class ForgetTargetSelector(BaseModel):
@@ -1029,7 +1033,7 @@ class GovernanceOperator:
                     raise OperatorError(
                         "conflict: journal became eligible-recent; replan"
                     )
-                archive.mkdir(parents=True, exist_ok=True)
+                ensure_private_directory(archive)
                 os.replace(path, archive / name)
                 archived += 1
         return archived

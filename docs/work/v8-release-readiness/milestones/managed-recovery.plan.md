@@ -200,14 +200,25 @@ an archive without those protected records.
 The clean, out-of-checkout macOS install from `898b202c` passed 12
 selected warning-as-error tests. Its wheel SHA-256 was
 `a8cbe635500ee452d1fc1b7ab4a00e0b22e31ee5af9a570f3687f967dd3121ac`.
-All 1,973 committed package-preparation input hashes matched. The
-catalog-selection follow-up passed 50 focused tests with warnings as errors.
+All 1,973 committed package-preparation input hashes matched. Checkpoint
+`3cedfbd5` passed 50 focused tests and 12 clean installed-wheel tests with
+warnings as errors. Its wheel SHA-256 was
+`31a8c222601e29a2a7f7b43e9436638d56928c93728d7f747ba1e7270f30fd12`.
 
-Next action: implement sealed writes for the provider, catalog and writer
-owners using the canonical signed publication path. Live source-release
-issuance, rotation while serving, verified ordinary-publication lineage
-drift and suppression draining at activation still need closure before
-the installed serving guard can be lifted.
+Mode custody now refuses activation while a queued epoch or an unenforced
+suppression would make the post-activation data diverge from the seal.
+Its verified view checks the active and archived suppression tiers.
+Retention creates the archive directory with owner-only permissions so
+older archived suppressions can participate in subsequent custody export.
+
+Next action: authenticate intervening ordinary publications against the
+retained authority before permitting a protected live change. Source release
+issuance requires a committed observation from the current replacement
+generation. Credential rotation needs a custody check on response release
+and mutual exclusion with other authority writers without holding the spool
+selection lease exclusively. Provider, catalog and writer mutation receipts
+and sealed suppression enforcement still need closure before the installed
+serving guard can be lifted.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

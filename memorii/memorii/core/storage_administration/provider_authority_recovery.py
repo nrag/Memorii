@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -127,26 +126,5 @@ def pin_provider_authority_inventory(
     service: StorageAdministrationService, publication: RuntimePublicationState,
 ) -> ProviderAuthorityInventory:
     """Capture mutable provider authority under an already-held publication fence."""
-    state = service._control_state()
-    canonical = state.quarantined_reason is None and not service.mode_recovery_pending(state)
-    if canonical:
-        owner = nullcontext(service.partition())
-    else:
-        path, _ = service._active_partition_selection(recovery_publication=publication)
-        owner = PartitionDataRepository(
-            path, require_existing=True, protected_storage_root=service.installation_root / "partition",
-        )
-    with owner as partition, partition.transaction(write=False) as connection:
-        cookie = partition.verification_cookie(connection)
-        digest = publication.payload_digest()
-        row = partition.read_publication_row(connection)
-        if (
-            row is None or row["tuple_digest"] != digest or not service._matches_signed_publication(row, publication)
-            or (not canonical or service._verified_tuples.get(digest) != cookie)
-            and not service._matches_materialization(connection, publication, partition=partition, cookie=cookie)
-        ):
-            raise RecoveryAuthorityError("integrity_error: provider authority publication is unverified")
-        inventory = read_provider_authority_inventory(connection, partition)
-        if partition.verification_cookie(connection) != cookie:
-            raise RecoveryAuthorityError("integrity_error: provider authority changed during inventory")
-        return inventory
+    with service._verified_recovery_view(publication) as (partition, connection):
+        return read_provider_authority_inventory(connection, partition)

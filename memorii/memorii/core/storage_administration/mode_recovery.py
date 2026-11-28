@@ -142,6 +142,23 @@ def _ready(watermark: RecoveryWatermark, plan: _ModeRecoveryPlan) -> RecoveryWat
     )
 
 
+def _require_enforced_suppressions(
+    owner: ReadGrantRecoveryOwner, watermark: RecoveryWatermark, before: InstallationControlState,
+) -> None:
+    if before.pending_epoch_increments:
+        raise RecoveryAuthorityError("needs_reconciliation: suppression enforcement must be sealed before activation")
+    active, archived = watermark.suppressions
+    if not active and not archived:
+        return
+    with owner._service._verified_recovery_view(watermark.publication) as (_, connection):
+        for record in (*active, *archived):
+            if connection.execute(
+                "SELECT 1 FROM memory_current_records WHERE memory_id = ? AND source_kind = ?",
+                (f"semantic_ingestion:revocation:{record.suppression_id}", "semantic_ingestion_revocation_directive"),
+            ).fetchone() is None:
+                raise RecoveryAuthorityError("needs_reconciliation: suppression enforcement must be sealed before activation")
+
+
 def _activate(
     owner: ReadGrantRecoveryOwner, watermark: RecoveryWatermark, plan: _ModeRecoveryPlan, path: Path,
     anchor: InstallationRecoveryAnchor,
@@ -170,15 +187,6 @@ def change_mode_with_recovery(
     owner: ReadGrantRecoveryOwner, request: ModeChangeRequest, *, operation_id: str, capability: OwnerCapability,
 ) -> InstallationRecoveryHead:
     """Apply one exact mode effect or finish it from an independently retained head."""
-    sealed, leaving_barrier = _apply_mode_recovery(owner, request, operation_id=operation_id, capability=capability)
-    if leaving_barrier:
-        owner._service.drain_pending_forget_enforcement()
-    return sealed
-
-
-def _apply_mode_recovery(
-    owner: ReadGrantRecoveryOwner, request: ModeChangeRequest, *, operation_id: str, capability: OwnerCapability,
-) -> tuple[InstallationRecoveryHead, bool]:
     if not 0 < len(operation_id) <= 512:
         raise ValueError("mode recovery requires a bounded operation id")
     service, custody, registry = owner._service, owner._custody, owner._registry
@@ -208,6 +216,9 @@ def _apply_mode_recovery(
                 plan.operation_id != operation_id or plan.request_digest != canonical_json_digest(request.model_dump(mode="json"))
             ):
                 raise RecoveryAuthorityError("conflict: operation id selects another mode change")
+            before_state = watermark.state if plan is None else plan.before
+            if request.target_mode != "read_only" and before_state.mode != request.target_mode:
+                _require_enforced_suppressions(owner, watermark, before_state)
             if isinstance(current.payload, SealedRecoveryHead):
                 if plan is not None and (
                     current.payload.outcome == "applied" and current.payload.operation_digest == plan.digest()
@@ -215,7 +226,7 @@ def _apply_mode_recovery(
                 ):
                     owner._require_retained_watermark(retained, _ready(watermark, plan))
                     _activate(owner, watermark, plan, guard, retained.anchor)
-                    return current, plan.before.mode == "read_only" and plan.target != "read_only"
+                    return current
                 owner._require_retained_watermark(retained, watermark)
                 # Verify source data before arming the local guard. If a prior
                 # attempt stopped after arming it, the exact signed control and
@@ -224,7 +235,7 @@ def _apply_mode_recovery(
                     service._verified_snapshot_locked()
                 expected = _make_plan(owner, watermark, request, operation_id, current.digest())
                 if watermark.state.mode == request.target_mode:
-                    return current, False
+                    return current
                 if plan is not None and plan != expected:
                     raise RecoveryAuthorityError("conflict: mode operation id was already used")
                 if plan is None:
@@ -268,4 +279,4 @@ def _apply_mode_recovery(
                 raise RecoveryAuthorityError("conflict: local authority changed while sealing mode")
             custody._seal_locked(successor, effects={_STORAGE_OWNER: plan.activation.entry_digest})
             _activate(owner, applied, plan, guard, anchor)
-    return successor, plan.before.mode == "read_only" and plan.target != "read_only"
+    return successor
