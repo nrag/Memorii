@@ -1,6 +1,6 @@
 # Verify a recurring transcript coverage gap
 
-- Order: 3. Status: active at Level 2. Baseline: `7c2aed96`; product head pending.
+- Order: 3. Status: complete at Level 2. Baseline: `7c2aed96`. Tested product head: `71d6ee88`.
 - Requirements: partial OLE-01/02/07/08/11/12/14.
 - Dependencies: closed learned review and recovery, [recurring-gap capability and attribution design](../design-recurring-gap.plan.md).
 
@@ -196,6 +196,19 @@ packaged catalog rotation, concurrent competing first pins, the
 composite user's exact retained digest, and the writer clock race.
 Independent delta review confirmed no further Level 2 finding.
 
+The current candidate is
+`71d6ee884c4cc7ed8787a4a9d47ba66819bffbb8`.
+All 236 selected tests passed from its clean archive, including the
+complete affected provider composition and admission modules. Ruff,
+Pyright and identity hygiene also passed. The final
+[PR Gates run](https://github.com/nrag/Memorii/actions/runs/46171322800)
+has started. Three in-flight M3 runs on superseded heads were canceled
+to free runners. The earlier completed job logs remain available.
+The exact installed wheel passed the recurring-gap and packaged bill
+journeys together in 349.78 seconds with an unset key and no network.
+Its SHA-256 is
+`1dcab4b69ffd562681150483fb448dadb9e1a52ff5096bb4e3381ff635d7331b`.
+
 ## Validation matrix
 
 | Behavior | Proof and failure signal |
@@ -210,3 +223,68 @@ The common verification record includes the hosted PR workflow selected
 tests, source-manifest validation, full static checks, focused regressions,
 and the installed no-key proof. Source and test pins affected by the
 candidate are refreshed only after the implementation freeze.
+
+## Level 2 closure
+
+Both installed bindings feed one scoped recurrence group for direct
+`job_shadows` evidence. The threshold is three independent lineages in
+at least two sessions. Redelivery and native forwarding contribute no
+additional evidence. Withdrawing one retained source takes the group
+below threshold in owner status. The exact no-key wheel proved this work
+witness and the signed-in household bill recall. The worker also proved
+ordinary `mentors` evaluation recovery and explicit rebase separately.
+
+All 60 jobs passed in [PR Gates run 46171322800](https://github.com/nrag/Memorii/actions/runs/46171322800).
+[Unit Tests](https://github.com/nrag/Memorii/actions/runs/46171322800/job/141068054480)
+closed the aggregate after all six shards, timing inventory, scope,
+package, and host jobs passed. The hosted checkout and PR head have the
+same tree. The documentation closure records this evidence.
+
+The milestone completes its bounded OLE-01/02/07/08/11/12/14 allocations.
+The next milestone owns proposal authoring, evaluation, selection, and
+protected use of the newly qualified relation. Wider observer capability
+and production qualification follow the existing rollout scope.
+
+```yaml
+base_revision: 7c2aed96fc2143cff35af1c85be71923fa91d7d6
+reviewed_revision: 71d6ee884c4cc7ed8787a4a9d47ba66819bffbb8
+tested_revision: 71d6ee884c4cc7ed8787a4a9d47ba66819bffbb8
+tested_tree_digest: 5d4904f9cdc55c1d98258989836cc191ba33bb6b
+tree_state: clean committed archive matching the hosted merge tree
+changed_surface_inventory_complete: true
+scope_delta_resolved: true
+authority_chains_complete: true
+required_local_jobs: &local_level2
+  - Observer, recurrence, source admission, writer retry, and catalog regressions
+  - Architecture and package-preparation tests
+  - Installed offline work and household witnesses
+  - Existing configured extraction and no-key learned relation compatibility
+  - Ruff, Pyright, identity hygiene, and source manifest validation
+passed_local_jobs: *local_level2
+known_local_failures: []
+failure_exclusions: []
+workflow_identities:
+  - path: .github/workflows/pr-gates.yml
+    sha256: 8ff8272b7a5e43d123f71693edafa11cf0988810f8af4c3041cedcf7ae5906af
+ci_event: pull_request
+ci_executed_sha: c7fc5c599aac78607c2f09f3b37c3ddba7193e1c
+ci_executed_ref: refs/pull/126/merge
+remaining_validated_p1_p2: []
+remaining_blocks_approval: []
+remaining_changes_required: []
+local_ci_parity: Local macOS Python 3.12.16 and the offline Linux Hermes wheel complement the hosted matrix.
+acceptance_gate_inventory:
+  - Static Analysis
+  - Package Smoke and Observation Ledger Activation
+  - Scoped Context Integration
+  - Hermes Level 2 Product and Hermes Installed Image Lifecycle
+  - Semantic Ingestion and its dependencies
+  - Benchmark Contracts and its dependencies
+  - Unit Tests, all six unit shards, timing inventory, and Host Container Certification
+github_run_urls:
+  - https://github.com/nrag/Memorii/actions/runs/46171322800
+pr_head_sha: 71d6ee884c4cc7ed8787a4a9d47ba66819bffbb8
+pr_base_sha: 885c7db7ad8bba1aa0dd7d88c8f162d26c3bed0d
+merge_base_sha: 885c7db7ad8bba1aa0dd7d88c8f162d26c3bed0d
+required_checks_green: true
+```

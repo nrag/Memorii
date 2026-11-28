@@ -24,9 +24,10 @@ relation, a manually submitted candidate with the observer and model disabled,
 and a separate learned subtype. The existing catalog stays useful without
 API keys. The signed-in account owns its local household logs and fact scope.
 
-**2/5 milestones closed at Level 2.** Packaged discovery, protected reads,
-and the selected learned catalog workflow are verified across both installed
-bindings. The OLE rows below track additional acceptance in later milestones
+**3/5 milestones closed at Level 2.** Packaged discovery, protected reads,
+the selected learned catalog workflow, and recurring-gap discovery are
+verified across both installed bindings. The OLE rows below track
+additional acceptance in later milestones
 or separate follow-up. Close in order. Each milestone requires its frozen
 design, scope-relevant manual work and household witnesses on the installed
 path, ordinary failure proof, current gates, focused review and
@@ -75,8 +76,8 @@ the push range before publication.
 | --- | --- | --- | --- |
 | 1 | [Packaged catalog discovery](milestones/packaged-catalog-discovery.plan.md) | Both installed bindings expose discover/clarify/recall without a key, starting with a bill due date. | Complete for Level 2. Hosted scoped context, static analysis and Package Smoke passed. |
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
-| 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Installed no-key work witness passed. Hosted and compatibility verification in progress. |
-| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Queued behind 3 |
+| 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Complete for Level 2. The offline installed work and household witnesses and all 60 hosted jobs passed. |
+| 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Ready for bounded relation authoring and evaluation design |
 | 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Queued behind 4 |
 
 ## Requirement coverage
@@ -88,20 +89,20 @@ recall boundary.
 
 | Requirement | Implementation allocation | Verification owner | Other evidence or remaining work | Status |
 | --- | --- | --- | --- | --- |
-| OLE-01 | 3, 4, 5 | Observation, admission, installed host | Disabled observer pending and preselection zero facts | not started |
-| OLE-02 | 2, 3, 4, 5 | Current grants and lineage | Exact child read grant enforced across both installed bindings. Broader lineage and scope evidence remain open. | in progress |
+| OLE-01 | 3, 4, 5 | Observation, admission, installed host | M3 durable pending and qualified recurrence create zero proposals or facts for `job_shadows`. Later candidate and subtype paths remain open. | in progress |
+| OLE-02 | 2, 3, 4, 5 | Current grants and lineage | Exact child read grants and scoped recurrence status verified across both installed bindings. Later edit families remain open. | in progress |
 | OLE-03 | 4, 5 | Closed edits and catalog/type registry | Separate typed edit paths | not started |
 | OLE-04 | 2, 4, 5 | Review, evaluation and selection | M2 owner review, terminal rejection, exact-parent rebase, rollback and exact-binding retry complete. Broader edits remain open. | in progress |
 | OLE-05 | 2, 4, 5 | Selected catalog and protected read/write | Both installed bindings verify the historical learned fact after rollback. Generic structured admission separately tracked. | in progress |
 | OLE-06 | 2, 4, 5 | Ordinary replay writer | Replay receipt and fact survive reopen; remaining edit families stay open. | in progress |
-| OLE-07 | 2, 3 | Recovery and scoped status | M2 durable result publication and unavailable evaluation retry complete. Broader recovery and status acceptance remain open. | in progress |
-| OLE-08 | 1, 3, 4, 5 | Installed dual adapter bindings | Both bindings verified for packaged tools and the bounded `mentors` journey. M3 still owns shared recurrence and scoped gap status. | in progress |
+| OLE-07 | 2, 3 | Recovery and scoped status | Durable evaluation and observer recovery, pending successor, exact redelivery and scoped status verified in the installed journeys. | complete for Level 2 |
+| OLE-08 | 1, 3, 4, 5 | Installed dual adapter bindings | Shared durable recurrence and scoped owner status verified across both bindings. Broader relation creation and subtype journeys remain open. | in progress |
 | OLE-09 | 1, representative regression | Packaged catalog | Work-item and ambiguous project-owner reads passed locally. Full managed persona matrix separately tracked. | in progress |
 | OLE-10 | 1, 2, isolation regression | Protected read and user-context | Signed-in bill recall passed locally. Full home/H8 matrix separately tracked. | in progress |
-| OLE-11 | 3, 4, 5 | Observation and recurrence | Three lineages, two sessions, duplicate and rejection suppression | not started |
-| OLE-12 | 3, 4 | Local/host capability and semantic owner | Generic standalone fact authoring separately tracked, optional remote profile deferred | not started |
+| OLE-11 | 3, 4, 5 | Observation and recurrence | The three-lineage/two-session threshold, deduplication and scope withdrawal passed for the bounded relation. Later creation and subtype recurrence remain open. | in progress |
+| OLE-12 | 3, 4 | Local/host capability and semantic owner | The local deterministic observer works with no API key. Manual creation and separately tracked generic standalone fact authoring remain open. | in progress |
 | OLE-13 | 2, 4, 5 | Paired evaluator and owner review | M2 paired evaluation and explicit owner approval complete. Broader edit evidence remains open. Automatic confidence calibration is deferred. | in progress |
-| OLE-14 | 1, 3, 4 | Both installed roots | No-key packaged reads passed locally. Pending discovery and manual learned review still open. Generic fact authoring separately tracked. | in progress |
+| OLE-14 | 1, 3, 4 | Both installed roots | No-key packaged reads, pending discovery, and local recurrence passed on both bindings. Manual creation and independently tracked generic fact authoring remain open. | in progress |
 | OCI-01–04 | 1, 2 | Catalog and protected recall | Level 2 packaged browse, exact recall and scoped learned inspection verified through both installed bindings. Hosted checks passed. | complete |
 
 ## Change impact and authority
@@ -144,10 +145,10 @@ pytest -W error tests/integration/test_scoped_context_production_binding.py -p n
 
 | Gate | Command or workflow owner | Status |
 | --- | --- | --- |
-| Static Analysis and unit shards | `static-analysis`, `unit-test-shards`, `unit-timing-inventory` | Passed for M2 |
-| Package Smoke | `package-smoke` with acquisition, installed proof, rejection checks and wheel import probes | Passed for M2 |
-| Scoped Context Integration and installed host checks | `scoped-context-integration`, affected host jobs, and packet's bill and learner journeys | Passed for M2 |
-| Aggregate PR checks | `unit-tests`, `semantic-ingestion`, `benchmark-contracts` | Passed for M2 |
+| Static Analysis and unit shards | `static-analysis`, `unit-test-shards`, `unit-timing-inventory` | Passed for M3 |
+| Package Smoke | `package-smoke` with acquisition, installed proof, rejection checks and wheel import probes | Passed for M3 |
+| Scoped Context Integration and installed host checks | `scoped-context-integration`, affected host jobs, and packet's bill and learner journeys | Passed for M3 |
+| Aggregate PR checks | `unit-tests`, `semantic-ingestion`, `benchmark-contracts` | Passed for M3 |
 
 The P2 at the pinned baseline was that the
 [reproduction commands](../learned-ontology/ontology-capability-audit.md#reproduction-commands)
@@ -182,8 +183,12 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
   in [PR Gates run 46121219562](https://github.com/nrag/Memorii/actions/runs/46121219562).
   The packet records the exact checkout, offline installed evidence, and
   independent Level 2 review.
+- 2026-11-28. M3 closed at tested head `71d6ee88` after all 60 jobs passed
+  in [PR Gates run 46171322800](https://github.com/nrag/Memorii/actions/runs/46171322800).
+  The packet records the installed work and household witnesses, closure
+  revision and bounded review.
 
 ## Next action
 
-Verify the recurring-gap candidate in the applicable hosted PR gates and
-complete its no-key installed compatibility witnesses.
+Freeze and review the bounded relation authoring and paired-evaluation
+contract for M4, using the verified `job_shadows` gap.
