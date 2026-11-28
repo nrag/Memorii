@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -9,6 +10,8 @@ from pathlib import Path
 import pytest
 from memorii.core.harness_state.credentials import IssuedCredential
 from memorii.core.harness_state.write_authority import (
+    CommandGrantDenialSnapshot,
+    CommandGrantTombstone,
     HostCommandAuthorityError,
     HostCommandGrantRequest,
     ManagedHostCommandAuthority,
@@ -87,6 +90,21 @@ def test_owner_issues_and_resolves_only_the_exact_finite_scope(tmp_path: Path) -
             grant_id=grant.grant_id,
             grant_epoch=grant.epoch,
         )
+
+
+def test_command_grant_denial_snapshot_rejects_operational_installation(tmp_path: Path) -> None:
+    administration, authority, credential = _setup(tmp_path)
+    request = _grant_request(credential)
+    receipt = CommandGrantDenialSnapshot(tombstones=(
+        CommandGrantTombstone(grant_id_digest=hashlib.sha256(request.grant_id.encode()).hexdigest(), epoch=2),
+    ))
+    with administration:
+        installation_id = administration._control_state().installation_id
+        repository_id = administration._repository_id()
+        with pytest.raises(HostCommandAuthorityError, match="requires an inert replacement"):
+            authority.restore_recovery_snapshot(receipt, installation_id=installation_id, repository_id=repository_id)
+        capability = mint_owner_capability(administration, "owner:a")
+        assert authority.issue(request, capability=capability).grant_id == request.grant_id
 
 
 def test_credential_identity_expiry_and_revocation_fail_closed(tmp_path: Path) -> None:

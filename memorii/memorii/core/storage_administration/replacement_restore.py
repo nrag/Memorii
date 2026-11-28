@@ -17,6 +17,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from memorii.core.harness_state.grant_registry import GrantDenialSnapshot, GrantEpochRegistry
+from memorii.core.harness_state.write_authority import (
+    CommandGrantDenialSnapshot,
+    HostCommandAuthorityError,
+    ManagedHostCommandAuthority,
+)
 from memorii.core.memory_plane.file_lock import locked_file
 from memorii.core.persistence.contracts import (
     InstallationControlJournalEntry,
@@ -32,6 +37,7 @@ from memorii.core.persistence.key_owner import (
 )
 from memorii.core.storage_administration.backup_cipher import decrypt_backup_participant
 from memorii.core.storage_administration.control_recovery_export import (
+    COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
     export_control_recovery,
     read_recovery_suppressions,
@@ -238,13 +244,17 @@ class InstallationRecoveryActivation(BaseModel):
     suppression_snapshots: tuple[_Digest, _Digest]
     managed_spool_digest: _Digest | None = None
     read_grant_denials_digest: _Digest | None = None
+    command_grant_denials_digest: _Digest | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
     signature: str = Field(pattern=r"^[0-9a-f]{128}$")
 
     def unsigned_digest(self) -> str:
-        return canonical_json_digest(self.model_dump(mode="json", exclude={"signature"}))
+        excluded = {"signature"}
+        if self.command_grant_denials_digest is None:
+            excluded.add("command_grant_denials_digest")
+        return canonical_json_digest(self.model_dump(mode="json", exclude=excluded))
 
 
 class _ReplacementCleanupClaim(BaseModel):
@@ -351,6 +361,25 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
     return marker
 
 
+def expected_replacement_command_denials(
+    service: StorageAdministrationService, *, installation_id: str, repository_id: str,
+) -> str | None:
+    """Bind restored command tombstones to their signed replacement, not only its signer."""
+    root = service.installation_root
+    try:
+        require_private_file(root / "control" / _ACTIVATION_FILE)
+    except FileNotFoundError:
+        return None
+    marker = _read_activation(root, service._signing.public_key_bytes(service._signer_key_id))
+    current = service._control.read_publication_state(repository_id)
+    if (
+        (marker.publication.installation_id, marker.publication.repository_id) != (installation_id, repository_id)
+        or current is None or current.data_generation_id != marker.publication.data_generation_id
+    ):
+        raise RecoveryAuthorityError("integrity_error: replacement command grant proof belongs to different authority")
+    return marker.command_grant_denials_digest
+
+
 def _require_inert_root(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
     state = service._control_state()
     expected = marker.activation_state
@@ -381,6 +410,7 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
             registry.require_recovery_custody(marker.plan.custody_id)
             if registry.recovery_snapshot().digest() != marker.read_grant_denials_digest:
                 raise RecoveryAuthorityError("integrity_error: replacement read denials changed since staging")
+    _replacement_command_denials(service, marker)
     if marker.suppression_snapshots != (
         digest_suppression_snapshot(control / "suppressions"), digest_suppression_snapshot(control / "suppressions-archive"),
     ):
@@ -404,6 +434,24 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
             or not service._matches_materialization(connection, publication, partition=partition)
         ):
             raise RecoveryAuthorityError("integrity_error: inert replacement partition changed since staging")
+
+
+def _replacement_command_denials(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+) -> CommandGrantDenialSnapshot | None:
+    expected = marker.command_grant_denials_digest
+    if expected is None:
+        return None
+    try:
+        denials = ManagedHostCommandAuthority(service).recovery_snapshot(
+            installation_id=marker.publication.installation_id, repository_id=marker.publication.repository_id,
+            require_deny_only=True,
+        )
+    except HostCommandAuthorityError as exc:
+        raise RecoveryAuthorityError("integrity_error: replacement command grant inventory is invalid") from exc
+    if denials.digest() != expected:
+        raise RecoveryAuthorityError("integrity_error: replacement command grant denials changed since staging")
+    return denials
 
 
 def _publish_replacement(
@@ -491,7 +539,9 @@ def stage_replacement_restore(
                 ("archived", "suppression"),
             }
             read_denial_key = ("read-grants", "deny_state")
-            if set(sources) - {read_denial_key} != recognized or any(member.schema_version != 1 for member in authority.members):
+            if set(sources) - {read_denial_key, COMMAND_GRANT_DENIAL_MEMBER} != recognized or any(
+                member.schema_version != 1 for member in authority.members
+            ):
                 raise RecoveryAuthorityError("unsupported_configuration: replacement authority codecs are incomplete")
             working = workspace / "replacement"
             control = working / "control"
@@ -513,6 +563,12 @@ def stage_replacement_restore(
                 if member.source_coordinate != read_denials.digest():
                     raise RecoveryAuthorityError("integrity_error: anchored read deny state does not match its coordinate")
                 GrantEpochRegistry(control / "grants").restore_recovery_snapshot(read_denials, custody_id=anchor.custody_id)
+            command_denials = None
+            if COMMAND_GRANT_DENIAL_MEMBER in sources:
+                command_denials = CommandGrantDenialSnapshot.model_validate(_bounded_record(sources[COMMAND_GRANT_DENIAL_MEMBER]))
+                member = next(item for item in authority.members if (item.owner_id, item.kind) == COMMAND_GRANT_DENIAL_MEMBER)
+                if member.source_coordinate != command_denials.digest():
+                    raise RecoveryAuthorityError("integrity_error: anchored command grant denials do not match their coordinate")
             staged_archive = workspace / "archive"
             ensure_private_directory(staged_archive)
             with StorageAdministrationService(working, signer_key_id=authority.signer_key_id) as service:
@@ -582,6 +638,10 @@ def stage_replacement_restore(
                         after_digest=publication.payload_digest(),
                     ),
                 )
+                if command_denials is not None:
+                    ManagedHostCommandAuthority(service).restore_recovery_snapshot(
+                        command_denials, installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+                    )
                 ready = candidate.model_copy(update={
                     "control_revision": candidate.control_revision + 1, "quarantined_reason": None,
                 })
@@ -606,6 +666,7 @@ def stage_replacement_restore(
                         digest_suppression_snapshot(control / "suppressions-archive"),
                     ), managed_spool_digest=spool_digest,
                     read_grant_denials_digest=None if read_denials is None else read_denials.digest(),
+                    command_grant_denials_digest=None if command_denials is None else command_denials.digest(),
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -627,7 +688,7 @@ def stage_replacement_restore(
                 media.close()
                 _publish_replacement(prepared, destination, activation, custody)
             return activation
-    except (InvalidTag, OSError, ValueError) as exc:
+    except (HostCommandAuthorityError, InvalidTag, OSError, ValueError) as exc:
         raise RecoveryAuthorityError("integrity_error: replacement inputs could not be verified") from exc
 
 
@@ -832,6 +893,7 @@ def _snapshot_successor(
     return export_control_recovery(
         service, snapshot=destination, state=marker.activation_state, publication=marker.publication,
         custody_id=marker.plan.custody_id, output=scratch, grant_denials=denials,
+        command_denials=_replacement_command_denials(service, marker),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),
             read_recovery_suppressions(root / "suppressions-archive"),

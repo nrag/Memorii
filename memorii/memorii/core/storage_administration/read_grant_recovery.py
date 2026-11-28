@@ -13,6 +13,11 @@ from typing import Annotated, Literal, NamedTuple
 from pydantic import BaseModel, ConfigDict, Field
 
 from memorii.core.harness_state.grant_registry import GrantDenial, GrantDenialSnapshot, GrantEpochRegistry
+from memorii.core.harness_state.write_authority import (
+    CommandGrantDenialSnapshot,
+    HostCommandAuthorityError,
+    ManagedHostCommandAuthority,
+)
 from memorii.core.persistence.contracts import (
     InstallationControlJournalEntry,
     InstallationControlState,
@@ -20,6 +25,7 @@ from memorii.core.persistence.contracts import (
     canonical_json_digest,
 )
 from memorii.core.storage_administration.control_recovery_export import (
+    COMMAND_GRANT_DENIAL_MEMBER,
     export_control_recovery,
     read_recovery_suppressions,
     recovery_suppression_digests,
@@ -59,14 +65,18 @@ class RecoveryWatermark(NamedTuple):
     publication: RuntimePublicationState
     position: tuple[int, str]
     suppressions: _Suppressions
+    command_denials: CommandGrantDenialSnapshot
 
     def digest(self) -> str:
-        return canonical_json_digest({
+        authority = {
             "control": self.state.model_dump(mode="json"),
             "publication": self.publication.payload_digest(),
             "journal": self.position,
             "suppressions": [[record.model_dump(mode="json") for record in owner] for owner in self.suppressions],
-        })
+        }
+        if self.command_denials.tombstones:
+            authority["command_denials"] = self.command_denials.digest()
+        return canonical_json_digest(authority)
 
 
 class _RetainedGrantProof(NamedTuple):
@@ -74,6 +84,7 @@ class _RetainedGrantProof(NamedTuple):
     denial_digest: str
     suppression_digests: tuple[str, str]
     control: InstallationControlState
+    command_denial_digest: str | None
 
 
 class ReadGrantRecoveryRevocation(BaseModel):
@@ -126,6 +137,14 @@ class ReadGrantRecoveryOwner:
             read_recovery_suppressions(self._control / "suppressions-archive"),
         )
 
+    def _current_command_denials(self, publication: RuntimePublicationState) -> CommandGrantDenialSnapshot:
+        try:
+            return ManagedHostCommandAuthority(self._service).recovery_snapshot(
+                installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+        except HostCommandAuthorityError as exc:
+            raise RecoveryAuthorityError("integrity_error: command grant inventory could not be verified") from exc
+
     def _maintenance_watermark(self, capability: OwnerCapability) -> RecoveryWatermark:
         service = self._service
         require_owner_capability(service, capability)
@@ -137,7 +156,7 @@ class ReadGrantRecoveryOwner:
         ):
             raise RecoveryAuthorityError("conflict: read-grant recovery requires settled read-only maintenance")
         position = service._control.next_journal_position()
-        return RecoveryWatermark(state, publication, position, self._current_suppressions())
+        return RecoveryWatermark(state, publication, position, self._current_suppressions(), self._current_command_denials(publication))
 
     def _pin_control(self, stack: ExitStack) -> sqlite3.Connection:
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))
@@ -150,7 +169,7 @@ class ReadGrantRecoveryOwner:
     ) -> InstallationRecoveryAnchor:
         snapshot = workspace / "control.sqlite3"
         copy_sqlite_backup(pinned, snapshot)
-        state, publication, _, suppressions = watermark
+        state, publication, _, suppressions, command_denials = watermark
         if activation is not None:
             with ControlDatabase(snapshot, journal_verifier=self._service._verify_journal_signature) as control:
                 control.write_control_state(state, activation)
@@ -158,6 +177,7 @@ class ReadGrantRecoveryOwner:
         manifest, paths = export_control_recovery(
             self._service, snapshot=snapshot, state=state, publication=publication, output=workspace,
             custody_id=self._custody._identity[0], suppressions=suppressions, grant_denials=denials,
+            command_denials=command_denials,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -252,6 +272,7 @@ class ReadGrantRecoveryOwner:
         active = members.get(("active", "suppression"))
         archived = members.get(("archived", "suppression"))
         snapshot = members.get(("storage-owner", "control_snapshot"))
+        command_member = members.get(COMMAND_GRANT_DENIAL_MEMBER)
         if grant_member is None or active is None or archived is None or snapshot is None or any(
             member.schema_version != 1 for member in (grant_member, active, archived, snapshot)
         ):
@@ -267,13 +288,28 @@ class ReadGrantRecoveryOwner:
                 or state.control_revision != anchor.control_revision
             ):
                 raise RecoveryAuthorityError("integrity_error: retained control state differs from independent anchor")
-        return _RetainedGrantProof(anchor, grant_member.source_coordinate, (active.digest, archived.digest), state)
+        command_digest = None
+        if command_member is not None:
+            position = manifest.members.index(command_member)
+            if command_member.schema_version != 1:
+                raise RecoveryAuthorityError("unsupported_configuration: retained command grant denial schema is unknown")
+            content = read_private_file(workspace / "previous" / f"member-{position:03d}.snapshot", limit=command_member.size_bytes)
+            command_denials = CommandGrantDenialSnapshot.model_validate(decode_recovery_json(content))
+            command_digest = command_denials.digest()
+            if command_digest != command_member.source_coordinate:
+                raise RecoveryAuthorityError("integrity_error: retained command grant denial coordinate differs")
+        return _RetainedGrantProof(anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest)
 
     @staticmethod
     def _require_retained_watermark(
         retained: _RetainedGrantProof, watermark: RecoveryWatermark,
     ) -> None:
         anchor = retained.anchor
+        if retained.command_denial_digest is None:
+            if watermark.command_denials.tombstones:
+                raise RecoveryAuthorityError("unsupported_configuration: historical custody lacks the live command grant inventory")
+        elif retained.command_denial_digest != watermark.command_denials.digest():
+            raise RecoveryAuthorityError("needs_reconciliation: live command grants differ from retained state")
         if (
             (anchor.control_revision, anchor.journal_ordinal + 1, anchor.journal_tip)
             != (watermark.state.control_revision, *watermark.position)

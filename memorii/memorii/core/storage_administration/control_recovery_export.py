@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from memorii.core.harness_state.grant_registry import GrantDenialSnapshot
+from memorii.core.harness_state.write_authority import CommandGrantDenialSnapshot
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.key_owner import INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE
 from memorii.core.storage_administration.recovery_authority import (
@@ -28,6 +29,7 @@ from memorii.stores.sqlite.private_storage import (
 
 _SUPPRESSION_RECORD = TypeAdapter(SuppressionRecord)
 MAX_RECOVERY_METADATA_BYTES = 16 * 1024 * 1024
+COMMAND_GRANT_DENIAL_MEMBER = ("command-grants", "deny_state")
 
 
 def read_recovery_suppressions(directory: Path) -> tuple[SuppressionRecord, ...]:
@@ -69,6 +71,7 @@ def export_control_recovery(
     publication: RuntimePublicationState, custody_id: str, output: Path,
     suppressions: tuple[tuple[SuppressionRecord, ...], tuple[SuppressionRecord, ...]],
     grant_denials: GrantDenialSnapshot | None,
+    command_denials: CommandGrantDenialSnapshot | None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     """Build the signed manifest after the verified live views are pinned."""
     with ControlDatabase(snapshot, journal_verifier=service._verify_journal_signature) as control:
@@ -89,6 +92,8 @@ def export_control_recovery(
         }
     if grant_denials is not None:
         payloads["read-grants", "deny_state"] = grant_denials.model_dump(mode="json")
+    if command_denials is not None:
+        payloads[COMMAND_GRANT_DENIAL_MEMBER] = command_denials.model_dump(mode="json")
     sources = {("storage-owner", "control_snapshot"): snapshot}
     for (owner, kind), payload in payloads.items():
         path = output / f"{owner}-{kind}.json"
@@ -101,9 +106,14 @@ def export_control_recovery(
         with open_private_file(path) as source:
             while chunk := source.read(1 << 20):
                 digest.update(chunk)
+        coordinate = journal_tip
+        if owner == "read-grants" and grant_denials is not None:
+            coordinate = grant_denials.digest()
+        if (owner, kind) == COMMAND_GRANT_DENIAL_MEMBER and command_denials is not None:
+            coordinate = command_denials.digest()
         members.append(RecoveryBundleMember.model_validate({
             "owner_id": owner, "kind": kind, "schema_version": 1, "size_bytes": path.stat().st_size, "digest": digest.hexdigest(),
-            "source_coordinate": grant_denials.digest() if owner == "read-grants" and grant_denials else journal_tip,
+            "source_coordinate": coordinate,
         }))
         paths.append(path)
     signer_key_id = service._signer_key_id

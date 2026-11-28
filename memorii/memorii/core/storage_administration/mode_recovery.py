@@ -93,7 +93,10 @@ def _mode_watermark(owner: ReadGrantRecoveryOwner, capability: OwnerCapability) 
         or (change is not None and change.phase == "prepared")
     ):
         raise RecoveryAuthorityError("needs_reconciliation: mode recovery requires settled publication authority")
-    return RecoveryWatermark(state, publication, service._control.next_journal_position(), owner._current_suppressions())
+    return RecoveryWatermark(
+        state, publication, service._control.next_journal_position(),
+        owner._current_suppressions(), owner._current_command_denials(publication),
+    )
 
 
 def _make_plan(

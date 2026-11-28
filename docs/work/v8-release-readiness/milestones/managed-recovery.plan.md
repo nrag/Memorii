@@ -98,9 +98,29 @@ macOS under Python 3.12.16 with warnings treated as errors. Twenty-four
 focused recovery, mode, suppression, authority and backup tests also
 passed. Scoped Ruff and repository identity hygiene passed.
 
-Next action: close live authority writer and deny-state codec coverage
-before implementing fresh credential issuance and live activation on the
-recovered host.
+## Live replacement continuation
+
+Level 3. Start from `e154eb81` on
+`codex/durable-delivery-implementation`. The established read-only
+maintenance route and v8 default are the baseline. Ontology and its
+in-progress package manifest updates are a separate operation.
+
+Before live activation, bind all five authority families in the
+[mutation table](../validation.md#authority-mutations-and-durable-contracts)
+to independently retained pending and sealed operations. The command
+registry requires a terminal deny-only representation. Provider source
+release, writer enrollment and structured/catalog grants require their own
+signed proof and inventory. The signed generic publication suffix alone
+cannot establish that intervening writes left authority unchanged. Active
+mode, fresh native enrollment and live release require complete installed
+composition and denial after an older restore.
+
+The code mapper and test reviewer inspect independent boundaries. The
+recovery writer owns the command denial slice. The coordinator owns the
+work-plan update, exact candidate checks and branch publication.
+
+Next action: implement and verify the canonical terminal command-grant
+denial codec through independent export and replacement materialization.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

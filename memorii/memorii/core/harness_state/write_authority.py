@@ -9,15 +9,17 @@ is waiting can never be accepted by a later target transaction.
 
 from __future__ import annotations
 
-import os
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from memorii.core.harness_state.credentials import IssuedCredential
+from memorii.core.persistence.contracts import canonical_json_digest
+from memorii.core.persistence.key_owner import COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE
 from memorii.core.persistence.managed_delivery import DeliveryAuthorityBinding, WorkStateProjectionScope
 from memorii.core.persistence.runtime_contracts import RuntimeCommandRequest
 from memorii.core.persistence.writeback_decisions import CandidateScope, WritebackDecisionRequest
@@ -25,10 +27,18 @@ from memorii.core.storage_administration.operator import (
     OwnerCapability,
     require_owner_capability,
 )
+from memorii.core.storage_administration.recovery_authority import decode_recovery_json
 from memorii.core.storage_administration.service import (
+    REPLACEMENT_RECOVERY_QUARANTINE,
     InstallationControlState,
     RuntimePublicationState,
     StorageAdministrationService,
+)
+from memorii.stores.sqlite.private_storage import (
+    ensure_private_directory,
+    open_private_file,
+    read_private_file,
+    write_private_file,
 )
 
 RuntimeCommandKind = Literal[
@@ -200,9 +210,53 @@ def _validate_native_source(
 
 class _RegistryPayload(BaseModel):
     grants: tuple[HostCommandGrant, ...] = ()
-    revoked: dict[str, int] = Field(default_factory=dict)
+    revoked: dict[str, Annotated[int, Field(ge=2, strict=True)]] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class CommandGrantTombstone(BaseModel):
+    """Reserve a former grant identity without retaining its reusable scope."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    grant_id_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    epoch: int = Field(ge=1, strict=True)
+
+
+class CommandGrantDenialSnapshot(BaseModel):
+    """The closed command-grant identity and effective epoch inventory."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    tombstones: tuple[CommandGrantTombstone, ...] = ()
+
+    @model_validator(mode="after")
+    def ordered_unique_ids(self) -> CommandGrantDenialSnapshot:
+        ids = tuple(entry.grant_id_digest for entry in self.tombstones)
+        if ids != tuple(sorted(set(ids))):
+            raise ValueError("command grant tombstones must be ordered and unique")
+        return self
+
+    def digest(self) -> str:
+        return canonical_json_digest(self.model_dump(mode="json"))
+
+
+class _RetainedCommandGrantDenials(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    installation_id: str = Field(min_length=1)
+    repository_id: str = Field(min_length=1)
+    denials: CommandGrantDenialSnapshot
+    signature: str = Field(pattern=r"^[0-9a-f]{128}$")
+
+    def unsigned_digest(self) -> str:
+        return canonical_json_digest(self.model_dump(mode="json", exclude={"signature"}))
+
+
+def _grant_id_digest(grant_id: str) -> str:
+    return hashlib.sha256(grant_id.encode("utf-8")).hexdigest()
 
 
 class ManagedHostCommandAuthority:
@@ -218,10 +272,59 @@ class ManagedHostCommandAuthority:
     def __init__(self, administration: StorageAdministrationService) -> None:
         self._administration = administration
         self._directory = administration.installation_root / "control" / "runtime-write-grants"
-        self._directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self._directory, 0o700)
+        ensure_private_directory(self._directory)
         self._path = self._directory / "grants.json"
         self._lock_path = self._directory / "grants.lock"
+        self._denial_path = self._directory / "retained-denials.json"
+
+    def recovery_snapshot(
+        self, *, installation_id: str, repository_id: str, require_deny_only: bool = False,
+    ) -> CommandGrantDenialSnapshot:
+        """Pin a complete deny-only projection under the canonical registry lease."""
+        with self._locked():
+            payload = self._read_payload_locked()
+            retained = self._read_denials_locked(installation_id, repository_id, required=require_deny_only)
+        issued = {grant.grant_id: grant for grant in payload.grants}
+        if (
+            (require_deny_only and (payload.grants or payload.revoked))
+            or len(issued) != len(payload.grants)
+            or any(grant.installation_id != installation_id for grant in issued.values())
+            or any(identity not in issued or epoch <= issued[identity].epoch for identity, epoch in payload.revoked.items())
+        ):
+            raise HostCommandAuthorityError("integrity_error: command grant registry has an invalid recovery inventory")
+        tombstones = {entry.grant_id_digest: entry for entry in retained.tombstones}
+        for identity, grant in issued.items():
+            digest = _grant_id_digest(identity)
+            if digest in tombstones:
+                raise HostCommandAuthorityError("integrity_error: retained command grant identity was reused")
+            tombstones[digest] = CommandGrantTombstone(
+                grant_id_digest=digest, epoch=payload.revoked.get(identity, grant.epoch),
+            )
+        return CommandGrantDenialSnapshot(tombstones=tuple(tombstones[key] for key in sorted(tombstones)))
+
+    def restore_recovery_snapshot(
+        self, snapshot: CommandGrantDenialSnapshot, *, installation_id: str, repository_id: str,
+    ) -> None:
+        """Install signed identity tombstones in an otherwise empty command registry."""
+        if (
+            (state := self._administration._control_state()).installation_id != installation_id
+            or self._administration._repository_id() != repository_id
+        ):
+            raise HostCommandAuthorityError("denied: command deny state belongs to another installation")
+        if state.quarantined_reason != REPLACEMENT_RECOVERY_QUARANTINE:
+            raise HostCommandAuthorityError("denied: command deny restore requires an inert replacement")
+        with self._locked():
+            payload = self._read_payload_locked()
+            if payload.grants or payload.revoked or self._denial_path.exists() or self._denial_path.is_symlink():
+                raise HostCommandAuthorityError("conflict: command deny state requires a fresh empty registry")
+            retained = _RetainedCommandGrantDenials(
+                installation_id=installation_id, repository_id=repository_id, denials=snapshot, signature="0" * 128,
+            )
+            service = self._administration
+            retained = retained.model_copy(update={"signature": service._signing.sign(
+                service._signer_key_id, COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE, retained.unsigned_digest(),
+            )})
+            write_private_file(self._denial_path, retained.model_dump_json().encode("utf-8"), exclusive=True)
 
     def issue(
         self,
@@ -232,7 +335,7 @@ class ManagedHostCommandAuthority:
     ) -> HostCommandGrant:
         """Owner-authorize a new finite grant for the current generation."""
         require_owner_capability(self._administration, capability)
-        with self._administration.verified_operation_context() as (state, finalized):
+        with self._administration.verified_operation_context() as (state, finalized), self._locked():
             self._administration.require_unregistered_recovery()
             if expected_generation_id is not None and (
                 finalized.data_generation_id != expected_generation_id or state.mode != "active"
@@ -246,8 +349,12 @@ class ManagedHostCommandAuthority:
                     raise HostCommandAuthorityError("denied: native source task or expiry is unavailable")
             if any(scope.partition_id != finalized.repository_id for scope in request.allowed_writeback_scopes):
                 raise HostCommandAuthorityError("denied: writeback scope is outside the installation partition")
-            payload = self._read_payload()
-            if any(item.grant_id == request.grant_id for item in payload.grants):
+            payload = self._read_payload_locked()
+            retained = self._read_denials_locked(state.installation_id, finalized.repository_id)
+            requested_id = _grant_id_digest(request.grant_id)
+            if any(item.grant_id == request.grant_id for item in payload.grants) or any(
+                item.grant_id_digest == requested_id for item in retained.tombstones
+            ):
                 raise HostCommandAuthorityError("conflict: grant id already exists")
             if any(
                 item.client_namespace == request.client_namespace
@@ -263,7 +370,7 @@ class ManagedHostCommandAuthority:
                 installation_id=state.installation_id,
                 data_generation_id=finalized.data_generation_id,
             )
-            self._write_payload(
+            self._write_payload_locked(
                 payload.model_copy(update={"grants": (*payload.grants, grant)})
             )
             return grant
@@ -273,13 +380,13 @@ class ManagedHostCommandAuthority:
         if not grant_id:
             raise HostCommandAuthorityError("invalid_request: grant id must be nonempty")
         require_owner_capability(self._administration, capability)
-        with self._administration.verified_operation_context():
+        with self._administration.verified_operation_context(), self._locked():
             self._administration.require_unregistered_recovery()
-            payload = self._read_payload()
+            payload = self._read_payload_locked()
             if not any(item.grant_id == grant_id for item in payload.grants):
                 raise HostCommandAuthorityError("not_found: grant does not exist")
             next_epoch = int(payload.revoked.get(grant_id, 1)) + 1
-            self._write_payload(
+            self._write_payload_locked(
                 payload.model_copy(
                     update={"revoked": {**payload.revoked, grant_id: next_epoch}}
                 )
@@ -641,37 +748,59 @@ class ManagedHostCommandAuthority:
 
     def _read_payload(self) -> _RegistryPayload:
         with self._locked():
-            if not self._path.exists():
-                return _RegistryPayload()
-            try:
-                return _RegistryPayload.model_validate_json(
-                    self._path.read_text(encoding="utf-8")
-                )
-            except (OSError, ValueError) as exc:
-                raise HostCommandAuthorityError(
-                    "unsupported_configuration: host command grant registry is corrupt"
-                ) from exc
+            return self._read_payload_locked()
 
-    def _write_payload(self, payload: _RegistryPayload) -> None:
-        with self._locked():
-            temporary = self._directory / f".grants.{os.getpid()}.tmp"
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            try:
-                os.write(descriptor, payload.model_dump_json().encode("utf-8"))
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-            os.replace(temporary, self._path)
-            directory = os.open(self._directory, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+    def _read_payload_locked(self) -> _RegistryPayload:
+        try:
+            with open_private_file(self._path) as source:
+                return _RegistryPayload.model_validate(decode_recovery_json(source.read()))
+        except FileNotFoundError:
+            return _RegistryPayload()
+        except (OSError, ValueError) as exc:
+            raise HostCommandAuthorityError("integrity_error: host command grant registry is corrupt") from exc
+
+    def _read_denials_locked(
+        self, installation_id: str, repository_id: str, *, required: bool = False,
+    ) -> CommandGrantDenialSnapshot:
+        from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
+        from memorii.core.storage_administration.replacement_restore import expected_replacement_command_denials
+
+        try:
+            expected = expected_replacement_command_denials(
+                self._administration, installation_id=installation_id, repository_id=repository_id,
+            )
+        except (OSError, ValueError, RecoveryAuthorityError) as exc:
+            raise HostCommandAuthorityError("integrity_error: replacement command grant proof is invalid") from exc
+        try:
+            limit = (16 << 20) + (4 << 10)
+            content = read_private_file(self._denial_path, limit=limit + 1)
+            if len(content) > limit:
+                raise HostCommandAuthorityError("resource_exhausted: retained command grant denials exceed their byte limit")
+            record = _RetainedCommandGrantDenials.model_validate(decode_recovery_json(content))
+        except FileNotFoundError as exc:
+            if required or expected is not None:
+                raise HostCommandAuthorityError("integrity_error: retained command grant denials are missing") from exc
+            return CommandGrantDenialSnapshot()
+        except (OSError, ValueError) as exc:
+            raise HostCommandAuthorityError("integrity_error: retained command grant denials are corrupt") from exc
+        service = self._administration
+        if (record.installation_id, record.repository_id) != (installation_id, repository_id) or not service._signing.verify(
+            service._signer_key_id, COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE, record.unsigned_digest(), record.signature,
+        ):
+            raise HostCommandAuthorityError("integrity_error: retained command grant denials have invalid authority")
+        if expected is None or expected != record.denials.digest():
+            raise HostCommandAuthorityError("integrity_error: retained command grant denials do not match the replacement proof")
+        return record.denials
+
+    def _write_payload_locked(self, payload: _RegistryPayload) -> None:
+        write_private_file(self._path, payload.model_dump_json().encode("utf-8"))
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
         from memorii.core.memory_plane.file_lock import locked_file
 
+        # Historical lock files may have a less restrictive mode inside this
+        # owner-only directory. Preserve the canonical lease across upgrades.
         with locked_file(self._lock_path, exclusive=True):
             yield
 

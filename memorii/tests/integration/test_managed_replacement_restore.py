@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from memorii.core.harness_state.credentials import SidecarCredentialStore
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
+from memorii.core.harness_state.write_authority import HostCommandGrantRequest, ManagedHostCommandAuthority
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
-from memorii.core.persistence.key_owner import INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE
+from memorii.core.persistence.contracts import canonical_json_digest
+from memorii.core.persistence.key_owner import (
+    COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE,
+    INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE,
+)
 from memorii.core.storage_administration import read_grant_recovery, replacement_restore
+from memorii.core.storage_administration.control_recovery_export import COMMAND_GRANT_DENIAL_MEMBER
 from memorii.core.storage_administration.operator import (
     InstallationMode,
     ModeChangeRequest,
@@ -371,13 +378,21 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         source.initialize()
         _publish(source, "memory:forgotten-after-archive")
         credentials = SidecarCredentialStore(original / "control" / "credentials")
-        _, old_secret = credentials.issue("former-reader")
+        credential, old_secret = credentials.issue("former-reader")
         _set_mode(source, "read_only")
         cap = mint_owner_capability(source, _OWNER)
+        commands = ManagedHostCommandAuthority(source)
+        for command_id in ("retired-command-scope", "revoked-command-scope"):
+            commands.issue(HostCommandGrantRequest(
+                grant_id=command_id, credential_id=credential.credential_id, principal=credential.principal,
+                client_namespace=f"private:{command_id}", allowed_kinds=("start_task",),
+                expires_at=datetime.now(UTC) + timedelta(minutes=5),
+            ), capability=cap)
         operator = StorageAdministrationOperator(source)
         manifest = BackupRestoreOperator(operator).create_backup(
             capability=cap, archive_root=archive, reason="archive before postarchive denials", recovery_key=_DATA_KEY,
         )
+        assert commands.revoke("revoked-command-scope", capability=cap) == 2
         governance = GovernanceOperator(operator)
         suppressed = governance.apply_forget(capability=cap, plan=governance.plan_forget(
             capability=cap, scope_note="do not return the forgotten record",
@@ -390,6 +405,15 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
             repository_id=source._repository_id(), trusted_public_keys={signer_id: public_key},
         )
         owner = ReadGrantRecoveryOwner(source, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY)
+        command_registry = original / "control" / "runtime-write-grants" / "grants.json"
+        provided = command_registry.read_bytes()
+        malformed = json.loads(provided)
+        malformed["revoked"]["orphaned-command-identity"] = 2
+        write_private_file(command_registry, json.dumps(malformed).encode())
+        with pytest.raises(RecoveryAuthorityError, match="command grant inventory could not be verified"):
+            owner.register(capability=cap)
+        assert not (custody_path / "head.json").exists()
+        write_private_file(command_registry, provided)
         registered = owner.register(capability=cap)
         assert owner.register(capability=cap) == registered
         registry = GrantEpochRegistry(original / "control" / "grants")
@@ -460,6 +484,12 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     for index in range(len(bundle.members)):
         assert cap.capability_digest.encode() not in (verified / f"member-{index:03d}.snapshot").read_bytes()
         assert old_secret.encode() not in (verified / f"member-{index:03d}.snapshot").read_bytes()
+    command_index = next(
+        index for index, member in enumerate(bundle.members) if (member.owner_id, member.kind) == COMMAND_GRANT_DENIAL_MEMBER
+    )
+    command_member = (verified / f"member-{command_index:03d}.snapshot").read_bytes()
+    for raw in ("retired-command-scope", "revoked-command-scope", credential.credential_id, credential.principal):
+        assert raw.encode() not in command_member
     marker = stage_replacement_restore(
         ReplacementRestorePlan(
             archive_digest=manifest.manifest_digest, predecessor=successor.digest(), custody_id=anchor.custody_id,
@@ -475,12 +505,30 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         control_recovery_key=_CONTROL_KEY,
     )
     assert marker.read_grant_denials_digest is not None
+    assert marker.command_grant_denials_digest is not None
     seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    tombstones = destination / "control" / "runtime-write-grants" / "retained-denials.json"
+    held = tombstones.rename(tombstones.with_suffix(".displaced"))
+    with pytest.raises(RecoveryAuthorityError, match="replacement command grant inventory is invalid"):
+        activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    held.rename(tombstones)
     activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    current_tombstones = tombstones.read_bytes()
     with StorageAdministrationService(destination) as replacement:
         with pytest.raises(OperatorError, match="owner capability does not match"):
             require_owner_capability(replacement, cap)
         assert SidecarCredentialStore(destination / "control" / "credentials").credential_for(old_secret) is None
+        command_owner = ManagedHostCommandAuthority(replacement)
+        replacement_cap = mint_owner_capability(replacement, _OWNER)
+        snapshot = command_owner.recovery_snapshot(
+            installation_id=anchor.installation_id, repository_id=anchor.repository_id, require_deny_only=True,
+        )
+        assert {item.grant_id_digest: item.epoch for item in snapshot.tombstones} == {
+            hashlib.sha256(b"retired-command-scope").hexdigest(): 1,
+            hashlib.sha256(b"revoked-command-scope").hexdigest(): 2,
+        }
+        for identity in ("retired-command-scope", "revoked-command-scope"):
+            assert command_owner.inspect_grant(identity, capability=replacement_cap) is None
         restored = GrantEpochRegistry(destination / "control" / "grants")
         with pytest.raises(GrantRegistryError, match="stale_grant"):
             restored.require_current(grant_id, 1)
@@ -489,3 +537,14 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         assert [(record.suppression_id, record.authority_capability_digest) for record in records] == [
             (suppressed.suppression_id, None),
         ]
+        stale = json.loads(current_tombstones)
+        del stale["signature"]
+        stale["denials"]["tombstones"] = []
+        stale["signature"] = replacement._signing.sign(
+            replacement._signer_key_id, COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE, canonical_json_digest(stale),
+        )
+    write_private_file(tombstones, json.dumps(stale).encode())
+    with pytest.raises(RecoveryAuthorityError, match="replacement command grant inventory is invalid"):
+        activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    write_private_file(tombstones, current_tombstones)
+    activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
