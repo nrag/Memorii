@@ -21,7 +21,10 @@ distribution of the wheel and pinned host archives. The isolated `ac10d5a1`
 candidate verified both archives with one common wheel and the installed
 operator. Installed replacement recovery now has verified read-only
 maintenance, including pre-publication abort and post-publication forward
-recovery on `19fa0924`. Live replacement serving, complete authority
+recovery on `19fa0924`. The later recovery checkpoints seal command
+revocation, retain source-release denials and hand off a fresh exact native
+credential on a sealed replacement. Installed proof on `273576c3` covers
+these pre-activation paths. Live replacement serving, complete authority
 composition and release signing remain open.
 The [qualification milestone](milestones/release-qualification.plan.md)
 records both fresh-v8 workloads on each native platform for the same

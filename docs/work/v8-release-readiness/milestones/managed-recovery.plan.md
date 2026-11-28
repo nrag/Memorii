@@ -156,7 +156,7 @@ rehearsal used separately installed native environments on the same Mac.
 The exact local Durable Storage Integration selection passed 87 tests,
 with scoped Ruff and identity hygiene also passing.
 
-The source-release inventory now retains opaque grant and immutable scope
+Checkpoint `a31d0447` retains opaque source-release grant and immutable scope
 digests, generation and terminal revocation. The installer verifies that
 those authorities cover the historical archive's source-release rows and
 that the new generation has no usable source-release grant. Historical
@@ -164,13 +164,31 @@ bundles without this member can restore only an empty source-release
 catalog. Tests revoke after an older archive, restore without the original
 root, verify the terminal denial and refuse a tampered retained inventory.
 The bounded scan keeps the existing private mode-recovery view behind the
-verified offline selector. The focused provider and recovery set passed
-30 tests.
+verified offline selector. The committed provider and recovery set passed
+20 tests with warnings as errors and scoped Ruff.
 
-Next action: verify custody-sealed issuance for an existing task and exact
-native source on the sealed replacement. Credential rotation, live source
-release writers and structured provider/writer authorities remain open
-before switching the installed live gate.
+Checkpoint `273576c3` adds installed `recovery enroll-native` for an
+existing current task and one exact native source on an independently
+sealed replacement. The canonical owners stage the credential and finite
+grant effects under signed pending authority. They hand off a private
+bearer after the exact successor seal. An interrupted handoff blocks
+unrelated custody advancement. An expired pending operation reconciles and
+discards the staged bearer even when the handoff directory is unavailable.
+
+The wheel built from `273576c35d370e2b2450b17c722e28c6252f424e` had
+SHA-256 `fe668950620bb5b9666d645ffaee2a055c01428d220f2ebab8a605af52fcdfb6`.
+In a clean macOS virtual environment outside the checkout, 12 selected
+installed-wheel tests passed with warnings as errors. They cover custody
+cuts before and after seal, expiry reconciliation, exact fresh grant
+authority, refusal of the old bearer and a crossed source, and
+replacement-host revalidation of older archive denials and suppression.
+All 1,971 committed package-preparation input hashes matched. The
+installed sidecar still refuses live serving on the replacement.
+
+Next action: close the custody-backed live source-release and provider,
+catalog and writer mutation paths. Credential rotation, verified
+ordinary-publication lineage drift and suppression draining during
+activation remain required before releasing live serving.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
