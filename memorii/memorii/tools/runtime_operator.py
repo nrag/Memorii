@@ -1027,7 +1027,11 @@ def _run_native_operator(
                     print(json.dumps({
                         "status": "ready", "url": url, "publication_digest": publication_digest,
                     }), flush=True)
-                    threading.Event().wait()
+                    if live is None:
+                        threading.Event().wait()
+                    else:
+                        live.wait_until_retired()
+                        raise _CliError("unavailable: custody advanced; restart the native listener against the current seal")
                 except KeyboardInterrupt:
                     return 0
                 finally:

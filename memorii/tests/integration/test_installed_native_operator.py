@@ -9,7 +9,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -71,7 +71,7 @@ def _source(
 
 
 @contextmanager
-def _running_recovery_sidecar(arguments: list[str]) -> Iterator[str]:
+def _running_recovery_sidecar(arguments: list[str]) -> Iterator[tuple[str, subprocess.Popen[bytes]]]:
     with subprocess.Popen(
         [sys.executable, "-m", "memorii.tools.runtime_operator", *arguments],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -87,7 +87,7 @@ def _running_recovery_sidecar(arguments: list[str]) -> Iterator[str]:
                 pytest.fail(f"registered sidecar refused startup: {diagnostic.decode()}")
             ready = json.loads(line)
             assert ready["status"] == "ready"
-            yield str(ready["url"])
+            yield str(ready["url"]), process
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -671,7 +671,7 @@ raise SystemExit(main(sys.argv[1:]))
     unaffected = requested_capture.model_copy(update={"delivery_id": "unaffected-turn", "text": "unaffected replacement message"})
     serve = [*receiver_args, "serve", *authority, "--port", "0"]
     capture_route, recall_route = "/v1/runtime/source/capture", "/v1/runtime/source/recall"
-    with _running_recovery_sidecar(serve) as endpoint:
+    with _running_recovery_sidecar(serve) as (endpoint, _):
         status, content = _recovery_socket_post(endpoint, "/v1/runtime/state", rotated_bearer, json.dumps({
             "task_id": task_id, "view": "summary", "include_task_version": True,
         }))
@@ -711,7 +711,7 @@ raise SystemExit(main(sys.argv[1:]))
         "--operation-id", "issue-captured-source",
     ))
     assert issued_source.source.source_id == receipt.source_admission.source_id
-    with _running_recovery_sidecar(serve) as endpoint:
+    with _running_recovery_sidecar(serve) as (endpoint, _):
         status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
         assert status == 200, content
         recalled = NativeSourceRecall.model_validate_json(content)
@@ -758,7 +758,7 @@ raise SystemExit(main(sys.argv[1:]))
         "--suppression-id", suppression.suppression_id,
     )
     change_storage_mode("active", "reactivate-after-suppression")
-    with _running_recovery_sidecar(serve) as endpoint:
+    with _running_recovery_sidecar(serve) as (endpoint, retired_listener):
         status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
         assert status == 200, content
         recalled = NativeSourceRecall.model_validate_json(content)
@@ -767,8 +767,9 @@ raise SystemExit(main(sys.argv[1:]))
             *receiver_args, "recovery", "revoke-read-grant", *authority, "--operation-id", "retire-replacement-read",
             "--grant-id", str(rotated["read_grant_id"]),
         )
-        status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
-        assert status == 503 and unaffected.text.encode() not in content
-    with _running_recovery_sidecar(serve) as endpoint:
+        assert retired_listener.wait(timeout=5) == 3
+        with pytest.raises((OSError, HTTPException)):
+            _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
+    with _running_recovery_sidecar(serve) as (endpoint, _):
         status, content = _recovery_socket_post(endpoint, recall_route, rotated_bearer, requested_recall.model_dump_json())
         assert status == 403 and unaffected.text.encode() not in content

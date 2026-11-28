@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+from threading import Event
 
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
@@ -23,6 +24,7 @@ from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     InstallationRecoveryHead,
     RecoveryAuthorityError,
+    RecoverySealChangedError,
 )
 from memorii.core.storage_administration.replacement_restore import _replacement_marker_for_authority
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
@@ -43,6 +45,7 @@ class LiveRecoveryAuthority:
         self._public_key = public_key
         self._registry = GrantEpochRegistry(administration.installation_root / "control" / "grants")
         self._lease_active: ContextVar[bool] = ContextVar("live_recovery_lease", default=False)
+        self._retired = Event()
         self._verified_position: tuple[tuple[int, str], str] | None = None
 
     @classmethod
@@ -72,12 +75,17 @@ class LiveRecoveryAuthority:
         """Hold current custody across a native operation or one socket send."""
         if self._lease_active.get():
             raise StorageAdministrationError("live recovery lease cannot be entered recursively")
+        if self._retired.is_set():
+            raise StorageAdministrationError("unavailable: live recovery listener is retired")
         with ExitStack() as stack:
             try:
                 stack.enter_context(self._custody.guard_current_seal(self._head, blocking=blocking))
                 self._custody.require_replacement_cleanup_complete()
             except BlockingIOError:
                 raise
+            except RecoverySealChangedError as exc:
+                self._retired.set()
+                raise StorageAdministrationError("unavailable: live recovery listener is retired") from exc
             except (OSError, RecoveryAuthorityError) as exc:
                 raise StorageAdministrationError("unavailable: live recovery seal is not current") from exc
             token = self._lease_active.set(True)
@@ -85,6 +93,15 @@ class LiveRecoveryAuthority:
                 yield self._head.digest()
             finally:
                 self._lease_active.reset(token)
+
+    def wait_until_retired(self) -> None:
+        """Detect a successor even when the listener has no incoming requests."""
+        while not self._retired.wait(0.5):
+            try:
+                with self.lease(blocking=False):
+                    pass
+            except (BlockingIOError, StorageAdministrationError):
+                continue
 
     def validate_in_fence(self, state: InstallationControlState, publication: RuntimePublicationState) -> None:
         """Check control and authority before dispatch or a nonblocking response write."""

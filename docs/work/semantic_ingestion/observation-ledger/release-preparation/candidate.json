@@ -1926,7 +1926,7 @@
     "memorii/memorii/core/storage_administration/service.py": "8bd295d48be4edb0de3eda72b4da1e0b5c7e6624144977f72e5e7d930546bd14",
     "memorii/memorii/core/storage_administration/suppression_journal.py": "0c2cb33f207a0029150126ccf0e67e17bf4260fbfa8b475e2434081cf4d8267f",
     "memorii/memorii/stores/sqlite/control.py": "dbaa9916ff6530b7b6b532b6357b4aef106ba9da291bde217f88f3d967420b6e",
-    "memorii/memorii/tools/runtime_operator.py": "59d9cafbe43b258e7d5ca5ace29a5d79b674fb6dcf40aa86eaaff8d54a1bdffd",
+    "memorii/memorii/tools/runtime_operator.py": "99b8b50b83d4e702b3fd47fd8b1e106a77d393fda23b116af4104d9fb607b762",
     "memorii/tests/integration/test_forget_enforcement_publication.py": "a102b35648d76094194c2e1b5e91dccaaa7a72f6239d74f0a9482a4d2d5d6083",
     "memorii/tests/integration/test_forget_serving_parity.py": "ff188301813e5e600548fc381b156b1f7d2a2671967ed737d9a4318b73f80e1a",
     "memorii/tests/unit/core/memory_evolution/test_revocation_directive_record.py": "34a6cea5d56a615bdd879a9e60eccab33c29b660f34a8712c73c54a334364d94",
@@ -1962,7 +1962,7 @@
     "memorii/memorii/core/storage_administration/managed_spool_selection.py": "a5dd85889750d66b7bdfc06ef0045a2a1b84f5156910b7f6f6e306af05777d15",
     "memorii/memorii/core/storage_administration/operational_status.py": "0ae504f91530ae7747cd9223375284e06e6e8a539c3ae268911d954bc207b345",
     "memorii/memorii/core/storage_administration/read_grant_recovery.py": "7e926e43437dfde03385f6b9ab3f1778fe7197e4c1b3af2a9388d22968e3bacb",
-    "memorii/memorii/core/storage_administration/recovery_authority.py": "91a6dbd37ad95b42ac3df4abd8d4999d30b8b4da4d3bbb57189aa657fa1aa3bb",
+    "memorii/memorii/core/storage_administration/recovery_authority.py": "899ee18f05066506614b3ee650d2a920cd66f51ccae51b5e057f7ed677cb03a5",
     "memorii/memorii/core/storage_administration/recovery_bundle.py": "6ce6f560e9f135666f5c20c6f0cf8cd1a346ee871fd7d0a4d3f65fb48ad6b86d",
     "memorii/memorii/core/storage_administration/replacement_restore.py": "5ae4ae333e94bafb44d6d4570f3e57c08c37c6b05bc392a126d122868012b568",
     "memorii/memorii/stores/sqlite/catalog_selection.py": "8528868638e5ef30dbc3b3358f42f331844755195ecb0316728587bee7809b97",
@@ -1974,7 +1974,7 @@
     "memorii/memorii/core/storage_administration/provider_authority_recovery.py": "13c5028d7abe926b00ae153b4f268984bd319302a29febd0f30eacb7e564ae57",
     "memorii/memorii/core/storage_administration/source_release_recovery.py": "72be23bb2533e4816fa00ee3877656af727ace9efde45c1c1c00847c350a4b3f",
     "memorii/memorii/core/storage_administration/active_authority.py": "cfb610219c54017efdd0d6344b3392cc1e78916375f9b2fedad9da893c18a22a",
-    "memorii/memorii/core/storage_administration/live_recovery.py": "608769fbf98bd21c52105e1162ad4dfb3484828c52f14559c0ad19abaeb49db1"
+    "memorii/memorii/core/storage_administration/live_recovery.py": "c497a698cd686afea04447dcad1ebeae5ab2f72e4fdb1e78abd4fb6fba513305"
   },
   "head": "c62def7f9cf9a0c965bba856002dc8c1dec9ff9f",
   "scope": "offline deployment and target preparation only; no CAS, M5 or whole branch approval"

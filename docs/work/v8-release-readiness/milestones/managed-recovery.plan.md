@@ -265,8 +265,9 @@ drains the exact pending resume before recording the observation. Generic
 command intake, consolidation and provider composition keep their guards.
 
 Active read-grant revocation can advance custody while the native listener
-is running. The old listener refuses further release after the seal changes.
-Start a listener against the new seal before accepting more traffic. Fresh
+is running. The old listener refuses further release and exits after an
+authenticated seal change, including while it is idle. The supervisor can
+restart the listener against the new seal before accepting more traffic. Fresh
 source-release issuance uses an exact committed observation in the current
 generation and remains unusable until the independent seal and its signed
 local receipt exist. Credential rotation and transcript suppression use
@@ -277,6 +278,8 @@ The combined durable storage and runtime selections passed 211 tests on
 macOS, including private loopback tests for both enrolled source kinds.
 Independent review confirmed signed-scope and lock ordering, and reproduced
 the restart requirement after a seal change. Scoped Ruff and Pyright passed.
+The wheel from `1afdd737` passed 30 selected clean-install tests. Its SHA-256
+was `7d0e7d0dea1cb1cdfe07ff589a3d31d48d4aaf7643636cc6a62a378495212b02`.
 
 Next action: seal the authoritative provider, catalog and writer mutation
 owners and semantic graph suppression, then qualify the provider profile.

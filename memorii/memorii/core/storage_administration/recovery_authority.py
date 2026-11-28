@@ -36,6 +36,10 @@ class RecoveryAuthorityError(RuntimeError):
     """Independent current authority could not be proven or changed safely."""
 
 
+class RecoverySealChangedError(RecoveryAuthorityError):
+    """An authenticated custody head advanced beyond the pinned seal."""
+
+
 class _RecoveryRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
@@ -335,7 +339,7 @@ class IndependentRecoveryCustody:
         with locked_file(self._lock, exclusive=False, private=True, blocking=blocking):
             head = self._read()
             if not isinstance(head.payload, SealedRecoveryHead) or head != expected:
-                raise RecoveryAuthorityError("conflict: independent seal advanced during replacement activation")
+                raise RecoverySealChangedError("conflict: independent seal advanced during a guarded operation")
             yield
 
     def bundle_path(self, anchor: InstallationRecoveryAnchor) -> Path:
