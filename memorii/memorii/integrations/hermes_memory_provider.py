@@ -432,8 +432,15 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
                 received_at=datetime.now(UTC),
             )
             if not complete(**arguments):
-                unverified_parent = bool(parent_session_id or parent_turn_number is not None)
-                sync(**arguments, **({"unverified_parent": True} if unverified_parent else {}))
+                source_digest = hashlib.sha256(user_content.encode("utf-8")).hexdigest()
+                key = (effective_session_id, source_digest)
+                receipt = self._pending_forwarding_receipts.get(key)
+                if receipt is not None:
+                    sync(**arguments, origin_receipt=receipt)
+                    self._pending_forwarding_receipts.pop(key, None)
+                else:
+                    unverified_parent = bool(parent_session_id or parent_turn_number is not None)
+                    sync(**arguments, **({"unverified_parent": True} if unverified_parent else {}))
             return
         self._require_provider().sync_turn(
             user_content,

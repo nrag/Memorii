@@ -136,6 +136,13 @@ coverage while retaining their source. The regression supplies plausible
 novel statements through both routes and verifies zero added evidence.
 The updated design digest is
 `579f9d0b42cde2124732c087da70d7af24ccc783f1c479687f264ce6a045fb03`.
+Native sync-only also consumes a trusted forwarding receipt when no
+explicit parent hint is present. It checks the exact session and content.
+Redelivery reuses the original sealed lineage under current ingress and
+source authority, so consuming the callback receipt cannot make the
+immutable source mismatch or qualify it as independent evidence. Targeted
+review confirmed the complete native forwarding entrypoint family for
+the stated callback shapes.
 
 ## Validation matrix
 

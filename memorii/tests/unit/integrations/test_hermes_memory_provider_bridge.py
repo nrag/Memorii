@@ -3829,6 +3829,12 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         unrelated = "Summarize the meeting."
         hermes.on_turn_start(1, unrelated)
         complete(hermes, unrelated, "Noted.")
+        forwarded_sync = "Alex job-shadows Cameron."
+        hermes.on_delegation("Restate the source", forwarded_sync, child_session_id="native:forwarded-sync")
+        hermes.on_session_switch("native:forwarded-sync")
+        complete(hermes, forwarded_sync, "Noted.", repeat=True)
+        assert counts(hermes) == (2, 2, False)
+        hermes.on_session_switch("native:uncertain")
         fabricated = "Blair job-shadows Pat."
         hermes.on_delegation("Restate the source", fabricated, child_session_id="native:derived")
         hermes.on_session_switch("native:derived")
@@ -3848,7 +3854,7 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         submit(first, "discovery-copy")
         submit(first, "discovery-copy")
         assert counts(generic) == (2, 2, False)
-        assert sum(item.exclusion_reason == "duplicate_lineage" for item in discovery(generic).observations) == 3
+        assert sum(item.exclusion_reason == "duplicate_lineage" for item in discovery(generic).observations) == 4
         submit("Assistant job-shadows Bev.", "discovery-assistant", ProviderOperation.CHAT_ASSISTANT_TURN)
         submit('"Avery job-shadows Morgan."', "discovery-quoted")
         submit("Avery job-shadows Morgan?", "discovery-question")
@@ -3861,7 +3867,7 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         assert counts(hermes) == (3, 3, True)
         assert discovery(generic) == discovery(hermes)
         assert outage == [first]
-        assert len(repository.all()) == 14
+        assert len(repository.all()) == 15
 
         before = plane.read_snapshot()[0]
         state = discovery(hermes)

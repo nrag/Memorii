@@ -23,6 +23,7 @@ from memorii.core.memory_evolution.ingestion_contracts import (
     derive_composite_child_delivery_id,
     encode_typed_value,
 )
+from memorii.core.memory_evolution.source_admission import step_one_source_digest
 from memorii.core.memory_plane.store import MemoryPlaneRevisionConflictError
 from memorii.core.provider.ingestion import (
     CapturedCatalogPinReference,
@@ -1715,6 +1716,7 @@ class HermesCompletedTurnRuntime:
         authenticated_author_id: str | None,
         received_at: datetime,
         unverified_parent: bool = False,
+        origin_receipt: object | None = None,
     ) -> None:
         with self._condition:
             if self._closed:
@@ -1801,6 +1803,13 @@ class HermesCompletedTurnRuntime:
             if ordinary is not None:
                 self._enqueue(_RecoverySweep())
             return
+        if origin_receipt is not None:
+            host_ingress = self._issue_host_ingress(
+                session_id, author, completed_at, origin_receipt, sha256(user_content.encode("utf-8")).hexdigest(),
+            )
+            ingress = self._service._preflight_ingress(host_ingress)
+            if ingress is None:
+                raise ValueError("Hermes completed-turn forwarding ingress is unavailable")
         request = HermesCompletedTurnAdmissionRequest(
             installation_id=self._installation_id,
             session_id=session_id,
@@ -1816,15 +1825,30 @@ class HermesCompletedTurnRuntime:
             completed_at=completed_at,
             ingress=ingress,
         )
+        coordinator = self._service._provider_ingestion
+        delivery_id = derive_composite_child_delivery_id(request.delivery_id, "hermes-completed-turn-user")
+        identity = DeliveryIdentity.create(ingress.delivery_principal_binding, delivery_id)
+        source_id = f"semantic_ingestion:source:{identity.delivery_key_digest}"
+        retained = self._service._memory_plane.get_record(source_id)
+        if retained is not None:
+            sealed = coordinator.retained_authenticated_ingress_from_record(
+                source=retained, source_digest=step_one_source_digest(
+                    source_id=source_id, delivery_key_digest=identity.delivery_key_digest, original_text=user_content,
+                ),
+            )
+            if sealed is not None and sealed.delivery_principal_binding == ingress.delivery_principal_binding:
+                # The live call reauthorizes delivery. The original receipt keeps an exact retry immutable.
+                ingress = ingress.model_copy(update={"origin_lineage_evidence": sealed.origin_lineage_evidence})
+                request = request.model_copy(update={"ingress": ingress})
         binding = self._service._semantic_writer_admission.commit_binding(
             self._service._semantic_writer_admission.current()
         )
         def prepare_coverage(user: SourceAdmissionAccepted) -> CoverageObservation | None:
-            return self._service._provider_ingestion.prepare_retained_coverage_observation(
+            return coordinator.prepare_retained_coverage_observation(
                 source_id=user.source_id, source_digest=user.source_digest,
                 session_id=session_id, observed_at=user.observation.timestamp,
                 ingress=ingress, identity=user.delivery_identity,
-                eligible=not unverified_parent,
+                eligible=not unverified_parent and (self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt)),
             )
 
         admitted = HermesCompletedTurnAdmissionService(
