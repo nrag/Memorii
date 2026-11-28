@@ -6,6 +6,7 @@ import base64
 import hashlib
 import os
 import shutil
+import stat
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
@@ -79,6 +80,7 @@ from memorii.stores.sqlite.private_storage import (
 
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _ACTIVATION_FILE = "replacement-activation.json"
+_CLEANUP_NONCE = ".replacement-cleanup-proof"
 _CAP_BYTES = 256 * 1024
 _SUPPRESSION_RECORDS = TypeAdapter(tuple[SuppressionRecord, ...])
 _PUBLICATION_RECORDS = TypeAdapter(tuple[RuntimePublicationState, ...])
@@ -166,6 +168,7 @@ def plan_replacement_restore(
     """Bind the reviewed source and isolated destination to independent authority."""
     require_private_directory(destination.parent)
     _require_separate_replacement_locations(destination, custody, archive)
+    custody.require_replacement_cleanup_complete()
     if destination.exists() or destination.is_symlink():
         raise RecoveryAuthorityError("conflict: replacement requires an absent destination")
     predecessor = custody.current_sealed()
@@ -238,6 +241,23 @@ class InstallationRecoveryActivation(BaseModel):
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
+    signature: str = Field(pattern=r"^[0-9a-f]{128}$")
+
+    def unsigned_digest(self) -> str:
+        return canonical_json_digest(self.model_dump(mode="json", exclude={"signature"}))
+
+
+class _ReplacementCleanupClaim(BaseModel):
+    """Authenticate the specific unpublished directory across partial cleanup."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    protocol_version: Literal[1] = 1
+    plan_digest: _Digest
+    pending_digest: _Digest
+    device: int = Field(ge=0)
+    inode: int = Field(gt=0)
+    nonce_digest: _Digest
     signature: str = Field(pattern=r"^[0-9a-f]{128}$")
 
     def unsigned_digest(self) -> str:
@@ -389,6 +409,7 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
 def _publish_replacement(
     candidate: Path, destination: Path, marker: InstallationRecoveryActivation, custody: IndependentRecoveryCustody,
 ) -> None:
+    custody.require_replacement_cleanup_complete()
     if destination.exists() or destination.is_symlink():
         raise RecoveryAuthorityError("conflict: replacement destination appeared before publish")
     current = custody.current()
@@ -409,6 +430,7 @@ def stage_replacement_restore(
     require_private_directory(destination.parent)
     require_private_directory(retained_signing_keys)
     _require_separate_replacement_locations(destination, custody, archive, retained_signing_keys)
+    custody.require_replacement_cleanup_complete()
     if str(destination.absolute()) != plan.destination:
         raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
     if destination.exists() or destination.is_symlink():
@@ -609,6 +631,84 @@ def stage_replacement_restore(
         raise RecoveryAuthorityError("integrity_error: replacement inputs could not be verified") from exc
 
 
+def _read_cleanup_claim(
+    path: Path, *, plan_digest: str, pending_digest: str | None, trust_key: bytes,
+) -> _ReplacementCleanupClaim | None:
+    try:
+        claim = _ReplacementCleanupClaim.model_validate(_bounded_record(path, limit=_CAP_BYTES))
+    except FileNotFoundError:
+        return None
+    if claim.plan_digest != plan_digest or claim.pending_digest != pending_digest or not verify_public_signature(
+        trust_key, INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE, claim.unsigned_digest(), claim.signature,
+    ):
+        raise RecoveryAuthorityError("integrity_error: replacement cleanup claim does not match this abort")
+    return claim
+
+
+def _claim_cleanup_clone(
+    path: Path, *, prepared: Path, marker: InstallationRecoveryActivation, service: StorageAdministrationService,
+) -> _ReplacementCleanupClaim:
+    proof = prepared / _CLEANUP_NONCE
+    try:
+        nonce = read_private_file(proof, limit=33)
+    except FileNotFoundError:
+        nonce = os.urandom(32)
+        # Both the destination and custody leases are held. Atomic replacement
+        # avoids leaving a two-link handoff when the writer is interrupted.
+        write_private_file(proof, nonce)
+    if len(nonce) != 32:
+        raise RecoveryAuthorityError("integrity_error: replacement cleanup proof is invalid")
+    identity = prepared.lstat()
+    claim = _ReplacementCleanupClaim(
+        plan_digest=marker.plan.digest(), pending_digest=marker.pending_head.digest(),
+        device=identity.st_dev, inode=identity.st_ino, nonce_digest=hashlib.sha256(nonce).hexdigest(),
+        signature="0" * 128,
+    )
+    claim = claim.model_copy(update={"signature": service._signing.sign(
+        marker.signer_key_id, INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE, claim.unsigned_digest(),
+    )})
+    write_private_file(path, claim.model_dump_json().encode("utf-8"))
+    return claim
+
+
+def _require_cleanup_identity(identity: os.stat_result, claim: _ReplacementCleanupClaim) -> None:
+    if (identity.st_dev, identity.st_ino) != (claim.device, claim.inode):
+        raise RecoveryAuthorityError("integrity_error: unpublished replacement cleanup directory was substituted")
+
+
+def _discard_replacement_clone(path: Path, claim: _ReplacementCleanupClaim) -> None:
+    require_private_directory(path)
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        _require_cleanup_identity(os.fstat(descriptor), claim)
+        children = os.listdir(descriptor)
+        if children:
+            proof = os.open(_CLEANUP_NONCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
+            with os.fdopen(proof, "rb") as nonce_file:
+                if not stat.S_ISREG(os.fstat(nonce_file.fileno()).st_mode) or (
+                    hashlib.sha256(nonce_file.read(33)).hexdigest() != claim.nonce_digest
+                ):
+                    raise RecoveryAuthorityError("integrity_error: unpublished replacement cleanup proof was substituted")
+            if not shutil.rmtree.avoids_symlink_attacks:
+                raise RecoveryAuthorityError("unsupported_configuration: secure descriptor-relative cleanup is unavailable")
+            for child in children:
+                if child == _CLEANUP_NONCE:
+                    continue
+                child_stat = os.stat(child, dir_fd=descriptor, follow_symlinks=False)
+                if stat.S_ISDIR(child_stat.st_mode):
+                    shutil.rmtree(child, dir_fd=descriptor)
+                else:
+                    os.unlink(child, dir_fd=descriptor)
+            os.fsync(descriptor)
+            os.unlink(_CLEANUP_NONCE, dir_fd=descriptor)
+            os.fsync(descriptor)
+        _require_cleanup_identity(path.lstat(), claim)
+        path.rmdir()
+        fsync_directory(path.parent)
+    finally:
+        os.close(descriptor)
+
+
 def abort_unpublished_replacement(
     plan: ReplacementRestorePlan, *, destination: Path, custody: IndependentRecoveryCustody,
     trust_key: bytes, control_recovery_key: bytes,
@@ -620,10 +720,13 @@ def abort_unpublished_replacement(
         raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
     prepared = destination.parent / f".replacement-{plan.digest()}"
     discarded = destination.parent / f".replacement-aborted-{plan.digest()}"
-    with locked_file(destination.parent / ".replacement-publish.lock", exclusive=True, private=True):
+    with (
+        locked_file(destination.parent / ".replacement-publish.lock", exclusive=True, private=True),
+        custody._writer_lease(),
+    ):
         if destination.exists() or destination.is_symlink():
             raise RecoveryAuthorityError("conflict: published replacement requires forward reconciliation")
-        current = custody.current()
+        current = custody._read()
         payload = current.payload
         if isinstance(payload, SealedRecoveryHead) and (
             payload.outcome == "aborted" and payload.predecessor == plan.predecessor
@@ -637,6 +740,10 @@ def abort_unpublished_replacement(
             prior, successor, pending_digest = payload.prior_anchor, None, current.digest()
         else:
             raise RecoveryAuthorityError("conflict: replacement is not the exact pending cutover")
+        claim_path = custody.replacement_cleanup_path
+        claim = _read_cleanup_claim(
+            claim_path, plan_digest=plan.digest(), pending_digest=pending_digest, trust_key=trust_key,
+        )
         plan.isolation_attestation.require_authority(prior)
         with tempfile.TemporaryDirectory(prefix=".replacement-abort-", dir=destination.parent) as scratch:
             open_recovery_bundle(
@@ -645,6 +752,10 @@ def abort_unpublished_replacement(
             )
         if prepared.exists() or prepared.is_symlink() or successor is None:
             require_private_directory(prepared)
+            if claim is not None:
+                _require_cleanup_identity(prepared.lstat(), claim)
+            elif successor is not None:
+                raise RecoveryAuthorityError("integrity_error: aborted replacement cleanup claim is missing")
             marker = _read_activation(prepared, trust_key)
             if marker.plan != plan or marker.pending_head.digest() != pending_digest:
                 raise RecoveryAuthorityError("conflict: prepared replacement differs from review")
@@ -653,6 +764,8 @@ def abort_unpublished_replacement(
             with StorageAdministrationService(prepared, signer_key_id=marker.signer_key_id) as service:
                 _require_inert_root(service, marker)
                 if successor is None:
+                    if claim is None:
+                        claim = _claim_cleanup_clone(claim_path, prepared=prepared, marker=marker, service=service)
                     successor = sign_recovery_head(
                         SealedRecoveryHead(
                             anchor=prior, predecessor=plan.predecessor, pending_digest=pending_digest,
@@ -660,13 +773,16 @@ def abort_unpublished_replacement(
                         ),
                         signer=service._signing, signer_key_id=marker.signer_key_id,
                     )
-                    custody.seal(successor, effects={})
+                    custody._seal_locked(successor, effects={})
             os.rename(prepared, discarded)
             fsync_directory(destination.parent)
         if discarded.exists() or discarded.is_symlink():
-            require_private_directory(discarded)
-            shutil.rmtree(discarded)
-            fsync_directory(destination.parent)
+            if claim is None:
+                raise RecoveryAuthorityError("integrity_error: aborted replacement cleanup claim is missing")
+            _discard_replacement_clone(discarded, claim)
+        if claim is not None:
+            claim_path.unlink()
+            fsync_directory(custody.directory)
         assert successor is not None
         return successor
 

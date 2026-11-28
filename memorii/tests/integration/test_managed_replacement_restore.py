@@ -222,20 +222,61 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         prepared = tmp_path / f".replacement-{plan.digest()}"
         discarded = tmp_path / f".replacement-aborted-{plan.digest()}"
         assert (prepared / "control" / "keys" / key_name).exists()
-        rmtree = replacement_restore.shutil.rmtree
 
-        def cut_private_cleanup(path: Path, *args, **kwargs) -> None:
-            if Path(path) == discarded:
-                raise OSError("interrupted after signed abort")
-            rmtree(path, *args, **kwargs)
+        replace = replacement_restore.os.replace
+
+        def cut_claim_publish(source: Path, target: Path) -> None:
+            replace(source, target)
+            if target == custody.replacement_cleanup_path:
+                raise OSError("interrupted after cleanup claim publication")
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="after cleanup claim publication"):
+            patch.setattr(replacement_restore.os, "replace", cut_claim_publish)
+            abort_unpublished_replacement(
+                plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+            )
+        assert custody.replacement_cleanup_path.stat().st_nlink == 1
+        assert prepared.exists()
+
+        def cut_private_cleanup(path: Path, _claim: object) -> None:
+            assert path == discarded
+            (path / "control" / "keys" / key_name).unlink()
+            raise OSError("interrupted after signed abort")
 
         with monkeypatch.context() as patch, pytest.raises(OSError, match="after signed abort"):
-            patch.setattr(replacement_restore.shutil, "rmtree", cut_private_cleanup)
+            patch.setattr(replacement_restore, "_discard_replacement_clone", cut_private_cleanup)
             abort_unpublished_replacement(
                 plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
             )
         assert not prepared.exists()
         assert discarded.exists()
+        other_host = tmp_path / "other-host"
+        other_host.mkdir(mode=0o700)
+        alternate = other_host / "replacement"
+        other_plan = plan.model_copy(update={
+            "destination": str(alternate), "predecessor": custody.current_sealed().digest(),
+        })
+        with pytest.raises(RecoveryAuthorityError, match="finish authenticated replacement cleanup"):
+            stage_replacement_restore(
+                other_plan, custody=custody, archive=archive, bundle=custody.bundle_path(bundle.anchor()),
+                destination=alternate, trust_key=public_key, retained_signing_keys=media,
+                data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
+            )
+        assert not alternate.exists()
+        # An authentic receipt belongs to one directory even if a substituted
+        # private directory has been given its exact deterministic name.
+        held = discarded.rename(tmp_path / "real-discarded-clone")
+        discarded.mkdir(mode=0o700)
+        sentinel = discarded / "unrelated"
+        sentinel.write_text("must survive")
+        with pytest.raises(RecoveryAuthorityError, match="directory was substituted"):
+            abort_unpublished_replacement(
+                plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+            )
+        assert sentinel.read_text() == "must survive"
+        sentinel.unlink()
+        discarded.rmdir()
+        held.rename(discarded)
         aborted = abort_unpublished_replacement(
             plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
         )
@@ -247,6 +288,7 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         assert aborted.payload.anchor == bundle.anchor()
         assert not destination.exists()
         assert not discarded.exists()
+        assert not custody.replacement_cleanup_path.exists()
         with pytest.raises(RecoveryAuthorityError, match="independent authority changed since review"):
             stage()
         preview = plan_replacement_restore(

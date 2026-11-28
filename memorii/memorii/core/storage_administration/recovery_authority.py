@@ -304,6 +304,15 @@ class IndependentRecoveryCustody:
     def directory(self) -> Path:
         return self._head_path.parent
 
+    @property
+    def replacement_cleanup_path(self) -> Path:
+        return self.directory / "replacement-cleanup.json"
+
+    def require_replacement_cleanup_complete(self) -> None:
+        marker = self.replacement_cleanup_path
+        if marker.exists() or marker.is_symlink():
+            raise RecoveryAuthorityError("needs_reconciliation: finish authenticated replacement cleanup before advancing custody")
+
     def current(self) -> InstallationRecoveryHead:
         """Read the verified currentness record for offline reconciliation."""
         with locked_file(self._lock, exclusive=False, private=True):
@@ -347,6 +356,7 @@ class IndependentRecoveryCustody:
             self._prepare_locked(head)
 
     def _prepare_locked(self, head: InstallationRecoveryHead) -> None:
+        self.require_replacement_cleanup_complete()
         self._verify(head)
         prior = self._read()
         if (
@@ -366,6 +376,8 @@ class IndependentRecoveryCustody:
         self._verify(head)
         prior = self._read()
         old, new = prior.payload, head.payload
+        if not isinstance(new, SealedRecoveryHead) or new.outcome != "aborted":
+            self.require_replacement_cleanup_complete()
         if (
             not isinstance(old, PendingRecoveryHead)
             or not isinstance(new, SealedRecoveryHead)
