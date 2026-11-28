@@ -39,8 +39,9 @@ from memorii.core.storage_administration.operator import (
 )
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
 from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
-from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite import control
 from memorii.stores.sqlite.control import ControlJournalChainError
 from memorii.stores.sqlite.partition import PartitionWriteTransaction
 
@@ -49,6 +50,7 @@ class Baseline(NamedTuple):
     service: StorageAdministrationService
     journal: tuple[int, str]
     publication: str
+    owner: ReadGrantRecoveryOwner
 
 
 @pytest.fixture
@@ -81,11 +83,11 @@ def active_custody(tmp_path: Path) -> Iterator[Baseline]:
             reason="enter active custody",
         ), operation_id="enter-active", capability=capability)
         _, publication = service.current_publication_in_fence()
-        yield Baseline(service, service._control.next_journal_position(), publication.payload_digest())
+        yield Baseline(service, service._control.next_journal_position(), publication.payload_digest(), owner)
 
 
 def _prove(baseline: Baseline) -> tuple[str, ...]:
-    service, (next_revision, tip), prior_publication = baseline
+    service, (next_revision, tip), prior_publication, _ = baseline
     _, current = service.current_publication_in_fence()
     position = service._control.next_journal_position()
     service._control.require_ordinary_publication_suffix(
@@ -157,7 +159,7 @@ def test_native_source_retention_is_one_ordinary_compare_and_swap(active_custody
 
 
 def test_exact_endpoints_do_not_make_unclassified_journal_ordinary(active_custody: Baseline) -> None:
-    service, (next_revision, prior_tip), prior_digest = active_custody
+    service, (next_revision, prior_tip), prior_digest, _ = active_custody
     _, prior = service.current_publication_in_fence()
     with service._publication_fence():
         service._control.write_publication_state(prior.repository_id, prior, service._journal_entry(
@@ -196,3 +198,20 @@ def test_ordinary_crash_reconciles_only_its_signed_edge(
     assert _prove(active_custody) == (
         "ordinary_publication_prepared", "ordinary_publication_committed" if committed else "ordinary_publication_aborted",
     )
+
+
+def test_full_ordinary_proof_budget_preserves_maintenance(active_custody: Baseline, monkeypatch: pytest.MonkeyPatch) -> None:
+    service = active_custody.service
+    monkeypatch.setattr(control, "_MAX_ORDINARY_SUFFIX_ENTRIES", 2)
+    _append_note(service)
+    with pytest.raises(StorageAdministrationError, match="ordinary publication requires a new maintenance seal"):
+        service.publish_memory_plane_batch((CanonicalMemoryRecord(
+            memory_id="memory:beyond-budget", domain=MemoryDomain.TRANSCRIPT, status=CommitStatus.COMMITTED, text="denied",
+        ),))
+    assert service.memory_plane_store().get_record("memory:beyond-budget") is None
+    assert _prove(active_custody) == ("ordinary_publication_prepared", "ordinary_publication_committed")
+    change_mode_with_recovery(active_custody.owner, ModeChangeRequest(
+        target_mode="read_only", expected_control_revision=service._control_state().control_revision,
+        reason="seal the full ordinary history",
+    ), operation_id="maintenance-after-budget", capability=mint_owner_capability(service, "test:owner"))
+    assert service._control_state().mode == "read_only"

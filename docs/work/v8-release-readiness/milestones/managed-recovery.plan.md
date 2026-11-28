@@ -248,6 +248,12 @@ mode after the real suppression directive seals. These are native service
 and storage proofs. Socket startup and drain still refuse the registered
 installation. The combined durable runtime and storage selections passed
 201 tests across the current integration slice.
+The clean installed macOS wheel built from `632f5c8f` passed 29 selected
+tests with warnings as errors, including both replacement native sources.
+Its SHA-256 was `1a86d46e86dcdeb64ebf644dabda9c8073cf7eb07de6d378796e58466a25154f`.
+All 1,973 committed package pins matched. The ordinary publisher now refuses
+a new transaction before the 4,096-entry proof budget is exhausted and
+preserves enough history capacity to return to maintenance at the limit.
 
 Next action: bind a verified registered live composition to startup, intake
 and each protected response release. Current command and credential authority

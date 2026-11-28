@@ -59,6 +59,14 @@ _REPLACEMENT_ACTIVATION_INDEX = """
     CREATE INDEX IF NOT EXISTS control_journal_replacement_activation ON control_journal(revision)
         WHERE json_extract(entry_json, '$.operation') = 'replacement_activated'
     """
+_RECOVERY_REGISTRATION_INDEX = """
+    CREATE INDEX IF NOT EXISTS control_journal_recovery_registration ON control_journal(revision)
+        WHERE json_extract(entry_json, '$.operation') = 'mode_recovery_registered'
+"""
+_MODE_ACTIVATION_INDEX = """
+    CREATE INDEX IF NOT EXISTS control_journal_mode_activation ON control_journal(revision)
+        WHERE json_extract(entry_json, '$.operation') = 'mode_recovery_activated'
+"""
 
 _SCHEMA_STATEMENTS = (
     """
@@ -97,10 +105,8 @@ _SCHEMA_STATEMENTS = (
         entry_json TEXT NOT NULL
     )
     """,
-    """
-    CREATE INDEX IF NOT EXISTS control_journal_recovery_registration ON control_journal(revision)
-        WHERE json_extract(entry_json, '$.operation') = 'mode_recovery_registered'
-    """,
+    _RECOVERY_REGISTRATION_INDEX,
+    _MODE_ACTIVATION_INDEX,
     _REPLACEMENT_ACTIVATION_INDEX,
 )
 
@@ -295,6 +301,20 @@ class ControlDatabase:
                 raise ControlJournalChainError("ordinary publication suffix contains an unclassified or incomplete operation")
         if prepared is not None or publication != current_publication_digest:
             raise ControlJournalChainError("ordinary publication suffix does not settle at the exact current publication")
+
+    def require_ordinary_publication_room(self, *, next_revision: int) -> None:
+        """Keep the active-mode suffix within the verifier's maintenance budget."""
+        with self.transaction(write=False) as connection:
+            row = connection.execute(
+                "SELECT revision, CASE WHEN length(CAST(entry_json AS BLOB)) <= 8192 THEN entry_json END AS entry_json"
+                " FROM control_journal WHERE json_extract(entry_json, '$.operation') = 'mode_recovery_activated'"
+                " ORDER BY revision DESC LIMIT 1",
+            ).fetchone()
+        if row is None:
+            raise ControlJournalChainError("ordinary publication requires sealed active mode")
+        active = self._authenticated_entry(row, row["revision"])
+        if next_revision <= active.revision or next_revision + 1 - active.revision > _MAX_ORDINARY_SUFFIX_ENTRIES:
+            raise ControlJournalChainError("ordinary publication proof budget is full; enter read-only maintenance")
 
     def read_authenticated_journal_suffix(
         self, *, prior_ordinal: int, prior_tip: str, current_position: tuple[int, str],
@@ -737,6 +757,8 @@ class ControlDatabase:
             ).fetchone()
             if catalog_row is not None:
                 _control_schema_version(connection)
+                connection.execute(_RECOVERY_REGISTRATION_INDEX)
+                connection.execute(_MODE_ACTIVATION_INDEX)
                 connection.execute(_REPLACEMENT_ACTIVATION_INDEX)
                 return
             for statement in _SCHEMA_STATEMENTS:

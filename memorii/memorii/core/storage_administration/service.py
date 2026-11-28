@@ -1099,6 +1099,7 @@ class StorageAdministrationService:
         )
 
     def _prepare_publication(self, intent: RuntimePublicationIntent, *, ordinary: bool) -> None:
+        position = self._control.next_journal_position()
         if ordinary:
             state = self._control_state()
             prior = self._control.read_publication_state(intent.repository_id)
@@ -1109,10 +1110,15 @@ class StorageAdministrationService:
                 or not candidate.is_ordinary_successor_of(prior)
             ):
                 raise StorageAdministrationError("denied: ordinary publication cannot change protected authority")
+            try:
+                self._control.require_ordinary_publication_room(next_revision=position[0])
+            except ControlJournalChainError as exc:
+                raise StorageAdministrationError("needs_reconciliation: ordinary publication requires a new maintenance seal") from exc
         self._control.write_intent(intent, self._journal_entry(
             operation="ordinary_publication_prepared" if ordinary else "publication_prepared",
             before_digest=intent.expected_old_discriminator,
             after_digest=intent.candidate_state.payload_digest(),
+            position=position,
         ))
 
     def _finish_ordinary_publication(self, intent: RuntimePublicationIntent, *, committed: bool) -> None:
