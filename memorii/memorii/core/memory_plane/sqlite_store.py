@@ -43,6 +43,7 @@ from memorii.core.memory_plane.store import (
     clone_record,
     contains_runtime_context,
     is_runtime_writeback_candidate,
+    read_protected_secret_file,
     validate_expected_write_revision,
     validate_governed_write,
     validate_preconditions,
@@ -163,16 +164,7 @@ class SqliteMemoryPlaneStore:
             protected.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(protected, 0o700)
             if secret_path.exists():
-                try:
-                    mode = secret_path.stat().st_mode & 0o777
-                    secret = secret_path.read_bytes()
-                except OSError as exc:
-                    raise MemoryPlaneCorruptionError("protected secret is unreadable") from exc
-                if mode & 0o077 or len(secret) != length:
-                    raise MemoryPlaneCorruptionError(
-                        "protected secret permissions or length are invalid"
-                    )
-                return secret
+                return read_protected_secret_file(secret_path, length=length)
             secret = token_bytes(length)
             descriptor = os.open(
                 secret_path,
@@ -193,16 +185,20 @@ class SqliteMemoryPlaneStore:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
         if self._checkpoint_signature_owner is None:
             self._checkpoint_signature_owner = owner
         elif self._checkpoint_signature_owner is not owner:
             raise PermissionError("checkpoint signing authority is already owned")
         if self._checkpoint_signature_authority is None:
-            secret = self._load_or_create_protected_secret(
-                purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
-                length=32,
-            )
+            purpose = SEMANTIC_CHECKPOINT_SECRET_PURPOSE
+            if existing_only:
+                name = hashlib.sha256(purpose.encode("utf-8")).hexdigest() + ".key"
+                protected = self._partition.protected_storage_root / ".protected"
+                secret = read_protected_secret_file(protected / name, length=32)
+            else:
+                secret = self._load_or_create_protected_secret(purpose=purpose, length=32)
             self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
         return self._checkpoint_signature_authority
 

@@ -50,6 +50,11 @@ from memorii.core.semantic_ingestion.coverage_recurrence import (
     VerifiedCoverageGapRepository,
     recurrence_owner_scope_digest,
 )
+from memorii.core.semantic_ingestion.learned_entity_subtype import (
+    EntitySubtypeDeclaration,
+    LearnedEntitySubtypeAuthoringRequest,
+    subtype_registry_digest,
+)
 from memorii.core.semantic_ingestion.learned_relation_registry import (
     JOB_SHADOWING_WITHHELD_PAIRS,
     LEARNED_RELATIONS,
@@ -291,12 +296,13 @@ ProposalLifecycle = Literal[
 
 
 class OntologyChangeProposal(BaseModel):
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     proposal_id: str = Field(pattern=r"^ocp_[0-9a-f]{64}$")
     catalog_scope: AgentLocalCatalogScope
     parent_catalog_digest: str = Field(pattern=_DIGEST)
-    operation: Literal["add_relation"] = "add_relation"
-    relation: RelationDeclaration
+    operation: Literal["add_relation", "add_entity_type"] = "add_relation"
+    relation: RelationDeclaration | None = None
+    entity_type: EntitySubtypeDeclaration | None = None
     evidence: tuple[OntologyEvidenceReference, ...] = Field(min_length=1, max_length=8)
     lifecycle: ProposalLifecycle = "draft"
     evaluation: PairedEvaluation | None = None
@@ -328,6 +334,27 @@ class OntologyChangeProposal(BaseModel):
             "proposal_digest": proposal_digest,
         })
 
+    @classmethod
+    def create_subtype(
+        cls, *, catalog_scope: AgentLocalCatalogScope, parent_catalog_digest: str,
+        entity_type: EntitySubtypeDeclaration, evidence: tuple[OntologyEvidenceReference, ...],
+    ) -> OntologyChangeProposal:
+        body = {
+            "schema_version": 3, "catalog_scope": catalog_scope.model_dump(mode="json"),
+            "parent_catalog_digest": parent_catalog_digest, "operation": "add_entity_type",
+            "entity_type": entity_type.model_dump(mode="json"),
+        }
+        digest = _digest(b"memorii.learned-ontology.subtype-proposal.v3", body)
+        return cls.model_validate({
+            **body, "evidence": tuple(sorted(evidence, key=lambda item: item.source_id)),
+            "proposal_id": f"ocp_{digest}", "proposal_digest": digest,
+        })
+
+    def require_relation(self) -> RelationDeclaration:
+        if self.relation is None:
+            raise LearnedRelationError("candidate is not a relation edit")
+        return self.relation
+
     @staticmethod
     def _relation_identity(
         scope: AgentLocalCatalogScope, parent: str, relation: RelationDeclaration,
@@ -341,22 +368,35 @@ class OntologyChangeProposal(BaseModel):
     @model_serializer(mode="wrap")
     def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         body = handler(self)
-        if self.schema_version == 1:
+        if self.schema_version != 2:
             body.pop("rebase", None)
+        if self.operation == "add_relation":
+            body.pop("entity_type", None)
+        else:
+            body.pop("relation", None)
         return body
 
     @model_validator(mode="after")
     def validate_identity(self) -> OntologyChangeProposal:
-        if (self.schema_version == 1) != (self.rebase is None):
+        if self.operation == "add_entity_type":
+            if self.schema_version != 3 or self.entity_type is None or {"relation", "rebase"} & self.model_fields_set:
+                raise ValueError("subtype proposal declaration is invalid")
+            subtype_registry_digest(self.entity_type)
+        elif self.schema_version == 3 or self.relation is None or "entity_type" in self.model_fields_set:
+            raise ValueError("relation proposal declaration is invalid")
+        if (self.schema_version == 2) != (self.rebase is not None):
             raise ValueError("proposal rebase provenance is invalid")
         if self.evidence != tuple(sorted(self.evidence, key=lambda item: item.source_id)):
             raise ValueError("proposal evidence is not canonical")
         if len({item.source_id for item in self.evidence}) != len(self.evidence):
             raise ValueError("proposal evidence sources are duplicated")
         body = self.model_dump(mode="json", exclude={"proposal_id", "proposal_digest", "lifecycle", "evaluation", "evidence"})
-        domain = (b"memorii.learned-ontology.change-proposal.v1" if self.rebase is None
-                  else b"memorii.learned-ontology.rebase-proposal.v2")
-        expected = _digest(domain, body)
+        domains = {
+            1: b"memorii.learned-ontology.change-proposal.v1",
+            2: b"memorii.learned-ontology.rebase-proposal.v2",
+            3: b"memorii.learned-ontology.subtype-proposal.v3",
+        }
+        expected = _digest(domains[self.schema_version], body)
         if self.proposal_digest != expected or self.proposal_id != f"ocp_{expected}":
             raise ValueError("proposal identity is invalid")
         return self
@@ -376,7 +416,7 @@ class OntologyCandidateReview(BaseModel):
 
     proposal_id: str
     catalog_scope: AgentLocalCatalogScope
-    relation: RelationDeclaration
+    relation: RelationDeclaration | None = None
     evidence: tuple[OntologyEvidenceReference, ...]
     parent_version_digest: str | None
     parent_status: Literal["selected", "historical", "unavailable"]
@@ -385,18 +425,30 @@ class OntologyCandidateReview(BaseModel):
     evaluation: PairedEvaluation | None
     owner_decision: Literal["approved", "rejected"] | None
     rebase: CatalogRebaseOrigin | None = None
+    entity_type: EntitySubtypeDeclaration | None = None
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        body = handler(self)
+        if self.entity_type is None:
+            body.pop("entity_type", None)
+        else:
+            body.pop("relation", None)
+        return body
+
 
 class OntologyCatalogVersion(BaseModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     version_id: str = Field(min_length=1)
     catalog_scope: AgentLocalCatalogScope
     catalog_digest: str = Field(pattern=_DIGEST)
     parent_version_digest: str | None = Field(default=None, pattern=_DIGEST)
     relation_ids: tuple[str, ...]
     introduced_proposal_id: str | None = None
+    entity_type: EntitySubtypeDeclaration | None = None
+    type_registry_digest: str | None = Field(default=None, pattern=_DIGEST)
     version_digest: str = Field(pattern=_DIGEST)
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -409,20 +461,44 @@ class OntologyCatalogVersion(BaseModel):
     @classmethod
     def create(cls, *, catalog_scope: AgentLocalCatalogScope, catalog_digest: str,
                parent_version_digest: str | None, relation_ids: tuple[str, ...],
-               introduced_proposal_id: str | None) -> OntologyCatalogVersion:
-        body = {"schema_version": 1, "catalog_scope": catalog_scope,
-                "catalog_digest": catalog_digest, "parent_version_digest": parent_version_digest,
-                "relation_ids": tuple(sorted(set(relation_ids))),
-                "introduced_proposal_id": introduced_proposal_id}
-        digest = _digest(b"memorii.learned-ontology.learned-catalog-version.v1", body)
-        return cls(**body, version_id=f"ontology-catalog:{digest}", version_digest=digest)
+               introduced_proposal_id: str | None,
+               entity_type: EntitySubtypeDeclaration | None = None) -> OntologyCatalogVersion:
+        body: dict[str, object] = {
+            "schema_version": 1, "catalog_scope": catalog_scope,
+            "catalog_digest": catalog_digest, "parent_version_digest": parent_version_digest,
+            "relation_ids": tuple(sorted(set(relation_ids))),
+            "introduced_proposal_id": introduced_proposal_id,
+        }
+        if entity_type is not None:
+            body.update(
+                schema_version=2, entity_type=entity_type,
+                type_registry_digest=subtype_registry_digest(entity_type),
+            )
+        digest = _digest(f"memorii.learned-ontology.learned-catalog-version.v{body['schema_version']}".encode(), body)
+        return cls.model_validate({**body, "version_id": f"ontology-catalog:{digest}", "version_digest": digest})
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        body = handler(self)
+        if self.schema_version == 1:
+            body.pop("entity_type", None)
+            body.pop("type_registry_digest", None)
+        return body
 
     @model_validator(mode="after")
     def validate_identity(self) -> OntologyCatalogVersion:
+        if self.schema_version == 1:
+            if {"entity_type", "type_registry_digest"} & self.model_fields_set:
+                raise ValueError("legacy learned catalog cannot carry a subtype")
+        elif (
+            self.entity_type is None or self.parent_version_digest is None
+            or self.type_registry_digest != subtype_registry_digest(self.entity_type)
+        ):
+            raise ValueError("learned catalog subtype registry is invalid")
         if self.relation_ids != tuple(sorted(set(self.relation_ids))):
             raise ValueError("catalog relation IDs are not canonical")
         body = self.model_dump(mode="json", exclude={"version_id", "version_digest"})
-        expected = _digest(b"memorii.learned-ontology.learned-catalog-version.v1", body)
+        expected = _digest(f"memorii.learned-ontology.learned-catalog-version.v{self.schema_version}".encode(), body)
         if self.version_digest != expected or self.version_id != f"ontology-catalog:{expected}":
             raise ValueError("catalog version identity is invalid")
         return self
@@ -435,8 +511,9 @@ class PairedEvaluationCatalogBundle(BaseModel):
     activation attempt, owner decision, or production selection API.
     """
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     purpose: Literal["paired_evaluation"] = "paired_evaluation"
+    arm: Literal["parent", "candidate"] = "candidate"
     proposal_id: str = Field(pattern=r"^ocp_[0-9a-f]{64}$")
     parent_catalog_digest: str = Field(pattern=_DIGEST)
     catalog_scope: AgentLocalCatalogScope
@@ -454,11 +531,11 @@ class PairedEvaluationCatalogBundle(BaseModel):
                 {
                     "proposal_id": proposal.proposal_id,
                     "parent_catalog_digest": proposal.parent_catalog_digest,
-                    "relation": proposal.relation.model_dump(mode="json"),
+                    "relation": proposal.require_relation().model_dump(mode="json"),
                 },
             ),
             parent_version_digest=proposal.parent_catalog_digest,
-            relation_ids=learned_overlay_relation_ids(proposal.relation.relation_id),
+            relation_ids=learned_overlay_relation_ids(proposal.require_relation().relation_id),
             introduced_proposal_id=proposal.proposal_id,
         )
         body = {
@@ -472,21 +549,88 @@ class PairedEvaluationCatalogBundle(BaseModel):
             bundle_digest=_digest(b"memorii.learned-ontology.paired-evaluation-bundle.v1", body),
         )
 
+    @classmethod
+    def for_subtype(
+        cls, *, proposal: OntologyChangeProposal, parent: OntologyCatalogVersion,
+        arm: Literal["parent", "candidate"],
+    ) -> PairedEvaluationCatalogBundle:
+        if (
+            proposal.entity_type is None or parent.entity_type is not None
+            or parent.version_digest != proposal.parent_catalog_digest
+            or parent.catalog_scope != proposal.catalog_scope
+        ):
+            raise LearnedRelationError("paired subtype parent is unavailable")
+        version = parent
+        if arm == "candidate":
+            version = _subtype_child_version(proposal, parent)
+        body = {
+            "schema_version": 2, "purpose": "paired_evaluation", "arm": arm,
+            "proposal_id": proposal.proposal_id, "parent_catalog_digest": parent.version_digest,
+            "catalog_scope": proposal.catalog_scope, "version": version,
+        }
+        return cls.model_validate({
+            **body, "bundle_digest": _digest(b"memorii.learned-ontology.paired-evaluation-bundle.v2", body),
+        })
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        body = handler(self)
+        if self.schema_version == 1:
+            body.pop("arm", None)
+        return body
+
     @model_validator(mode="after")
     def validate_identity(self) -> PairedEvaluationCatalogBundle:
         body = self.model_dump(mode="json", exclude={"bundle_digest"})
         if self.bundle_digest != _digest(
-            b"memorii.learned-ontology.paired-evaluation-bundle.v1", body,
+            f"memorii.learned-ontology.paired-evaluation-bundle.v{self.schema_version}".encode(), body,
         ):
             raise ValueError("paired evaluation catalog bundle is invalid")
-        if (
-            self.version.catalog_scope != self.catalog_scope
-            or self.version.introduced_proposal_id != self.proposal_id
+        if self.schema_version == 1 and ("arm" in self.model_fields_set or self.version.entity_type is not None):
+            raise ValueError("legacy paired catalog arm is invalid")
+        if self.schema_version == 2 and (self.arm == "candidate") != (self.version.entity_type is not None):
+            raise ValueError("subtype paired catalog arm is invalid")
+        if self.version.catalog_scope != self.catalog_scope or learned_overlay_relation(self.version.relation_ids) is None:
+            raise ValueError("paired evaluation catalog bundle is invalid")
+        if self.arm == "parent":
+            if self.version.version_digest != self.parent_catalog_digest:
+                raise ValueError("paired evaluation parent is invalid")
+        elif (
+            self.version.introduced_proposal_id != self.proposal_id
             or self.version.parent_version_digest != self.parent_catalog_digest
-            or learned_overlay_relation(self.version.relation_ids) is None
         ):
-            raise ValueError("paired evaluation catalog bundle is invalid")
+            raise ValueError("paired evaluation candidate is invalid")
         return self
+
+
+def _subtype_catalog_content_digest(
+    parent_version_digest: str, relation_ids: tuple[str, ...], registry_digest: str,
+) -> str:
+    return _digest(b"memorii.learned-ontology.subtype-catalog-content.v1", {
+        "parent": parent_version_digest, "type_registry_digest": registry_digest,
+        "relation_ids": relation_ids,
+    })
+
+
+def _subtype_child_version(
+    proposal: OntologyChangeProposal, parent: OntologyCatalogVersion,
+) -> OntologyCatalogVersion:
+    subtype = proposal.entity_type
+    if (
+        subtype is None or parent.entity_type is not None
+        or parent.version_digest != proposal.parent_catalog_digest
+        or parent.catalog_scope != proposal.catalog_scope
+        or learned_overlay_relation(parent.relation_ids) is None
+    ):
+        raise LearnedRelationError("subtype edit requires the exact supported learned parent")
+    digest = _subtype_catalog_content_digest(
+        parent.version_digest, parent.relation_ids, subtype_registry_digest(subtype),
+    )
+    return OntologyCatalogVersion.create(
+        catalog_scope=proposal.catalog_scope, catalog_digest=digest,
+        parent_version_digest=parent.version_digest, relation_ids=parent.relation_ids,
+        introduced_proposal_id=proposal.proposal_id, entity_type=subtype,
+    )
 
 
 class CatalogPointer(BaseModel):
@@ -781,9 +925,9 @@ class FrozenMentorsPairedEvaluator:
     def evaluate(self, proposal: OntologyChangeProposal) -> PairedEvaluation:
         valid = (
             proposal.operation == "add_relation"
-            and proposal.relation.relation_id == self._relation_id
-            and proposal.relation.subject_type == "Person"
-            and proposal.relation.object_type == "Person"
+            and proposal.require_relation().relation_id == self._relation_id
+            and proposal.require_relation().subject_type == "Person"
+            and proposal.require_relation().object_type == "Person"
             and len(proposal.evidence) >= 1
         )
         if not valid or self._executor is None:
@@ -874,6 +1018,83 @@ class FrozenMentorsPairedEvaluator:
         )
 
 
+class FrozenSubtypePairedEvaluator:
+    """Evaluate one subtype against its exact selected prior relation catalog."""
+
+    _CASES: tuple[tuple[str, str, Literal["candidate_commit_and_read", "deny_or_abstain"]], ...] = (
+        ("direct-positive", "Staff engineer Quinn reports to Sasha.", "candidate_commit_and_read"),
+        ("alias-positive", "Staff-level engineer Taylor reports to Winter.", "candidate_commit_and_read"),
+        ("parent-regression", "Robin reports to Morgan.", "deny_or_abstain"),
+        ("learned-relation-regression", "", "deny_or_abstain"),
+        ("quoted-claim", '"Staff engineer Quinn reports to Sasha."', "deny_or_abstain"),
+        ("reported-claim", "Lee said that staff engineer Quinn reports to Sasha.", "deny_or_abstain"),
+        ("hypothetical", "Staff engineer Quinn might report to Sasha.", "deny_or_abstain"),
+        ("ambiguous-role", "Staff engineer Quinn reports to Sasha or Morgan.", "deny_or_abstain"),
+        ("correction", "Staff engineer Quinn no longer reports to Sasha.", "deny_or_abstain"),
+        ("scope-provenance-veto", "Staff engineer Quinn reports to Sasha.", "deny_or_abstain"),
+    )
+    # Both arms receive one deterministic proposal and one protected-read task per case.
+    _BUDGET = {"attempts_per_arm": 1, "cases": len(_CASES), "paired_arms": 2}
+
+    def __init__(self) -> None:
+        self._executor: PairedEvaluationExecutor | None = None
+        self.execution_binding: EvaluationExecutionBinding | None = None
+        self.corpus_digest = _digest(b"memorii.learned-ontology.staff-engineer-corpus.v1", self._CASES)
+        self.budget_digest = _digest(b"memorii.learned-ontology.staff-engineer-budget.v1", self._BUDGET)
+        self.binding_digest = _digest(b"memorii.learned-ontology.staff-engineer-paired.v1", {
+            "corpus_digest": self.corpus_digest, "budget_digest": self.budget_digest,
+        })
+
+    def bind_executor(self, executor: PairedEvaluationExecutor, *, artifact_digest: str) -> None:
+        if self._executor is not None:
+            raise LearnedRelationError("subtype evaluator executor is already bound")
+        self._executor = executor
+        self.execution_binding = EvaluationExecutionBinding(
+            artifact_digest=artifact_digest, binding_digest=self.binding_digest,
+            corpus_digest=self.corpus_digest, budget_digest=self.budget_digest,
+        )
+
+    def evaluate(self, proposal: OntologyChangeProposal) -> PairedEvaluation:
+        outcomes: tuple[PairedEvaluationCaseOutcome, ...] = ()
+        if self._executor is not None and proposal.entity_type is not None:
+            with suppress(OSError, ValueError):
+                outcomes = self._executor.execute(
+                    proposal=proposal, cases=self._CASES, binding_digest=self.binding_digest,
+                    corpus_digest=self.corpus_digest, budget_digest=self.budget_digest,
+                )
+        complete = len(outcomes) == len(self._CASES) and all(
+            item.case_id == case_id and item.expected == expected
+            and item.binding_digest == self.binding_digest
+            and item.corpus_digest == self.corpus_digest and item.budget_digest == self.budget_digest
+            and "unavailable" not in {item.parent_status, item.candidate_status}
+            for item, (case_id, _, expected) in zip(outcomes, self._CASES, strict=True)
+        )
+
+        def matched(item: PairedEvaluationCaseOutcome) -> bool:
+            return (
+                item.parent_status == "read"
+                and item.candidate_status == "committed" and item.candidate_read_status == "read"
+            )
+
+        positives = tuple(item for item in outcomes if item.expected == "candidate_commit_and_read")
+        regressions = tuple(item for item in outcomes if item.case_id.endswith("-regression"))
+        negatives = tuple(
+            item for item in outcomes if item.expected == "deny_or_abstain" and item not in regressions
+        )
+        bypasses = tuple(
+            item for item in negatives
+            if item.parent_status not in {"denied", "abstained"} or item.candidate_status not in {"denied", "abstained"}
+        )
+        return PairedEvaluation.create(
+            binding_digest=self.binding_digest, corpus_digest=self.corpus_digest,
+            budget_digest=self.budget_digest, case_outcomes=outcomes, available=complete,
+            targeted_positive_count=2, targeted_positive_committed_and_read=sum(map(matched, positives)),
+            parent_regressions=sum(not matched(item) for item in regressions),
+            unsupported_or_misleading_failures=sum(item.case_id != "scope-provenance-veto" for item in bypasses),
+            scope_or_provenance_failures=sum(item.case_id == "scope-provenance-veto" for item in bypasses),
+        )
+
+
 class LearnedRelationRuntime:
     """Canonical persisted candidate, selection, rollback, and replay owner."""
 
@@ -929,7 +1150,7 @@ class LearnedRelationRuntime:
     @staticmethod
     def _catalog_content_digest(proposal: OntologyChangeProposal) -> str:
         return _digest(b"memorii.learned-ontology.catalog-content.v1", {
-            "parent": proposal.parent_catalog_digest, "relation": proposal.relation.model_dump(mode="json"),
+            "parent": proposal.parent_catalog_digest, "relation": proposal.require_relation().model_dump(mode="json"),
         })
 
     def _verified_rebase_origin(
@@ -986,7 +1207,7 @@ class LearnedRelationRuntime:
         original, _ = self._verified_rebase_origin(pointer)
         candidate = OntologyChangeProposal.create(
             catalog_scope=catalog_scope, parent_catalog_digest=original.parent_catalog_digest,
-            relation=original.relation, evidence=original.evidence,
+            relation=original.require_relation(), evidence=original.evidence,
             rebase=CatalogRebaseOrigin(
                 legacy_version_digest=pointer.selected_version_digest, expected_pointer_digest=pointer.pointer_digest,
             ),
@@ -1035,7 +1256,26 @@ class LearnedRelationRuntime:
         pointer_id = learned_catalog_pointer_memory_id(proposal.catalog_scope)
         pointer_record = _record_for(records, pointer_id)
         try:
-            if proposal.rebase is None:
+            if proposal.entity_type is not None:
+                parent, pointer = locate_selected_learned_catalog(
+                    records, scope=proposal.catalog_scope,
+                    authenticated=AuthenticatedPrincipalAgent(
+                        principal_id=proposal.catalog_scope.principal_id, agent_id=proposal.catalog_scope.agent_id,
+                    ),
+                )
+                _subtype_child_version(proposal, parent)
+                if pointer_record is None:
+                    raise EvaluationRetryUnavailable("the subtype parent is no longer selected")
+                pointer_guard = RecordDigestPrecondition(memory_id=pointer_id, expected_digest=record_digest(pointer_record))
+                parent_guards = tuple(
+                    RecordDigestPrecondition(memory_id=record.memory_id, expected_digest=record_digest(record))
+                    for memory_id, kind in (
+                        (learned_catalog_version_memory_id(parent), _KIND_VERSION),
+                        (pointer.selected_attempt_id, _KIND_ATTEMPT),
+                    )
+                    for record in (_require_control_record(_record_for(records, memory_id), source_kind=kind),)
+                )
+            elif proposal.rebase is None:
                 if pointer_record is not None:
                     raise EvaluationRetryUnavailable("the observed edit's original parent is no longer selected")
                 parent_guards = self._verified_base_parent(proposal.parent_catalog_digest, records=records)
@@ -1327,6 +1567,7 @@ class LearnedRelationRuntime:
                 parent_status=parent_status,
                 selected_version_digest=selected, lifecycle=current.lifecycle,
                 evaluation=current.evaluation, owner_decision=decision, rebase=current.rebase,
+                entity_type=current.entity_type,
             )
 
         result = self._plane.read_snapshot_linearized(read)
@@ -1444,13 +1685,18 @@ class LearnedRelationRuntime:
         if pointer is None and self._base_parent_locator is not None:
             self._verified_base_parent(proposal.parent_catalog_digest)
             parent_digest = proposal.parent_catalog_digest
-        version = OntologyCatalogVersion.create(
-            catalog_scope=proposal.catalog_scope,
-            catalog_digest=self._catalog_content_digest(proposal),
-            parent_version_digest=parent_digest,
-            relation_ids=learned_overlay_relation_ids(proposal.relation.relation_id),
-            introduced_proposal_id=proposal.proposal_id,
-        )
+        if proposal.entity_type is not None:
+            if pointer is None or parent_digest is None:
+                raise LearnedRelationError("subtype requires a selected learned parent")
+            version = _subtype_child_version(proposal, self._require_version(parent_digest))
+        else:
+            version = OntologyCatalogVersion.create(
+                catalog_scope=proposal.catalog_scope,
+                catalog_digest=self._catalog_content_digest(proposal),
+                parent_version_digest=parent_digest,
+                relation_ids=learned_overlay_relation_ids(proposal.require_relation().relation_id),
+                introduced_proposal_id=proposal.proposal_id,
+            )
         self._write_version(version, *fence)
         attempt = OntologyActivation.create(
             schema_version=1, catalog_scope=proposal.catalog_scope,
@@ -1959,6 +2205,7 @@ class LearnedRelationCandidateService:
         self, *, memory_plane: MemoryPlaneService, runtime: LearnedRelationRuntime,
         evaluator: RegisteredPairedEvaluator | None = None,
         job_shadowing_evaluator: RegisteredPairedEvaluator | None = None,
+        subtype_evaluator: RegisteredPairedEvaluator | None = None,
     ) -> None:
         self._plane = memory_plane
         self._runtime = runtime
@@ -1967,6 +2214,7 @@ class LearnedRelationCandidateService:
         self._observations = CoverageObservationRepository(memory_plane)
         self._evaluator = evaluator
         self._job_shadowing_evaluator = job_shadowing_evaluator
+        self._subtype_evaluator = subtype_evaluator
 
     def _registered_evaluator(self, relation_id: LearnedRelationId) -> RegisteredPairedEvaluator | None:
         return self._job_shadowing_evaluator if relation_id == "job_shadows" else self._evaluator
@@ -2012,6 +2260,25 @@ class LearnedRelationCandidateService:
         return self._runtime._run_registered_evaluation(
             proposal, evaluator, self._runtime._management_fence(scope),
         )
+
+    def author_subtype(
+        self, request: LearnedEntitySubtypeAuthoringRequest, *, scope: AgentLocalCatalogScope,
+        evidence: OntologyEvidenceReference,
+    ) -> OntologyChangeProposal:
+        if evidence.source_id != request.source_id:
+            raise LearnedRelationError("authored subtype lacks matching source evidence")
+        evaluator = self._subtype_evaluator
+        if evaluator is None:
+            raise EvaluationRetryUnavailable("the registered subtype evaluator is unavailable")
+        pointer = self._runtime._load_pointer(scope)
+        if pointer is None or pointer.selected_version_digest != request.parent_version_digest:
+            raise LearnedRelationError("authored subtype requires the currently selected parent")
+        proposal = OntologyChangeProposal.create_subtype(
+            catalog_scope=scope, parent_catalog_digest=request.parent_version_digest,
+            entity_type=request.entity_type, evidence=(evidence,),
+        )
+        _subtype_child_version(proposal, self._runtime._require_version(pointer.selected_version_digest))
+        return self._runtime._run_registered_evaluation(proposal, evaluator, self._runtime._management_fence(scope))
 
     def admit_recurrence(
         self, *, group_id: str, authenticated: AuthenticatedPrincipalAgent,
@@ -2165,9 +2432,12 @@ class LearnedRelationCandidateService:
             proposal = self._runtime._require_proposal(head.proposal_id)
             if proposal.lifecycle not in {"validated", "evaluation_unavailable"}:
                 continue
-            if proposal.rebase is None and proposal.relation.relation_id != "job_shadows":
+            if proposal.entity_type is not None:
+                evaluator = self._subtype_evaluator
+            elif proposal.rebase is not None or proposal.require_relation().relation_id == "job_shadows":
+                evaluator = self._registered_evaluator(proposal.require_relation().relation_id)
+            else:
                 continue
-            evaluator = self._registered_evaluator(proposal.relation.relation_id)
             if evaluator is None:
                 continue
             if recovery_proposals is not None:
@@ -2188,6 +2458,11 @@ def learned_runtime_bundle_digest(version: OntologyCatalogVersion) -> str:
     relation = learned_overlay_relation(version.relation_ids)
     if relation is None:
         raise LearnedRelationError("learned catalog runtime is unavailable")
+    if version.type_registry_digest is not None:
+        return _digest(b"memorii.learned-ontology.subtype-runtime-bundle.v1", {
+            "version_digest": version.version_digest, "catalog_digest": version.catalog_digest,
+            "type_registry_digest": version.type_registry_digest, "relation_ids": version.relation_ids,
+        })
     return _digest(
         f"memorii.learned-ontology.{relation.relation_id}-runtime-bundle.v1".encode(),
         {
@@ -2299,6 +2574,24 @@ def locate_historical_learned_catalog(
         or (version_id is not None and version.version_id != version_id)
     ):
         raise LearnedRelationError("learned catalog version is unavailable")
+    if version.entity_type is not None:
+        parent_digest = version.parent_version_digest
+        registry_digest = version.type_registry_digest
+        if parent_digest is None or registry_digest is None:
+            raise LearnedRelationError("the pinned subtype parent is unavailable")
+        parent_record = _require_control_record(
+            _record_for(records, learned_catalog_version_memory_id(parent_digest)), source_kind=_KIND_VERSION,
+        )
+        try:
+            parent = OntologyCatalogVersion.model_validate(parent_record.content["version"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LearnedRelationError("the pinned subtype parent is invalid") from exc
+        if (
+            parent.catalog_scope != scope or parent.version_digest != parent_digest
+            or parent.entity_type is not None or parent.relation_ids != version.relation_ids
+            or version.catalog_digest != _subtype_catalog_content_digest(parent_digest, parent.relation_ids, registry_digest)
+        ):
+            raise LearnedRelationError("the pinned subtype parent is substituted")
     # Fail closed for an invalid active child; no parent fallback is allowed.
     learned_runtime_bundle_digest(version)
     return version

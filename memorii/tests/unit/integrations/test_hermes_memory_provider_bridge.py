@@ -3915,7 +3915,7 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
         (proposal_id,) = generic.lookup_learned_ontology_status()["candidate_ids"]
         review = hermes.review_learned_candidate(proposal_id)
         assert review == generic.review_learned_candidate(proposal_id)
-        assert review.relation.relation_id == "job_shadows"
+        assert review.relation is not None and review.relation.relation_id == "job_shadows"
         assert review.parent_version_digest == pending.catalog_digest
         assert review.lifecycle == "awaiting_decision"
         assert len(review.evidence) == 3
@@ -4017,9 +4017,14 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
 
 
 def test_owner_authors_job_shadowing_without_discovery_or_model_access(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge_module,
 ) -> None:
     from memorii.core.semantic_ingestion.coverage_observation import CoverageObservationRepository, CoverageSourceSpan
+    from memorii.core.semantic_ingestion.learned_entity_subtype import (
+        EntitySubtypeDeclaration,
+        LearnedEntitySubtypeAuthoringRequest,
+        subtype_registry_digest,
+    )
     from memorii.core.semantic_ingestion.learned_relation import (
         LearnedRelationAuthoringRequest,
         LearnedRelationError,
@@ -4135,5 +4140,107 @@ def test_owner_authors_job_shadowing_without_discovery_or_model_access(
         assert len(replay) == 1
         assert runtime.activate_learned_candidate(authored.proposal_id) == activation
         assert plane.list_records(source_kind="learned_ontology_replay_operation_v1") == replay
+
+        # Learn a new type inside the real, already selected relation overlay.
+        # Both held-out arms commit ordinary reporting lines. Only the new
+        # candidate can release the distinguished type on the same Person fact.
+        subtype = EntitySubtypeDeclaration()
+        subtype_sentence = "Staff engineer Ada reports to Bob."
+        subtype_source = submit(subtype_sentence)
+        subtype_request = LearnedEntitySubtypeAuthoringRequest(
+            parent_version_digest=activation.target_version_digest,
+            entity_type=subtype, source_id=subtype_source,
+            source_span=CoverageSourceSpan(start=0, end=len(subtype_sentence)),
+        )
+        with pytest.raises(LearnedRelationError, match="authorized retained assertion"):
+            runtime.author_learned_entity_subtype(
+                subtype_request.model_copy(update={"parent_version_digest": retained.catalog_digest}),
+            )
+        forwarded_text = "Staff engineer Joan reports to Blake."
+        assistant_source = submit(forwarded_text, ProviderOperation.CHAT_ASSISTANT_TURN)
+        with pytest.raises(LearnedRelationError, match="authorized retained assertion"):
+            runtime.author_learned_entity_subtype(subtype_request.model_copy(update={
+                "source_id": assistant_source,
+                "source_span": CoverageSourceSpan(start=0, end=len(forwarded_text)),
+            }))
+        candidate = runtime.author_learned_entity_subtype(subtype_request)
+        assert candidate.lifecycle == "awaiting_decision"
+        subtype_review = runtime.review_learned_candidate(candidate.proposal_id)
+        assert subtype_review.entity_type == subtype and subtype_review.relation is None
+        assert subtype_review.parent_version_digest == activation.target_version_digest
+        assert subtype_review.evaluation is not None and subtype_review.evaluation.passes
+        assert len(subtype_review.evaluation.case_outcomes) == 10
+        assert [case.parent_status for case in subtype_review.evaluation.case_outcomes[:4]] == ["read"] * 4
+        assert [case.candidate_status for case in subtype_review.evaluation.case_outcomes[:4]] == ["committed"] * 4
+        assert runtime.lookup_learned_ontology_status()["active_version_digest"] == activation.target_version_digest
+        with pytest.raises(LearnedRelationError, match="has not been approved"):
+            runtime.activate_learned_candidate(candidate.proposal_id)
+        assert plane.list_records(source_kind="learned_ontology_replay_operation_v1") == replay
+        runtime.approve_learned_candidate(candidate.proposal_id)
+        selected = runtime.activate_learned_candidate(candidate.proposal_id)
+        assert selected.status == "selected"
+        (_, records) = plane.read_snapshot()
+        subtype_claim, = (
+            record for record in records
+            if record.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+            and record.content.get("source_id") == subtype_source
+        )
+        identity = subtype_claim.content["claim_identity"]
+        subtype_subject_id = identity["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+        object_id = identity["object_assertion_ref"]["logical_entity_id_at_assertion"]
+        subtype_read = StructuredFactReadRequest(predicate_id="reports_to", subject_entity_id=subtype_subject_id)
+        classified = runtime.read_structured_facts(subtype_read)
+        assert classified.status == "ok"
+        (item,) = classified.items
+        assert (item.predicate_id, item.subject_entity_id, item.object_value) == (
+            "reports_to", subtype_subject_id, object_id,
+        )
+        assert item.catalog_version_digest == selected.target_version_digest
+        assert item.subject_subtype is not None
+        assert item.subject_subtype.type_id == "StaffEngineer"
+        assert item.subject_subtype.type_registry_digest == subtype_registry_digest(subtype)
+        assert runtime.read_structured_facts(read) == response
+
+        active_opt_in = _catalog_read_opt_in(
+            tmp_path, user_id=context.user_id, projection=subtype_claim, records=records,
+        )
+
+        def current_opt_in() -> CatalogReadOptIn:
+            return active_opt_in
+
+        runtime.close()
+        context.catalog_read_opt_in = current_opt_in
+        runtime = build_local_level2_authenticated_source_runtime(context, enable_ontology_observer=False)
+        native = bridge_module.MemoriiHermesMemoryProvider()
+        native.initialize(
+            "manual:entity-subtype", hermes_home=tmp_path, user_id=context.user_id,
+            agent_identity=context.agent_identity, platform=context.platform,
+            agent_context=context.agent_context, agent_workspace=context.agent_workspace,
+            catalog_read_opt_in=current_opt_in,
+        )
+        try:
+            exact = {"kind": "exact", "predicate_id": "reports_to", "subject_entity_id": subtype_subject_id}
+            for host in (runtime, native):
+                recall = host.diagnose_structured_recall(exact)
+                assert recall.status == "found"
+                assert recall.items == classified.items
+            good_opt_in = active_opt_in
+            active_opt_in = replace(active_opt_in, agent_id="profile:peer")
+            for host in (runtime, native):
+                assert host.diagnose_structured_recall(exact).status == "denied"
+            active_opt_in = good_opt_in
+
+            after_select = plane.list_records(source_kind="learned_ontology_replay_operation_v1")
+            assert len(after_select) == 2
+            assert runtime.activate_learned_candidate(candidate.proposal_id) == selected
+            assert plane.list_records(source_kind="learned_ontology_replay_operation_v1") == after_select
+            rollback = runtime.select_prior_learned_version(activation.target_version_digest)
+            assert rollback.status == "selected"
+            for host in (runtime, native):
+                assert host.diagnose_structured_recall(exact).items == classified.items
+            assert runtime.read_structured_facts(subtype_read.model_copy(update={"view": "history"})).items == classified.items
+            assert runtime.read_structured_facts(read) == response
+        finally:
+            native.shutdown()
     finally:
         runtime.close()

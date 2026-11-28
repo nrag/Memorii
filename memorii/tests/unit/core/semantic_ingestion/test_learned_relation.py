@@ -9,6 +9,7 @@ from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.store import JsonlMemoryPlaneStore
 from memorii.core.persistence.factory import open_managed_partition
+from memorii.core.provider.learned_replay import subtype_reporting_tool_arguments
 from memorii.core.provider.service import ProviderMemoryService
 from memorii.core.semantic_ingestion.catalog_authority import (
     AuthenticatedPrincipalAgent,
@@ -51,6 +52,7 @@ from memorii.core.semantic_ingestion.coverage_recurrence import (
     recurrence_owner_scope_digest,
 )
 from memorii.core.semantic_ingestion.hermes_captured_turn import HermesCapturedTurnLedger
+from memorii.core.semantic_ingestion.learned_entity_subtype import EntitySubtypeDeclaration, subtype_registry_digest
 from memorii.core.semantic_ingestion.learned_relation import (
     ActivationPolicy,
     AgentLocalCatalogScope,  # noqa: I001
@@ -67,7 +69,10 @@ from memorii.core.semantic_ingestion.learned_relation import (
     OntologyEvidenceReference,
     PairedEvaluation,
     PairedEvaluationCaseOutcome,
+    PairedEvaluationCatalogBundle,
     RelationDeclaration,
+    learned_overlay_relation_ids,
+    locate_historical_learned_catalog,
     validate_mentors_tool_proposal,
 )
 from memorii.core.storage_administration.service import StorageAdministrationService
@@ -1300,3 +1305,97 @@ def test_mentors_grammar_accepts_only_direct_person_relation() -> None:
             proposal.model_copy(update={"facts": (proposal.facts[0].model_copy(update={"assertion_quote": "Alice might mentor Bob."}),)}),
             arguments=arguments,
         )
+
+
+
+@pytest.mark.parametrize("edit", [
+    {"type_id": "person"}, {"type_id": "Person"}, {"type_id": "Staff-Engineer"},
+    {"type_id": "StaffEngine\u00e9r"}, {"parent_type_id": "WorkItem"},
+    {"parent_type_id": ("Person", "Group")}, {"identity_policy_id": "new_policy"},
+    {"aliases": ["Person", "staff-level engineer"]}, {"fact_scope": "tenant"},
+])
+def test_installed_subtype_declaration_rejects_unregistered_grammar(edit: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        EntitySubtypeDeclaration.model_validate(edit)
+
+
+def test_subtype_paired_catalog_roundtrip_and_rejected_candidate_are_inert() -> None:
+    writer = _ReplayWriter()
+    runtime = _runtime(writer)
+    original = _proposal()
+    runtime.prepare_candidate(original)
+    runtime.record_evaluation(proposal_id=original.proposal_id, evaluation=_passing_evaluation())
+    runtime.approve_candidate(proposal_id=original.proposal_id, principal_id="user:one", agent_id="agent:one")
+    selected = runtime.activate_candidate(
+        proposal_id=original.proposal_id, principal_id="user:one", agent_id="agent:one",
+    )
+    parent = runtime._require_version(selected.target_version_digest)
+    subtype = EntitySubtypeDeclaration()
+    proposal = OntologyChangeProposal.create_subtype(
+        catalog_scope=_SCOPE, parent_catalog_digest=parent.version_digest,
+        entity_type=subtype, evidence=original.evidence,
+    )
+    serialized = proposal.model_dump(mode="json")
+    assert serialized["operation"] == "add_entity_type"
+    assert "relation" not in serialized and "rebase" not in serialized
+    assert OntologyChangeProposal.model_validate(serialized) == proposal
+    with pytest.raises(ValueError, match="identity"):
+        OntologyChangeProposal.model_validate(serialized | {"proposal_id": "ocp_" + "0" * 64})
+
+    before = PairedEvaluationCatalogBundle.for_subtype(proposal=proposal, parent=parent, arm="parent")
+    after = PairedEvaluationCatalogBundle.for_subtype(proposal=proposal, parent=parent, arm="candidate")
+    assert before.version == parent
+    assert after.version.relation_ids == parent.relation_ids == learned_overlay_relation_ids()
+    assert after.version.type_registry_digest == subtype_registry_digest(subtype)
+    assert PairedEvaluationCatalogBundle.model_validate(after.model_dump(mode="json")) == after
+    child_record = runtime._version_record(after.version)
+    parent_record = runtime._version_record(parent)
+
+    def read_historical(*records: CanonicalMemoryRecord) -> OntologyCatalogVersion:
+        return locate_historical_learned_catalog(
+            records, scope=_SCOPE, authenticated=_authenticated(),
+            version_id=after.version.version_id, version_digest=after.version.version_digest,
+        )
+
+    assert read_historical(child_record, parent_record) == after.version
+    with pytest.raises(LearnedRelationError, match="control state is invalid"):
+        read_historical(child_record)
+    other_parent = OntologyCatalogVersion.create(
+        catalog_scope=AgentLocalCatalogScope(principal_id="user:peer", agent_id="agent:peer"),
+        catalog_digest=parent.catalog_digest, parent_version_digest=parent.parent_version_digest,
+        relation_ids=parent.relation_ids, introduced_proposal_id=parent.introduced_proposal_id,
+    )
+    with pytest.raises(LearnedRelationError, match="substituted"):
+        read_historical(child_record, parent_record.model_copy(update={
+            "content": {"version": other_parent.model_dump(mode="json")},
+        }))
+
+    runtime.prepare_candidate(proposal)
+    runtime.record_evaluation(proposal_id=proposal.proposal_id, evaluation=_passing_evaluation())
+    with pytest.raises(LearnedRelationError, match="owner"):
+        runtime.reject_candidate(proposal_id=proposal.proposal_id, principal_id="user:one", agent_id="agent:peer")
+    prior_replay = tuple(writer.calls)
+    runtime.reject_candidate(proposal_id=proposal.proposal_id, principal_id="user:one", agent_id="agent:one")
+    with pytest.raises(LearnedRelationError, match="has not been approved"):
+        runtime.activate_candidate(proposal_id=proposal.proposal_id, principal_id="user:one", agent_id="agent:one")
+    assert runtime.status(_SCOPE)["active_version_digest"] == selected.target_version_digest
+    assert tuple(writer.calls) == prior_replay
+
+
+
+def test_subtype_title_aliases_select_identical_parent_entity_mentions() -> None:
+    declarations = (
+        "Ada reports to Bob.",
+        "Staff engineer Ada reports to Bob.",
+        "Staff-level engineer Ada reports to Bob.",
+    )
+    mentions = []
+    for text in declarations:
+        arguments = subtype_reporting_tool_arguments(text)
+        proposal = arguments["proposal"]
+        assert isinstance(proposal, dict)
+        mentions.append(tuple(
+            (mention["mention_quote"], mention["proposed_type"])
+            for mention in proposal["mentions"]
+        ))
+    assert mentions == [(("Ada", "Person"), ("Bob", "Person"))] * len(declarations)

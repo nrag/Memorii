@@ -47,6 +47,7 @@ from memorii.integrations.hermes_runtime_binding import (
 )
 
 if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.learned_entity_subtype import LearnedEntitySubtypeAuthoringRequest
     from memorii.core.semantic_ingestion.learned_relation import (
         LearnedRelationAuthoringRequest,
         OntologyCandidateReceipt,
@@ -109,6 +110,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._reject_learned_candidate: Callable[[str], Literal["rejected"]] | None = None
         self._prepare_learned_rebase: Callable[[], OntologyCandidateReceipt] | None = None
         self._author_learned_relation: Callable[[LearnedRelationAuthoringRequest], OntologyCandidateReceipt] | None = None
+        self._author_learned_entity_subtype: Callable[[LearnedEntitySubtypeAuthoringRequest], OntologyCandidateReceipt] | None = None
         self._retry_learned_catalog_refresh: Callable[[], bool] | None = None
         self._select_prior_learned_version: Callable[[str], object] | None = None
         self._learned_ontology_runtime: object | None = None
@@ -200,6 +202,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._reject_learned_candidate = binding.reject_learned_candidate
         self._prepare_learned_rebase = binding.prepare_learned_rebase
         self._author_learned_relation = binding.author_learned_relation
+        self._author_learned_entity_subtype = binding.author_learned_entity_subtype
         self._retry_learned_catalog_refresh = binding.retry_learned_catalog_refresh
         self._select_prior_learned_version = binding.select_prior_learned_version
         self._learned_ontology_runtime = binding.learned_ontology_runtime
@@ -259,6 +262,14 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         action = self._author_learned_relation
         if action is None:
             raise RuntimeError("learned relation authoring is unavailable")
+        return action(request)
+
+    def author_learned_entity_subtype(
+        self, request: LearnedEntitySubtypeAuthoringRequest,
+    ) -> OntologyCandidateReceipt:
+        action = self._author_learned_entity_subtype
+        if action is None:
+            raise RuntimeError("learned entity subtype authoring is unavailable")
         return action(request)
 
     def prepare_learned_rebase(self) -> OntologyCandidateReceipt:
@@ -616,6 +627,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             self._reject_learned_candidate = None
             self._prepare_learned_rebase = None
             self._author_learned_relation = None
+            self._author_learned_entity_subtype = None
             self._retry_learned_catalog_refresh = None
             self._select_prior_learned_version = None
             self._learned_ontology_runtime = None

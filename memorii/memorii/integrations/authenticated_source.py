@@ -38,6 +38,7 @@ from memorii.integrations.catalog_read_binding import (
 )
 
 if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.learned_entity_subtype import LearnedEntitySubtypeAuthoringRequest
     from memorii.core.semantic_ingestion.learned_relation import (
         LearnedRelationAuthoringRequest,
         OntologyCandidateReceipt,
@@ -110,6 +111,7 @@ class AuthenticatedSourceLearnedOntologyBinding:
     select_prior_version: Callable[[str], object] | None = None
     prepare_rebase: Callable[[], OntologyCandidateReceipt] | None = None
     author_relation: Callable[[LearnedRelationAuthoringRequest], OntologyCandidateReceipt] | None = None
+    author_subtype: Callable[[LearnedEntitySubtypeAuthoringRequest], OntologyCandidateReceipt] | None = None
     retry_refresh: Callable[[], bool] | None = None
 
 
@@ -174,6 +176,14 @@ class AuthenticatedSourceRuntime:
         if binding is None or binding.author_relation is None:
             raise RuntimeError("learned relation authoring is unavailable")
         return binding.author_relation(request)
+
+    def author_learned_entity_subtype(
+        self, request: LearnedEntitySubtypeAuthoringRequest,
+    ) -> OntologyCandidateReceipt:
+        binding = self._learned_ontology
+        if binding is None or binding.author_subtype is None:
+            raise RuntimeError("learned entity subtype authoring is unavailable")
+        return binding.author_subtype(request)
 
     def prepare_learned_rebase(self) -> OntologyCandidateReceipt:
         if self._learned_ontology is None or self._learned_ontology.prepare_rebase is None:

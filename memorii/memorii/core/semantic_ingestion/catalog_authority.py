@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from memorii.core.memory_evolution.ingestion_contracts import AuthenticatedIngressContext
 from memorii.core.memory_evolution.writer_admission import (
@@ -922,6 +922,15 @@ def structured_grant_state_record_id(grant_kind: str, grant_id: str) -> str:
     ).hexdigest()
 
 
+class SubtypeSubjectProof(BaseModel):
+    """Versioned type evidence on an ordinary Person-identity claim."""
+
+    type_id: Literal["StaffEngineer"]
+    type_registry_digest: str = Field(pattern=_DIGEST)
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
 class StructuredClaimCatalogBinding(BaseModel):
     """Pinned catalog meaning attached to a newly written claim assertion."""
 
@@ -942,7 +951,16 @@ class StructuredClaimCatalogBinding(BaseModel):
     selected_version_digest: str | None = Field(default=None, pattern=_DIGEST)
     runtime_bundle_digest: str | None = Field(default=None, pattern=_DIGEST)
 
+    subject_subtype: SubtypeSubjectProof | None = None
+
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        body = handler(self)
+        if self.subject_subtype is None:
+            body.pop("subject_subtype", None)
+        return body
 
     @model_validator(mode="after")
     def validate_schema_tuple(self) -> StructuredClaimCatalogBinding:
@@ -951,6 +969,10 @@ class StructuredClaimCatalogBinding(BaseModel):
             self.selected_version_id, self.selected_version_digest,
             self.runtime_bundle_digest,
         )
+        if self.subject_subtype is not None and (
+            self.schema_version != 2 or not isinstance(self.catalog_scope, AgentLocalCatalogAuthorityScope)
+        ):
+            raise ValueError("subtype proof requires a learned catalog pin")
         if self.schema_version == 1 and any(value is not None for value in tuple_fields):
             raise ValueError("schema-1 catalog binding cannot carry a captured pin tuple")
         if self.schema_version == 2 and any(value is None for value in tuple_fields):

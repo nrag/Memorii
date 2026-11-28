@@ -52,6 +52,11 @@ packaged parent. The local paired evaluator compares ordinary writer and
 protected recall outcomes under the two catalogs without an API key.
 Owner approval and selection remain separate. After selection, eligible
 retained sources replay through the protected semantic writer.
+The installed owner path also supports one grounded `StaffEngineer`
+subtype of `Person` on a previously selected learned relation catalog.
+The subtype reuses `reports_to` and the existing Person identity. Protected
+recall can release the subtype proof from the fact's exact historical
+registry, including after selecting the prior relation catalog.
 The [implementation evidence](../work/ontology-gap-implementation/implementation.plan.md)
 records the precise scope, revision, and verification status.
 

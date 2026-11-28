@@ -23,6 +23,7 @@ from memorii.core.semantic_ingestion.contracts import (
     ProviderSemanticProposal,
     VerbatimTextArtifactMappingProof,
 )
+from memorii.core.semantic_ingestion.learned_entity_subtype import direct_subtype_reporting_assertion
 from memorii.core.semantic_ingestion.learned_relation import AgentLocalCatalogScope
 from memorii.core.semantic_ingestion.learned_relation_registry import (
     LearnedRelationId,
@@ -35,7 +36,9 @@ def mentors_replay_arguments(prepared: PreparedSource) -> dict[str, object]:
     return learned_replay_arguments(prepared, relation_id="mentors")
 
 
-def learned_replay_arguments(prepared: PreparedSource, *, relation_id: LearnedRelationId) -> dict[str, object]:
+def learned_replay_arguments(
+    prepared: PreparedSource, *, relation_id: LearnedRelationId, entity_subtype: bool = False,
+) -> dict[str, object]:
     """Materialize the verified catalog's direct relation from retained evidence."""
     relation = registered_learned_relation(relation_id)
     if relation is None:
@@ -45,7 +48,10 @@ def learned_replay_arguments(prepared: PreparedSource, *, relation_id: LearnedRe
         quote = prepared.semantic_text[
             span.projection_span.start : span.projection_span.end
         ]
-        if relation_id == "mentors":
+        if entity_subtype:
+            assertion = direct_subtype_reporting_assertion(quote)
+            roles = (assertion.subject, assertion.object) if assertion is not None and assertion.has_subtype_title else None
+        elif relation_id == "mentors":
             prefix, separator, suffix = quote[:-1].partition(" mentors ")
             roles = (
                 (prefix, suffix)
@@ -66,12 +72,33 @@ def learned_replay_arguments(prepared: PreparedSource, *, relation_id: LearnedRe
     source_start = proof.retained_span.start + (
         span.projection_span.start - proof.projection_span.start
     )
+    if entity_subtype:
+        return subtype_reporting_tool_arguments(quote, source_start=source_start)
+    return direct_relation_tool_arguments(
+        quote, subject, object_quote, relation_id=relation_id, anchor=relation.anchor, source_start=source_start,
+    )
+
+
+def subtype_reporting_tool_arguments(quote: str, *, source_start: int = 0) -> dict[str, object]:
+    """Apply the inherited Person proposal binding to a grounded reporting line."""
+    assertion = direct_subtype_reporting_assertion(quote)
+    if assertion is None:
+        raise ValueError("reporting subtype assertion is unavailable")
+    return direct_relation_tool_arguments(
+        quote, assertion.subject, assertion.object,
+        relation_id="reports_to", anchor="reports to", source_start=source_start,
+    )
+
+
+def direct_relation_tool_arguments(
+    quote: str, subject: str, object_quote: str, *, relation_id: str, anchor: str, source_start: int,
+) -> dict[str, object]:
     return {
         "schema_version": 1,
         "source_quote": quote,
         "source_quote_start": source_start,
         "subject_quote": subject,
-        "predicate_anchor_quote": relation.anchor,
+        "predicate_anchor_quote": anchor,
         "object_quote": object_quote,
         "proposal": {
             "abstained": False,
@@ -97,7 +124,7 @@ def learned_replay_arguments(prepared: PreparedSource, *, relation_id: LearnedRe
                     "subject_entity_ref": "subject",
                     "object": {"kind": "entity", "entity_ref": "object"},
                     "assertion_quote": quote,
-                    "predicate_anchor_quote": relation.anchor,
+                    "predicate_anchor_quote": anchor,
                     "polarity": "positive",
                     "commitment": "asserted",
                     "attributed_to_entity_ref": None,
@@ -147,6 +174,7 @@ class LearnedRetainedSourceReplayService:
         catalog_scope: AgentLocalCatalogScope,
         catalog_digest: str,
         replay_operation_id: str,
+        entity_subtype: bool = False,
     ) -> str:
         if not replay_operation_id.startswith("ontology-replay:"):
             return "revoked"
@@ -183,7 +211,10 @@ class LearnedRetainedSourceReplayService:
             dispatch = self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
             if dispatch not in {"learned_overlay", "job_shadows_overlay"}:
                 return "revoked"
-            arguments = learned_replay_arguments(prepared, relation_id="job_shadows" if dispatch == "job_shadows_overlay" else "mentors")
+            arguments = learned_replay_arguments(
+                prepared, relation_id="job_shadows" if dispatch == "job_shadows_overlay" else "mentors",
+                entity_subtype=entity_subtype,
+            )
             proposal = ProviderSemanticProposal.model_validate(
                 _json_arrays_to_tuples(arguments["proposal"])
             )

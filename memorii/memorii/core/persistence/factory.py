@@ -87,9 +87,11 @@ class PublishedMemoryPlaneStore:
         return self._inner.load_or_create_protected_secret(purpose=purpose, length=length)
 
     def _claim_semantic_checkpoint_signature_authority(
-        self, *, owner: object
+        self, *, owner: object, existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
-        return self._inner._claim_semantic_checkpoint_signature_authority(owner=owner)
+        return self._inner._claim_semantic_checkpoint_signature_authority(
+            owner=owner, existing_only=existing_only,
+        )
 
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
         self._inner.install_governed_write_policy(policy)

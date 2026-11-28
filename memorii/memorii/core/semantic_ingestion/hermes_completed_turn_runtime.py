@@ -831,6 +831,7 @@ class HermesCompletedTurnRuntime:
         catalog_scope: AgentLocalCatalogScope,
         catalog_digest: str,
         replay_operation_id: str,
+        entity_subtype: bool = False,
     ) -> str:
         """Replay one retained mentor sentence through the ordinary writer.
 
@@ -884,7 +885,7 @@ class HermesCompletedTurnRuntime:
             if dispatch not in {"mentors", "learned_overlay", "job_shadows_overlay"}:
                 return "revoked"
             relation_id: LearnedRelationId = "job_shadows" if dispatch == "job_shadows_overlay" else "mentors"
-            arguments = learned_replay_arguments(prepared, relation_id=relation_id)
+            arguments = learned_replay_arguments(prepared, relation_id=relation_id, entity_subtype=entity_subtype)
             active = _CapturedTurnHandle(
                 session_id=ledger.session_id,
                 turn_ordinal=ledger.turn_ordinal,
@@ -894,7 +895,10 @@ class HermesCompletedTurnRuntime:
                 generation=replay_operation_id,
                 expires_at=datetime.now(UTC) + _CAPTURED_TURN_TTL,
             )
-            request = self._structured_tool_request(active=active, arguments=arguments, mentors=True, learned_relation_id=relation_id)
+            request = self._structured_tool_request(
+                active=active, arguments=arguments, mentors=not entity_subtype,
+                learned_overlay=entity_subtype, learned_relation_id=relation_id,
+            )
             request = request.model_copy(update={"captured_pin": CapturedCatalogPinReference(
                 capture_id=pin.capture_id, pin_memory_id=pin.memory_id, pin_digest=pin.pin_digest,
                 catalog_scope=pin.catalog_scope, catalog_digest=pin.catalog_digest,

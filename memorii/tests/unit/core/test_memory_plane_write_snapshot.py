@@ -13,6 +13,7 @@ from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.memory_plane.store import (
     InMemoryMemoryPlaneStore,
     JsonlMemoryPlaneStore,
+    MemoryPlaneCorruptionError,
     MemoryPlaneRevisionConflictError,
     MemoryPlaneStore,
     ReadOnlyMemoryPlaneSnapshotStore,
@@ -91,6 +92,43 @@ def test_detached_reader_preserves_inventory_and_rejects_every_mutation_route():
         )
     with pytest.raises(ValueError):
         ReadOnlyMemoryPlaneSnapshotStore(write_revision=True, records=())
+
+
+def test_cold_protected_read_uses_existing_checkpoint_key_without_upgrading_jsonl_lock(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "store"
+    writer = JsonlMemoryPlaneStore(root)
+    owner = object()
+
+    with pytest.raises(MemoryPlaneCorruptionError, match="unreadable"):
+        writer._claim_semantic_checkpoint_signature_authority(owner=owner, existing_only=True)
+    assert not (root / ".protected").exists()
+
+    issued = writer._claim_semantic_checkpoint_signature_authority(owner=owner)
+    reader = JsonlMemoryPlaneStore(root)
+    verified = Event()
+    fingerprints: list[str] = []
+
+    def verify() -> None:
+        fingerprints.append(reader._claim_semantic_checkpoint_signature_authority(
+            owner=owner, existing_only=True,
+        ).public_key_fingerprint)
+        verified.set()
+
+    thread = Thread(target=lambda: reader.read_snapshot_linearized(lambda *_: verify()), daemon=True)
+    thread.start()
+    assert verified.wait(5), "cold checkpoint verification tried to upgrade the protected read lock"
+    thread.join(timeout=1)
+    assert fingerprints == [issued.public_key_fingerprint]
+
+    key = next((root / ".protected").glob("*.key"))
+    key.write_bytes(b"invalid")
+    with pytest.raises(MemoryPlaneCorruptionError, match="permissions or length"):
+        JsonlMemoryPlaneStore(root)._claim_semantic_checkpoint_signature_authority(
+            owner=owner, existing_only=True,
+        )
+    assert key.read_bytes() == b"invalid"
 
 
 def test_timed_write_snapshot_is_detached_and_rejects_non_utc_clock(

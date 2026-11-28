@@ -98,6 +98,7 @@ from memorii.core.memory_plane.models import CanonicalMemoryRecord, MemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.store import (
     CheckpointSignatureAuthority,
+    MemoryPlaneCorruptionError,
     MemoryPlanePrecondition,
     MemoryPlaneRevisionConflictError,
     RecordAbsentPrecondition,
@@ -1283,11 +1284,20 @@ class SemanticIngestionAtomicStore:
     @cached_property
     def _checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
         """Provision backend signing authority only when a checkpoint needs it."""
+        return self._bind_checkpoint_resume_authority(existing_only=False)
+
+    @cached_property
+    def _retained_checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
+        """Bind an existing key without acquiring a write lock during protected recall."""
+        return self._bind_checkpoint_resume_authority(existing_only=True)
+
+    def _bind_checkpoint_resume_authority(self, *, existing_only: bool) -> ReplayCheckpointResumeAuthority:
         return _store_checkpoint_authority(
             registry=self._event_schema_registry,
             registry_history=self._event_schema_registry_history,
             signature_authority=self._memory_plane._claim_semantic_checkpoint_signature_authority(
                 owner=_SEMANTIC_CHECKPOINT_SIGNATURE_OWNER,
+                existing_only=existing_only,
             ),
             persistence_scope="durable" if self._memory_plane.is_durable_store else "ephemeral",
             current_time_provider=self._now,
@@ -5059,7 +5069,7 @@ class SemanticIngestionAtomicStore:
                 ),
                 key=lambda record: record.memory_id,
             ))
-        except (PreplanningStoreError, TypeError, ValueError, KeyError):
+        except (PreplanningStoreError, MemoryPlaneCorruptionError, TypeError, ValueError, KeyError):
             return "unavailable"
         return "verified" if projection in expected and (not require_legacy or expected == actual) else "unavailable"
 
@@ -5211,11 +5221,27 @@ class SemanticIngestionAtomicStore:
         self, request: object, materialized_records: Iterable[object], *, timestamp: datetime,
     ) -> tuple[CanonicalMemoryRecord, ...]:
         """Attach the selected catalog coordinate to every newly committed claim."""
+        from memorii.core.memory_evolution.record_projection import source_observation_from_record
         from memorii.core.semantic_ingestion.catalog_authority import (
+            AgentLocalCatalogAuthorityScope,
+            CatalogAuthorityError,
             ResolvedStructuredSubmissionAuthority,
             StructuredClaimCatalogBinding,
+            SubtypeSubjectProof,
         )
-        from memorii.core.semantic_ingestion.contracts import BootstrapGraphGroupCommitRequestV3
+        from memorii.core.semantic_ingestion.contracts import (
+            BootstrapGraphGroupCommitRequestV3,
+            ProviderSemanticProposal,
+            SegmentGovernanceCarrierSet,
+            SourceModality,
+        )
+        from memorii.core.semantic_ingestion.coverage_observation import (
+            CoverageObservationRepository,
+            DiscoveryProcessingState,
+        )
+        from memorii.core.semantic_ingestion.learned_entity_subtype import grounded_subtype_subject
+        from memorii.core.semantic_ingestion.learned_relation import OntologyCatalogVersion
+
         if not isinstance(request, BootstrapGraphGroupCommitRequestV3):
             raise PreplanningStoreError("structured claim binding request is invalid")
         retained = self._memory_plane.get_record(
@@ -5239,6 +5265,49 @@ class SemanticIngestionAtomicStore:
         captured_pin = self._captured_pin_for_retained_structured_submission(
             request=request, decoded=decoded, authority=authority,
         )
+        subject_subtype = None
+        if captured_pin is not None and isinstance(captured_pin.catalog_scope, AgentLocalCatalogAuthorityScope):
+            try:
+                if authority.paired_evaluation_authority is not None:
+                    evaluation, _ = self._paired_evaluation_bundle(authority)
+                    version = evaluation.version
+                else:
+                    version = self._catalog_bundle_locator.locate_historical(
+                        self._memory_plane.read_snapshot()[1],
+                        scope=captured_pin.catalog_scope, authenticated=authority.authenticated,
+                        version_id=captured_pin.selected_version_id,
+                        version_digest=captured_pin.selected_version_digest,
+                    ).version
+                if isinstance(version, OntologyCatalogVersion) and version.entity_type is not None:
+                    source = self._memory_plane.get_record(request.operation_fence_binding.source_id)
+                    if source is None or version.type_registry_digest is None:
+                        raise ValueError("subtype source or type registry is unavailable")
+                    payload = base64.b64decode(retained.content["proposal_bytes"], validate=True)
+                    if sha256(payload).hexdigest() != retained.content.get("proposal_bytes_digest"):
+                        raise ValueError("subtype evidence is substituted")
+                    proposal = ProviderSemanticProposal.model_validate(decode_typed_value(payload))
+                    observation = source_observation_from_record(source)
+                    carriers = observation.segment_governance_carriers
+                    coverage = tuple(
+                        item for record in self._memory_plane.list_records(source_kind="learned_ontology_coverage_observation_v1")
+                        if (item := CoverageObservationRepository.from_record(record)) is not None
+                        and item.source_id == source.memory_id
+                        and item.source_digest == request.operation_fence_binding.source_digest
+                        and (item.principal_id, item.agent_id) == (
+                            authority.authenticated.principal_id, authority.authenticated.agent_id,
+                        )
+                    )
+                    if (
+                        grounded_subtype_subject(source.text, proposal)
+                        and isinstance(carriers, SegmentGovernanceCarrierSet)
+                        and all(item.modality is SourceModality.ASSERTION for item in carriers.bindings)
+                        and coverage and all(item.processing_state is not DiscoveryProcessingState.INELIGIBLE for item in coverage)
+                    ):
+                        subject_subtype = SubtypeSubjectProof(
+                            type_id=version.entity_type.type_id, type_registry_digest=version.type_registry_digest,
+                        )
+            except (CatalogAuthorityError, KeyError, TypeError, ValueError) as exc:
+                raise PreplanningStoreError("structured subtype authority is unavailable") from exc
         records: list[CanonicalMemoryRecord] = []
         for claim in materialized_records:
             if getattr(claim, "record_kind", None) != "claim_assertion":
@@ -5254,6 +5323,7 @@ class SemanticIngestionAtomicStore:
                 catalog_digest=authority.catalog.catalog_digest,
                 fact_scope=authority.fact_grant.fact_scope,
                 authenticated=authority.authenticated,
+                subject_subtype=subject_subtype,
                 **({
                     "capture_id": captured_pin.capture_id,
                     "pin_memory_id": captured_pin.memory_id,
@@ -16229,7 +16299,11 @@ class SemanticIngestionAtomicStore:
                     if verified.repository_id != entry.repository_id:
                         raise ValueError("historical conflict binding repository is substituted")
             verified_state = validate_replay_checkpoint(
-                checkpoint.checkpoint_bundle, authority=self._checkpoint_resume_authority,
+                checkpoint.checkpoint_bundle,
+                authority=(
+                    self._retained_checkpoint_resume_authority if historical_conflict_binding
+                    else self._checkpoint_resume_authority
+                ),
                 projection_history_verifier=RetainedProjectionVerifier(),
                 semantic_conflict_verifier=(
                     HistoricalConflictVerifier() if historical_conflict_binding else projections

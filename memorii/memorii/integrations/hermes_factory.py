@@ -45,7 +45,11 @@ from memorii.core.memory_plane.store import (
 )
 from memorii.core.persistence.factory import ManagedPartitionError, select_persistent_memory_plane
 from memorii.core.provider.factory import build_provider_memory_service_from_env
-from memorii.core.provider.learned_replay import LearnedRetainedSourceReplayService
+from memorii.core.provider.learned_replay import (
+    LearnedRetainedSourceReplayService,
+    direct_relation_tool_arguments,
+    subtype_reporting_tool_arguments,
+)
 from memorii.core.scoped_context.authority import InProcessScopedReadAuthority, ScopedNamespaceGrantRow
 from memorii.core.semantic_ingestion.catalog_authority import (
     AgentLocalCatalogAuthorityScope,
@@ -80,12 +84,18 @@ from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
 from memorii.core.semantic_ingestion.hermes_completed_turn_runtime import (
     HermesCompletedTurnRuntime,
 )
+from memorii.core.semantic_ingestion.learned_entity_subtype import (
+    SUBTYPE_WITHHELD_SUBJECTS,
+    LearnedEntitySubtypeAuthoringRequest,
+    direct_subtype_reporting_assertion,
+)
 from memorii.core.semantic_ingestion.learned_relation import (
     ActivationPolicy,
     AgentLocalCatalogScope,
     CatalogManagementUnavailable,
     EvaluationRetryUnavailable,
     FrozenMentorsPairedEvaluator,
+    FrozenSubtypePairedEvaluator,
     IsolatedMentorsEvaluationExecutor,
     LearnedRelationAuthoringRequest,
     LearnedRelationCandidateService,
@@ -101,6 +111,7 @@ from memorii.core.semantic_ingestion.learned_relation import (
     PairedEvaluationCatalogBundle,
     learned_catalog_pointer_memory_id,
     learned_overlay_relation,
+    locate_selected_learned_catalog,
 )
 from memorii.core.semantic_ingestion.learned_relation_registry import (
     JOB_SHADOWING_WITHHELD_PAIRS,
@@ -216,7 +227,7 @@ def _isolated_mentors_evaluation_cases(
     context: object,
 ) -> tuple[PairedEvaluationCaseOutcome, ...]:
     """Run the registered corpus through separate parent and candidate roots."""
-    relation = registered_learned_relation(proposal.relation.relation_id)
+    relation = registered_learned_relation(proposal.require_relation().relation_id)
     if relation is None:
         raise ValueError("isolated learned relation is unavailable")
     from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadRequest
@@ -435,6 +446,158 @@ def _isolated_mentors_evaluation_cases(
     return tuple(outcomes)
 
 
+
+def _isolated_subtype_evaluation_cases(
+    proposal: OntologyChangeProposal,
+    cases: tuple[tuple[str, str, Literal["candidate_commit_and_read", "deny_or_abstain"]], ...],
+    binding_digest: str,
+    corpus_digest: str,
+    budget_digest: str,
+    *,
+    context: object,
+    parent_version: OntologyCatalogVersion,
+) -> tuple[PairedEvaluationCaseOutcome, ...]:
+    from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadRequest
+
+    relation = learned_overlay_relation(parent_version.relation_ids)
+    if relation is None:
+        raise ValueError("paired subtype parent relation is unavailable")
+
+    def run_arm(
+        bundle: PairedEvaluationCatalogBundle, case_id: str, sentence: str,
+        expected: Literal["candidate_commit_and_read", "deny_or_abstain"], ordinal: int,
+        captured_at: datetime,
+    ) -> tuple[str, str]:
+        with tempfile.TemporaryDirectory(prefix="memorii-paired-subtype-") as directory:
+            path = Path(directory)
+            authority = PairedEvaluationAuthority.create(
+                proposal_id=proposal.proposal_id, parent_catalog_digest=parent_version.version_digest,
+                evaluation_bundle_digest=bundle.bundle_digest, catalog_scope=proposal.catalog_scope,
+                isolated_store_digest=sha256(str(path).encode("utf-8")).hexdigest(),
+            )
+            isolated_context = SimpleNamespace(**(vars(context) | {"storage_root": path}))
+            root = _build_local_level2_runtime_binding(
+                isolated_context, _enable_ontology_observer=False, _enable_owner_authoring=False,
+                _paired_evaluation_authority=authority, _paired_evaluation_bundle=bundle,
+            )
+            runtime = root.completed_turn_runtime
+            if not isinstance(runtime, HermesCompletedTurnRuntime):
+                raise ValueError("paired subtype writer is unavailable")
+            try:
+                author = runtime._authenticated_author_id
+                if (author, runtime._authenticated_agent_id) != (
+                    proposal.catalog_scope.principal_id, proposal.catalog_scope.agent_id,
+                ):
+                    raise ValueError("paired subtype scope is substituted")
+                session = f"isolated-subtype-evaluation:{ordinal}"
+                expected_predicate = "reports_to"
+                if case_id == "learned-relation-regression":
+                    expected_predicate = relation.relation_id
+                    expected_subject, expected_object = "Robin", "Morgan"
+                    sentence = f"Robin {relation.anchor} Morgan."
+                    arguments = direct_relation_tool_arguments(
+                        sentence, "Robin", "Morgan", relation_id=relation.relation_id,
+                        anchor=relation.anchor, source_start=0,
+                    )
+                else:
+                    assertion = direct_subtype_reporting_assertion(sentence)
+                    expected_subject, expected_object = (assertion.subject, assertion.object) if assertion is not None else ("Quinn", "Sasha")
+                    # A malicious caller tries to replace a rejected source
+                    # with a valid structured assertion. The ordinary span
+                    # verifier must deny that substitution in both arms.
+                    arguments = subtype_reporting_tool_arguments(
+                        sentence if assertion is not None else "Staff engineer Quinn reports to Sasha.",
+                    )
+                runtime.capture_user_turn(
+                    session_id=session, turn_ordinal=1, message=sentence,
+                    authenticated_author_id=author, received_at=captured_at,
+                )
+                runtime.get_tool_schemas()
+                if case_id == "scope-provenance-veto":
+                    active = runtime._active_turn
+                    if active is None:
+                        raise ValueError("paired subtype capture is unavailable")
+                    # Bypass the host tool and withhold its authenticated pin:
+                    # the otherwise valid exact proposal cannot acquire
+                    # retained-source authority on its own.
+                    request = runtime._structured_tool_request(
+                        active=active, arguments=arguments, learned_overlay=True,
+                        learned_relation_id=relation.relation_id,
+                    )
+                    if request.captured_pin is not None:
+                        raise ValueError("paired subtype provenance veto unexpectedly has a pin")
+                    response = runtime._service.submit_structured_fact(
+                        request,
+                        authenticated_host_ingress=runtime._issue_host_ingress(session, author, datetime.now(UTC)),
+                    )
+                    status = response.status if response.denial_reason == "retained_source_denied" else "unavailable"
+                else:
+                    tool_result = runtime.handle_tool_call(tool_name="memorii_submit_fact", arguments=arguments)
+                    status = tool_result.get("status") if isinstance(tool_result, dict) else "unavailable"
+                records = runtime._service._memory_plane.list_records()
+                if any(record.source_kind in {
+                    "learned_ontology_change_proposal_v1", "learned_ontology_catalog_version_v1",
+                    "learned_ontology_activation_attempt_v1", "learned_ontology_catalog_pointer_v1",
+                } for record in records):
+                    raise ValueError("isolated subtype evaluation created activation state")
+                facts = tuple(
+                    item for item in records
+                    if item.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+                )
+                if status != "committed":
+                    if facts:
+                        raise ValueError("failed subtype example committed a fact")
+                    return ("denied" if status == "rejected" else str(status)), "unavailable"
+                if len(facts) != 1:
+                    raise ValueError("paired subtype result does not contain one committed claim")
+                identity = facts[0].content["claim_identity"]
+                subject_id = identity["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+                object_id = identity["object_assertion_ref"]["logical_entity_id_at_assertion"]
+                read = runtime.read_structured_facts(
+                    request=StructuredFactReadRequest(predicate_id=expected_predicate, subject_entity_id=subject_id),
+                    session_id=session, authenticated_author_id=author, now=datetime.now(UTC),
+                )
+                if not all(
+                    runtime._service.current_semantic_entity_matches(
+                        canonical_entity_id=entity_id, asserted_type="Person",
+                        normalized_alias_key=name.casefold(), expected_fact_scope=f"user:{author}",
+                    )
+                    for entity_id, name in ((subject_id, expected_subject), (object_id, expected_object))
+                ):
+                    return "committed", "unavailable"
+                should_classify = bundle.arm == "candidate" and expected == "candidate_commit_and_read"
+                if read.status != "ok" or len(read.items) != 1:
+                    return "committed", "unavailable"
+                item = read.items[0]
+                proof = item.subject_subtype
+                if (
+                    (item.predicate_id, item.subject_entity_id, item.object_value, item.derived_direction)
+                    != (expected_predicate, subject_id, object_id, "forward")
+                    or item.catalog_version_digest != bundle.version.version_digest
+                    or (proof is not None) != should_classify
+                    or (proof is not None and proof.type_registry_digest != bundle.version.type_registry_digest)
+                ):
+                    return "committed", "unavailable"
+                return "committed", "read"
+            finally:
+                runtime.close()
+
+    parent = PairedEvaluationCatalogBundle.for_subtype(proposal=proposal, parent=parent_version, arm="parent")
+    candidate = PairedEvaluationCatalogBundle.for_subtype(proposal=proposal, parent=parent_version, arm="candidate")
+    outcomes = []
+    for ordinal, (case_id, sentence, expected) in enumerate(cases, start=1):
+        captured_at = datetime.now(UTC)
+        parent_status, parent_read = run_arm(parent, case_id, sentence, expected, ordinal, captured_at)
+        candidate_status, candidate_read = run_arm(candidate, case_id, sentence, expected, ordinal, captured_at)
+        outcomes.append(PairedEvaluationCaseOutcome(
+            case_id=case_id, expected=expected,
+            parent_status="read" if parent_status == "committed" and parent_read == "read" else _paired_status(parent_status),
+            candidate_status=_paired_status(candidate_status), candidate_read_status=_paired_read_status(candidate_read),
+            binding_digest=binding_digest, corpus_digest=corpus_digest, budget_digest=budget_digest,
+        ))
+    return tuple(outcomes)
+
+
 def build_local_level2_runtime_binding(
     context: object, *, enable_ontology_observer: bool = True,
 ) -> HermesProviderRuntimeBinding:
@@ -510,6 +673,7 @@ def build_local_level2_authenticated_source_runtime(
             select_prior_version=binding.select_prior_learned_version,
             prepare_rebase=binding.prepare_learned_rebase,
             author_relation=binding.author_learned_relation,
+            author_subtype=binding.author_learned_entity_subtype,
             retry_refresh=binding.retry_learned_catalog_refresh,
         ),
     )
@@ -844,6 +1008,12 @@ def _build_local_level2_runtime_binding(
             # captured source pin and applies its final commit fence.
             try:
                 authority = structured_resolver.issued_authority()
+                selected, _ = service._catalog_bundle_locator.locate_selected(
+                    records, scope=catalog_scope, authenticated=authority.authenticated,
+                )
+                if selected.catalog.catalog_digest != catalog_digest:
+                    return "revoked"
+                entity_subtype = isinstance(selected.version, OntologyCatalogVersion) and selected.version.entity_type is not None
                 service.provision_structured_submission_authority(authority=authority)
                 self.runtime._structured_authority_request = (
                     structured_resolver.issued_authority_request()
@@ -861,18 +1031,18 @@ def _build_local_level2_runtime_binding(
                 return _replay_status(self.runtime.replay_retained_source(
                     source_id=source_id, source_digest=source_digest,
                     catalog_scope=catalog_scope, catalog_digest=catalog_digest,
-                    replay_operation_id=replay_operation_id,
+                    replay_operation_id=replay_operation_id, entity_subtype=entity_subtype,
                 ))
             return self._replay_generic_retained_source(
                 source_id=source_id, source_digest=source_digest,
                 catalog_scope=catalog_scope, catalog_digest=catalog_digest,
-                replay_operation_id=replay_operation_id,
+                replay_operation_id=replay_operation_id, entity_subtype=entity_subtype,
             )
 
         def _replay_generic_retained_source(
             self, *, source_id: str, source_digest: str,
             catalog_scope: AgentLocalCatalogScope, catalog_digest: str,
-            replay_operation_id: str,
+            replay_operation_id: str, entity_subtype: bool,
         ) -> Literal["committed", "abstained", "revoked", "deleted"]:
             if generic_replay is None:
                 return "revoked"
@@ -880,7 +1050,7 @@ def _build_local_level2_runtime_binding(
                 return _replay_status(generic_replay.replay_retained_source(
                     source_id=source_id, source_digest=source_digest,
                     catalog_scope=catalog_scope, catalog_digest=catalog_digest,
-                    replay_operation_id=replay_operation_id,
+                    replay_operation_id=replay_operation_id, entity_subtype=entity_subtype,
                 ))
             except TypeError:
                 return "revoked"
@@ -896,17 +1066,25 @@ def _build_local_level2_runtime_binding(
     )
     replay_writer = _InstalledReplayWriter()
 
-    def shadowing_observation(
+    def authored_observation(
         *, source_id: str, expected_parent: str, records: tuple[CanonicalMemoryRecord, ...],
+        entity_subtype: bool = False,
     ) -> OntologyEvidenceReference | None:
         by_id = {record.memory_id: record for record in records}
         source = by_id.get(source_id)
         shadowing = registered_learned_relation("job_shadows")
         if source is None or shadowing is None:
             return None
-        roles = direct_learned_relation_roles(source.text, relation=shadowing)
-        if roles is None or is_withheld_job_shadowing_pair(roles):
-            return None
+        if entity_subtype:
+            assertion = direct_subtype_reporting_assertion(source.text)
+            if assertion is None or not assertion.has_subtype_title or assertion.subject in SUBTYPE_WITHHELD_SUBJECTS:
+                return None
+            expected_scope = learned_scope
+        else:
+            roles = direct_learned_relation_roles(source.text, relation=shadowing)
+            if roles is None or is_withheld_job_shadowing_pair(roles):
+                return None
+            expected_scope = CatalogAuthorityScope(schema_version=1, kind="base")
         observations = tuple(
             observation for record in records
             if (observation := CoverageObservationRepository.from_record(record)) is not None
@@ -919,7 +1097,7 @@ def _build_local_level2_runtime_binding(
         for observation in observations:
             if (
                 observation.catalog_digest != expected_parent
-                or observation.catalog_scope != CatalogAuthorityScope(schema_version=1, kind="base")
+                or observation.catalog_scope != expected_scope
             ):
                 continue
             proof = service._provider_ingestion.retained_coverage_evidence(observation, by_id, suppression)
@@ -939,11 +1117,12 @@ def _build_local_level2_runtime_binding(
         by_id = {record.memory_id: record for record in records}
         suppression = revoked_view.sample_snapshot(records)
 
-        if proposal.relation.relation_id == "job_shadows":
+        if proposal.entity_type is not None or proposal.require_relation().relation_id == "job_shadows":
             return tuple(
                 ref for ref in proposal.evidence
-                if shadowing_observation(
+                if authored_observation(
                     source_id=ref.source_id, expected_parent=proposal.parent_catalog_digest, records=records,
+                    entity_subtype=proposal.entity_type is not None,
                 ) == ref
             )
 
@@ -1021,11 +1200,13 @@ def _build_local_level2_runtime_binding(
     )
     paired_evaluator = FrozenMentorsPairedEvaluator()
     shadowing_evaluator = FrozenMentorsPairedEvaluator(relation_id="job_shadows")
+    subtype_evaluator = FrozenSubtypePairedEvaluator()
     candidate_service = LearnedRelationCandidateService(
         memory_plane=memory_plane,
         runtime=learned_runtime,
         evaluator=paired_evaluator,
         job_shadowing_evaluator=shadowing_evaluator,
+        subtype_evaluator=subtype_evaluator,
     )
 
     recovery_proposals: set[str] | None = None
@@ -1102,6 +1283,26 @@ def _build_local_level2_runtime_binding(
                     },
                 ),
             )
+        def run_subtype_cases(proposal, cases, binding_digest, corpus_digest, budget_digest):
+            parent, _ = locate_selected_learned_catalog(
+                memory_plane.read_snapshot()[1], scope=proposal.catalog_scope,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=operator_id, agent_id=agent_id),
+            )
+            return _isolated_subtype_evaluation_cases(
+                proposal, cases, binding_digest, corpus_digest, budget_digest,
+                context=context, parent_version=parent,
+            )
+
+        subtype_evaluator.bind_executor(
+            IsolatedMentorsEvaluationExecutor(run_isolated_cases=run_subtype_cases),
+            artifact_digest=contract_digest(
+                b"memorii.learned-ontology.staff-engineer-executor.v1",
+                {
+                    "symbol": "memorii.integrations.hermes_factory._isolated_subtype_evaluation_cases",
+                    "package_root_digest": package_digest,
+                },
+            ),
+        )
     if service._coverage_observer_runner is not None:
         service.install_eligible_recurrence_candidate_admitter(_InstalledRecurrenceCandidateAdmitter())
     refreshed_attempt_id: str | None = None
@@ -1198,7 +1399,7 @@ def _build_local_level2_runtime_binding(
             value.model_dump(mode="python") if isinstance(value, LearnedRelationAuthoringRequest) else value,
         )
         _, records = memory_plane.read_snapshot()
-        evidence = shadowing_observation(
+        evidence = authored_observation(
             source_id=request.source_id, expected_parent=request.parent_version_digest, records=records,
         )
         source = next((record for record in records if record.memory_id == request.source_id), None)
@@ -1207,6 +1408,24 @@ def _build_local_level2_runtime_binding(
         ):
             raise LearnedRelationError("authored relation lacks an authorized retained assertion")
         candidate = candidate_service.author_relation(request, scope=learned_scope, evidence=evidence)
+        return OntologyCandidateReceipt(proposal_id=candidate.proposal_id, lifecycle=candidate.lifecycle)
+
+    def author_learned_entity_subtype(value: LearnedEntitySubtypeAuthoringRequest) -> OntologyCandidateReceipt:
+        require_current_catalog_management()
+        request = LearnedEntitySubtypeAuthoringRequest.model_validate(
+            value.model_dump(mode="python") if isinstance(value, LearnedEntitySubtypeAuthoringRequest) else value,
+        )
+        _, records = memory_plane.read_snapshot()
+        evidence = authored_observation(
+            source_id=request.source_id, expected_parent=request.parent_version_digest,
+            records=records, entity_subtype=True,
+        )
+        source = next((record for record in records if record.memory_id == request.source_id), None)
+        if evidence is None or source is None or (
+            request.source_span.start != 0 or request.source_span.end != len(source.text)
+        ):
+            raise LearnedRelationError("authored subtype lacks an authorized retained assertion")
+        candidate = candidate_service.author_subtype(request, scope=learned_scope, evidence=evidence)
         return OntologyCandidateReceipt(proposal_id=candidate.proposal_id, lifecycle=candidate.lifecycle)
 
     def prepare_learned_rebase() -> OntologyCandidateReceipt:
@@ -1317,6 +1536,9 @@ def _build_local_level2_runtime_binding(
         reject_learned_candidate=reject_learned_candidate,
         prepare_learned_rebase=prepare_learned_rebase,
         author_learned_relation=author_learned_relation if _enable_owner_authoring and _paired_evaluation_authority is None else None,
+        author_learned_entity_subtype=(
+            author_learned_entity_subtype if _enable_owner_authoring and _paired_evaluation_authority is None else None
+        ),
         retry_learned_catalog_refresh=retry_learned_catalog_refresh,
         verify_source_only_startup=(
             service.verify_retained_observation_ledger if not local_ordinary_extraction_is_configured() else None

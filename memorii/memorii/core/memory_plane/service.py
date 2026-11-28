@@ -136,6 +136,7 @@ class MemoryPlaneService:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
         claimer = getattr(
             self._records,
@@ -144,7 +145,7 @@ class MemoryPlaneService:
         )
         if claimer is None:
             raise RuntimeError("memory-plane backend has no checkpoint signature owner")
-        authority = claimer(owner=owner)
+        authority = claimer(owner=owner, existing_only=existing_only)
         if not isinstance(authority, CheckpointSignatureAuthority):
             raise RuntimeError("memory-plane backend returned invalid checkpoint authority")
         return authority

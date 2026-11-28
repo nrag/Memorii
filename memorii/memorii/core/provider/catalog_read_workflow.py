@@ -107,7 +107,12 @@ def _selected_metadata_records(
         pointer = CatalogPointer.model_validate(learned_pointer.content.get("pointer"))
         version = snapshot.record(learned_catalog_version_memory_id(pointer.selected_version_digest))
         attempt = snapshot.record(pointer.selected_attempt_id)
-        return tuple(record for record in (learned_pointer, version, attempt) if record is not None)
+        parent = None
+        if version is not None:
+            selected = OntologyCatalogVersion.model_validate(version.content.get("version"))
+            if selected.entity_type is not None and selected.parent_version_digest is not None:
+                parent = snapshot.record(learned_catalog_version_memory_id(selected.parent_version_digest))
+        return tuple(record for record in (learned_pointer, version, attempt, parent) if record is not None)
     base_pointer = snapshot.record(catalog_selection_pointer_memory_id(scope))
     if base_pointer is None:
         return ()

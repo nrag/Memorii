@@ -12,6 +12,7 @@ from memorii.core.provider.service import ProviderMemoryService
 from memorii.integrations.catalog_read_binding import CatalogReadBinding
 
 if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.learned_entity_subtype import LearnedEntitySubtypeAuthoringRequest
     from memorii.core.semantic_ingestion.learned_relation import (
         LearnedRelationAuthoringRequest,
         OntologyCandidateReceipt,
@@ -155,6 +156,7 @@ class HermesProviderRuntimeBinding:
     reject_learned_candidate: Callable[[str], Literal["rejected"]] | None = None
     prepare_learned_rebase: Callable[[], OntologyCandidateReceipt] | None = None
     author_learned_relation: Callable[[LearnedRelationAuthoringRequest], OntologyCandidateReceipt] | None = None
+    author_learned_entity_subtype: Callable[[LearnedEntitySubtypeAuthoringRequest], OntologyCandidateReceipt] | None = None
     retry_learned_catalog_refresh: Callable[[], bool] | None = None
     verify_source_only_startup: Callable[[], None] | None = None
 

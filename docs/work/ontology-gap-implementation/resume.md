@@ -1,6 +1,6 @@
 # Resume ontology lifecycle implementation
 
-Read the [index](implementation.plan.md) and the queued
+Read the [index](implementation.plan.md) and the active
 [learned entity subtype packet](milestones/learned-entity-subtype.plan.md).
 The [reviewed gap analysis](../learned-ontology/design-gap-closure.plan.md) is
 the parent. The [entrypoint preflight](production-entrypoint-bindings.md) maps

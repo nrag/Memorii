@@ -103,6 +103,18 @@ class MemoryPlaneCorruptionError(RuntimeError):
     """Raised when persisted memory cannot be replayed without data loss."""
 
 
+def read_protected_secret_file(path: Path, *, length: int) -> bytes:
+    """Read an immutable protected key without taking a write lock."""
+    try:
+        mode = path.stat().st_mode & 0o777
+        secret = path.read_bytes()
+    except OSError as exc:
+        raise MemoryPlaneCorruptionError("protected secret is unreadable") from exc
+    if mode & 0o077 or len(secret) != length:
+        raise MemoryPlaneCorruptionError("protected secret permissions or length are invalid")
+    return secret
+
+
 class MemoryPlaneGovernedWritePolicyRequiredError(RuntimeError):
     """A governed namespace was written without its installed policy."""
 
@@ -338,6 +350,7 @@ class InMemoryMemoryPlaneStore:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
         with self._lock:
             if self._checkpoint_signature_owner is None:
@@ -345,10 +358,15 @@ class InMemoryMemoryPlaneStore:
             elif self._checkpoint_signature_owner is not owner:
                 raise PermissionError("checkpoint signing authority is already owned")
             if self._checkpoint_signature_authority is None:
-                secret = self._load_or_create_protected_secret(
-                    purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
-                    length=32,
-                )
+                if existing_only:
+                    secret = self._protected_secrets.get(SEMANTIC_CHECKPOINT_SECRET_PURPOSE)
+                    if secret is None or len(secret) != 32:
+                        raise MemoryPlaneCorruptionError("protected checkpoint key is unavailable")
+                else:
+                    secret = self._load_or_create_protected_secret(
+                        purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
+                        length=32,
+                    )
                 self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
             return self._checkpoint_signature_authority
 
@@ -528,7 +546,9 @@ class ReadOnlyMemoryPlaneSnapshotStore(InMemoryMemoryPlaneStore):
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
         raise PermissionError("detached memory-plane snapshot has no secret authority")
 
-    def _claim_semantic_checkpoint_signature_authority(self, *, owner: object):
+    def _claim_semantic_checkpoint_signature_authority(
+        self, *, owner: object, existing_only: bool = False,
+    ) -> CheckpointSignatureAuthority:
         raise PermissionError("detached memory-plane snapshot has no signing authority")
 
 
@@ -575,14 +595,7 @@ class JsonlMemoryPlaneStore:
             protected.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(protected, 0o700)
             if secret_path.exists():
-                try:
-                    mode = secret_path.stat().st_mode & 0o777
-                    secret = secret_path.read_bytes()
-                except OSError as exc:
-                    raise MemoryPlaneCorruptionError("protected secret is unreadable") from exc
-                if mode & 0o077 or len(secret) != length:
-                    raise MemoryPlaneCorruptionError("protected secret permissions or length are invalid")
-                return secret
+                return read_protected_secret_file(secret_path, length=length)
             secret = token_bytes(length)
             descriptor = os.open(
                 secret_path,
@@ -603,16 +616,19 @@ class JsonlMemoryPlaneStore:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
         if self._checkpoint_signature_owner is None:
             self._checkpoint_signature_owner = owner
         elif self._checkpoint_signature_owner is not owner:
             raise PermissionError("checkpoint signing authority is already owned")
         if self._checkpoint_signature_authority is None:
-            secret = self._load_or_create_protected_secret(
-                purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
-                length=32,
-            )
+            purpose = SEMANTIC_CHECKPOINT_SECRET_PURPOSE
+            if existing_only:
+                name = hashlib.sha256(purpose.encode("utf-8")).hexdigest() + ".key"
+                secret = read_protected_secret_file(self._base_path / ".protected" / name, length=32)
+            else:
+                secret = self._load_or_create_protected_secret(purpose=purpose, length=32)
             self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
         return self._checkpoint_signature_authority
 

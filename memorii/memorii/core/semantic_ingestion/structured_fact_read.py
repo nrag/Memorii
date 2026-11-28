@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, ValidationError, model_serializer
 
 from memorii.core.memory_evolution.admission import source_admission_source_digest
 from memorii.core.memory_evolution.claim_queries import ClaimStateQueryService
@@ -29,9 +29,11 @@ from memorii.core.scoped_context.service import (
 )
 from memorii.core.semantic_ingestion.catalog_authority import (
     CatalogAuthorityCoordinate,
+    CatalogAuthorityError,
     StructuredClaimCatalogBinding,
     StructuredFactReadAuthority,
     StructuredGrantState,
+    SubtypeSubjectProof,
 )
 from memorii.core.semantic_ingestion.catalog_capture_pin import (
     CatalogCapturedTurnPin,
@@ -40,6 +42,7 @@ from memorii.core.semantic_ingestion.catalog_capture_pin import (
 )
 from memorii.core.semantic_ingestion.contracts import SourceAuthorityEvidence
 from memorii.core.semantic_ingestion.default_catalog_corpus import load_default_catalog_acceptance_corpus
+from memorii.core.semantic_ingestion.learned_relation import OntologyCatalogVersion, PairedEvaluationCatalogBundle
 from memorii.core.semantic_ingestion.learned_relation_registry import registered_learned_relation
 from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, TemporalValidityStatus
@@ -101,8 +104,16 @@ class StructuredFactReadItem(BaseModel):
     catalog_version_id: str
     catalog_version_digest: str
     derived_direction: Literal["forward", "reverse"] = "forward"
+    subject_subtype: SubtypeSubjectProof | None = None
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        body = handler(self)
+        if self.subject_subtype is None:
+            body.pop("subject_subtype", None)
+        return body
 
 
 class StructuredFactReadResponse(BaseModel):
@@ -515,6 +526,34 @@ def _query_projected_claims(
     return tuple(sorted(claims, key=lambda claim: (claim.system_time, claim.claim_id)))
 
 
+def _verified_subject_subtype(
+    binding: StructuredClaimCatalogBinding,
+    authority: StructuredFactReadAuthority,
+    records: tuple[CanonicalMemoryRecord, ...],
+    locator: CatalogBundleLocator,
+) -> SubtypeSubjectProof | None:
+    proof = binding.subject_subtype
+    if proof is None:
+        return None
+    if binding.selected_version_id is None or binding.selected_version_digest is None:
+        raise ValueError("subtype fact has no exact version")
+    if authority.paired_evaluation_authority is not None:
+        bundle = PairedEvaluationCatalogBundle.model_validate(authority.paired_evaluation_bundle)
+        version = bundle.version
+    else:
+        version = locator.locate_historical(
+            records, scope=binding.catalog_scope, authenticated=authority.authenticated,
+            version_id=binding.selected_version_id, version_digest=binding.selected_version_digest,
+        ).version
+    if (
+        not isinstance(version, OntologyCatalogVersion) or version.entity_type is None
+        or version.version_digest != binding.selected_version_digest
+        or version.entity_type.type_id != proof.type_id or version.type_registry_digest != proof.type_registry_digest
+    ):
+        raise ValueError("subtype fact does not match its exact registry")
+    return proof
+
+
 def _projected_items(
     *,
     claims: tuple[_ProjectedClaim, ...],
@@ -552,6 +591,10 @@ def _projected_items(
             )
         ):
             return None
+        try:
+            subtype = _verified_subject_subtype(binding, authority, records, locator)
+        except (CatalogAuthorityError, ValueError):
+            return None
         items.append(
             StructuredFactReadItem(
                 claim_id=claim.claim_id,
@@ -567,6 +610,7 @@ def _projected_items(
                 catalog_version_id=binding.selected_version_id or "",
                 catalog_version_digest=binding.selected_version_digest or "",
                 derived_direction="reverse" if reverse else "forward",
+                subject_subtype=None if reverse else subtype,
             )
         )
     return items
@@ -1088,6 +1132,13 @@ def read_current_catalog_bound_facts(
                 version = SeedCatalogBundleLocator().locate().version if binding.schema_version == 1 else None
                 version_id = version.version_id if version is not None else binding.selected_version_id
                 version_digest = version.version_digest if version is not None else binding.selected_version_digest
+                try:
+                    subtype = _verified_subject_subtype(binding, authority, records, locator)
+                except (CatalogAuthorityError, ValueError):
+                    pending.append(_CurrentFactCandidate(
+                        frozenset(record_ids), frozenset(claim_ids), frozenset(entities), frozenset(source_ids), None,
+                    ))
+                    continue
                 if version_id is not None and version_digest is not None:
                     directions: list[Literal["forward", "reverse"]] = []
                     if subject == subject_id:
@@ -1112,6 +1163,7 @@ def read_current_catalog_bound_facts(
                             catalog_version_id=version_id,
                             catalog_version_digest=version_digest,
                             derived_direction=direction,
+                            subject_subtype=subtype if direction == "forward" else None,
                         )
                         pending.append(_CurrentFactCandidate(
                             frozenset(record_ids), frozenset(claim_ids), frozenset(entities), frozenset(source_ids), item,
