@@ -224,14 +224,38 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         assert (prepared / "control" / "keys" / key_name).exists()
 
         replace = replacement_restore.os.replace
+        nonce = prepared / replacement_restore._CLEANUP_NONCE
+
+        def cut_nonce_publish(source: Path, target: Path) -> None:
+            replace(source, target)
+            if target == nonce:
+                raise OSError("interrupted after cleanup nonce publication")
+
+        with monkeypatch.context() as patch, pytest.raises(OSError, match="after cleanup nonce publication"):
+            patch.setattr(replacement_restore.os, "replace", cut_nonce_publish)
+            abort_unpublished_replacement(
+                plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+            )
+        assert nonce.stat().st_nlink == 1
+        assert not custody.replacement_cleanup_path.exists()
+
+        fsync_directory = replacement_restore.fsync_directory
+        synced: list[Path] = []
+
+        def track_sync(path: Path) -> None:
+            fsync_directory(path)
+            synced.append(path)
 
         def cut_claim_publish(source: Path, target: Path) -> None:
+            if target == custody.replacement_cleanup_path:
+                assert prepared in synced
             replace(source, target)
             if target == custody.replacement_cleanup_path:
                 raise OSError("interrupted after cleanup claim publication")
 
         with monkeypatch.context() as patch, pytest.raises(OSError, match="after cleanup claim publication"):
             patch.setattr(replacement_restore.os, "replace", cut_claim_publish)
+            patch.setattr(replacement_restore, "fsync_directory", track_sync)
             abort_unpublished_replacement(
                 plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
             )

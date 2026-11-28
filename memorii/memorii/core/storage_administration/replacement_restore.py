@@ -658,6 +658,8 @@ def _claim_cleanup_clone(
         write_private_file(proof, nonce)
     if len(nonce) != 32:
         raise RecoveryAuthorityError("integrity_error: replacement cleanup proof is invalid")
+    # Retry can find a nonce whose rename completed before the directory fsync.
+    fsync_directory(prepared)
     identity = prepared.lstat()
     claim = _ReplacementCleanupClaim(
         plan_digest=marker.plan.digest(), pending_digest=marker.pending_head.digest(),
