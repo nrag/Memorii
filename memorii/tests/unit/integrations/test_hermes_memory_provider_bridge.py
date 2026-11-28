@@ -4004,6 +4004,9 @@ def test_dual_binding_discovery_recovers_and_counts_only_independent_user_source
             assert withheld.status != "found"
             assert withheld.items == ()
             assert host.diagnose_structured_recall(diagnosis_by_source[first]).status == "found"
+            assert host.read_structured_facts(StructuredFactReadRequest(
+                predicate_id="job_shadows", subject_entity_id=diagnosis_by_source[third]["subject_entity_id"],
+            )).items == ()
         active_opt_in = replace(opt_in, user_id="raw:user:other")
         for host in hosts:
             assert host.diagnose_structured_recall(diagnosis_by_source[first]).status == "denied"

@@ -1813,18 +1813,25 @@ class ProviderMemoryService:
             paired_evaluation_authority=resolved.paired_evaluation_authority,
             paired_evaluation_bundle=resolved.paired_evaluation_bundle,
         )
-        try:
-            result = self._memory_plane.read_snapshot_linearized(
-                lambda _revision, records: read_structured_facts_from_snapshot(
-                    records=(
-                        self._revoked_view.filter_records(records)
-                        if self._revoked_view is not None
-                        else records
-                    ),
-                    request=request, authority=read_authority,
-                    now=self._now_provider(),
+
+        def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> StructuredFactReadResponse:
+            sampler = self._catalog_read_suppression_view
+            view = sampler(records) if sampler is not None else self._revoked_view
+            if view is not None:
+                records = tuple(
+                    record for record in view.filter_records(records)
+                    if not (
+                        record.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+                        and isinstance(source_id := record.content.get("source_id"), str)
+                        and (view.is_revoked_source(source_id) or view.is_revoked_record(source_id))
+                    )
                 )
+            return read_structured_facts_from_snapshot(
+                records=records, request=request, authority=read_authority, now=self._now_provider(),
             )
+
+        try:
+            result = self._memory_plane.read_snapshot_linearized(read)
         except (MemoryPlaneCorruptionError, OSError, ValueError):
             return StructuredFactReadResponse(status="unavailable")
         return result if isinstance(result, StructuredFactReadResponse) else StructuredFactReadResponse(status="unavailable")

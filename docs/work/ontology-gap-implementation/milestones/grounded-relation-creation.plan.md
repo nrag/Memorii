@@ -117,6 +117,14 @@ replay boundary with a passing evaluation stub and checks a durable revoked
 receipt and no fact across reopen. The two separate witnesses use the real
 paired evaluator.
 
+The compatibility read also now samples the same suppression view as recall
+diagnosis before reading its protected snapshot. Both installed read methods
+are exercised before and after suppression of a committed native source.
+Focused independent review found no Level 2 blocker. On the frozen read
+delta, 75 focused lifecycle, catalog, writer, read and compatibility tests
+passed. Ruff and Pyright passed. The replay-repair checkpoint is indexed in
+[PR Gates run 46183403327](https://github.com/nrag/Memorii/actions/runs/46183403327).
+
 | Requirement slice | Discriminating proof |
 | --- | --- |
 | Observed evidence | Three retained direct assertions advance to one durable pending proposal. Redelivery coalesces. Wrong owner, revoked source and stale parent fail closed. |

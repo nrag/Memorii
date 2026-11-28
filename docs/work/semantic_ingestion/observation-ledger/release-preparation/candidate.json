@@ -1711,7 +1711,7 @@
     "memorii/memorii/core/provider/prefetch.py": "5055d0572a7cc9dfe06c66bafaccecb3da665220320a87002b071aae570c42c0",
     "memorii/memorii/core/provider/reranking.py": "76dad31b7eb242a4d574e2e056b2e4dce4e16cd7ff93d0d2cabaaab46b0e918f",
     "memorii/memorii/core/provider/retrieval_composition.py": "87bc2d25555121e8ab244d3ac2e5a83f1dc85ab392b21172d66e76983d545538",
-    "memorii/memorii/core/provider/service.py": "3d56ac84a4a540d2bd9767eeade09726601ea618029d872dd23d9548be795639",
+    "memorii/memorii/core/provider/service.py": "388043747d98b1cf34fc04277a10514d6cfeef8c13c91646b6a51bef19edb734",
     "memorii/memorii/core/provider/tool_dispatch.py": "99561717e3f2e42f538a9d404b9be45147ecd6f6170ecd93c6d9b9cc22f52194",
     "memorii/memorii/core/provider/tool_schemas.py": "fa8d5ae67070124e62076a4516a427fe677c3a26c9383f12b294f8b1dee274f5",
     "memorii/memorii/core/provider/tools.py": "25c43c05542a2eec54f6bb5f4589b0667295d51efd485f67f850bb74e9e4785a",
