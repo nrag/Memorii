@@ -134,8 +134,32 @@ account for the suppression enforcement that consumes queued epochs when
 leaving read-only. The command snapshot work preserves the installed
 activation and enrollment guards.
 
-Next action: route installed command revocation through the exact
-independently prepared and sealed maintenance mutation.
+The second checkpoint `fc35e0e1` adds installed
+`recovery revoke-command-grant`. The owner independently prepares one
+immutable grant scope and epoch effect, applies it under the command
+registry lease, and seals the resulting complete denial inventory. An
+exact retry validates scope and the expected epoch before acknowledging.
+Focused regressions interrupt both the intent and epoch directory-sync
+boundaries and verify one durable effect after retry.
+
+A clean native macOS install of the `fc35e0e1` wheel, SHA-256
+`6bf26dcd653a9de11f1de99d7100c3e6425aad2bbc54f379b0a2f3dc163a90fb`,
+passed the installed rehearsal under Python 3.12.16 on November 28.
+The synthetic original root was removed before the receiver process.
+A real operator process was killed after the local command revocation
+and before independent seal. Exact retry sealed once. The replacement
+verified epoch 2 for read and command denials, rejected the old bearer,
+maintained suppression while returning the unaffected record, and
+retained the pre-publication abort and forward recovery behavior. New
+storage used v8. Docker was unresponsive, so this candidate's installed
+rehearsal used separately installed native environments on the same Mac.
+The exact local Durable Storage Integration selection passed 87 tests,
+with scoped Ruff and identity hygiene also passing.
+
+Next action: implement independent terminal recovery inventory for native
+source-release grants. Grant issuance, credential rotation, source
+release writers and structured provider/writer authorities remain open
+before switching the installed live gate.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
