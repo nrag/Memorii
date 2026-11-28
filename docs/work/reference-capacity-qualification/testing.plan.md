@@ -2,7 +2,7 @@
 
 - Work type: testing
 - Delivery fidelity: Level 3
-- Status: native capacity qualification passed for ordinary staged v8 on both Linux and macOS at the owner's approved 11 s acquisition budget. Fresh installations now use v8.
+- Status: both native workload distributions completed on the same fresh-default v8 wheel. The owner accepted the concentrated Linux startup result. Ordinary staged-v8 qualification remains archived separately.
 - Branch: `codex/durable-delivery-implementation`
 - Starting head: `ba1e7baab0626aaa32c36a350876c0c3b952b337`
 - Parent: [reference capacity milestone](../durable-delivery-implementation/milestones/reference-capacity.plan.md)
@@ -121,11 +121,23 @@ The [dedicated PhoenixNAP result](linux/f2b1e25a/README.md) records both
 fresh-v8 workloads on revision `f2b1e25a`. Balanced passed at 10.961 s
 acquisition p95. Concentrated measured 11.047 s and failed the 11 s gate.
 All other budgeted series passed. Both workloads completed with zero errors
-or driver retries. Exact-candidate native macOS evidence remains open.
+or driver retries. On November 28, 2026 the release owner accepted the
+47.36 ms concentrated Linux overage for this measured candidate. The
+driver verdict and 11 s budget remain recorded in the original reports.
+PhoenixNAP inventory verified removal of the disposable host and its IPv4
+allocation.
+
+## Fresh v8 Native macOS Results
+
+The [native Mac run](macos/f2b1e25a/README.md) used the same `f2b1e25a`
+wheel, locks and drivers as Linux. Both workloads passed every budgeted
+series. Startup p95 measured 7.842 s balanced and 7.209 s concentrated.
+All measurements completed without errors or retries. All four native
+results apply to the same frozen wheel. Later installable code on the
+branch is outside that evidence.
 
 ## Next Action
 
-Carry this exact-wheel evidence into the [parent release conformance
-packet](../durable-memory-implementation/milestones/release-conformance.plan.md)
-for installed owner and harness journeys, artifact verification and release
-review.
+Bind the four results and the Linux owner exception to the release artifact
+decision in the [release qualification milestone](../v8-release-readiness/milestones/release-qualification.plan.md).
+If the selected release wheel changes, obtain native evidence for those bytes.

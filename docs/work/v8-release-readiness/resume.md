@@ -19,8 +19,11 @@ OpenClaw's dedicated context engine passed persisted-history and revoked
 provider-request checks. The owner approved Docker for validation only and
 distribution of the wheel and pinned host archives. The isolated `ac10d5a1`
 candidate verified both archives with one common wheel and the installed
-operator. Installed authority composition, release signing and native
-capacity remain open. The dedicated Linux runner decision is outstanding.
+operator. Installed authority composition and release signing remain open.
+The [qualification milestone](milestones/release-qualification.plan.md)
+records both fresh-v8 workloads on each native platform for the same
+`f2b1e25a` wheel and the owner's acceptance of the 47.36 ms Linux overage.
+That wheel predates later installable branch changes.
 
 Evidence maturity starts at specified for new behavior. Docker can prove
 functional behavior. Native capacity and exact-candidate certification need

@@ -14,6 +14,8 @@
 | Sequential command commit | 500 ms | 25.25 ms | 24.63 ms |
 
 Balanced passed. Concentrated exceeded the startup budget by 47.36 ms.
+On November 28, 2026 the release owner accepted that overage for this wheel.
+The original concentrated report retains the failed verdict and 11 s budget.
 Every other budgeted series passed. Every foreground and background sample
 completed without an error or driver retry. Both acquisition series include
 all ten attempts. Contended source capture p95 was 22.12 s balanced and
