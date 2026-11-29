@@ -127,7 +127,7 @@ class PublishedMemoryPlaneStore:
         self, atomic_store: SemanticIngestionAtomicStore,
     ) -> tuple[SemanticWriterCommitBinding, str]:
         """Resolve the Step-1 writer and the current graph revision from custody."""
-        from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, _semantic_event_batch_id
+        from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, semantic_event_batch_record_id
         from memorii.core.semantic_ingestion.event_replay import decode_semantic_memory_event_batch
 
         recovery = self._semantic_custody
@@ -143,7 +143,7 @@ class PublishedMemoryPlaneStore:
             with self._administration._verified_recovery_view(publication) as (partition, connection):
                 # Batch IDs encode a zero-padded sequence in lexical order.
                 row = partition.read_last_current_record_row(
-                    connection, first_id=_semantic_event_batch_id(1), last_id=_semantic_event_batch_id(10**20 - 1),
+                    connection, first_id=semantic_event_batch_record_id(1), last_id=semantic_event_batch_record_id(10**20 - 1),
                 )
             atomic_store.bind_recovered_native_source_writer(binding)
         if row is None:
@@ -154,7 +154,7 @@ class PublishedMemoryPlaneStore:
                 bytes.fromhex(record.content["canonical_hex"]), registry_history=atomic_store._event_schema_registry_history,
             )
             if (
-                record.memory_id != row["memory_id"] or record.memory_id != _semantic_event_batch_id(batch.log_position.sequence)
+                record.memory_id != row["memory_id"] or record.memory_id != semantic_event_batch_record_id(batch.log_position.sequence)
                 or record.source_kind != "semantic_ingestion_event_batch"
                 or record.content.get("event_batch_digest") != batch.source_event_batch_digest
                 or batch.repository_id != governance.boundary.prior_head.repository_id

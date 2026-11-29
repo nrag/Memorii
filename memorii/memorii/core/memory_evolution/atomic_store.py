@@ -704,7 +704,7 @@ class ClarificationEventRecoveryAuthorityBinding(BaseModel):
             or self.transaction_record_id != _conflict_clarification_transaction_id(self.processing_operation_id)
             or self.receipt_record_id != _conflict_clarification_receipt_id(self.processing_operation_id)
             or self.authority_record_id != _conflict_clarification_recovery_authority_id(self.processing_operation_id)
-            or self.event_batch_record_id != _semantic_event_batch_id(self.event_batch_sequence)
+            or self.event_batch_record_id != semantic_event_batch_record_id(self.event_batch_sequence)
             or self.binding_digest
             != sha256(_CLARIFICATION_RECOVERY_BINDING_DOMAIN + encode_typed_value(body)).hexdigest()
         ):
@@ -5200,7 +5200,7 @@ class SemanticIngestionAtomicStore:
                     )
 
                     required_ids.update((
-                        _semantic_event_batch_id(receipt.canonical_event_batch.log_position.sequence),
+                        semantic_event_batch_record_id(receipt.canonical_event_batch.log_position.sequence),
                         native_projection_publication_receipt_id(receipt.publication_identity_digest),
                         receipt.replay_authority_evidence_id,
                         receipt.replay_checkpoint_evidence_id,
@@ -7800,7 +7800,7 @@ class SemanticIngestionAtomicStore:
             )
             if authority_record_id != _conflict_clarification_recovery_authority_id(
                 processing_operation_id
-            ) or event_record_id != _semantic_event_batch_id(authority_batch.log_position.sequence):
+            ) or event_record_id != semantic_event_batch_record_id(authority_batch.log_position.sequence):
                 raise PreplanningStoreError("accepted clarification recovery closure is cross-bound")
             accepted_event_ids[event_record_id] = processing_operation_id
             used_authority_ids.add(authority_record_id)
@@ -7915,7 +7915,7 @@ class SemanticIngestionAtomicStore:
                     (
                         batch.log_position.sequence,
                         SemanticEventCleanAuthorityBatch(
-                            source_id=_semantic_event_batch_id(batch.log_position.sequence),
+                            source_id=semantic_event_batch_record_id(batch.log_position.sequence),
                             canonical_batch_bytes=member.canonical_payload,
                             source_digest=member.payload_digest,
                         ),
@@ -7936,7 +7936,7 @@ class SemanticIngestionAtomicStore:
                 (
                     batch.log_position.sequence,
                     SemanticEventCleanAuthorityBatch(
-                        source_id=_semantic_event_batch_id(batch.log_position.sequence),
+                        source_id=semantic_event_batch_record_id(batch.log_position.sequence),
                         canonical_batch_bytes=canonical_bytes,
                         source_digest=sha256(canonical_bytes).hexdigest(),
                     ),
@@ -8612,7 +8612,7 @@ class SemanticIngestionAtomicStore:
             source_kind="semantic_ingestion_event_batch"
         )
         expected_event_ids = {
-            _semantic_event_batch_id(batch.log_position.sequence) for batch in batches
+            semantic_event_batch_record_id(batch.log_position.sequence) for batch in batches
         }
         if {
             record.memory_id for record in active_event_records
@@ -8620,7 +8620,7 @@ class SemanticIngestionAtomicStore:
             raise ConflictIntegrityError("clean_recovery_activation_substituted")
         for batch in batches:
             record = self._memory_plane.get_record(
-                _semantic_event_batch_id(batch.log_position.sequence)
+                semantic_event_batch_record_id(batch.log_position.sequence)
             )
             if record is None or record != _semantic_event_batch_record(
                 batch,
@@ -11668,7 +11668,7 @@ class SemanticIngestionAtomicStore:
                 authorization=authorization,
                 terminal_clarification_conflict_ids=(clarification_cas.conflict_id,),
             )
-            semantic_event_batch_id = _semantic_event_batch_id(semantic_event_batch.log_position.sequence)
+            semantic_event_batch_id = semantic_event_batch_record_id(semantic_event_batch.log_position.sequence)
             semantic_event_batch_digest = semantic_event_batch.source_event_batch_digest
             graph_revision_before = semantic_event_batch.events[0].payload.graph_revision_before
             graph_revision_after = semantic_event_batch.events[-1].payload.graph_revision_after
@@ -12515,7 +12515,7 @@ class SemanticIngestionAtomicStore:
                         matching_batches = tuple(
                             batch
                             for batch in self.semantic_event_batches()
-                            if _semantic_event_batch_id(batch.log_position.sequence) == event_batch_id
+                            if semantic_event_batch_record_id(batch.log_position.sequence) == event_batch_id
                         )
                         if len(matching_batches) != 1:
                             raise ValueError("accepted clarification event effect is absent")
@@ -12584,7 +12584,7 @@ class SemanticIngestionAtomicStore:
                 self._semantic_integrity_incident_reporter((sha256(encode_typed_value(record.content)).hexdigest(),))
                 raise PreplanningStoreError("semantic event batch authority is corrupt") from exc
             if (
-                record.memory_id != _semantic_event_batch_id(batch.log_position.sequence)
+                record.memory_id != semantic_event_batch_record_id(batch.log_position.sequence)
                 or record.content.get("event_batch_digest") != batch.source_event_batch_digest
             ):
                 self._semantic_integrity_incident_reporter((sha256(encode_typed_value(record.content)).hexdigest(),))
@@ -17038,7 +17038,7 @@ class SemanticIngestionAtomicStore:
                 "native group recovery projection receipt is absent"
             )
         batch_record = snapshot_records.get(
-            _semantic_event_batch_id(
+            semantic_event_batch_record_id(
                 receipt.canonical_event_batch.log_position.sequence
             )
         )
@@ -17220,7 +17220,7 @@ class SemanticIngestionAtomicStore:
                 receipt=receipt, receipt_id=receipt_id, authority_evidence=authority, checkpoint_evidence=checkpoint,
             )
             batch = receipt.canonical_event_batch
-            native_event_record = snapshot_records.get(_semantic_event_batch_id(batch.log_position.sequence))
+            native_event_record = snapshot_records.get(semantic_event_batch_record_id(batch.log_position.sequence))
             expected_event_record = _semantic_event_batch_record(batch, batch.events[0].timestamp)
             if (native_event_record is None or native_event_record.content != expected_event_record.content
                     or native_event_record.source_kind != expected_event_record.source_kind
@@ -21252,7 +21252,7 @@ def _store_checkpoint_authority(
     )
 
 
-def _semantic_event_batch_id(sequence: int) -> str:
+def semantic_event_batch_record_id(sequence: int) -> str:
     return f"semantic_ingestion:event-authority:batch:{sequence:020d}"
 
 
@@ -21458,7 +21458,7 @@ def _conflict_clarification_recovery_authority_record(
         receipt_record_id=receipt_record.memory_id,
         receipt_record_digest=record_digest(receipt_record),
         authority_record_id=authority_record_id,
-        event_batch_record_id=_semantic_event_batch_id(batch.log_position.sequence),
+        event_batch_record_id=semantic_event_batch_record_id(batch.log_position.sequence),
         event_payload_digest=sha256(event_payload).hexdigest(),
         source_event_batch_digest=batch.source_event_batch_digest,
         event_batch_digest=batch.event_batch_digest,
@@ -21491,7 +21491,7 @@ def _semantic_event_batch_record(
     from memorii.core.semantic_ingestion.event_replay import encode_semantic_memory_event_batch
 
     return CanonicalMemoryRecord(
-        memory_id=_semantic_event_batch_id(batch.log_position.sequence),
+        memory_id=semantic_event_batch_record_id(batch.log_position.sequence),
         domain=MemoryDomain.EXECUTION,
         text="",
         content={
