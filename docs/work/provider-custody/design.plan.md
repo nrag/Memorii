@@ -73,9 +73,20 @@ seal. Retain native and legacy behavior through these tests.
 
 ## Status and next action
 
-The standing local policy contract is specified in the release design.
-The authority closure and post-activation governance contracts remain open.
+The standing local policy and packaged selection restore through the
+managed replacement owner. The provider lifetime and Hermes startup guards
+keep registration and host identity initialization ordered. An older
+archive with an activated graph preserves its exact replay authority record
+and reconstructs the graph, but verifying the checkpoint still requires the
+original verifier. The replacement read refuses before creating a key.
+The projection-backed governance fixture still refuses the legacy write
+without changing its publication or projection authority.
 
-Next action is to define and verify a historical checkpoint and writer
-successor proof at the archive-selected graph watermark before widening
-provider activation.
+Next action is to design a verifier-only historical checkpoint receipt and
+an explicit writer successor at the archive-selected graph watermark. The
+receipt must bind repository, archive publication, lifecycle and historical
+key identity, checkpoint and complete tail, and the reconstructed graph,
+projection, and ledger coordinates. The successor must reference that
+receipt, the latest independently retained writer, and the fresh lifecycle
+and writer epoch. Archives with missing historical proof remain eligible
+for existing maintenance paths. Provider activation remains gated.

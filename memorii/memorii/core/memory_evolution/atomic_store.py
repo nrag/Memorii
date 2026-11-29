@@ -9095,7 +9095,8 @@ class SemanticIngestionAtomicStore:
             raise
         except (KeyError, TypeError, ValueError) as exc:
             raise PreplanningStoreError("semantic replay authority closure is corrupt") from exc
-        current_lifecycle = self._checkpoint_resume_authority.lifecycle
+        checkpoint_authority = self._retained_checkpoint_resume_authority
+        current_lifecycle = checkpoint_authority.lifecycle
         if (
             lifecycle != current_lifecycle
             or history != self._event_schema_registry_history
@@ -9136,7 +9137,7 @@ class SemanticIngestionAtomicStore:
             try:
                 checkpoint_state = validate_replay_checkpoint(
                     aggregate.latest_checkpoint,
-                    authority=self._checkpoint_resume_authority,
+                    authority=checkpoint_authority,
                     projection_history_verifier=self._projection_history,
                     semantic_conflict_verifier=self._projection_history,
                 )

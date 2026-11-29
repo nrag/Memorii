@@ -407,6 +407,100 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         )
 
 
+def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.core.memory_evolution.atomic_store import _semantic_replay_authority_id
+    from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
+    from memorii.core.provider.models import ProviderOperation
+    from memorii.core.semantic_ingestion.event_replay import validate_replay_checkpoint
+    from tests.integration.test_observation_ledger_activation import _provider_factory, _seed_provider
+    from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
+
+    source_root, archive, destination = (tmp_path / name for name in ("old", "archive", "replacement"))
+    custody_path = tmp_path / "custody"
+    custody_path.mkdir(mode=0o700)
+    media = tmp_path / "retained-signers"
+    media.mkdir(mode=0o700)
+    with StorageAdministrationService(source_root) as source:
+        source.initialize()
+        plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(source, source.memory_plane_store()))
+        build, _, _ = _provider_factory(tmp_path, monkeypatch, normalization=True, complete_registry=True)
+        provider = build(plane)
+        _seed_provider(provider)
+        provider.activate_observation_ledger()
+        store = provider._semantic_atomic_store
+        provider.sync_event(
+            operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+            operation_id="archived-graph-source", task_id="task:one", user_id="user:alice",
+            authenticated_host_ingress=_host_ingress(),
+        )
+        original = store.semantic_replay_authority()
+        archived_authority = plane.get_record(_semantic_replay_authority_id())
+        assert archived_authority is not None
+        assert original.latest_checkpoint is not None
+        assert original.projection_history_bindings
+
+        _set_mode(source, "read_only")
+        capability = mint_owner_capability(source, _OWNER)
+        BackupRestoreOperator(StorageAdministrationOperator(source)).create_backup(
+            capability=capability, archive_root=archive, reason="active semantic graph", recovery_key=_DATA_KEY,
+        )
+        _set_mode(source, "active")
+        _publish(source, "memory:after-semantic-archive")
+        _set_mode(source, "read_only")
+        signer = source._signer_key_id
+        public_key = source._signing.public_key_bytes(signer)
+        copy_private_restore_media(source_root / "control" / "keys" / f"{signer}.key", media / f"{signer}.key")
+        custody = IndependentRecoveryCustody(
+            custody_path, custody_id="graph-rehearsal", installation_id=source._control_state().installation_id,
+            repository_id=source._repository_id(), trusted_public_keys={signer: public_key},
+        )
+        anchor = ReadGrantRecoveryOwner(source, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY).register(
+            capability=mint_owner_capability(source, _OWNER),
+        ).payload.anchor
+        isolation = PriorHostIsolationAttestation(
+            installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+            method="verified_isolation", evidence_digest="f" * 64,
+        )
+
+    source_root.rename(tmp_path / "offline-original")
+    preview = plan_replacement_restore(
+        archive=archive, destination=destination, custody=custody, trust_key=public_key,
+        isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
+    )
+    assert preview.latest_publication_differs_from_archive
+    stage_replacement_restore(
+        preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+        trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
+    )
+    seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    with StorageAdministrationService(destination) as replacement:
+        recovered_plane = MemoryPlaneService(record_store=replacement.memory_plane_store())
+        recovered = SemanticIngestionAtomicStore(
+            recovered_plane, SemanticWriterAdmissionStore(recovered_plane, bounded_preplanning_ownership_manifest()),
+        )
+        assert recovered.semantic_replay_state() == original.graph_state
+        assert recovered_plane.get_record(_semantic_replay_authority_id()) == archived_authority
+        key_name = hashlib.sha256(SEMANTIC_CHECKPOINT_SECRET_PURPOSE.encode()).hexdigest() + ".key"
+        key_path = replacement.partition().protected_storage_root / ".protected" / key_name
+        assert not key_path.exists()
+        with pytest.raises(MemoryPlaneCorruptionError, match="protected secret is unreadable"):
+            recovered.semantic_replay_authority()
+        assert not key_path.exists()
+        with pytest.raises(ManagedPartitionError, match="verified live recovery composition"):
+            open_managed_partition(destination)
+
+        # The original verifier still validates the retained checkpoint against the restored data.
+        verified = validate_replay_checkpoint(
+            original.latest_checkpoint, authority=store._checkpoint_resume_authority,
+            projection_history_verifier=recovered._projection_history,
+            semantic_conflict_verifier=recovered._projection_history,
+        )
+        assert verified == original.graph_state
+
+
 def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = tmp_path / "original"
     destination = tmp_path / "replacement"
