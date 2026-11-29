@@ -458,6 +458,18 @@ production dispatch recognizes these experimental forms. The current
 activated writer guard and projection publication continue to deny such
 a transition rather than publishing a detached graph authority.
 
+The isolated macOS wheel at `5327c1e0` had SHA-256
+`0f5247064c8243b710302f671d77692c7b46e6e1009e608659794e58094327cf`.
+Fresh installation selected SQLite v8. All 19 installed checks passed
+with warnings treated as errors. The older-archive rehearsal replayed
+multiple native checkpoint signatures after isolating the original root
+and forbidding any backend checkpoint-key access during replacement
+stage. It reopened the signed receipt after the maintenance seal.
+All 1,983 candidate pins matched and the independent source audit found
+zero mismatches across 6,516 Profile 3 decoder pin rows. Ruff and scoped
+Pyright passed. The combined serving rehearsal and release gates remain
+pending.
+
 Next action is to implement the signed successor target and dispatch from
 the [provider custody design](../../provider-custody/design.plan.md). That
 transition needs one CAS and seal for the successor writer, governance entry,
