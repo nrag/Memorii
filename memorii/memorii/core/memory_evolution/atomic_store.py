@@ -16301,10 +16301,7 @@ class SemanticIngestionAtomicStore:
                         raise ValueError("historical conflict binding repository is substituted")
             verified_state = validate_replay_checkpoint(
                 checkpoint.checkpoint_bundle,
-                authority=(
-                    self._retained_checkpoint_resume_authority if historical_conflict_binding
-                    else self._checkpoint_resume_authority
-                ),
+                authority=self._retained_checkpoint_resume_authority,
                 projection_history_verifier=RetainedProjectionVerifier(),
                 semantic_conflict_verifier=(
                     HistoricalConflictVerifier() if historical_conflict_binding else projections

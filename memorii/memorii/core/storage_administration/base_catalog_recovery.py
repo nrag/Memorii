@@ -19,8 +19,8 @@ from memorii.core.memory_plane.store import RecordAbsentPrecondition, RecordDige
 from memorii.core.semantic_ingestion.catalog_authority import (
     CatalogSelectionPointer,
     CatalogVersion,
-    _catalog_selection_pointer_record,
     catalog_selection_pointer_memory_id,
+    catalog_selection_pointer_record,
     catalog_version_memory_id,
 )
 from memorii.core.semantic_ingestion.catalog_capture_pin import (
@@ -128,7 +128,7 @@ def stage_recovered_base_catalog(
     if existing is None:
         if recorded_seed is not None:
             raise RecoveryAuthorityError("integrity_error: archived catalog has a seed without its selection")
-        seed_pointer = snapshot.pointer if snapshot.selected_child is None else _catalog_selection_pointer_record(genesis).model_copy(
+        seed_pointer = snapshot.pointer if snapshot.selected_child is None else catalog_selection_pointer_record(genesis).model_copy(
             update={"timestamp": snapshot.seed.timestamp},
         )
         store.apply_batch_in_transaction(

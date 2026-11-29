@@ -46,7 +46,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     ResolvedStructuredSubmissionAuthority,
     SelectedCatalogAuthorityRepository,
     SourceScopeGrant,
-    _catalog_selection_pointer_record,
+    catalog_selection_pointer_record,
     catalog_version_memory_id,
     contract_digest,
     load_packaged_reports_to_release,
@@ -529,7 +529,7 @@ def test_capture_pin_load_allows_only_the_pending_structured_successor(
     )
     backend = plane._records
     assert isinstance(backend, InMemoryMemoryPlaneStore)
-    backend._records[_catalog_selection_pointer_record(rotated).memory_id] = _catalog_selection_pointer_record(rotated)
+    backend._records[catalog_selection_pointer_record(rotated).memory_id] = catalog_selection_pointer_record(rotated)
     # Retrying an already advertised schema follows the durable pin's seed
     # tuple and never reselects the now incomplete child pointer.
     assert store.pin_captured_turn_catalog(
@@ -606,7 +606,7 @@ def test_atomic_capture_pin_uses_the_exact_selectable_child_bundle(tmp_path) -> 
         status=CommitStatus.COMMITTED, source_kind="semantic_ingestion_catalog_version",
         visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
     )
-    backend._records[_catalog_selection_pointer_record(pointer).memory_id] = _catalog_selection_pointer_record(pointer)
+    backend._records[catalog_selection_pointer_record(pointer).memory_id] = catalog_selection_pointer_record(pointer)
     authenticated = AuthenticatedPrincipalAgent(principal_id=ledger.principal_id, agent_id=ledger.agent_id)
     authority = ResolvedStructuredSubmissionAuthority(
         authenticated=authenticated,

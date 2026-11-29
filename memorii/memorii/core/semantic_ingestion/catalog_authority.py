@@ -1307,7 +1307,7 @@ class SelectedCatalogAuthorityRepository:
             )
             try:
                 self._memory_plane.conditionally_write_records(
-                    (_catalog_version_record(release.child_version), _catalog_selection_pointer_record(selected)),
+                    (_catalog_version_record(release.child_version), catalog_selection_pointer_record(selected)),
                     preconditions=(
                         RecordAbsentPrecondition(memory_id=catalog_version_memory_id(release.child_version)),
                         RecordDigestPrecondition(
@@ -1332,7 +1332,7 @@ class SelectedCatalogAuthorityRepository:
         pointer: CatalogSelectionPointer,
     ) -> None:
         version_record = _catalog_version_record(version)
-        pointer_record = _catalog_selection_pointer_record(pointer)
+        pointer_record = catalog_selection_pointer_record(pointer)
         try:
             self._memory_plane.conditionally_write_records(
                 (version_record, pointer_record),
@@ -1390,9 +1390,10 @@ def _catalog_version_record(version: CatalogVersion | CatalogChildVersionV2) -> 
     )
 
 
-def _catalog_selection_pointer_record(
+def catalog_selection_pointer_record(
     pointer: CatalogSelectionPointer,
 ) -> CanonicalMemoryRecord:
+    """Construct the canonical control record for a selected catalog pointer."""
     return CanonicalMemoryRecord(
         memory_id=catalog_selection_pointer_memory_id(pointer.catalog_scope),
         domain=MemoryDomain.EXECUTION,
@@ -1441,6 +1442,7 @@ __all__ = [
     "SelectedCatalogAuthorityRepository",
     "ThreePredicateSeedCatalogAuthorityRepository",
     "catalog_selection_pointer_memory_id",
+    "catalog_selection_pointer_record",
     "catalog_version_memory_id",
     "load_reports_to_child_declaration",
     "load_packaged_reports_to_release",

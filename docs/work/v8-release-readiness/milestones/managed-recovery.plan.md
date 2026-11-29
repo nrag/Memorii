@@ -319,6 +319,41 @@ verification and the writer succession it authorizes, bound to the latest
 sealed writer epoch and the selected replay. Provider activation also
 requires custody-backed catalog and writer mutations and canonical graph
 suppression.
+
+## First-release implementation preflight
+
+Baseline `30bf19f8`. The first-release plan and implementation index were
+existing local planning edits. Other untracked work remains outside scope.
+The v8 default, archived journal bytes, and serving gate are preserved.
+
+| Production entrypoint and owner | Local proof and remaining dependency |
+| --- | --- |
+| `stage_replacement_restore` verifies the signed archive, custody ancestry and inert generation. `ProviderMemoryService.verify_retained_observation_ledger` invokes the semantic writer's exact activated replay and verifies embedded native group checkpoints. | The aggregate and native ledger readers use retained checkpoint authority. The real older-archive case verifies graph reconstruction and refusal when the key is missing, with no newly created key. An offline verification receipt and explicit writer transition remain unimplemented. |
+| `forget --recovery ... enforce` calls the installed suppression recovery owner. Its currently authorized enforcement is limited to task and committed transcript targets. `GovernanceOperator` and the canonical atomic writer own graph directives and projection publication. | The existing activated-projection test proves refusal, with unchanged publication and projections. Exact native graph target resolution, a registered governance ledger entry and a custody-backed commit remain required. |
+| `memorii-operator status` calls the operator's pinned local view and verifies registration through the control database's signed journal record. | Installed CLI tests cover absent, registered, pending and tampered registration with content-free responses. Registration is local evidence. The external seal remains a distinct verification. |
+| `stage_recovered_base_catalog` stages catalog selection through the canonical catalog owner and governed CAS. | The canonical pointer record constructor is an exported owner interface shared with recovery. Record bytes and authorization are unchanged. The hosted Benchmark Contracts architecture check reproduced before the correction. |
+
+The existing observation activation permits a higher writer epoch under an
+activated historical binding only in the evidence-only path. The sealed
+provider inventory holds opaque coordinates and cannot supply current writer
+mode, epoch, or policy by reconstruction. The active [provider-custody design](../../provider-custody/design.plan.md)
+owns the receipt and succession contract. It must pin the authorized historical
+verifier and prove the staged archive's complete semantic ledger separately
+from the runtime journal. It must also define compatible typed governance
+publication and replay before changing the registered observation grammar.
+The exact product hold remains in the [first-release gate ledger](../first-release.plan.md).
+
+Read-only mapping and independent review covered the recovery verifier,
+registered governance boundary and operator status. The installed status
+command opens an authenticated journal. Registration describes the indexed
+local view and conveys no independent-seal verdict. The activated-projection
+refusal, older restore with a missing historical verifier, and compatible
+fresh-process reopen passed together. The complete local selection of the
+Benchmark Contracts and source-fingerprint steps passed 312 tests following
+the catalog owner export. The baseline hosted failure ran on merge
+`1688bd398f79e2c6091a0a5c875527ebccd8b25c` in
+[job 141187715690](https://github.com/nrag/Memorii/actions/runs/46212049463/job/141187715690).
+Local results do not close the final candidate gates.
 Observation-ledger installations need a typed governance commit that binds
 the graph event, projection successor and ledger receipt together.
 Until that contract exists, the canonical governance owner refuses projected

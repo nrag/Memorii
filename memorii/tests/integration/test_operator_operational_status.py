@@ -38,6 +38,7 @@ from memorii.core.storage_administration.operator import (
 from memorii.core.storage_administration.operator_backup import BackupRestoreOperator
 from memorii.core.storage_administration.service import REPLACEMENT_RECOVERY_QUARANTINE, StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite.private_storage import write_private_file
 from memorii.tools.runtime_operator import main
 
 
@@ -49,6 +50,7 @@ def test_status_reports_signed_scopes_and_selected_archive_without_content(
     with StorageAdministrationService(root) as service:
         operator = StorageAdministrationOperator(service)
         assert operator.status().readiness == "uninitialized"
+        assert operator.status().custody_state == "unknown"
         installed = service.initialize()
         capability = mint_owner_capability(service, "owner")
         binding = register_managed_spool(service, capability=capability, initializing=True)
@@ -98,7 +100,7 @@ def test_status_reports_signed_scopes_and_selected_archive_without_content(
         assert active.verified_publication_digest == service.acquire_verified_snapshot().tuple_digest
         assert active.storage_schema_version == 8
         assert active.readiness == "ready" and active.effective_mode == "active"
-        assert active.custody_state == "unknown" and active.backup_state == "unknown"
+        assert active.custody_state == "unregistered" and active.backup_state == "unknown"
         assert active.artifact.distribution == "memorii"
         assert active.delivery_queue is not None and active.intake_queue is not None
         assert (active.delivery_queue.pending_count, active.delivery_queue.held_count) == (1, 1)
@@ -149,13 +151,79 @@ def test_status_refuses_to_open_inert_replacement_even_for_operator(
         def unavailable() -> NoReturn:
             raise AssertionError("status opened inert replacement data")
 
+        def unavailable_registration() -> NoReturn:
+            raise AssertionError("pending custody must take precedence over registration")
+
         monkeypatch.setattr(service, "partition", unavailable)
+        monkeypatch.setattr(service._control, "read_recovery_registration", unavailable_registration)
         report = StorageAdministrationOperator(service).status()
         assert report.readiness == "pending_recovery"
         assert report.custody_state == "pending"
         assert report.effective_mode == "offline"
         assert report.verified_generation_id is None
         assert report.intake_queue is None and report.delivery_queue is None
+
+
+def test_status_reports_local_custody_registration_without_media(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "installation"
+    capability = tmp_path / "owner-capability"
+    custody = tmp_path / "private-custody-root"
+    trust = tmp_path / "private-trust.json"
+    signers = tmp_path / "private-signing-keys"
+    recovery_key = tmp_path / "private-recovery-key"
+    custody.mkdir(mode=0o700)
+    signers.mkdir(mode=0o700)
+    recovery_key_bytes = b"k" * 32
+    write_private_file(recovery_key, recovery_key_bytes)
+    args = ["--installation-root", str(root), "--owner-principal", "owner"]
+
+    assert main([*args, "init", "--capability-output", str(capability)]) == 0
+    capsys.readouterr()
+    args.extend(("--capability-file", str(capability)))
+    assert main([*args, "status"]) == 0
+    before = json.loads(capsys.readouterr().out)
+    assert before["custody_state"] == "unregistered"
+    assert main([
+        *args, "mode", "--target", "read_only",
+        "--expected-revision", str(before["control_revision"]), "--reason", "prepare custody",
+    ]) == 0
+    capsys.readouterr()
+    assert main([
+        *args, "recovery", "register", "--custody-root", str(custody), "--custody-id", "private-custody-id",
+        "--trust-output", str(trust), "--retained-signing-keys", str(signers),
+        "--control-recovery-key-file", str(recovery_key),
+    ]) == 0
+    capsys.readouterr()
+
+    # A local registration remains observable without any claim that external
+    # media are reachable or current.
+    custody.rename(tmp_path / "offline-custody")
+    assert main(["--installation-root", str(root), "status"]) == 0
+    output = capsys.readouterr()
+    assert not output.err
+    for private in ("private-", recovery_key_bytes.decode(), capability.read_text().strip()):
+        assert private not in output.out
+    after = json.loads(output.out)
+    assert after["custody_state"] == "registered"
+    assert after["readiness"] == "ready" and after["effective_mode"] == "read_only"
+
+    with StorageAdministrationService(root) as service:
+        with service._control.transaction(write=True) as connection:
+            connection.execute(
+                "UPDATE control_journal SET entry_json = json_set(entry_json, '$.signature', ?)"
+                " WHERE json_extract(entry_json, '$.operation') = 'mode_recovery_registered'",
+                ("0" * 128,),
+            )
+
+        def unavailable() -> NoReturn:
+            raise AssertionError("unverified registration must stop before partition access")
+
+        monkeypatch.setattr(service, "partition", unavailable)
+        rejected = StorageAdministrationOperator(service).status()
+        assert rejected.custody_state == "unknown" and rejected.readiness == "unavailable"
+        assert rejected.effective_mode == "offline" and rejected.verified_generation_id is None
 
 
 def test_status_does_not_resolve_prepared_publication(

@@ -488,6 +488,9 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         assert not key_path.exists()
         with pytest.raises(MemoryPlaneCorruptionError, match="protected secret is unreadable"):
             recovered.semantic_replay_authority()
+        reopened_provider = build(recovered_plane)
+        with pytest.raises(MemoryPlaneCorruptionError, match="protected secret is unreadable"):
+            reopened_provider.verify_retained_observation_ledger()
         assert not key_path.exists()
         with pytest.raises(ManagedPartitionError, match="verified live recovery composition"):
             open_managed_partition(destination)

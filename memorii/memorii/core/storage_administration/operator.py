@@ -38,6 +38,7 @@ from memorii.core.storage_administration.service import (
     InstallationQuarantinedError,
     StorageAdministrationService,
 )
+from memorii.stores.sqlite.control import ControlJournalChainError
 from memorii.stores.sqlite.private_storage import ensure_private_directory, read_private_file
 
 InstallationMode = Literal["active", "read_only", "bypass"]
@@ -83,7 +84,10 @@ class InstallationStatus(BaseModel):
     verified_publication_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     storage_schema_version: int | None = Field(default=None, ge=1)
     read_selectors_ready: bool | None = None
-    custody_state: Literal["pending", "unknown"] = "unknown"
+    custody_state: Literal["pending", "registered", "unregistered", "unknown"] = Field(
+        default="unknown",
+        description="Local recovery registration status. Registered does not verify the independent seal.",
+    )
     backup_state: Literal["verified", "unavailable", "unknown"] = "unknown"
     verified_backup_age_seconds: int | None = Field(default=None, ge=0)
     delivery_queue: QueueStatus | None = None
@@ -142,6 +146,13 @@ class StorageAdministrationOperator:
             )
             if state.quarantined_reason == REPLACEMENT_RECOVERY_QUARANTINE or service.mode_recovery_pending(state):
                 return initial.model_copy(update={"readiness": "pending_recovery", "custody_state": "pending"})
+            try:
+                registration = service._control.read_recovery_registration()
+            except (ControlJournalChainError, OSError, sqlite3.DatabaseError):
+                return initial
+            initial = initial.model_copy(update={
+                "custody_state": "registered" if registration is not None else "unregistered",
+            })
             if state.quarantined_reason is not None:
                 return initial.model_copy(update={"readiness": "quarantined"})
 

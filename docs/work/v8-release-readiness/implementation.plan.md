@@ -12,6 +12,10 @@
 - Canonical inputs: [approved design](../../design/v8_release_readiness.md), [typed boundaries and verification](validation.md), [durable runtime](../../design/durable_execution_and_solver_runtime.md)
 - Expected outputs: installed operator and supported artifacts, independent recovery, bounded turn paths and release qualification
 
+The [first-release acceptance plan](first-release.plan.md) is the current
+gate ledger and go/no-go sequence. This implementation index and its milestone
+packets retain detailed requirements and evidence.
+
 ## Objective and completion contract
 
 Implement through installed production roots. Production approval requires
@@ -106,5 +110,5 @@ source-admission tests locally and was pushed as a8dd72b9.
 
 ## Next action
 
-Complete the remaining production custody owner composition before freezing
-the exact release candidate for signed artifacts and native qualification.
+Start the integrated recovery closure batch and qualification preflight in the
+[first-release acceptance plan](first-release.plan.md#current-decision-and-next-action).
