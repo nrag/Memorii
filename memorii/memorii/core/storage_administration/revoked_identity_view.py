@@ -133,7 +133,7 @@ class RevokedIdentityView:
             return False
         content = record.content if isinstance(getattr(record, "content", None), dict) else {}
         memory_evolution_kind = content.get("memory_evolution_kind")
-        if self.is_revoked_record(record.memory_id):
+        if self.is_revoked_record(record.memory_id) or self.is_revoked_source(record.memory_id):
             return False
         if memory_evolution_kind == "claim_state":
             claim = record.content.get("claim_state") or {}

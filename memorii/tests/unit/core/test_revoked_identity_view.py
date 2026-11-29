@@ -167,6 +167,12 @@ def test_native_claim_projection_respects_claim_source_and_entity_revocation() -
     assert not _view(sources=frozenset({"source:atlas"})).keeps_record(record)
     assert not _view(entities=frozenset({"entity:atlas"})).keeps_record(record)
     assert not _view(entities=frozenset({"entity:owner"})).keeps_record(record)
+    source = CanonicalMemoryRecord(
+        memory_id="source:atlas", domain=MemoryDomain.TRANSCRIPT,
+        text="Atlas owner", status=CommitStatus.COMMITTED, source_kind="recovered_source",
+    )
+    assert not _view(sources=frozenset({source.memory_id})).keeps_record(source)
+    assert _view(sources=frozenset({"source:other"})).keeps_record(source)
 
 
 def test_retrieval_view_excludes_revoked_identities_before_lifecycle() -> None:

@@ -505,8 +505,23 @@ partition. It uses the verified historical prefix and verification-only
 successor key binding, yields the exact suppression records sampled under
 the seal, and keeps the freshly issued scope locked through handoff.
 
-Next action is to prove the installed scoped release and ordinary native
-append paths under the successor, then qualify the exact release revision.
+The independent review also found two defects in the supported path.
+Historical native reads now carry the historical conflict-verification
+mode into the receipt-bound verifier. Exact source suppression now excludes
+the raw evidence record as well as its native projections.
+
+Both isolated successor rehearsals passed after the Profile 4 evidence
+codec was added. The applied case cut over and then wrote and reopened a
+normal native group and source on a separate private copy. The absent
+case recalled an unaffected native projection at its valid time. Fresh
+scope succeeded on the authenticated read-only root, while the suppressed
+projection, old handle and revoked fresh handle were denied. The
+predecessor wheel refused a Profile 4 activation while preserving control
+state. The protected active harness opening and semantic writes under
+independent custody still need production composition.
+
+Next action is to record the clean-wheel and hosted checks for the sealed
+transition, then complete the active harness entrypoints and qualification.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
