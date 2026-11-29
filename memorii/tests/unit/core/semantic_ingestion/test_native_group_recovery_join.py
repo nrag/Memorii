@@ -6,6 +6,10 @@ from types import SimpleNamespace
 import pytest
 from memorii.core.memory_evolution import atomic_store
 from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+from memorii.core.memory_evolution.writer_admission import (
+    SemanticWriterAdmissionStore,
+    bounded_preplanning_ownership_manifest,
+)
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.domain.enums import CommitStatus, MemoryDomain
@@ -32,10 +36,9 @@ def test_recovery_rejects_dangling_or_substituted_receipt_entry(monkeypatch, ent
     primary = record("primary")
     plane = MemoryPlaneService()
     plane.write_records((primary, record("entry")) if entry_present else (primary,))
-    store = object.__new__(SemanticIngestionAtomicStore)
-    store._memory_plane = plane
-    store._typed_value_registry_history = None
-    store._observation_artifact_limits = None
+    store = SemanticIngestionAtomicStore(
+        plane, SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest()),
+    )
     with pytest.raises(atomic_store.PreplanningStoreError, match="ledger entry is (absent|substituted)"):
         store._reload_bootstrap_graph_group_receipt(primary, object())
     assert replayed == [True]

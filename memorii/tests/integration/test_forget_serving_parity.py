@@ -265,12 +265,12 @@ def test_every_serving_path_agrees_the_revoked_identity_is_gone(tmp_path: Path) 
         # revalidation and never sponsors a hypothesis.
         repository = RuntimeStateRepository(service.partition())
         grant = RuntimeReadGrant(
-            grant_id="grant:parity", principal="p", epoch=1,
+            grant_id="grant:parity", principal="p", allowed_task_ids=("task:parity",), epoch=1,
             expires_at=NOW + timedelta(minutes=5),
         )
         envelope = HarnessStateService(
             repository, revoked_view=view_after
-        ).read_state(task_id="task:parity", grant=grant, view="solver")
+        ).read_state(task_id="task:parity", grant=grant, view="solver", now=NOW)
         assert envelope.status == "revalidation_required"
         resume = build_resume_envelope(
             repository, task_id="task:parity", revoked_view=view_after
