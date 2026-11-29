@@ -59,5 +59,11 @@ and operator-driven drain after a restart. Attach the distributed Hermes
 launch path and signed seal renewal to that journey. Use ordinary installed
 entrypoints and prove revocation and suppression on both serving roots.
 
-The next action is to finish the frozen candidate's native qualification
-and reconcile the release owner's scope decision before any new freeze.
+Native qualification finished. Both macOS distributions passed. Both
+Linux distributions exceeded the startup target by under 54 ms, with
+every other budgeted series passing. No exception was applied to the
+measured candidate. The separate native host functional proofs passed on
+macOS for Pi and OpenClaw and do not cover registered primary serving.
+
+The next action is to reconcile the release owner's scope decision before
+any new freeze.

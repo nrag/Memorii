@@ -1,0 +1,1 @@
+{"checked": {"shm": {"mode": "0600", "second_uid_denied": true}, "sqlite": {"mode": "0600", "second_uid_denied": true}, "wal": {"mode": "0600", "second_uid_denied": true}}, "installation_mode": "0700", "partition_mode": "0700", "revision": "e4810524d536e2d9e29a00eec3f222d7313c58f4", "wheel_sha256": "2d79580dee8941072c2c9c84ccff2d3c5483ed6fe07d2e0ee5a608fc0cf503c4"}

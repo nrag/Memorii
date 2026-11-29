@@ -89,6 +89,16 @@ installation and preflight passed. The runner started the balanced fixture
 on the original wheel and lock hashes. The earlier Linux exception applies
 to the separately measured `f2b1e25a` wheel.
 
+Both [native Linux workloads](../../reference-capacity-qualification/linux/e4810524/README.md)
+completed. Verified startup p95 was 11.043 s balanced and 11.054 s
+concentrated, over the 11 s target by 42.72 ms and 53.61 ms. Every other
+budgeted series passed with zero foreground or background errors or
+driver retries. Checksums confirmed the matching wheel, locks, and drivers
+on both hosts. The exact Linux wheel also passed the second UID permission
+check against its SQLite, WAL and SHM files. The portal login expired
+before teardown. The browser was handed to the owner for authentication
+so deletion and IPv4 release can be verified.
+
 [Durable Storage Integration debugging](../debug-durable-storage-gate.plan.md)
 owns the hosted deadline investigation. Commit `f48ae643` adds diagnostics
 while retaining the existing test selection and job deadline. Its Linux
@@ -111,7 +121,9 @@ cases finished. The final CI-only changes allowed 30 minutes, aligned the
 job timing inventory, and removed the temporary periodic stack trigger.
 [PR Gates on `5a242dde`](https://github.com/nrag/Memorii/actions/runs/46255854128)
 passed all required jobs and both aggregates. [CodeQL](https://github.com/nrag/Memorii/runs/141324322500)
-passed on the same head. The wheel still comes from `e4810524`.
+passed on the same head. [All 60 hosted jobs on documentation-only
+`29dcfe1a`](https://github.com/nrag/Memorii/actions/runs/46259564876)
+also completed without failures. The wheel still comes from `e4810524`.
 
 The required host-hook grid has no installed native driver. The capacity
 driver measures storage directly, and the functional host journeys do not
@@ -122,5 +134,6 @@ v8 materialization check under the publication fence, including unrelated
 fact payloads. The scoped catalog counters do not account for that outer
 work. These release conditions remain open.
 
-Next action is to collect the exact-wheel native capacity reports and
-reconcile the installed, hosted and live gates against this commit.
+The next action is to verify removal of the Linux runner and billed IPv4
+after the owner authenticates to the portal. Release approval also
+requires a scope disposition, the approved live model and project signer.
