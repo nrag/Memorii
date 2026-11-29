@@ -302,10 +302,23 @@ survive activation, and the archived writer and structured grants do not
 authorize provider serving. A provider lifetime lease excludes initial
 custody registration until already-open providers close.
 
-Next action: verify the archived semantic checkpoint with its original
-authority, then bind an explicit writer successor to the latest sealed
-writer epoch and the selected replay. Provider activation also requires
-custody-backed catalog and writer mutations and canonical graph suppression.
+Installed macOS verification used product revision `4e8bebc7`, including the
+committed ontology changes at `4e12a302`. Wheel SHA-256 was
+`7e76406dc7603f5422330ff02667749c5fb6d4eb28ff4e9418389ab654af3086`.
+Fresh installation selected schema v8. Both durable PR suites passed (216
+distinct tests). The focused installed suite passed 104 tests, including
+Hermes host custody ordering and the no-key learned subtype authoring,
+selection and protected recall witness. A real older backup containing an
+activated graph restored its exact authority record. The original verifier
+validated its retained checkpoint, and the replacement refused to verify
+without that key and did not provision a new one. Scoped Pyright, Ruff and
+all 1,980 committed observation candidate pins passed.
+
+Next action: specify the durable receipt for historical checkpoint
+verification and the writer succession it authorizes, bound to the latest
+sealed writer epoch and the selected replay. Provider activation also
+requires custody-backed catalog and writer mutations and canonical graph
+suppression.
 Observation-ledger installations need a typed governance commit that binds
 the graph event, projection successor and ledger receipt together.
 Until that contract exists, the canonical governance owner refuses projected
