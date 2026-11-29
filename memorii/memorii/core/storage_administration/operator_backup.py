@@ -111,6 +111,7 @@ if TYPE_CHECKING:
     from memorii.core.memory_evolution.typed_value_registry_history import ProtectedTypedValueRegistryHistory
     from memorii.core.storage_administration.catalog_policy_recovery import CatalogPolicyRecoverySnapshot
     from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticVerificationReceipt
+    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
 
 
@@ -654,12 +655,16 @@ class BackupRestoreOperator:
         archive_root: Path,
         reason: str,
         recovery_key: bytes,
+        recovery_owner: ReadGrantRecoveryOwner | None = None,
     ) -> InstallationBackupManifest:
         from memorii.core.harness_state.consumer import ConsumerDeliveryError
         from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
+        from memorii.core.storage_administration.registered_backup import open_registered_backup, pin_registered_backup
 
         service = self._operator._administration
         require_owner_capability(service, capability)
+        if recovery_owner is not None and recovery_owner._service is not service:
+            raise OperatorError("denied: backup recovery owner belongs to another installation")
         if not reason.strip():
             raise OperatorError("invalid_request: backup reason is required")
         if len(recovery_key) != 32:
@@ -677,6 +682,7 @@ class BackupRestoreOperator:
             tempfile.TemporaryDirectory(
                 prefix=".backup-plaintext-", dir=service.installation_root / "partition",
             ) as plaintext,
+            ExitStack() as custody,
         ):
             # An abrupt process exit may leave SQLite plaintext behind. Keep
             # it in the tree the installation's erasure operation owns.
@@ -685,15 +691,26 @@ class BackupRestoreOperator:
             encrypted = Path(scratch) / "encrypted"
             ensure_private_directory(encrypted)
             spool_snapshot: ManagedSpoolSnapshot | None = None
+            registered = None
+            successor = None
+            recovery_inputs = (
+                custody.enter_context(open_registered_backup(recovery_owner, archive_root))
+                if recovery_owner is not None else None
+            )
             try:
                 with ExitStack() as snapshots:
                     with service.verified_operation_context() as (state, finalized):
                         require_owner_capability(service, capability)
-                        service.require_unregistered_recovery()
+                        if recovery_owner is None:
+                            service.require_unregistered_recovery()
                         if state.mode != "read_only":
                             raise OperatorError(
                                 "conflict: backups require the acknowledged exclusive barrier"
                                 " (change mode to read_only first)"
+                            )
+                        if recovery_owner is not None and recovery_inputs is not None:
+                            registered = pin_registered_backup(
+                                recovery_owner, capability, snapshots, recovery_inputs, archive=archive_root, reason=reason,
                             )
                         authority, control, partition = _pin_backup_sources(service, state, finalized, snapshots)
                         if service._control.read_managed_spool_binding() is not None:
@@ -703,6 +720,8 @@ class BackupRestoreOperator:
                     copy_sqlite_backup(partition, copies / "partition.sqlite3")
                     if spool_snapshot is not None:
                         copy_sqlite_backup(spool_snapshot.connection, copies / f"{_MANAGED_SPOOL_PARTICIPANT}.sqlite3")
+                    if registered is not None:
+                        successor = registered.retain()
             except (
                 ConsumerDeliveryError, ControlJournalChainError, ControlStateError, OSError, sqlite3.Error,
                 StorageAdministrationError, ValidationError,
@@ -807,13 +826,17 @@ class BackupRestoreOperator:
             )
             try:
                 with service._publication_fence():
-                    service.require_unregistered_recovery()
+                    if registered is None:
+                        service.require_unregistered_recovery()
                     _require_backup_authority(service, capability, authority)
                     current_binding = service._control.read_managed_spool_binding()
                     if (None if current_binding is None else current_binding.store_id) != (
                         None if spool_watermark is None else spool_watermark.store_id
                     ):
                         raise OperatorError("conflict: managed spool selection changed before backup publication")
+                    if registered is not None:
+                        assert successor is not None
+                        registered.seal_in_fence(successor)
                     os.replace(encrypted, archive_root)
                     fsync_directory(archive_root.parent)
             except (

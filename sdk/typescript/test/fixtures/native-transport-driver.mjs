@@ -6,7 +6,10 @@ const warnings = [];
 let contextEngine;
 const register = (name, handle) => hooks.set(name, handle);
 const nativeRoot = new URL("../../../../memorii/memorii/integrations/", import.meta.url);
-const message = { role: "user", content: "original native message" };
+const message = {
+  role: "user",
+  content: action === "recall-preference" ? "Recall preference: entity:tea; temperature." : "original native message",
+};
 const context = {
   sessionKey: "session:test",
   trigger: "user",
@@ -58,6 +61,28 @@ if (action === "resume") {
     console.log("resume-accepted");
   } catch {
     console.log("resume-unavailable");
+  }
+} else if (action === "recall-committed" || action === "recall-preference") {
+  await hooks.get("session_start")({}, context);
+  const altered = { ...message, content: "unbound text" };
+  if (host === "pi") {
+    const authorized = await hooks.get("context")({ messages: [message] }, context);
+    const untrusted = await hooks.get("context")({ messages: [altered] }, context);
+    console.log(JSON.stringify([authorized, untrusted]));
+  } else {
+    const native = { ...message, idempotencyKey: "persisted:user" };
+    await hooks.get("before_message_write")({ message: native }, context);
+    await hooks.get("before_model_resolve")({ prompt: message.content }, context);
+    await hooks.get("before_message_write")({
+      message: { role: "assistant", content: "native bookkeeping", idempotencyKey: "other:assistant" },
+    }, context);
+    const assemble = (prompt) => contextEngine.assemble({
+      messages: [message], prompt, sessionId: context.sessionId, sessionKey: context.sessionKey,
+    });
+    const untrusted = await assemble(altered.content);
+    const authorized = await assemble(message.content);
+    const repeated = await assemble(message.content);
+    console.log(JSON.stringify([authorized, untrusted, repeated]));
   }
 } else if (host === "openclaw" && action === "forwarded") {
   await hooks.get("session_start")({}, context);

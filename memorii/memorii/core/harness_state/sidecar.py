@@ -15,6 +15,8 @@ admission is durable before acknowledgement.
 
 from __future__ import annotations
 
+import logging
+import os
 import sqlite3
 import stat
 from collections.abc import Callable, Iterator
@@ -46,6 +48,16 @@ from memorii.core.harness_state.consumer import (
 from memorii.core.harness_state.credentials import CredentialError, IssuedCredential, SidecarCredentialStore
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentError, ManagedHostEnrollment
+from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryGrant
+from memorii.core.harness_state.native_memory_preferences import (
+    NativeConfirmedPreference,
+    NativePreferenceRead,
+    NativePreferenceReadRequest,
+    NativePreferenceService,
+    NativePreferenceTopicResolver,
+)
+from memorii.core.harness_state.native_memory_recall import NativeMemoryRecallRequest, read_native_memory_in_fence
+from memorii.core.harness_state.native_preference_authority import NativePreferenceAuthority
 from memorii.core.harness_state.native_sources import (
     NativeSourceCaptureRequest,
     NativeSourceRecallRequest,
@@ -79,6 +91,7 @@ from memorii.core.storage_administration.service import (
     StorageAdministrationError,
     StorageAdministrationService,
 )
+from memorii.core.user_context.preferences import ConfirmedPreferenceUnavailable
 
 if TYPE_CHECKING:
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
@@ -131,12 +144,18 @@ class ManagedHostIntakeBinding:
 
 _ReleaseRequest = (
     SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | ConsolidationReadRequest
-    | RuntimeCommandRequest | WritebackDecisionRequest
+    | RuntimeCommandRequest | WritebackDecisionRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest
 )
 
 
+class NativePreferenceRecall(BaseModel):
+    preference: NativeConfirmedPreference | None
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
 def _is_live_native_request(request: _ReleaseRequest) -> bool:
-    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest) or (
+    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest) or (
         isinstance(request, RuntimeCommandRequest) and request.kind == "resume_task"
     )
 
@@ -152,6 +171,18 @@ class _ReleaseAuthority:
     publication: RuntimePublicationState
     suppression: tuple[tuple[int, ...], ...]
     custody_seal: str | None
+    memory_grant: NativeMemoryGrant | None = None
+    preference: NativePreferenceRead | None = None
+
+    def advanced_publication_only(self, previous: _ReleaseAuthority) -> bool:
+        return (
+            self.publication.is_later_head_in_same_scope(previous.publication)
+            and self == replace(previous, publication=self.publication)
+        )
+
+
+class _StaleNativeMemoryResponse(StorageAdministrationError):
+    """The signed data head advanced before an authorized reply could leave."""
 
 
 @dataclass(frozen=True)
@@ -240,6 +271,7 @@ class RuntimeSidecar:
         native_sources: NativeSourceService | None = None,
         enrollment: ManagedHostEnrollment | None = None,
         live_recovery: LiveRecoveryAuthority | None = None,
+        preference_topics: NativePreferenceTopicResolver | None = None,
     ) -> None:
         self._administration = administration
         self._live_recovery = live_recovery
@@ -306,6 +338,20 @@ class RuntimeSidecar:
         self._grant_registry = grant_registry
         self._revoked_view = revoked_view
         self._socket_commands = None if administration is None else ManagedHostCommandAuthority(administration)
+        self._native_memory = (
+            NativeMemoryAuthority(administration, live_recovery=live_recovery)
+            if administration is not None and enrollment is not None else None
+        )
+        if preference_topics is not None and (administration is None or enrollment is None or live_recovery is not None):
+            raise StorageAdministrationError("native preferences require exact local enrollment")
+        self._native_preferences = (
+            NativePreferenceService(
+                administration,
+                resolve_permission=NativePreferenceAuthority(administration).resolve_in_fence,
+                resolve_topic=preference_topics,
+            )
+            if administration is not None and preference_topics is not None else None
+        )
 
     @classmethod
     def for_managed_installation(
@@ -317,6 +363,7 @@ class RuntimeSidecar:
         spool: ManagedRuntimeSpool,
         enrollment: ManagedHostEnrollment | None = None,
         live_recovery: LiveRecoveryAuthority | None = None,
+        preference_topics: NativePreferenceTopicResolver | None = None,
     ) -> RuntimeSidecar:
         """Bind installed admission to control grants, separately from reads."""
         from memorii.core.harness_state.managed_ingress import authenticated_host_commands
@@ -354,6 +401,7 @@ class RuntimeSidecar:
             ),
             enrollment=enrollment,
             live_recovery=live_recovery,
+            preference_topics=preference_topics,
         )
 
     def handle_native_source_request(
@@ -393,6 +441,55 @@ class RuntimeSidecar:
             except CredentialError:
                 return None
         return self._credentials.get(secret)
+
+    def handle_native_memory_request(
+        self, *, bearer_token: str | None, origin: str | None, body: bytes, host: str | None, preference: bool = False,
+    ) -> tuple[int, bytes]:
+        if origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
+            return _error(403, "denied", None)
+        if not bearer_token:
+            return _error(401, "unauthenticated", None)
+        administration, credentials = self._administration, self._credentials
+        if self._native_memory is None or administration is None or not isinstance(credentials, SidecarCredentialStore):
+            return _error(503, "unsupported_configuration", None)
+        if preference and self._native_preferences is None:
+            return _error(503, "unsupported_configuration", None)
+        if len(body) > _MAXIMUM_INTAKE_BYTES:
+            return _error(400, "invalid_request", None)
+        try:
+            request = (
+                NativePreferenceReadRequest.model_validate_json(body)
+                if preference else NativeMemoryRecallRequest.model_validate_json(body)
+            )
+        except (ValidationError, UnicodeError):
+            return _error(400, "invalid_request", None)
+        try:
+            with (
+                self._custody_lease() as seal,
+                administration.verified_operation_context() as verified,
+                credentials.current_credential(bearer_token) as issued,
+                self._socket_grant_authority(request, bearer_token, issued, verified, seal) as authority,
+            ):
+                if isinstance(request, NativePreferenceReadRequest):
+                    selected = authority.preference
+                    recall = NativePreferenceRecall(preference=None if selected is None else selected.present())
+                    return 200, recall.model_dump_json().encode()
+                grant = authority.memory_grant
+                if grant is None:
+                    return _error(403, "denied", None)
+                recall = read_native_memory_in_fence(administration, request, deployment=grant.deployment)
+                return 200, recall.model_dump_json().encode()
+        except CredentialError:
+            return _error(401, "unauthenticated", None)
+        except (GrantRegistryError, HostCommandAuthorityError, HostEnrollmentError):
+            return _error(403, "denied", None)
+        except RuntimeCommandError as exc:
+            code = _harness_error_code(str(exc))
+            return _error(_ERROR_STATUS[code], code, None)
+        except (KeyError, ValueError, InstallationIntegrityError, InstallationQuarantinedError, sqlite3.DatabaseError):
+            return _error(500, "integrity_error", None)
+        except (OSError, StorageAdministrationError, ConfirmedPreferenceUnavailable):
+            return _error(503, "unavailable", None)
 
     def _state_grant(
         self, *, secret: str, principal: str, task_id: str,
@@ -485,13 +582,17 @@ class RuntimeSidecar:
         assert administration is not None
         state, finalized = verified
         task_id = request.task_id
-        source = request.source if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest) else None
+        source = request.source if isinstance(
+            request, NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest,
+        ) else None
         if state.mode == "bypass":
             raise StorageAdministrationError("protected socket authority is unavailable")
         if task_id is not None and self._revoked_view is not None and self._revoked_view.is_revoked_task(task_id):
             raise HostEnrollmentError("protected task authority is unavailable")
         grant = None
-        if isinstance(request, SidecarRequest | NativeSourceRecallRequest | ConsolidationReadRequest):
+        if isinstance(
+            request, SidecarRequest | NativeSourceRecallRequest | ConsolidationReadRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest,
+        ):
             grant = self._state_grant(
                 secret=secret, principal=issued.principal, task_id=request.task_id, verified=verified, source=source,
                 credential=issued,
@@ -508,10 +609,38 @@ class RuntimeSidecar:
                 self._require_enrolled_resume(command)
             if source is not None and (command is None or command.native_source != source):
                 raise HostEnrollmentError("protected source authority is unavailable")
-            yield _ReleaseAuthority(
-                issued, task_id, source, grant, command, state, finalized,
-                _suppression_coordinates(administration), seal,
-            )
+            memory_grant = None
+            preference = None
+            scoped_epoch = None
+            if isinstance(request, NativeMemoryRecallRequest):
+                if self._native_memory is None or registry is None:
+                    raise StorageAdministrationError("native semantic recall is not available")
+                memory_grant = self._native_memory.resolve_in_fence(issued, request.task_id, request.source, state, finalized)
+                scoped_epoch = (memory_grant.grant_id, 1)
+            elif isinstance(request, NativePreferenceReadRequest):
+                if self._native_preferences is None or registry is None:
+                    raise StorageAdministrationError("native preference recall is not available")
+                try:
+                    preference = self._native_preferences.read_in_fence(
+                        issued, request, state, finalized, revoked=self._revoked_view,
+                    )
+                except RuntimeCommandError as exc:
+                    if _harness_error_code(str(exc)) == "denied":
+                        raise HostEnrollmentError("protected preference authority is unavailable") from exc
+                    raise StorageAdministrationError("protected preference data is unavailable") from exc
+                except ConfirmedPreferenceUnavailable as exc:
+                    raise StorageAdministrationError("protected preference data is unavailable") from exc
+                if preference is not None:
+                    scoped_epoch = (preference.authority.grant_id, preference.authority.grant_epoch)
+            with (
+                registry.current_read(*scoped_epoch, blocking=False)
+                if scoped_epoch is not None and registry is not None else nullcontext()
+            ):
+                yield _ReleaseAuthority(
+                    issued, task_id, source, grant, command, state, finalized,
+                    _suppression_coordinates(administration), seal, memory_grant,
+                    preference,
+                )
 
     def _socket_command_authority(
         self, credential: IssuedCredential, request: _ReleaseRequest,
@@ -531,7 +660,7 @@ class RuntimeSidecar:
             return grants.resolve_writeback_in_verified_context(
                 credential=credential, request=request, state=state, finalized=finalized,
             )
-        if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest):
+        if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest):
             request = RuntimeCommandRequest(
                 kind="record_observation", task_id=request.task_id, operation_id="native-source-authorization",
                 expected_revision=0, source_digest="0" * 64,
@@ -556,14 +685,31 @@ class RuntimeSidecar:
         if self._live_recovery is not None and not _is_live_native_request(request):
             return (*_error(503, "unsupported_configuration", None), None)
         deadline = monotonic() + _SOCKET_RELEASE_SECONDS
+        started = monotonic()
+        traced = (
+            os.environ.get("MEMORII_RECALL_TIMING") == "1"
+            and isinstance(request, (NativeSourceRecallRequest, NativeMemoryRecallRequest))
+        )
+
+        def trace(phase: str, status: int = 0) -> None:
+            if traced:
+                logging.getLogger(__name__).warning(
+                    "recall request=%s phase=%s elapsed_ms=%.1f status=%d",
+                    type(request).__name__, phase, (monotonic() - started) * 1000, status,
+                )
+
+        trace("received")
         try:
             before = self._sample_socket_authority(request, secret, deadline)
+            trace("authority-before")
             status, payload = assemble()
+            trace("assembled", status)
             if status != 200:
                 return status, payload, None
             if len(payload) > _MAXIMUM_INTAKE_BYTES:
                 return (*_error(429, "resource_exhausted", None), None)
             after = self._sample_socket_authority(request, secret, deadline)
+            trace("authority-after")
             old, new = before.publication, after.publication
             if mutates and (
                 (old.installation_id, old.repository_id, old.data_generation_id)
@@ -571,18 +717,27 @@ class RuntimeSidecar:
             ):
                 before = replace(before, publication=new)
             if before != after:
+                if isinstance(request, NativeMemoryRecallRequest) and after.advanced_publication_only(before):
+                    trace("publication-advanced", 503)
+                    return (*_error(503, "unavailable", None), None)
                 return (*_error(403, "denied", None), None)
             return status, payload, _SocketReleasePermit(request, after, sha256(payload).digest(), deadline)
         except CredentialError:
             return (*_error(401, "unauthenticated", None), None)
         except (GrantRegistryError, HostCommandAuthorityError, HostEnrollmentError):
             return (*_error(403, "denied", None), None)
-        except (OSError, StorageAdministrationError, ValidationError, ValueError, sqlite3.DatabaseError):
+        except (OSError, StorageAdministrationError, ConfirmedPreferenceUnavailable, ValidationError, ValueError, sqlite3.DatabaseError):
+            trace("unavailable", 503)
             return (*_error(503, "unavailable", None), None)
 
     @contextmanager
     def socket_release(self, permit: _SocketReleasePermit, secret: str) -> Iterator[None]:
         with self._socket_authority(permit.request, secret) as authority:
+            if (
+                isinstance(permit.request, NativeMemoryRecallRequest)
+                and authority.advanced_publication_only(permit.authority)
+            ):
+                raise _StaleNativeMemoryResponse("protected response data must be sampled again")
             if authority != permit.authority or monotonic() >= permit.deadline:
                 raise HostEnrollmentError("protected response release is no longer authorized")
             yield
@@ -920,6 +1075,10 @@ def _release_request(path: str, body: bytes) -> _ReleaseRequest:
         return NativeSourceCaptureRequest.model_validate_json(body)
     if path == "/v1/runtime/source/recall":
         return NativeSourceRecallRequest.model_validate_json(body)
+    if path == "/v1/runtime/memory/recall":
+        return NativeMemoryRecallRequest.model_validate_json(body)
+    if path == "/v1/runtime/memory/preference/recall":
+        return NativePreferenceReadRequest.model_validate_json(body)
     if path == "/v1/operations/prepare":
         return _PREPARED_OPERATION.validate_json(body)
     if path == "/v1/consolidation/read":
@@ -942,6 +1101,8 @@ def build_sidecar_handler(sidecar: RuntimeSidecar) -> type[BaseHTTPRequestHandle
                 "/v1/consolidation/decision": sidecar.handle_writeback_decision_request,
                 "/v1/runtime/source/capture": partial(sidecar.handle_native_source_request, capture=True),
                 "/v1/runtime/source/recall": partial(sidecar.handle_native_source_request, capture=False),
+                "/v1/runtime/memory/recall": sidecar.handle_native_memory_request,
+                "/v1/runtime/memory/preference/recall": partial(sidecar.handle_native_memory_request, preference=True),
             }
             if self.path not in routes:
                 self._respond(*_error(404, "not_found", None))
@@ -1038,8 +1199,11 @@ def build_sidecar_handler(sidecar: RuntimeSidecar) -> type[BaseHTTPRequestHandle
             except (CredentialError, GrantRegistryError, HostCommandAuthorityError, HostEnrollmentError):
                 if offset == 0:
                     self._respond_unwritten(permit.deadline, *_error(403, "denied", None))
-            except StorageAdministrationError:
-                if offset == 0 and sidecar._live_recovery is not None:
+            except StorageAdministrationError as exc:
+                if offset == 0 and (
+                    sidecar._live_recovery is not None or isinstance(permit.request, NativePreferenceReadRequest)
+                    or isinstance(exc, _StaleNativeMemoryResponse)
+                ):
                     self._respond_unwritten(permit.deadline, *_error(503, "unavailable", None))
             except (OSError, ValueError, sqlite3.DatabaseError):
                 # A partial response cannot be replaced by an error frame.

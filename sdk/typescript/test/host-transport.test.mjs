@@ -74,6 +74,84 @@ test("overlapping callbacks serialize for one adapter binding", async (context) 
 });
 
 for (const host of ["pi", "openclaw"]) {
+  test(`${host} quotes typed committed recall only for the bound current user input`, async (context) => {
+    const home = await privateHome(context);
+    let proof;
+    const recalls = [];
+    const server = await listen(context, async (request, response) => {
+      const body = await requestBody(request);
+      switch (request.url) {
+        case "/v1/runtime/state": reply(response, { task_version: 3 }); break;
+        case "/v1/operations/prepare": proof = operationProof(body); reply(response, proof); break;
+        case "/v1/runtime/intake": reply(response, {
+          operation_id: body.command.operation_id, producer_binding: proof.coordinate.client_namespace,
+          request_digest: proof.coordinate.request_digest, state: "pending",
+        }); break;
+        case "/v1/runtime/source/recall": reply(response, { messages: [] }); break;
+        case "/v1/runtime/memory/recall":
+          recalls.push(body);
+          reply(response, { facts: [{
+            claim_id: "accepted-claim", predicate_id: "owner_is", subject: "Project Atlas", object: "Rhea",
+            polarity: "positive",
+          }] });
+          break;
+      }
+    });
+    const result = await drive(host, home, server, "recall-committed");
+    const [authorized, untrusted, repeated] = JSON.parse(result.stdout);
+    assert.match(JSON.stringify(authorized), /Memorii committed facts/);
+    assert.match(JSON.stringify(authorized), /Rhea/);
+    assert.doesNotMatch(JSON.stringify(untrusted), /Memorii committed facts/);
+    if (host === "openclaw") {
+      assert.doesNotMatch(JSON.stringify(repeated), /Memorii committed facts/);
+    }
+    assert.deepEqual(recalls, [{
+      task_id: "task:test", source: { kind: host, session_id: "session:test" }, query: "original native message",
+    }]);
+  });
+}
+
+for (const host of ["pi", "openclaw"]) {
+  test(`${host} routes an exact confirmed preference only for the bound native user input`, async (context) => {
+    const home = await privateHome(context);
+    let proof;
+    const recalls = [];
+    const server = await listen(context, async (request, response) => {
+      const body = await requestBody(request);
+      switch (request.url) {
+        case "/v1/runtime/state": reply(response, { task_version: 3 }); break;
+        case "/v1/operations/prepare": proof = operationProof(body); reply(response, proof); break;
+        case "/v1/runtime/intake": reply(response, {
+          operation_id: body.command.operation_id, producer_binding: proof.coordinate.client_namespace,
+          request_digest: proof.coordinate.request_digest, state: "pending",
+        }); break;
+        case "/v1/runtime/source/recall": reply(response, { messages: [] }); break;
+        case "/v1/runtime/memory/preference/recall":
+          recalls.push(body);
+          reply(response, { preference: {
+            preference_id: `user-preference:${"a".repeat(64)}`, canonical_topic_id: "entity:tea",
+            preference_key: "temperature", value: "warm",
+            assertion_source_id: "source:assertion", confirmation_source_id: "source:confirmation",
+          } });
+          break;
+      }
+    });
+    const result = await drive(host, home, server, "recall-preference");
+    const [authorized, untrusted, repeated] = JSON.parse(result.stdout);
+    assert.match(JSON.stringify(authorized), /Memorii confirmed preference/);
+    assert.match(JSON.stringify(authorized), /warm/);
+    assert.doesNotMatch(JSON.stringify(untrusted), /Memorii confirmed preference/);
+    if (host === "openclaw") {
+      assert.doesNotMatch(JSON.stringify(repeated), /Memorii confirmed preference/);
+    }
+    assert.deepEqual(recalls, [{
+      task_id: "task:test", source: { kind: host, session_id: "session:test" },
+      canonical_topic_id: "entity:tea", preference_key: "temperature",
+    }]);
+  });
+}
+
+for (const host of ["pi", "openclaw"]) {
   test(`${host} reuses exact prepared proof after a process exits without an intake acknowledgement`, async (context) => {
     const home = await privateHome(context);
     const seen = [];
@@ -194,6 +272,10 @@ test("OpenClaw admits a new native turn after more than one queue of ended failu
       case "/v1/runtime/source/recall":
         assert.equal(body.exclude_delivery_id, "recovered:user");
         reply(response, { messages: [{ source_id: "source:test", text: "Authorized historical data" }] });
+        break;
+      case "/v1/runtime/memory/recall":
+        response.writeHead(403, { "content-type": "application/json" });
+        response.end('{"code":"denied"}');
         break;
       case "/v1/runtime/source/capture":
         captures.push(body.delivery_id);

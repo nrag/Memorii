@@ -451,6 +451,7 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     )
     from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
     from memorii.core.storage_administration.revoked_identity_view import view_from_control_root
+    from memorii.tools.runtime_operator import main
     from tests.integration.test_observation_ledger_activation import _provider_factory, _seed_provider
     from tests.unit.core.semantic_ingestion.bootstrap_graph_production_roots_support import graph_fact_proposal
     from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
@@ -624,7 +625,6 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             policy_owner = request.ordered_operation_inputs[0].reduction.native_compilation.operation_input.planning_construction_authority
             assert policy_owner is not None and policy_owner.arbitration_policy_bundle is not None
             semantic_recovery = ReplacementSemanticConfiguration(target, deployment_key, policy_owner.arbitration_policy_bundle)
-        copy_private_restore_media(source_root / "control" / "keys" / f"{signer}.key", media / f"{signer}.key")
         custody = IndependentRecoveryCustody(
             custody_path, custody_id="graph-rehearsal", installation_id=source._control_state().installation_id,
             repository_id=source._repository_id(), trusted_public_keys={signer: public_key},
@@ -638,10 +638,27 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             enrollment_revision=1, signer_key_id=receipt_key_id,
             public_key_hex=receipt_signer.public_key_bytes(receipt_key_id).hex(),
         )
-        anchor = ReadGrantRecoveryOwner(source, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY).register(
-            capability=mint_owner_capability(source, _OWNER), receipt_issuer=issuer,
-        ).payload.anchor
         capability = mint_owner_capability(source, _OWNER)
+        capability_file = tmp_path / "receipt-capability"
+        trust_file = tmp_path / "receipt-trust"
+        key_file = tmp_path / "receipt-recovery-key"
+        issuer_file = tmp_path / "historical-issuer"
+        write_private_file(capability_file, capability.capability_digest.encode("ascii"))
+        write_private_file(key_file, _CONTROL_KEY)
+        write_private_file(issuer_file, issuer.model_dump_json().encode())
+        operator_args = [
+            "--installation-root", str(source_root), "--owner-principal", _OWNER,
+            "--capability-file", str(capability_file),
+        ]
+        assert main([
+            *operator_args, "recovery", "register", "--custody-root", str(custody_path),
+            "--custody-id", "graph-rehearsal", "--retained-signing-keys", str(media),
+            "--trust-output", str(trust_file), "--control-recovery-key-file", str(key_file),
+            "--historical-receipt-issuer-file", str(issuer_file),
+        ]) == 0
+        sealed = custody.current_sealed().payload
+        assert isinstance(sealed, SealedRecoveryHead)
+        anchor = sealed.anchor
         archived_plan = backup_owner.plan_restore(
             capability=capability, archive_root=archive, data_loss_acknowledged=True,
         )
@@ -650,11 +667,22 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             capability=capability, plan=archived_plan, staging_root=offline_view, recovery_key=_DATA_KEY,
         )
         snapshot = (offline_view / "partition.sqlite3").read_bytes()
-        receipt = backup_owner.issue_historical_semantic_receipt(
-            capability=capability, plan=archived_plan, staging_root=offline_view,
-            registry_history=registry_history, activation_target=activation_target,
-            custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, signer=receipt_signer,
-            include_checkpoint_membership=True,
+        plan_file = tmp_path / "receipt-restore-plan"
+        receipt_file = tmp_path / "historical-receipt"
+        write_private_file(plan_file, archived_plan.model_dump_json().encode())
+        historical_replay = replacement_restore.HistoricalReplayConfiguration(registry_history, activation_target)
+        assert main(
+            [
+                *operator_args, "backup", "issue-historical-receipt",
+                "--plan-file", str(plan_file), "--staging-root", str(offline_view),
+                "--custody-root", str(custody_path), "--trust-file", str(trust_file),
+                "--control-recovery-key-file", str(key_file), "--receipt-signer-directory", str(tmp_path / "receipt-signer"),
+                "--output-file", str(receipt_file),
+            ],
+            historical_replay=historical_replay,
+        ) == 0
+        receipt = decode_historical_semantic_receipt(
+            receipt_file.read_bytes(),
         )
         assert receipt.archive.archive_manifest_digest == archived_plan.archive_manifest_digest
         assert receipt.archive.publication_digest != anchor.publication_digest
@@ -711,7 +739,6 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         )
 
     source_root.rename(tmp_path / "offline-original")
-    historical_replay = replacement_restore.HistoricalReplayConfiguration(registry_history, activation_target)
     preview = plan_replacement_restore(
         archive=archive, destination=destination, custody=custody, trust_key=public_key,
         isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
@@ -996,7 +1023,7 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             rehearse_recovered_native_capture(
                 destination, tmp_path=tmp_path, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY,
                 historical_replay=historical_replay, owner_principal=_OWNER, task_id=native_task_id,
-                before_revocation=rehearse_active_provider,
+                before_revocation=rehearse_active_provider, verify_derived_recall=not semantic_target_absent,
             )
             return
     assert marker.historical_receipt == portable_receipt

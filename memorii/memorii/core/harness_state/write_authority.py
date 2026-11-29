@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from memorii.core.harness_state.credentials import IssuedCredential
 from memorii.core.persistence.contracts import canonical_json_digest
@@ -76,7 +76,49 @@ class NativeSourceScope(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class HostCommandGrant(BaseModel):
+class NativeLocalProjectProducerProfile(BaseModel):
+    """Prospective opt-in to the installed, non-model project assertion rules."""
+
+    mode: Literal["local_project_assertions_v1"]
+    catalog_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class NativeCaptureProfile(BaseModel):
+    """Owner attestation of the agent and language of one enrolled chat."""
+
+    protocol_version: Literal[1] = 1
+    agent_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    language: Literal["en"]
+    local_producer: NativeLocalProjectProducerProfile | None = None
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        payload = serialize(self)
+        if self.local_producer is None:
+            payload.pop("local_producer", None)
+        return payload
+
+
+class NativeCaptureProfileBinding(BaseModel):
+    """Carry prospective capture metadata without changing legacy signed bytes."""
+
+    native_capture_profile: NativeCaptureProfile | None = None
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        payload = serialize(self)
+        if self.native_capture_profile is None:
+            payload.pop("native_capture_profile", None)
+        return payload
+
+
+class HostCommandGrant(NativeCaptureProfileBinding):
     """One finite command grant, persisted in installation control state."""
 
     grant_id: str = Field(min_length=1)
@@ -117,11 +159,14 @@ class HostCommandGrant(BaseModel):
             raise ValueError("expires_at must be timezone-aware")
         _validate_projection_tasks(self.allowed_task_ids, self.allowed_projection_task_ids)
         _validate_writeback_scopes(self.allowed_kinds, self.allowed_writeback_scopes)
-        _validate_native_source(self.native_source, self.allowed_kinds, self.allowed_task_ids, self.allowed_operation_ids)
+        _validate_native_source(
+            self.native_source, self.allowed_kinds, self.allowed_task_ids, self.allowed_operation_ids,
+            self.native_capture_profile,
+        )
         return self
 
 
-class HostCommandGrantRequest(BaseModel):
+class HostCommandGrantRequest(NativeCaptureProfileBinding):
     """Owner-supplied finite scope used to issue one managed grant."""
 
     grant_id: str = Field(min_length=1)
@@ -159,11 +204,14 @@ class HostCommandGrantRequest(BaseModel):
             raise ValueError("expires_at must be timezone-aware")
         _validate_projection_tasks(self.allowed_task_ids, self.allowed_projection_task_ids)
         _validate_writeback_scopes(self.allowed_kinds, self.allowed_writeback_scopes)
-        _validate_native_source(self.native_source, self.allowed_kinds, self.allowed_task_ids, self.allowed_operation_ids)
+        _validate_native_source(
+            self.native_source, self.allowed_kinds, self.allowed_task_ids, self.allowed_operation_ids,
+            self.native_capture_profile,
+        )
         return self
 
 
-class ResolvedHostCommandAuthority(BaseModel):
+class ResolvedHostCommandAuthority(NativeCaptureProfileBinding):
     """In-process result after credential and finite-scope validation."""
 
     grant_id: str
@@ -210,7 +258,10 @@ def _validate_native_source(
     kinds: tuple[RuntimeCommandKind, ...],
     tasks: tuple[str, ...],
     operations: tuple[str, ...],
+    capture_profile: NativeCaptureProfile | None,
 ) -> None:
+    if capture_profile is not None and source is None:
+        raise ValueError("native capture profile requires an exact enrolled native source")
     if source is not None and ("record_observation" not in kinds or len(tasks) != 1 or operations):
         raise ValueError("native source enrollment requires one exact task and observation authority")
 
@@ -317,9 +368,11 @@ class CommandGrantEnrollmentEffect(BaseModel):
     before_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     inventory_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     retired: HostCommandGrant | None = None
+    active_publication_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     def canonical_payload(self) -> dict[str, object]:
-        return self.model_dump(mode="json", exclude={"retired"} if self.retired is None else None)
+        omitted = {field for field in ("retired", "active_publication_digest") if getattr(self, field) is None}
+        return self.model_dump(mode="json", exclude=omitted)
 
     def participant(self) -> RecoveryParticipantExpectation:
         return RecoveryParticipantExpectation(
@@ -489,7 +542,7 @@ class ManagedHostCommandAuthority:
 
     def plan_recovery_enrollment(
         self, request: HostCommandGrantRequest, *, publication: RuntimePublicationState,
-        replaces_grant_id: str | None = None,
+        replaces_grant_id: str | None = None, active_primary: bool = False,
     ) -> CommandGrantEnrollmentEffect:
         """Plan issuance without changing the registry or exposing the bearer."""
         if request.native_source is None or request.grant_id != request.credential_id:
@@ -529,13 +582,14 @@ class ManagedHostCommandAuthority:
             return CommandGrantEnrollmentEffect(
                 grant=grant, before_count=len(before.tombstones), before_digest=before.digest(),
                 inventory_digest=successor.digest(), retired=retired,
+                active_publication_digest=publication.payload_digest() if active_primary else None,
             )
 
     def apply_recovery_enrollment(
         self, effect: CommandGrantEnrollmentEffect, *, publication: RuntimePublicationState,
         custody: IndependentRecoveryCustody, operation_digest: str, predecessor: str,
     ) -> CommandGrantDenialSnapshot:
-        """Apply an exact independently prepared command grant while still offline."""
+        """Apply an exact independently prepared command grant before handoff."""
         from memorii.core.storage_administration.operator_backup import fsync_directory
 
         pending = custody._read().payload
@@ -544,12 +598,17 @@ class ManagedHostCommandAuthority:
         if (
             not isinstance(pending, PendingRecoveryHead) or pending.operation != "grant"
             or pending.operation_digest != operation_digest or pending.predecessor != predecessor
-            or effect.participant() not in pending.participants or state.mode != "read_only" or current != publication
-            or pending.prior_anchor.publication_digest != publication.payload_digest()
+            or effect.participant() not in pending.participants or current != publication
             or grant.installation_id != publication.installation_id
             or grant.data_generation_id != publication.data_generation_id
         ):
             raise HostCommandAuthorityError("needs_reconciliation: command enrollment lacks its pending authority")
+        publication_digest = publication.payload_digest()
+        if effect.active_publication_digest is None:
+            if state.mode != "read_only" or pending.prior_anchor.publication_digest != publication_digest:
+                raise HostCommandAuthorityError("needs_reconciliation: replacement enrollment publication changed")
+        elif state.mode != "active" or effect.active_publication_digest != publication_digest:
+            raise HostCommandAuthorityError("needs_reconciliation: active enrollment publication changed")
         with self._locked():
             payload = self._read_payload_locked()
             current_snapshot = self._recovery_snapshot_locked(
@@ -1039,6 +1098,7 @@ class ManagedHostCommandAuthority:
             allowed_projection_task_ids=grant.allowed_projection_task_ids,
             allowed_writeback_scopes=grant.allowed_writeback_scopes,
             native_source=grant.native_source,
+            native_capture_profile=grant.native_capture_profile,
         )
 
     def _grant_for(self, grant_id: str) -> HostCommandGrant:

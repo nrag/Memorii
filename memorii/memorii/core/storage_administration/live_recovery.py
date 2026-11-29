@@ -117,8 +117,6 @@ class LiveRecoveryAuthority:
             authority = cls(service, custody, head, proof, owner._public_key)
             with authority.lease(), service._publication_fence(), owner._registry.recovery_lease():
                 watermark = owner._settled_watermark(capability, read_only=False)
-                if proof.replacement_activation is None:
-                    raise RecoveryAuthorityError("unsupported_configuration: native serving requires a sealed replacement activation")
                 owner._registry.require_recovery_custody(custody._identity[0])
                 owner._require_ordinary_watermark(proof, watermark)
                 service._verified_snapshot_locked()
@@ -399,11 +397,13 @@ class LiveRecoveryAuthority:
             marker = load_replacement_activation_for_authority(
                 service, installation_id=publication.installation_id, repository_id=publication.repository_id,
             )
+            activation = marker.activation_journal if marker is not None else None
             if (
                 proof.active_authority is None
-                or marker is None or marker.publication.data_generation_id != publication.data_generation_id
-                or proof.replacement_activation != marker.activation_journal
-                or control.read_latest_replacement_activation() != marker.activation_journal
+                or proof.recovery_registration is None
+                or control.read_recovery_registration() != proof.recovery_registration
+                or proof.replacement_activation != activation
+                or control.read_latest_replacement_activation() != activation
                 or (self._recovered_marker is not None and marker != self._recovered_marker)
                 or publication.data_generation_id != proof.publication.data_generation_id
                 or publication.runtime_history_ancestry != proof.publication.runtime_history_ancestry

@@ -50,7 +50,6 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapCanonicalFirstUseDependencyV3,
     BootstrapCanonicalIdentityBindingAllocationAuthorityV3,
     BootstrapCanonicalIdentityBindingAllocationReloadV3,
-    BootstrapCanonicalIdentityClusterDecisionV3,
     BootstrapCanonicalIdentityDecisionProofV3,
     BootstrapCanonicalPlanningPrefixProofV3,
     BootstrapExistingCanonicalIdentityDecisionV3,
@@ -1400,6 +1399,8 @@ class BootstrapNativeTargetResolutionProjectorV3:
             dependency = dependency_by_cluster.get(cluster_id)
             if decision is None or dependency is None:
                 raise ValueError("target projection canonical decision is absent")
+            if decision.kind == "absent":
+                continue
             coordinate = contract_digest(
                 b"memorii.bootstrap-graph.cluster-reference-coordinate.v3",
                 {"operation_member_digest": membership.operation_member_digest, "path": path, "mention_digest": mention},
@@ -1438,15 +1439,13 @@ class BootstrapNativeTargetResolutionProjectorV3:
     @staticmethod
     def _target_for_decision(
         *,
-        decision: BootstrapCanonicalIdentityClusterDecisionV3,
+        decision: BootstrapExistingCanonicalIdentityDecisionV3 | BootstrapNewCanonicalIdentityAllocationV3,
         dependency: BootstrapCanonicalFirstUseDependencyV3,
         membership: BootstrapSourceOperationMembershipV3,
         coordinate: str,
         prefix: BootstrapCanonicalPlanningPrefixProofV3, planning_state: GraphPlanningState,
         sealed_snapshot: SealedGraphStateSnapshot, effective_read_set_digest: str,
     ) -> tuple[BootstrapNativeTargetAuthorityV3, str, str]:
-        if decision.kind == "absent":
-            raise ValueError("canonical identity decision is absent")
         if decision.kind == "existing":
             entity = _authenticated_existing_entity(
                 target=decision.target,

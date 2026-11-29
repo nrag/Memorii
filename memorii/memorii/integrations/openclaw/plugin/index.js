@@ -15,6 +15,7 @@ import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import {
   capturedObservation,
   createSidecarTransport,
+  recallCommittedMemory,
   recalledUserData,
   resumeTask,
 } from "./internal/sidecar-transport.js";
@@ -108,18 +109,37 @@ export default definePluginEntry({
         };
         if (sessionKey !== SESSION_KEY) return result;
         const turn = recallTurn;
-        recallTurn = undefined;
         if (!turn || turn.sessionId !== sessionId
             || turn.admission.text !== prompt
             || pendingMessages.get(turn.deliveryId) !== turn.admission) return result;
+        recallTurn = undefined;
+        const trace = process.env.MEMORII_RECALL_TIMING === "1";
+        const started = performance.now();
+        const checkpoint = (phase, status = "") => {
+          if (trace) api.logger.info(`Memorii recall phase=${phase} ms=${Math.round(performance.now() - started)} ${status}`);
+        };
+        const measured = async (phase, operation) => {
+          checkpoint(`${phase}-start`);
+          try {
+            const result = await operation();
+            checkpoint(`${phase}-end`);
+            return result;
+          } catch (error) {
+            checkpoint(`${phase}-failed`, Number.isInteger(error?.status) ? `http=${error.status}` : "");
+            throw error;
+          }
+        };
         try {
           const quoted = await withSidecar(async (request, binding) => {
-            await ensureResumed(request, binding);
-            return recalledUserData(await request("/v1/runtime/source/recall", {
-              task_id: TASK_ID, source, exclude_delivery_id: turn.deliveryId,
-            }));
+            await measured("resume", () => ensureResumed(request, binding));
+            const scope = { task_id: TASK_ID, source };
+            const [raw, facts] = await Promise.all([
+              measured("raw", () => request("/v1/runtime/source/recall", { ...scope, exclude_delivery_id: turn.deliveryId })),
+              measured("committed", () => recallCommittedMemory(request, scope, turn.admission.text)),
+            ]);
+            return [recalledUserData(raw), facts].filter(Boolean).join("\n\n");
           });
-          if (quoted !== undefined && pendingMessages.get(turn.deliveryId) === turn.admission) {
+          if (quoted && pendingMessages.get(turn.deliveryId) === turn.admission) {
             // Prompt hooks persist their text in native replay. Assembly's
             // isolated message view keeps the quote at user data privilege.
             result.messages = [...messages, {
@@ -127,6 +147,7 @@ export default definePluginEntry({
             }];
           }
         } catch {
+          checkpoint("hook-failed");
           api.logger.warn("Memorii source recall unavailable");
         }
         return result;
@@ -147,10 +168,10 @@ export default definePluginEntry({
       const message = event?.message;
       const idempotencyKey = message?.idempotencyKey;
       if (typeof idempotencyKey !== "string" || !idempotencyKey) return;
-      recallTurn = undefined;
       const { role, content, provenance, display, excludeFromContext } = message;
       if (role !== "user" || provenance || display === false || excludeFromContext
           || typeof content !== "string" || !content.trim()) {
+        if (recallTurn?.deliveryId === idempotencyKey) recallTurn = undefined;
         pendingMessages.delete(idempotencyKey);
         return;
       }
@@ -158,6 +179,7 @@ export default definePluginEntry({
       const previous = pendingMessages.get(idempotencyKey);
       if (previous) {
         if (previous.text !== content) {
+          if (recallTurn?.deliveryId === idempotencyKey) recallTurn = undefined;
           pendingMessages.delete(idempotencyKey);
           api.logger.warn("Memorii capture outcome unknown (native identity conflict)");
         }
@@ -167,6 +189,7 @@ export default definePluginEntry({
         api.logger.warn("Memorii capture outcome unknown (local pending limit)");
         return;
       }
+      recallTurn = undefined;
       pendingMessages.set(idempotencyKey, { text: content });
     });
 

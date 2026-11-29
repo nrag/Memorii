@@ -6,7 +6,8 @@ import base64
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -225,6 +226,14 @@ class SemanticWriterWriteAuthorization(MemoryPlaneWriteAuthorization):
 
 
 @dataclass(frozen=True)
+class RecoveredNativeRecallGrantWriteAuthorization(MemoryPlaneWriteAuthorization):
+    """In-process authorization for exactly two absent native recall grant records."""
+
+    writer: SemanticWriterWriteAuthorization
+    record_digests: tuple[tuple[str, str], tuple[str, str]]
+
+
+@dataclass(frozen=True)
 class SemanticConflictAuthorityAdministrationAuthorization(
     MemoryPlaneWriteAuthorization
 ):
@@ -412,6 +421,10 @@ class SemanticWriterAdmissionStore:
         self._transition_owner = object()
         self._recovery_succession_authorization: ContextVar[_RecoverySuccessionWriteAuthorization | None] = ContextVar(
             "recovery_succession_authorization", default=None,
+        )
+        self._prepared_native_recall: RecoveredNativeRecallGrantWriteAuthorization | None = None
+        self._native_recall_authorization: ContextVar[RecoveredNativeRecallGrantWriteAuthorization | None] = ContextVar(
+            "native_recall_authorization", default=None,
         )
         self._memory_plane.install_governed_write_policy(SemanticGovernedWritePolicy(self))
 
@@ -1340,6 +1353,47 @@ class SemanticWriterAdmissionStore:
         self.require_current(binding)
         self._recovered_observation_writers[capability] = binding
 
+    def _prepare_recovered_native_recall(
+        self, records: tuple[CanonicalMemoryRecord, CanonicalMemoryRecord],
+        binding: SemanticWriterCommitBinding, *, capability: object,
+    ) -> RecoveredNativeRecallGrantWriteAuthorization:
+        from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState
+
+        if (
+            self._recovered_observation_writers.get(capability) != binding
+            or self._native_recall_authorization.get() is not None
+            or not _is_structured_grant_state_write(list(records), binding)
+        ):
+            raise SemanticWriterAdmissionError("native recall grants require the bound recovered writer")
+        writer = self._authorize_atomic(binding, capability=capability)
+        if writer.manifest != observation_ledger_ownership_manifest():
+            raise SemanticWriterAdmissionError("recovered native recall requires its observation writer manifest")
+        fact, catalog = records
+        fact_state, catalog_state = (StructuredGrantState.model_validate(record.content["state"]) for record in records)
+        if (
+            fact_state.grant_kind != "fact" or catalog_state.grant_kind != "catalog_visibility"
+            or not fact_state.active or not catalog_state.active
+            or fact_state.grant.authenticated != catalog_state.grant.authenticated
+        ):
+            raise SemanticWriterAdmissionError("recovered native recall requires one positive fact and catalog pair")
+        authorization = RecoveredNativeRecallGrantWriteAuthorization(
+            writer=writer,
+            record_digests=((fact.memory_id, record_digest(fact)), (catalog.memory_id, record_digest(catalog))),
+        )
+        self._prepared_native_recall = authorization
+        return authorization
+
+    @contextmanager
+    def _arm_recovered_native_recall(self, authorization: RecoveredNativeRecallGrantWriteAuthorization) -> Iterator[None]:
+        if authorization is not self._prepared_native_recall or self._native_recall_authorization.get() is not None:
+            raise SemanticWriterAdmissionError("recovered native recall publication was not prepared by this writer")
+        token = self._native_recall_authorization.set(authorization)
+        try:
+            yield
+        finally:
+            self._native_recall_authorization.reset(token)
+            self._prepared_native_recall = None
+
     def _activate_observation_ledger(
         self,
         *,
@@ -1657,7 +1711,13 @@ class SemanticGovernedWritePolicy:
         records: tuple[CanonicalMemoryRecord, ...],
         authorization: MemoryPlaneWriteAuthorization | None,
     ) -> frozenset[str] | None:
-        """Scope the unchanged validator for source-only atomic retention."""
+        """Scope governed writes that have an exact set of current records."""
+        if (
+            isinstance(authorization, RecoveredNativeRecallGrantWriteAuthorization)
+            and authorization is self._admissions._native_recall_authorization.get()
+            and authorization is self._admissions._prepared_native_recall
+        ):
+            return frozenset((writer_admission_memory_id(), *(memory_id for memory_id, _ in authorization.record_digests)))
         if (
             not 5 <= len(records) <= 15
             or not isinstance(authorization, SemanticWriterWriteAuthorization)
@@ -1688,6 +1748,21 @@ class SemanticGovernedWritePolicy:
         current: tuple[CanonicalMemoryRecord, ...],
         authorization: MemoryPlaneWriteAuthorization | None,
     ) -> None:
+        if isinstance(authorization, RecoveredNativeRecallGrantWriteAuthorization):
+            writer = authorization.writer
+            bound = self._admissions._recovered_observation_writers.get(writer.owner)
+            current_writer = next((record for record in current if record.memory_id == writer_admission_memory_id()), None)
+            grant_ids = {memory_id for memory_id, _ in authorization.record_digests}
+            if (
+                authorization is not self._admissions._native_recall_authorization.get()
+                or authorization is not self._admissions._prepared_native_recall
+                or bound is None or self._admissions.commit_binding(writer.admission) != bound
+                or current_writer is None or writer_admission_from_record(current_writer) != (writer.admission, writer.manifest)
+                or tuple((record.memory_id, record_digest(record)) for record in records) != authorization.record_digests
+                or any(record.memory_id in grant_ids for record in current)
+            ):
+                raise SemanticWriterAdmissionError("recovered native recall grant authorization differs from its exact absent pair")
+            return
         if isinstance(authorization, _RecoverySuccessionWriteAuthorization):
             if (
                 authorization is not self._admissions._recovery_succession_authorization.get()

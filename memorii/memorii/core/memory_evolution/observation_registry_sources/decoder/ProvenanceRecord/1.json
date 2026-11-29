@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ProvenanceRecord.v1","implementation_source_digest":"19e01a9c9ce07e8569214f9ba4173130d653289e2f6a9cae1a9a9150314a02bc","role":"decoder","schema_id":"ProvenanceRecord","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ProvenanceRecord.v1","implementation_source_digest":"ebcdd0e9ddecacfebdee0eaf5d3d1594907dc476e4a3c7e7f0b2888fdbc865ff","role":"decoder","schema_id":"ProvenanceRecord","schema_version":"1","typed_root_kind":"model"}

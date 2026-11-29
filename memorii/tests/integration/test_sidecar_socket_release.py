@@ -19,8 +19,9 @@ from memorii.core.harness_state import sidecar as transport
 from memorii.core.harness_state.consumer import ManagedRuntimeSpool
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
+from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryDeploymentRequest
 from memorii.core.harness_state.sidecar import RuntimeSidecar, SidecarRequest, build_sidecar_handler
-from memorii.core.harness_state.write_authority import NativeSourceScope
+from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.runtime_contracts import RuntimeCommandRequest
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
@@ -278,6 +279,75 @@ def test_custody_change_after_assembly_denies_before_socket_release(
     assert status == (503 if lost else 403)
     assert json.loads(payload)["code"] == ("unavailable" if lost else "denied")
     assert enrolled.task_id.encode() not in payload
+
+
+@pytest.mark.parametrize("phase", ["assembly", "first_write"])
+def test_native_memory_reply_cannot_release_across_ordinary_publication(
+    enrolled: _EnrolledSocket, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str,
+) -> None:
+    administration, sidecar = enrolled.administration, enrolled.sidecar
+    capability = mint_owner_capability(administration, "local-owner")
+    profile = NativeCaptureProfile(agent_id="agent:local", language="en")
+    source = NativeSourceScope(kind="pi", session_id="native-derived")
+    expiry = datetime.now(UTC) + timedelta(hours=1)
+    credential = tmp_path / "native-derived-credential"
+    fresh = ManagedHostEnrollment(administration).enroll(
+        HostEnrollmentRequest(
+            operation_id="native-derived", principal="local-owner", source=source,
+            expires_at=expiry, task_id=enrolled.task_id, native_capture_profile=profile,
+        ),
+        capability=capability, credential_file=credential,
+    )
+    authority = NativeMemoryAuthority(administration)
+    authority.configure(
+        NativeMemoryDeploymentRequest(
+            task_id=fresh.task_id, principal="local-owner", agent_id=profile.agent_id, expires_at=expiry,
+        ),
+        capability=capability,
+    )
+    grant = authority.issue(fresh.command_grant_id, ("recall",), capability=capability)
+    secret = credential.read_text()
+    scope = {"task_id": fresh.task_id, "source": source.model_dump(mode="json")}
+    def advance() -> None:
+        status, _ = sidecar.handle_native_source_request(
+            capture=True, bearer_token=secret, origin=None, host=None,
+            body=json.dumps({**scope, "delivery_id": "new-turn", "text": "Another native turn."}).encode(),
+        )
+        assert status == 200
+
+    def request(port: int) -> tuple[int, dict]:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            connection.request(
+                "POST", "/v1/runtime/memory/recall",
+                json.dumps({**scope, "query": "Who is the owner of the MarsVenus 001 project?"}),
+                {"Authorization": f"Bearer {secret}"},
+            )
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()
+
+    with _server(sidecar) as port, monkeypatch.context() as patch:
+        method = "handle_native_memory_request" if phase == "assembly" else "prepare_socket_response"
+        original = getattr(sidecar, method)
+
+        def advance_after(*args, **kwargs):
+            result = original(*args, **kwargs)
+            assert result[0] == 200
+            advance()
+            return result
+
+        patch.setattr(sidecar, method, advance_after)
+        status, payload = request(port)
+        assert status == 503 and payload["code"] == "unavailable" and "facts" not in payload
+
+    with _server(sidecar) as port:
+        status, payload = request(port)
+        assert status == 200 and payload["facts"] == []
+        authority.revoke(grant.grant_id, capability=capability)
+        status, payload = request(port)
+        assert status == 403 and payload["code"] == "denied" and "facts" not in payload
 
 
 def test_rotation_after_assembly_denies_before_first_response_byte(

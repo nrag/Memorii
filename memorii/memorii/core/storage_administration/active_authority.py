@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from memorii.core.persistence.contracts import RuntimePublicationState, canonical_json_digest
 from memorii.core.storage_administration.recovery_authority import (
@@ -28,6 +28,8 @@ _MAX_OWNER_BYTES = 16 << 20
 _MAX_ENROLLMENT_FILES = 4096
 _ENROLLMENTS = "native-host-enrollments"
 _ENROLLMENT_FILE = re.compile(r"[0-9a-f]{64}\.json\Z")
+NATIVE_MEMORY_AUTHORITY_DIRECTORY = "native-memory-authority"
+_NATIVE_MEMORY_FILE = re.compile(r"(?:deployment|grant-[0-9a-f]{64})\.json\Z")
 CREDENTIAL_INDEX = "runtime-credentials/credentials.json"
 COMMAND_INDEX = "runtime-write-grants/grants.json"
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -43,6 +45,14 @@ class ActiveAuthorityCommitments(BaseModel):
     command_grants: _Digest
     native_enrollments: _Digest
     writers: _Digest
+    native_memory: _Digest | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        payload = serialize(self)
+        if self.native_memory is None:
+            payload.pop("native_memory", None)
+        return payload
 
     def digest(self) -> str:
         return canonical_json_digest(self.model_dump(mode="json"))
@@ -57,18 +67,21 @@ class ActiveAuthorityCommitments(BaseModel):
         prospective = {} if planned_files is None else planned_files
         if any(
             name not in (COMMAND_INDEX, CREDENTIAL_INDEX)
-            and not (name.startswith(f"{_ENROLLMENTS}/") and _ENROLLMENT_FILE.fullmatch(name.removeprefix(f"{_ENROLLMENTS}/")))
+            and not _matches_owner_file(name, _ENROLLMENTS, _ENROLLMENT_FILE)
+            and not _matches_owner_file(name, NATIVE_MEMORY_AUTHORITY_DIRECTORY, _NATIVE_MEMORY_FILE)
             for name in prospective
         ):
             raise RecoveryAuthorityError("invalid_request: planned active authority file is unknown")
         try:
-            enrollments = _enrollment_paths(control / _ENROLLMENTS, prospective)
+            enrollments = _owner_paths(control / _ENROLLMENTS, _ENROLLMENT_FILE, prospective)
+            native_memory = _owner_paths(control / NATIVE_MEMORY_AUTHORITY_DIRECTORY, _NATIVE_MEMORY_FILE, prospective)
             return cls(
                 generation_id=publication.data_generation_id,
                 credentials=_owner_digest(control, (CREDENTIAL_INDEX, "credentials/credentials.json"), prospective),
                 command_grants=_owner_digest(control, (COMMAND_INDEX, "runtime-write-grants/retained-denials.json"), prospective),
                 native_enrollments=_owner_digest(control, enrollments, prospective),
                 writers=_owner_digest(control, ("writers/writers.json",), prospective),
+                native_memory=_owner_digest(control, native_memory, prospective) if native_memory else None,
             )
         except (OSError, ValueError) as exc:
             raise RecoveryAuthorityError("integrity_error: active authority inventory is unavailable") from exc
@@ -82,9 +95,13 @@ class ActiveAuthorityCommitments(BaseModel):
         cls, service: StorageAdministrationService, publication: RuntimePublicationState,
     ) -> ActiveAuthorityCommitments:
         control = service.installation_root / "control"
-        if _enrollment_paths(control / _ENROLLMENTS, {}) or any(
-            path.exists() or path.is_symlink()
-            for path in (control / CREDENTIAL_INDEX, control / "credentials/credentials.json", control / COMMAND_INDEX)
+        if (
+            _owner_paths(control / _ENROLLMENTS, _ENROLLMENT_FILE, {})
+            or _owner_paths(control / NATIVE_MEMORY_AUTHORITY_DIRECTORY, _NATIVE_MEMORY_FILE, {})
+            or any(
+                path.exists() or path.is_symlink()
+                for path in (control / CREDENTIAL_INDEX, control / "credentials/credentials.json", control / COMMAND_INDEX)
+            )
         ):
             raise RecoveryAuthorityError("integrity_error: inert replacement contains active credentials or grants")
         return cls.capture(service, publication)
@@ -107,7 +124,7 @@ class ActiveAuthorityTransition(BaseModel):
         before, after, current = (item.model_dump() for item in (self.before, self.after, observed))
         if (
             self.before.generation_id != publication.data_generation_id or self.after.generation_id != publication.data_generation_id
-            or any(current[field] not in (before[field], after[field]) for field in before)
+            or any(current.get(field) not in (before.get(field), after.get(field)) for field in before.keys() | after.keys() | current.keys())
         ):
             raise RecoveryAuthorityError("needs_reconciliation: active authority contains an unplanned partial effect")
 
@@ -142,8 +159,15 @@ def read_active_authority_member(
     return None
 
 
-def _enrollment_paths(directory: Path, prospective: Mapping[str, bytes]) -> tuple[str, ...]:
-    candidates = {name for name in prospective if name.startswith(f"{_ENROLLMENTS}/")}
+def _matches_owner_file(name: str, directory: str, pattern: re.Pattern[str]) -> bool:
+    parent, _, filename = name.partition("/")
+    return parent == directory and pattern.fullmatch(filename) is not None
+
+
+def _owner_paths(directory: Path, pattern: re.Pattern[str], prospective: Mapping[str, bytes]) -> tuple[str, ...]:
+    candidates = {name for name in prospective if _matches_owner_file(name, directory.name, pattern)}
+    if len(candidates) > _MAX_ENROLLMENT_FILES:
+        raise RecoveryAuthorityError("resource_exhausted: active authority inventory exceeds its count bound")
     try:
         require_private_directory(directory)
     except FileNotFoundError:
@@ -151,13 +175,13 @@ def _enrollment_paths(directory: Path, prospective: Mapping[str, bytes]) -> tupl
     with os.scandir(directory) as entries:
         for index, entry in enumerate(entries, 1):
             if index > _MAX_ENROLLMENT_FILES + 1:
-                raise RecoveryAuthorityError("resource_exhausted: active enrollment directory exceeds its count bound")
+                raise RecoveryAuthorityError("resource_exhausted: active authority directory exceeds its count bound")
             if entry.name.endswith(".json"):
-                if _ENROLLMENT_FILE.fullmatch(entry.name) is None:
-                    raise RecoveryAuthorityError("integrity_error: active enrollment identity is malformed")
-                candidates.add(f"{_ENROLLMENTS}/{entry.name}")
+                if pattern.fullmatch(entry.name) is None:
+                    raise RecoveryAuthorityError("integrity_error: active authority file identity is malformed")
+                candidates.add(f"{directory.name}/{entry.name}")
                 if len(candidates) > _MAX_ENROLLMENT_FILES:
-                    raise RecoveryAuthorityError("resource_exhausted: active enrollment inventory exceeds its count bound")
+                    raise RecoveryAuthorityError("resource_exhausted: active authority inventory exceeds its count bound")
     return tuple(sorted(candidates))
 
 

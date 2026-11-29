@@ -127,6 +127,8 @@ def authenticated_provider_observations(
 def spooled_host_commands(
     administration: StorageAdministrationService,
     proof: OperationOrigin,
+    *,
+    require_native_enrollment: bool = False,
 ) -> ManagedRuntimeCommandService:
     """Resolve the originally bound namespace without recovering a bearer."""
     grants = ManagedHostCommandAuthority(administration)
@@ -153,6 +155,8 @@ def spooled_host_commands(
                 finalized=finalized,
             )
         except HostCommandAuthorityError:
+            return None
+        if require_native_enrollment and resolved.native_source is None:
             return None
         return ResolvedRuntimeCommandAuthority(resolved.principal, resolved.client_namespace, resolved)
 

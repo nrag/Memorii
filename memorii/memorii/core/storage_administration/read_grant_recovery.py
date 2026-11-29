@@ -150,9 +150,11 @@ class RetainedReadGrantProof(NamedTuple):
     writer_witness: SemanticWriterRecoveryWitness | None
     receipt_issuer: HistoricalSemanticReceiptIssuer | None
     replacement_activation: InstallationControlJournalEntry | None
+    recovery_registration: InstallationControlJournalEntry | None
+    provider_authority: ProviderAuthorityInventory | None = None
 
 
-class _PinnedControl(NamedTuple):
+class PinnedRecoveryControl(NamedTuple):
     connection: sqlite3.Connection
     active_authority: ActiveAuthorityCommitments | None
     catalog_policy: CatalogPolicyRecoverySnapshot | None
@@ -260,16 +262,21 @@ class ReadGrantRecoveryOwner:
     def _maintenance_watermark(self, capability: OwnerCapability) -> RecoveryWatermark:
         return self._settled_watermark(capability, read_only=True)
 
-    def _settled_watermark(self, capability: OwnerCapability, *, read_only: bool) -> RecoveryWatermark:
+    def _settled_watermark(
+        self, capability: OwnerCapability, *, read_only: bool,
+        native_handoff_head: InstallationRecoveryHead | None = None,
+    ) -> RecoveryWatermark:
         service = self._service
         require_owner_capability(service, capability)
         state, publication = service.current_publication_in_fence()
         if read_only and state.mode != "read_only":
             raise RecoveryAuthorityError("conflict: recovery requires settled read-only maintenance")
-        return self._watermark_in_fence(state, publication)
+        return self._watermark_in_fence(state, publication, native_handoff_head=native_handoff_head)
 
     def _watermark_in_fence(
         self, state: InstallationControlState, publication: RuntimePublicationState,
+        *, native_handoff_head: InstallationRecoveryHead | None = None,
+        verified_provider_authority: ProviderAuthorityInventory | None = None,
     ) -> RecoveryWatermark:
         service = self._service
         change = service._control.read_generation_change(publication.repository_id)
@@ -282,10 +289,14 @@ class ReadGrantRecoveryOwner:
         return RecoveryWatermark(
             state, publication, position, self._current_suppressions(),
             self._current_command_denials(publication), self._current_source_release_denials(publication),
-            self._current_provider_authority(publication),
+            verified_provider_authority if verified_provider_authority is not None else self._current_provider_authority(
+                publication, native_handoff_head=native_handoff_head,
+            ),
         )
 
-    def _current_provider_authority(self, publication: RuntimePublicationState) -> ProviderAuthorityInventory | None:
+    def _current_provider_authority(
+        self, publication: RuntimePublicationState, *, native_handoff_head: InstallationRecoveryHead | None = None,
+    ) -> ProviderAuthorityInventory | None:
         from memorii.core.storage_administration.replacement_restore import (
             load_replacement_activation_for_authority,
             read_replacement_provider_authority,
@@ -301,9 +312,62 @@ class ReadGrantRecoveryOwner:
         if retained is None:
             require_retained_provider_coverage(retained, observed)
             return None
+        cutover_ids = {row.record_id_digest for row in retained.records}
+        native_deployment = self._control / "native-memory-authority" / "deployment.json"
+        if native_deployment.exists() or native_deployment.is_symlink() or any(
+            row.record_id_digest not in cutover_ids for row in observed.records
+        ):
+            return self._sealed_replacement_provider_authority(
+                publication, marker.activation_journal, retained, observed, native_handoff_head=native_handoff_head,
+            )
         return retained.merge_verified_terminal_denials(observed)
 
-    def _pin_control(self, stack: ExitStack, *, include_active: bool = True) -> _PinnedControl:
+    def _sealed_replacement_provider_authority(
+        self, publication: RuntimePublicationState, activation: InstallationControlJournalEntry,
+        cutover: ProviderAuthorityInventory, observed: ProviderAuthorityInventory,
+        *, native_handoff_head: InstallationRecoveryHead | None,
+    ) -> ProviderAuthorityInventory:
+        from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryDeployment
+        from memorii.core.semantic_ingestion.catalog_authority import structured_grant_state_record_id
+
+        head = self._custody._read(allow_native_enrollment_handoff=native_handoff_head is not None)
+        if native_handoff_head is not None and head != native_handoff_head:
+            raise RecoveryAuthorityError("conflict: native enrollment custody changed")
+        with tempfile.TemporaryDirectory(prefix=".provider-custody-", dir=self._control) as scratch:
+            proof = self._retained_grant_proof(Path(scratch), head)
+        sealed = proof.provider_authority
+        deployment = NativeMemoryAuthority(self._service)._load("deployment.json")
+        if (
+            self._custody._read(allow_native_enrollment_handoff=native_handoff_head is not None) != head
+            or proof.replacement_activation != activation
+            or proof.publication.data_generation_id != publication.data_generation_id
+            or proof.publication.trust_registry_digest != publication.trust_registry_digest
+            or sealed is None or not isinstance(deployment, NativeMemoryDeployment)
+            or (deployment.installation_id, deployment.repository_id, deployment.generation_id)
+            != (publication.installation_id, publication.repository_id, publication.data_generation_id)
+        ):
+            raise RecoveryAuthorityError("needs_reconciliation: replacement provider succession has no matching independent seal")
+        cutover_ids = {row.record_id_digest for row in cutover.records}
+        new_rows = {row.record_id_digest: row for row in sealed.records if row.record_id_digest not in cutover_ids}
+        selected = {row.record_id_digest: row for row in observed.records}
+        authority = deployment.structured_read_authority()
+        for kind, grant in (("fact", authority.fact_grant), ("catalog_visibility", authority.catalog_visibility_grant)):
+            identity = hashlib.sha256(structured_grant_state_record_id(kind, grant.grant_id).encode()).hexdigest()
+            issued = new_rows.pop(identity, None)
+            actual = selected.get(identity)
+            if (
+                issued is None or actual is None
+                or issued.source_kind != "semantic_ingestion_structured_grant_state"
+                or issued.grant_scope_digest != canonical_json_digest(grant.model_dump(mode="json"))
+                or (actual != issued and (issued.terminally_revoked or not actual.terminally_revoked))
+            ):
+                raise RecoveryAuthorityError("needs_reconciliation: exact sealed native provider grant is missing or changed")
+        if new_rows:
+            raise RecoveryAuthorityError("denied: sealed provider succession contains unrelated grant identities")
+        sealed.require_historical_coverage(cutover)
+        return sealed.merge_verified_terminal_denials(observed)
+
+    def _pin_control(self, stack: ExitStack, *, include_active: bool = True) -> PinnedRecoveryControl:
         from memorii.core.storage_administration.replacement_restore import load_replacement_activation_for_authority
 
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))
@@ -319,10 +383,10 @@ class ReadGrantRecoveryOwner:
             pin_catalog_policy_snapshot(self._service, publication)
             if marker is None or marker.catalog_policy_digest is not None else None
         )
-        return _PinnedControl(connection, active, catalog_policy, _current_writer_witness(self._service, publication))
+        return PinnedRecoveryControl(connection, active, catalog_policy, _current_writer_witness(self._service, publication))
 
     def _retain_bundle(
-        self, workspace: Path, pinned: _PinnedControl, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
+        self, workspace: Path, pinned: PinnedRecoveryControl, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
         *, receipt_issuer: HistoricalSemanticReceiptIssuer | None, activation: InstallationControlJournalEntry | None = None,
     ) -> InstallationRecoveryAnchor:
         snapshot = workspace / "control.sqlite3"
@@ -468,6 +532,7 @@ class ReadGrantRecoveryOwner:
             publication = control.read_publication_state(anchor.repository_id)
             spool_binding = control.read_managed_spool_binding()
             replacement_activation = control.read_latest_replacement_activation()
+            recovery_registration = control.read_recovery_registration()
             if (
                 state is None or state.installation_id != anchor.installation_id
                 or state.quarantined_reason is not None or state.eligibility_epoch != anchor.eligibility_epoch
@@ -521,7 +586,7 @@ class ReadGrantRecoveryOwner:
             read_active_authority_member(manifest, workspace / "previous"),
             read_writer_witness_member(manifest, workspace / "previous", provider_inventory),
             read_historical_receipt_issuer(manifest, workspace / "previous"),
-            replacement_activation,
+            replacement_activation, recovery_registration, provider_inventory,
         )
 
     def _require_unchanged_authority(
@@ -569,10 +634,11 @@ class ReadGrantRecoveryOwner:
 
     def _require_ordinary_watermark(
         self, retained: RetainedReadGrantProof, watermark: RecoveryWatermark, *, require_read_denials: bool = True,
+        planned_active_change: bool = False,
     ) -> None:
         from memorii.core.storage_administration.replacement_restore import require_replacement_live_writer_enrollment
 
-        self._require_unchanged_authority(retained, watermark)
+        self._require_unchanged_authority(retained, watermark, planned_active_change=planned_active_change)
         service = self._service
         before, after = retained.publication, watermark.publication
         if watermark.state.mode == "active":

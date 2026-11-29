@@ -39,6 +39,7 @@ from memorii.core.memory_evolution.capability_monitoring import (
 )
 from memorii.core.memory_evolution.conflict_attention import (
     ActiveSemanticConflictResolverAuthority,
+    SemanticConflictAuthorityResolution,
     SemanticConflictAuthorityResolutionRequest,
     SemanticConflictResolverAuthority,
 )
@@ -73,6 +74,7 @@ from memorii.core.memory_evolution.writer_admission import (
     SemanticConflictAuthorityAdministrationGrant,
     SemanticWriterAdmissionStore,
 )
+from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.semantic_ingestion.capability import (
     AuthorizedSemanticIngestionRuntime,
     BuiltInLocalHostSemanticIngestionCapability,
@@ -107,6 +109,7 @@ from memorii.core.semantic_ingestion.source_normalization_host import (
 )
 
 if TYPE_CHECKING:
+    from memorii.core.harness_state.native_memory_authority import NativeMemoryDeployment
     from memorii.core.semantic_ingestion.catalog_authority import PairedEvaluationAuthority
     from memorii.core.semantic_ingestion.learned_relation import PairedEvaluationCatalogBundle
 
@@ -158,12 +161,48 @@ class LocalLevel2BootstrapV3Authorization(BaseModel):
 
     @classmethod
     def create(cls, **body: object) -> LocalLevel2BootstrapV3Authorization:
-        return cls(
+        return cls.model_validate({
             **body,
-            authorization_digest=contract_digest(
+            "authorization_digest": contract_digest(
                 b"memorii.semantic-ingestion.local-level2-bootstrap-v3-authorization.v1", body
             ),
+        })
+
+
+class NativeLocalBootstrapV3Authorization(BaseModel):
+    """A local no-egress activation derived from a verified native owner grant."""
+
+    schema_id: Literal["memorii.semantic_ingestion.native_local_bootstrap_v3_authorization"] = (
+        "memorii.semantic_ingestion.native_local_bootstrap_v3_authorization"
+    )
+    schema_version: Literal[1] = 1
+    installation_id: str = Field(min_length=1)
+    deployment_digest: str = Field(pattern=_DIGEST)
+    package_digest: str = Field(pattern=_DIGEST)
+    bootstrap_profile_verification_digest: str = Field(pattern=_DIGEST)
+    bootstrap_manifest_digest: str = Field(pattern=_DIGEST)
+    component_root_digest: str = Field(pattern=_DIGEST)
+    resource_policy_digest: str = Field(pattern=_DIGEST)
+    issued_at: datetime
+    expires_at: datetime
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_validator(mode="after")
+    def validate_lifetime(self) -> NativeLocalBootstrapV3Authorization:
+        if self.issued_at.utcoffset() is None or self.expires_at.utcoffset() is None or self.issued_at >= self.expires_at:
+            raise ValueError("native Bootstrap V3 authorization lifetime is invalid")
+        return self
+
+    @property
+    def authorization_digest(self) -> str:
+        return contract_digest(
+            b"memorii.semantic-ingestion.native-local-bootstrap-v3-authorization.v1",
+            self.model_dump(mode="python"),
         )
+
+
+_LocalBootstrapAuthorization = LocalLevel2BootstrapV3Authorization | NativeLocalBootstrapV3Authorization
 
 
 @dataclass(frozen=True)
@@ -208,9 +247,13 @@ class VerifiedBootstrapV3ResourcePolicy:
 class LocalLevel2BootstrapV3DeploymentVerifier:
     """Host-owned verifier for exact local authorization bytes and revalidation."""
 
-    def __init__(self, *, authorization: LocalLevel2BootstrapV3Authorization, profile: VerifiedBootstrapProfile) -> None:
+    def __init__(
+        self, *, authorization: _LocalBootstrapAuthorization, profile: VerifiedBootstrapProfile,
+        native_authority_is_current: Callable[[], bool] | None = None,
+    ) -> None:
         self._authorization = authorization
         self._profile = profile
+        self._native_authority_is_current = native_authority_is_current
 
     def verify(
         self,
@@ -219,7 +262,11 @@ class LocalLevel2BootstrapV3DeploymentVerifier:
         use: SemanticDeploymentAuthorizationUse,
         server_time: datetime,
     ) -> SemanticIngestionRuntimeAuthorization | None:
-        if not _is_live(self._authorization, server_time) or authorization_bytes != _authorization_bytes(self._authorization):
+        if (
+            not _is_live(self._authorization, server_time)
+            or authorization_bytes != _authorization_bytes(self._authorization)
+            or not _native_authority_current(self._authorization, self._native_authority_is_current)
+        ):
             return None
         if (
             use.profile_manifest_digest != self._profile.artifacts.profile_manifest.profile_digest
@@ -234,7 +281,7 @@ class LocalLevel2BootstrapV3DeploymentVerifier:
             "authority_snapshot_digest": self._authorization.authorization_digest,
             "active_epoch": 1,
             "expires_at": self._authorization.expires_at,
-            "signer_id": "local_level2_operator",
+            "signer_id": _local_operator_signer(self._authorization),
         }
         return SemanticIngestionRuntimeAuthorization(
             **body,
@@ -251,7 +298,7 @@ class LocalLevel2MonitoredCapabilityActivation:
     persisted capability status.
     """
 
-    authorization: LocalLevel2BootstrapV3Authorization
+    authorization: _LocalBootstrapAuthorization
     resource_policy: VerifiedBootstrapV3ResourcePolicy
 
     def initialize_capability_status(
@@ -309,8 +356,8 @@ class LocalLevel2MonitoredCapabilityActivation:
             "target_artifact_digest": self.resource_policy.component_fingerprint_digest,
             "approval_release_digest": self.authorization.bootstrap_profile_verification_digest,
             "expires_at": self.authorization.expires_at,
-            "signer_subject_id": "local_level2_operator",
-            "signing_key_reference": "hermes-sidecar:" + self.authorization.hermes_home_digest,
+            "signer_subject_id": _local_operator_signer(self.authorization),
+            "signing_key_reference": _local_operator_key_reference(self.authorization),
             "authority_snapshot_digest": self.authorization.authorization_digest,
             "active_epoch": 1,
         }
@@ -335,18 +382,22 @@ class LocalLevel2CurrentBootstrapReleaseVerifier:
     """Revalidates the exact local authorization at each existing V3 write phase."""
 
     def __init__(
-        self, *, authorization: LocalLevel2BootstrapV3Authorization,
+        self, *, authorization: _LocalBootstrapAuthorization,
         now_provider: Callable[[], datetime] = lambda: datetime.now(UTC),
+        native_authority_is_current: Callable[[], bool] | None = None,
     ) -> None:
         self._authorization = authorization
         self._now = now_provider
+        self._native_authority_is_current = native_authority_is_current
 
     def assert_current(self, *, authorization: object, release_evidence: object, assertion_phase: str) -> CurrentBootstrapReleaseAssertion:
         del authorization
         if assertion_phase not in {"prepared_publication", "pre_handoff_retry", "writer_handoff"}:
             raise CurrentBootstrapV3AuthorityError("Bootstrap V3 release assertion phase is invalid")
-        if not isinstance(release_evidence, HostVerifiedBootstrapReleaseEvidence) or not _is_live(
-            self._authorization, self._now()
+        if (
+            not isinstance(release_evidence, HostVerifiedBootstrapReleaseEvidence)
+            or not _is_live(self._authorization, self._now())
+            or not _native_authority_current(self._authorization, self._native_authority_is_current)
         ):
             raise CurrentBootstrapV3AuthorityError("local Bootstrap V3 authorization is unavailable")
         body = {
@@ -438,7 +489,7 @@ class LocalLevel2BootstrapV3MaterialVerifier:
 
 
 def _local_level2_observation_activation_configuration(
-    *, authorization: LocalLevel2BootstrapV3Authorization,
+    *, authorization: _LocalBootstrapAuthorization,
     resource_policy: VerifiedBootstrapV3ResourcePolicy,
 ) -> tuple[ProtectedTypedValueRegistryConfiguration, LocalLevel2ObservationActivationTargetConfiguration]:
     """Bind the installed registry publication to the exact local Bootstrap release.
@@ -508,13 +559,16 @@ def _local_level2_observation_activation_configuration(
             pins=pins,
         ),
     ))
+    package_digest = local_level2_package_root_digest(package_root)
+    if isinstance(authorization, NativeLocalBootstrapV3Authorization) and package_digest != authorization.package_digest:
+        raise CurrentBootstrapV3AuthorityError("native Bootstrap V3 package changed before activation")
     target_configuration = LocalLevel2ObservationActivationTargetConfiguration(
         sidecar_authorization_digest=authorization.authorization_digest,
         bootstrap_profile_verification_digest=authorization.bootstrap_profile_verification_digest,
         component_root_digest=authorization.component_root_digest,
         resource_policy_digest=resource_policy.policy_digest,
         package_root=package_root,
-        package_root_digest=local_level2_package_root_digest(package_root),
+        package_root_digest=package_digest,
         typed_value_publication_digest=manifest.publication_digest,
         typed_value_registry_digest=manifest.registry_digest,
         decoder_source_manifest_digest=manifest.decoder_source_manifest_digest,
@@ -555,10 +609,9 @@ class _LocalLevel2ConflictAuthorityResolver:
     commits and fails closed if a contested projection requires a decision.
     """
 
-    _RENDERER_SCHEMA = "memorii-hermes-local-level2-v1"
-
-    def __init__(self, *, authorization: LocalLevel2BootstrapV3Authorization) -> None:
+    def __init__(self, *, authorization: _LocalBootstrapAuthorization) -> None:
         self._authorization = authorization
+        native = isinstance(authorization, NativeLocalBootstrapV3Authorization)
         authority_id = "local-level2-" + sha256(
             ("memorii.local-level2.conflict-authority.v1:\0" + authorization.authorization_digest).encode()
         ).hexdigest()
@@ -570,8 +623,8 @@ class _LocalLevel2ConflictAuthorityResolver:
         ).hexdigest()
         authority_body = {
             "authority_record_id": authority_id,
-            "tenant_partition_id": f"local:{authorization.installation_id}",
-            "renderer_schema": self._RENDERER_SCHEMA,
+            "tenant_partition_id": authorization.installation_id if native else f"local:{authorization.installation_id}",
+            "renderer_schema": "memorii-native-local-v1" if native else "memorii-hermes-local-level2-v1",
             "renderer_policy_fingerprint": policy_fingerprint,
             "owner_capability_digest": owner_digest,
             "status": "active",
@@ -607,6 +660,8 @@ class _LocalLevel2ConflictAuthorityResolver:
         self, memory_plane: object, admissions: SemanticWriterAdmissionStore,
         grant: SemanticConflictAuthorityAdministrationGrant,
     ) -> None:
+        if not isinstance(memory_plane, MemoryPlaneService):
+            raise CurrentBootstrapV3AuthorityError("local semantic conflict memory plane is unavailable")
         SemanticConflictResolverAuthorityRepository(
             memory_plane,
             admissions,
@@ -616,7 +671,7 @@ class _LocalLevel2ConflictAuthorityResolver:
 
     def resolve_semantic_conflicts(
         self, requests: tuple[SemanticConflictAuthorityResolutionRequest, ...]
-    ) -> tuple[object, ...]:
+    ) -> tuple[SemanticConflictAuthorityResolution, ...]:
         if requests:
             raise ValueError("local Level 2 conflict resolution is unavailable")
         return ()
@@ -627,9 +682,10 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
 
     @classmethod
     def build(
-        cls, *, authorization: LocalLevel2BootstrapV3Authorization, now: datetime
+        cls, *, authorization: _LocalBootstrapAuthorization, now: datetime,
+        native_authority_is_current: Callable[[], bool] | None = None,
     ) -> BootstrapV3HostInputEnvelope:
-        if not _is_live(authorization, now):
+        if not _is_live(authorization, now) or not _native_authority_current(authorization, native_authority_is_current):
             raise CurrentBootstrapV3AuthorityError("local Bootstrap V3 authorization is unavailable")
         release = BootstrapProfileReleaseBuilder.build(enabled=True)
         verified_release = BootstrapProfileReleaseVerifier.verify(payloads=release.payloads, enabled=True)
@@ -653,9 +709,11 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
             resource_policy=policy,
             authorization_bytes=authorization_bytes,
             deployment_authorization_verifier=LocalLevel2BootstrapV3DeploymentVerifier(
-                authorization=authorization, profile=profile
+                authorization=authorization, profile=profile, native_authority_is_current=native_authority_is_current,
             ),
-            current_release_verifier=LocalLevel2CurrentBootstrapReleaseVerifier(authorization=authorization),
+            current_release_verifier=LocalLevel2CurrentBootstrapReleaseVerifier(
+                authorization=authorization, native_authority_is_current=native_authority_is_current,
+            ),
             execution_class="local_level2",
             envelope_digest=contract_digest(b"memorii.semantic-ingestion.bootstrap-v3-host-input-envelope.v1", body),
         )
@@ -664,7 +722,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
     def build_capability(
         cls,
         *,
-        authorization: LocalLevel2BootstrapV3Authorization,
+        authorization: _LocalBootstrapAuthorization,
         now: datetime,
         authenticated_ingress_resolver: object,
         structured_submission_authority_resolver: object | None = None,
@@ -677,7 +735,9 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         callback evidence is available.  It is retained verbatim in the host
         material and is never rebuilt from a public provider event.
         """
-        envelope = cls.build(authorization=authorization, now=now)
+        envelope = cls.build(
+            authorization=authorization, now=now, native_authority_is_current=authorization_is_current,
+        )
         release = BootstrapProfileReleaseBuilder.build(enabled=True)
         profile = BootstrapProfileReleaseVerifier.verify(payloads=release.payloads, enabled=True)
         material = HostVerifiedBootstrapMaterial(
@@ -755,7 +815,7 @@ def local_ordinary_extraction_is_configured() -> bool:
 
 
 def _normalization_builder(
-    *, authorization: LocalLevel2BootstrapV3Authorization,
+    *, authorization: _LocalBootstrapAuthorization,
     resource_policy: VerifiedBootstrapV3ResourcePolicy,
     authorization_is_current: Callable[[], bool] | None = None,
     paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
@@ -775,21 +835,26 @@ def _normalization_builder(
         paired_evaluation=paired_evaluation,
     )
     lanes = CurrentBootstrapV3InstalledLanes(resource_policy=resource_policy)
-    adapter = ProjectAssertionProviderProposalAdapter(
-        semantic_contract_digest=resource_policy.catalog_digest,
-        resolve_quote=dynamic.quote_authority.resolve,
-        projection_quote_verifier=dynamic.quote_authority,
-    )
-    transport = BootstrapV3OpenAIProjectAssertionsTransport(
-        adapter=adapter,
-        egress_authorized=lambda request: (
-            is_current()
-            and request.proposal_capability_fingerprint == lanes.proposal_capability_fingerprint
-            and request.proposer_manifest.runtime_fingerprint
-            == resource_policy.component_fingerprint_digest
-        ),
-        credential_resolver=_configured_project_assertions_api_key,
-    )
+    if isinstance(authorization, NativeLocalBootstrapV3Authorization):
+        # The canonical typed submission supplies its own direct producer. This
+        # closed fallback makes it impossible for this profile to call a model.
+        transport = _no_ordinary_proposal
+    else:
+        adapter = ProjectAssertionProviderProposalAdapter(
+            semantic_contract_digest=resource_policy.catalog_digest,
+            resolve_quote=dynamic.quote_authority.resolve,
+            projection_quote_verifier=dynamic.quote_authority,
+        )
+        transport = BootstrapV3OpenAIProjectAssertionsTransport(
+            adapter=adapter,
+            egress_authorized=lambda request: (
+                is_current()
+                and request.proposal_capability_fingerprint == lanes.proposal_capability_fingerprint
+                and request.proposer_manifest.runtime_fingerprint
+                == resource_policy.component_fingerprint_digest
+            ),
+            credential_resolver=_configured_project_assertions_api_key,
+        )
     return SourceNormalizationHostBundleBuilder(
         authority_provider=dynamic,
         resolve_quote=dynamic.quote_authority.resolve,
@@ -808,6 +873,43 @@ def _normalization_builder(
         bootstrap_v3_predicate_request=dynamic.predicate_request,
         bootstrap_v3_temporal_request=dynamic.temporal_request,
         authorization_is_current=is_current,
+    )
+
+
+def _no_ordinary_proposal(_request: object) -> None:
+    return None
+
+
+def native_bootstrap_package_digest() -> str:
+    """Measure the package bytes that the native owner authorizes for use."""
+    import memorii
+
+    return local_level2_package_root_digest(Path(memorii.__file__).resolve().parent)
+
+
+def native_local_bootstrap_authorization(
+    deployment: NativeMemoryDeployment,
+) -> NativeLocalBootstrapV3Authorization:
+    """Translate already verified owner deployment into installed local material."""
+    if deployment.package_digest != native_bootstrap_package_digest():
+        raise CurrentBootstrapV3AuthorityError("native Bootstrap V3 package is substituted")
+    release = BootstrapProfileReleaseBuilder.build(enabled=True)
+    profile = BootstrapProfileReleaseVerifier.verify(payloads=release.payloads, enabled=True)
+    policy = VerifiedBootstrapV3ResourcePolicy.from_bundle(load_project_assertions_bundle())
+    if deployment.catalog_digest != policy.catalog_digest:
+        raise CurrentBootstrapV3AuthorityError("native Bootstrap V3 catalog is substituted")
+    return NativeLocalBootstrapV3Authorization(
+        installation_id=deployment.installation_id,
+        deployment_digest=contract_digest(
+            b"memorii.semantic-ingestion.native-memory-deployment.v1", deployment.model_dump(mode="python"),
+        ),
+        package_digest=deployment.package_digest,
+        bootstrap_profile_verification_digest=profile.verification_digest,
+        bootstrap_manifest_digest=profile.artifacts.profile_manifest.profile_digest,
+        component_root_digest=profile.artifacts.profile_manifest.component_root_digest,
+        resource_policy_digest=policy.policy_digest,
+        issued_at=deployment.issued_at,
+        expires_at=deployment.expires_at,
     )
 
 
@@ -904,12 +1006,18 @@ def _release_evidence(*, profile: VerifiedBootstrapProfile) -> HostVerifiedBoots
     )
 
 
-def _verify_authorization(*, authorization: LocalLevel2BootstrapV3Authorization, profile: VerifiedBootstrapProfile, policy: VerifiedBootstrapV3ResourcePolicy) -> None:
+def _verify_authorization(*, authorization: _LocalBootstrapAuthorization, profile: VerifiedBootstrapProfile, policy: VerifiedBootstrapV3ResourcePolicy) -> None:
     if (
         authorization.bootstrap_profile_verification_digest != profile.verification_digest
         or authorization.bootstrap_manifest_digest != profile.artifacts.profile_manifest.profile_digest
         or authorization.component_root_digest != profile.artifacts.profile_manifest.component_root_digest
-        or authorization.project_assertions_catalog_digest != policy.catalog_digest
+    ):
+        raise CurrentBootstrapV3AuthorityError("local Bootstrap V3 authorization is substituted")
+    if isinstance(authorization, NativeLocalBootstrapV3Authorization):
+        if authorization.resource_policy_digest != policy.policy_digest:
+            raise CurrentBootstrapV3AuthorityError("native Bootstrap V3 policy is substituted")
+    elif (
+        authorization.project_assertions_catalog_digest != policy.catalog_digest
         or authorization.project_assertions_prompt_digest != policy.prompt_schema_digest
         or authorization.project_assertions_output_schema_digest != policy.prompt_schema_digest
         or authorization.project_assertions_provider_binding_digest != policy.provider_binding_digest
@@ -918,11 +1026,11 @@ def _verify_authorization(*, authorization: LocalLevel2BootstrapV3Authorization,
         raise CurrentBootstrapV3AuthorityError("local Bootstrap V3 authorization is substituted")
 
 
-def _authorization_bytes(authorization: LocalLevel2BootstrapV3Authorization) -> bytes:
+def _authorization_bytes(authorization: _LocalBootstrapAuthorization) -> bytes:
     return authorization.model_dump_json().encode("utf-8")
 
 
-def _is_live(authorization: LocalLevel2BootstrapV3Authorization, now: datetime) -> bool:
+def _is_live(authorization: _LocalBootstrapAuthorization, now: datetime) -> bool:
     return now.tzinfo is not None and authorization.issued_at <= now < authorization.expires_at
 
 
@@ -930,8 +1038,29 @@ def _is_live_authorization_bytes(value: bytes, now: datetime) -> bool:
     try:
         authorization = LocalLevel2BootstrapV3Authorization.model_validate_json(value)
     except ValueError:
-        return False
+        try:
+            return _is_live(NativeLocalBootstrapV3Authorization.model_validate_json(value), now)
+        except ValueError:
+            return False
     return _is_live(authorization, now)
+
+
+def _native_authority_current(
+    authorization: _LocalBootstrapAuthorization, check: Callable[[], bool] | None,
+) -> bool:
+    return isinstance(authorization, LocalLevel2BootstrapV3Authorization) or (check is not None and check())
+
+
+def _local_operator_signer(authorization: _LocalBootstrapAuthorization) -> str:
+    if isinstance(authorization, NativeLocalBootstrapV3Authorization):
+        return "native_local_operator"
+    return "local_level2_operator"
+
+
+def _local_operator_key_reference(authorization: _LocalBootstrapAuthorization) -> str:
+    if isinstance(authorization, NativeLocalBootstrapV3Authorization):
+        return "native-deployment:" + authorization.deployment_digest
+    return "hermes-sidecar:" + authorization.hermes_home_digest
 
 
 def _sidecar_time(value: object) -> datetime:
@@ -950,4 +1079,5 @@ __all__ = [
     "LocalLevel2BootstrapV3HostCapability", "LocalLevel2BootstrapV3MaterialVerifier",
     "LocalLevel2MonitoredCapabilityActivation",
     "VerifiedBootstrapV3ResourcePolicy", "build_project_assertions_arbitration_policy",
+    "native_bootstrap_package_digest", "native_local_bootstrap_authorization",
 ]

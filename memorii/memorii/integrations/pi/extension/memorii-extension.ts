@@ -15,6 +15,7 @@ import { debuglog } from "node:util";
 import {
   capturedObservation,
   createSidecarTransport,
+  recallCommittedMemory,
   recalledUserData,
   resumeTask,
   type SidecarRequest,
@@ -157,14 +158,20 @@ export default function memoriiExtension(pi: unknown): void {
 
   host.on("context", async (event: { messages: PiMessage[] }, context: PiSessionContext) => {
     const sessionId = requireBoundSession(context);
+    const scope = { task_id: TASK_ID, source: { kind: "pi" as const, session_id: sessionId } };
+    const message = event.messages.at(-1);
+    const query = userMessageText({ message });
+    const lastNative = context.sessionManager.getBranch().filter((entry) => entry.type === "message").at(-1);
+    const boundQuery = query === userMessageText({ message: lastNative?.message }) ? query : undefined;
     try {
       return await withSidecar(async (request, binding) => {
         await ensureResumed(request, binding, sessionId);
-        const envelope = await request("/v1/runtime/source/recall", {
-          task_id: TASK_ID, source: { kind: "pi", session_id: sessionId },
-        });
-        const text = recalledUserData(envelope);
-        if (text === undefined) return undefined;
+        const [raw, facts] = await Promise.all([
+          request("/v1/runtime/source/recall", scope),
+          recallCommittedMemory(request, scope, boundQuery),
+        ]);
+        const text = [recalledUserData(raw), facts].filter(Boolean).join("\n\n");
+        if (!text) return undefined;
         const history = { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };
         return { messages: [history, ...event.messages] };
       });

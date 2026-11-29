@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import sqlite3
 import tempfile
@@ -17,6 +18,8 @@ from memorii.core.harness_state.consumer import (
     ConsumerDeliveryError,
     ManagedSpoolEntry,
     ManagedSpoolItem,
+    NativeProcessingAuthorization,
+    NativeProcessingOutcome,
     operation_key,
     parse_managed_intake,
 )
@@ -25,6 +28,23 @@ from memorii.stores.sqlite.private_storage import prepare_private_sqlite
 
 MAX_PENDING_PER_INSTALLATION = 1000
 MAX_PENDING_PER_TASK = 100
+MAX_PENDING_NATIVE_PROCESSING = 1000
+logger = logging.getLogger(__name__)
+_NATIVE_PROCESSING_TABLE = """
+CREATE TABLE IF NOT EXISTS native_processing (
+    sequence INTEGER PRIMARY KEY REFERENCES intake(sequence),
+    installation_id TEXT NOT NULL,
+    repository_id TEXT NOT NULL,
+    generation_id TEXT NOT NULL,
+    binding TEXT NOT NULL CHECK (length(binding) = 64 AND binding NOT GLOB '*[^0-9a-f]*'),
+    signature TEXT NOT NULL CHECK (length(signature) = 128 AND signature NOT GLOB '*[^0-9a-f]*'),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN ('committed', 'abstained', 'held'))
+) STRICT
+"""
+_NATIVE_PROCESSING_INDEX = """
+CREATE INDEX IF NOT EXISTS native_processing_due
+    ON native_processing(installation_id, repository_id, generation_id, sequence) WHERE outcome IS NULL
+"""
 
 _SCHEMA = """
 PRAGMA user_version = 1;
@@ -104,6 +124,12 @@ def _decode(row: sqlite3.Row, *, include_held: bool = False) -> ManagedSpoolEntr
     if state != "pending" or entry.state != "pending":
         raise ConsumerDeliveryError("integrity_error: managed spool state is invalid")
     return entry
+
+
+def _has_native_processing(connection: sqlite3.Connection) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'native_processing'"
+    ).fetchone() is not None
 
 
 def verify_managed_spool_snapshot(
@@ -305,7 +331,9 @@ class SqliteManagedSpool:
             if count >= MAX_PENDING_PER_TASK:
                 raise ConsumerDeliveryError("resource_exhausted: task pending managed intake limit")
 
-    def admit(self, entry: ManagedSpoolEntry) -> ManagedSpoolEntry:
+    def admit(
+        self, entry: ManagedSpoolEntry, *, native_processing: NativeProcessingAuthorization | None = None,
+    ) -> ManagedSpoolEntry:
         payload = entry.model_dump_json().encode()
         if len(payload) > MAX_MANAGED_INTAKE_BYTES:
             raise ConsumerDeliveryError("resource_exhausted: managed intake payload exceeds limit")
@@ -319,7 +347,77 @@ class SqliteManagedSpool:
                 return existing
             self._require_capacity(connection, entry)
             self._insert(connection, entry, payload)
+            if native_processing is not None:
+                self._queue_native_processing(connection, entry, native_processing)
         return entry
+
+    @staticmethod
+    def _queue_native_processing(
+        connection: sqlite3.Connection, entry: ManagedSpoolEntry, authorization: NativeProcessingAuthorization,
+    ) -> None:
+        command = entry.delivery.command
+        if command.kind != "record_observation" or not command.operation_id.startswith("native-source:"):
+            raise ConsumerDeliveryError("denied: native processing requires an observation")
+        connection.execute(_NATIVE_PROCESSING_TABLE)
+        connection.execute(_NATIVE_PROCESSING_INDEX)
+        origin = entry.operation_origin.coordinate
+        count = connection.execute(
+            "SELECT COUNT(*) FROM native_processing INDEXED BY native_processing_due WHERE outcome IS NULL "
+            "AND installation_id = ? AND repository_id = ? AND generation_id = ?",
+            (origin.installation_id, origin.repository_id, origin.generation_id),
+        ).fetchone()[0]
+        outcome = "held" if count >= MAX_PENDING_NATIVE_PROCESSING else None
+        if outcome is not None:
+            logger.warning("native_processing_queue_exhausted")
+        connection.execute(
+            "INSERT INTO native_processing (sequence, installation_id, repository_id, generation_id, binding, signature, outcome) "
+            "SELECT sequence, installation_id, repository_id, generation_id, ?, ?, ? FROM intake WHERE operation_key = ?",
+            (authorization.binding, authorization.signature, outcome, operation_key(origin)),
+        )
+
+    def pending_native_processing(
+        self, *, after_sequence: int, generation: tuple[str, str, str], limit: int,
+    ) -> tuple[tuple[ManagedSpoolItem, NativeProcessingAuthorization], ...]:
+        with self._transaction() as connection:
+            if not _has_native_processing(connection):
+                return ()
+            rows = connection.execute(
+                """
+                SELECT intake.*, due.binding, due.signature FROM native_processing AS due INDEXED BY native_processing_due
+                JOIN intake ON intake.sequence = due.sequence
+                WHERE due.outcome IS NULL AND due.sequence > ?
+                  AND due.installation_id = ? AND due.repository_id = ? AND due.generation_id = ?
+                  AND intake.installation_id = due.installation_id AND intake.repository_id = due.repository_id
+                  AND intake.generation_id = due.generation_id
+                  AND intake.state IN ('pending', 'committed')
+                ORDER BY due.sequence LIMIT ?
+                """,
+                (after_sequence, *generation, limit),
+            )
+            return tuple(
+                (ManagedSpoolItem(row["sequence"], _decode(row)), NativeProcessingAuthorization(
+                    binding=row["binding"], signature=row["signature"],
+                ))
+                for row in rows
+            )
+
+    def finish_native_processing(
+        self, item: ManagedSpoolItem, *, authorization: NativeProcessingAuthorization, outcome: NativeProcessingOutcome,
+    ) -> None:
+        with self._transaction(write=True) as connection:
+            result = connection.execute(
+                """
+                UPDATE native_processing SET outcome = ?
+                WHERE sequence = ? AND binding = ? AND signature = ? AND outcome IS NULL
+                  AND sequence = (SELECT sequence FROM intake WHERE operation_key = ?)
+                """,
+                (
+                    outcome, item.sequence, authorization.binding, authorization.signature,
+                    operation_key(item.entry.operation_origin.coordinate),
+                ),
+            )
+            if result.rowcount != 1:
+                raise ConsumerDeliveryError("conflict: native processing job changed")
 
     @staticmethod
     def _find(connection: sqlite3.Connection, coordinate: OperationOriginCoordinate) -> ManagedSpoolEntry | None:
@@ -402,3 +500,9 @@ class SqliteManagedSpool:
                 "AND repository_id = ? AND generation_id != ?",
                 (installation_id, repository_id, generation_id),
             )
+            if _has_native_processing(connection):
+                connection.execute(
+                    "UPDATE native_processing SET outcome = 'held' WHERE outcome IS NULL "
+                    "AND installation_id = ? AND repository_id = ? AND generation_id != ?",
+                    (installation_id, repository_id, generation_id),
+                )

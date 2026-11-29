@@ -180,7 +180,7 @@ def _require_replacement(owner: ReadGrantRecoveryOwner, publication: RuntimePubl
 def _verify_plan(
     plan: _NativeEnrollmentPlan, request: HostEnrollmentRequest, *, request_digest: str,
     destination: Path, task_id: str, publication: RuntimePublicationState,
-    prior_scope: HostCommandGrantRequest | None,
+    prior_scope: HostCommandGrantRequest | None, active_primary: bool,
 ) -> None:
     record = plan.record
     scope = record.command_scope()
@@ -188,8 +188,10 @@ def _verify_plan(
     retired_credential = plan.retirement
     if (
         plan.operation_id != request.operation_id or plan.handoff_path != str(destination)
+        or active_primary != (plan.command.active_publication_digest is not None)
         or record.request_digest != request_digest or record.handoff_ready != (plan.active_transition is not None)
         or record.principal != request.principal or record.source != request.source or record.task_id != task_id
+        or record.native_capture_profile != request.native_capture_profile
         or record.expires_at != request.expires_at or record.read_epoch != 1
         or not ManagedHostEnrollment._in_generation(record, publication)
         or plan.credential != IssuedCredential(principal=record.principal, credential_id=scope.credential_id)
@@ -274,6 +276,25 @@ def enroll_replacement_native(
     capability: OwnerCapability, credential_file: Path,
 ) -> HostEnrollmentReceipt:
     """Seal one fresh exact scope before completing its owner-only handoff."""
+    return _enroll_native(
+        owner, request, capability=capability, credential_file=credential_file, active_primary=False,
+    )
+
+
+def enroll_registered_primary_native(
+    owner: ReadGrantRecoveryOwner, request: HostEnrollmentRequest, *,
+    capability: OwnerCapability, credential_file: Path,
+) -> HostEnrollmentReceipt:
+    """Seal an exact chat enrollment for an existing task on the active primary."""
+    return _enroll_native(
+        owner, request, capability=capability, credential_file=credential_file, active_primary=True,
+    )
+
+
+def _enroll_native(
+    owner: ReadGrantRecoveryOwner, request: HostEnrollmentRequest, *,
+    capability: OwnerCapability, credential_file: Path, active_primary: bool,
+) -> HostEnrollmentReceipt:
     service, custody, registry = owner._service, owner._custody, owner._registry
     require_owner_capability(service, capability)
     destination = credential_file.absolute()
@@ -296,9 +317,21 @@ def enroll_replacement_native(
             current = custody._read(allow_native_enrollment_handoff=True)
             retained = owner._retained_grant_proof(workspace, current)
             with service._publication_fence(), registry.recovery_lease():
-                watermark = owner._maintenance_watermark(capability)
+                watermark = owner._settled_watermark(capability, read_only=not active_primary, native_handoff_head=current)
                 service._verified_snapshot_locked()
-                _require_replacement(owner, watermark.publication)
+                if active_primary:
+                    marker = load_replacement_activation_for_authority(
+                        service, installation_id=watermark.publication.installation_id,
+                        repository_id=watermark.publication.repository_id,
+                    )
+                    if (
+                        watermark.state.mode != "active" or marker is not None
+                        or service._control.read_latest_replacement_activation() is not None
+                        or retained.replacement_activation is not None or retained.active_authority is None
+                    ):
+                        raise RecoveryAuthorityError("denied: enrollment requires a sealed active primary")
+                else:
+                    _require_replacement(owner, watermark.publication)
                 registry.require_recovery_custody(custody._identity[0])
                 task_id = enrollment.validate_replacement_task(request)
                 prior_scope = (
@@ -310,10 +343,14 @@ def enroll_replacement_native(
                     _verify_plan(
                         plan, request, request_digest=request_digest, destination=destination,
                         task_id=task_id, publication=watermark.publication, prior_scope=prior_scope,
+                        active_primary=active_primary,
                     )
                     registry.require_current(f"read:{plan.credential.credential_id}", 1)
                 if isinstance(current.payload, SealedRecoveryHead):
-                    owner._require_retained_watermark(retained, watermark)
+                    if active_primary:
+                        owner._require_ordinary_watermark(retained, watermark)
+                    else:
+                        owner._require_retained_watermark(retained, watermark)
                     read_denials = registry.recovery_snapshot()
                     if read_denials.digest() != retained.denial_digest:
                         raise RecoveryAuthorityError("denied: current read authority is unavailable")
@@ -346,6 +383,7 @@ def enroll_replacement_native(
                             installation_id=watermark.state.installation_id, repository_id=watermark.publication.repository_id,
                             generation_id=watermark.publication.data_generation_id, request_digest=request_digest,
                             principal=request.principal, source=request.source, task_id=task_id, expires_at=request.expires_at,
+                            native_capture_profile=request.native_capture_profile,
                             credential_id=credential.credential_id, handoff_ready=True,
                         )
                         rotation = None
@@ -364,7 +402,7 @@ def enroll_replacement_native(
                         secret_digest = hashlib.sha256(_stage_bearer(staged)).hexdigest()
                         command = authority.plan_recovery_enrollment(
                             record.command_scope(), publication=watermark.publication,
-                            replaces_grant_id=request.replaces_grant_id,
+                            replaces_grant_id=request.replaces_grant_id, active_primary=active_primary,
                         )
                         active_transition = ActiveAuthorityTransition(
                             before=ActiveAuthorityCommitments.capture(service, watermark.publication),
@@ -384,7 +422,7 @@ def enroll_replacement_native(
                         )
                         _verify_plan(
                             plan, request, request_digest=request_digest, destination=destination, task_id=task_id,
-                            publication=watermark.publication, prior_scope=prior_scope,
+                            publication=watermark.publication, prior_scope=prior_scope, active_primary=active_primary,
                         )
                         write_private_file(path, plan.model_dump_json().encode())
                     elif plan.predecessor != current.digest() or plan.watermark_digest != watermark.digest():
@@ -427,9 +465,16 @@ def enroll_replacement_native(
                         raise RecoveryAuthorityError("integrity_error: concurrent native enrollment handoff claim differs")
                     fsync_directory(custody.directory)
                 before = watermark._replace(command_denials=plan.command.prior_snapshot(watermark.command_denials))
-                owner._require_retained_watermark(retained, before, planned_active_change=plan.active_transition is not None)
                 if plan.active_transition is not None:
                     plan.active_transition.require_current_partial(service, watermark.publication, retained=retained.active_authority)
+                if active_primary:
+                    if plan.active_transition is None:
+                        raise RecoveryAuthorityError("needs_reconciliation: active enrollment lacks exact commitments")
+                    owner._require_ordinary_watermark(
+                        retained, before, require_read_denials=False, planned_active_change=True,
+                    )
+                else:
+                    owner._require_retained_watermark(retained, before, planned_active_change=plan.active_transition is not None)
                 if before.digest() != plan.watermark_digest:
                     raise RecoveryAuthorityError("needs_reconciliation: enrollment predecessor differs")
                 previous = enrollment._read_record(enrollment_path)
@@ -478,7 +523,10 @@ def enroll_replacement_native(
                 pending_digest=pending.digest(), operation_digest=plan.digest(),
             ))
             with service._publication_fence(), registry.recovery_lease():
-                if owner._maintenance_watermark(capability) != applied or registry.recovery_snapshot() != read_denials:
+                if (
+                    owner._settled_watermark(capability, read_only=not active_primary) != applied
+                    or registry.recovery_snapshot() != read_denials
+                ):
                     raise RecoveryAuthorityError("conflict: native enrollment advanced before its independent seal")
                 authority.require_issued_enrollment(plan.command)
                 enrollment.credentials.require_recovery_credential(

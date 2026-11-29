@@ -114,31 +114,41 @@ def _read_plan(path: Path) -> StructuredGrantRecoveryPlan | None:
     return StructuredGrantRecoveryPlan.model_validate(decode_recovery_json(contents))
 
 
-def _require_exact_suffix(owner: ReadGrantRecoveryOwner, pending: PendingRecoveryHead, plan: StructuredGrantRecoveryPlan) -> None:
+def require_exact_recovery_publication_suffix(
+    owner: ReadGrantRecoveryOwner, pending: PendingRecoveryHead,
+    prior: RuntimePublicationState, candidate: RuntimePublicationState,
+) -> None:
+    """Verify that only the signed maintenance publication advanced the local journal."""
     control = owner._service._control
     anchor = pending.prior_anchor
+    if control.read_pending_intent(prior.repository_id) is not None:
+        raise RecoveryAuthorityError("needs_reconciliation: recovery publication intent is unsettled")
     try:
         suffix = control.read_authenticated_journal_suffix(
             prior_ordinal=anchor.journal_ordinal, prior_tip=anchor.journal_tip,
             current_position=control.next_journal_position(), journal_verifier=owner._verify_pinned_journal_signature,
         )
     except ControlJournalChainError as exc:
-        raise RecoveryAuthorityError("integrity_error: structured revoke lost its signed journal lineage") from exc
-    old, new = plan.prior_publication.payload_digest(), plan.publication.payload_digest()
+        raise RecoveryAuthorityError("integrity_error: recovery publication lost its signed journal lineage") from exc
+    old, new = prior.payload_digest(), candidate.payload_digest()
     prepared = False
-    finalized = False
+    finalizations = 0
+    closed = False
     for entry in suffix:
-        if not prepared and entry.operation == "publication_prepared" and (entry.before_digest, entry.after_digest) == (old, new):
+        if not prepared and (entry.operation, entry.before_digest, entry.after_digest) == ("publication_prepared", old, new):
             prepared = True
-        elif prepared and not finalized and entry.operation == "publication_aborted" and (entry.before_digest, entry.after_digest) == (old, None):
+        elif prepared and not finalizations and (entry.operation, entry.before_digest, entry.after_digest) == ("publication_aborted", old, None):
             prepared = False
-        elif prepared and entry.operation == "publication_finalized" and entry.before_digest in (None, old) and entry.after_digest == new:
-            finalized = True
+        elif prepared and not closed and entry.operation == "publication_finalized" and entry.after_digest == new and (
+            entry.before_digest is None or (entry.before_digest == old and finalizations)
+        ):
+            finalizations += 1
+            closed = entry.before_digest == old
         else:
-            raise RecoveryAuthorityError("needs_reconciliation: unrelated history interrupts structured revoke")
-    selected = control.read_publication_state(plan.prior_publication.repository_id)
-    if selected != (plan.publication if finalized else plan.prior_publication) or (prepared and not finalized):
-        raise RecoveryAuthorityError("needs_reconciliation: structured revoke journal disagrees with its selected publication")
+            raise RecoveryAuthorityError("needs_reconciliation: unrelated history interrupts recovery publication")
+    selected = control.read_publication_state(prior.repository_id)
+    if selected != (candidate if prepared else prior) or (prepared and finalizations < 2):
+        raise RecoveryAuthorityError("needs_reconciliation: recovery journal disagrees with its selected publication")
 
 
 def revoke_structured_grant_with_recovery(
@@ -204,7 +214,7 @@ def revoke_structured_grant_with_recovery(
                 before = watermark
             else:
                 assert plan is not None and isinstance(pending.payload, PendingRecoveryHead)
-                _require_exact_suffix(owner, pending.payload, plan)
+                require_exact_recovery_publication_suffix(owner, pending.payload, plan.prior_publication, plan.publication)
                 before = watermark._replace(
                     publication=plan.prior_publication,
                     position=(retained.anchor.journal_ordinal + 1, retained.anchor.journal_tip),
@@ -271,7 +281,7 @@ def revoke_structured_grant_with_recovery(
                 )
                 applied = owner._maintenance_watermark(capability)
             assert plan is not None and pending is not None and isinstance(pending.payload, PendingRecoveryHead)
-            _require_exact_suffix(owner, pending.payload, plan)
+            require_exact_recovery_publication_suffix(owner, pending.payload, plan.prior_publication, plan.publication)
             if (
                 applied.publication != plan.publication or applied.state != before.state
                 or _inventory(applied.provider_authority).digest() != plan.effect.after_inventory

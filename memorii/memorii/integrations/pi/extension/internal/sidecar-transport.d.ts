@@ -17,3 +17,8 @@ export function resumeTask(
 
 export function capturedObservation(receipt: unknown, taskId: string): boolean;
 export function recalledUserData(envelope: unknown): string | undefined;
+export function recallCommittedMemory(
+  request: SidecarRequest,
+  scope: { task_id: string; source: { kind: "pi" | "openclaw"; session_id: string } },
+  query?: string,
+): Promise<string | undefined>;

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from hashlib import sha256
+from typing import NamedTuple
 
 from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
@@ -24,6 +26,22 @@ _PRIMARY_KIND = "bootstrap_graph_v3_group_commit_primary"
 
 class BootstrapGroupPrimaryVerificationError(ValueError):
     """The immutable group-primary record is absent, corrupt, or substituted."""
+
+
+class VerifiedBootstrapGroupPrimary(NamedTuple):
+    record: CanonicalMemoryRecord
+    request: BootstrapGraphGroupCommitRequestV3
+    reload: BootstrapGraphGroupCommitReloadV3
+
+
+def iter_verified_bootstrap_group_primaries(
+    records: Iterable[CanonicalMemoryRecord],
+) -> Iterator[VerifiedBootstrapGroupPrimary]:
+    """Decode each immutable primary once for the consumers of a verified snapshot."""
+    for record in records:
+        if record.source_kind == _PRIMARY_SOURCE_KIND:
+            request, reload = decode_verified_bootstrap_graph_group_commit_primary(record, require_committed_result=False)
+            yield VerifiedBootstrapGroupPrimary(record, request, reload)
 
 
 def bootstrap_graph_group_commit_primary_id(

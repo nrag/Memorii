@@ -12,7 +12,12 @@ from memorii.core.harness_state.credentials import SidecarCredentialStore
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.harness_state.write_authority import HostCommandGrantRequest, ManagedHostCommandAuthority
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
-from memorii.core.storage_administration.active_authority import ACTIVE_AUTHORITY_MEMBER
+from memorii.core.storage_administration.active_authority import (
+    ACTIVE_AUTHORITY_MEMBER,
+    NATIVE_MEMORY_AUTHORITY_DIRECTORY,
+    ActiveAuthorityCommitments,
+    ActiveAuthorityTransition,
+)
 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
@@ -30,7 +35,7 @@ from memorii.core.storage_administration.recovery_authority import (
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain
-from memorii.stores.sqlite.private_storage import write_private_file
+from memorii.stores.sqlite.private_storage import ensure_private_directory, write_private_file
 
 
 @pytest.fixture
@@ -118,3 +123,35 @@ def test_active_read_revocation_adopts_publication_after_partial_epoch_write(
     with pytest.raises(GrantRegistryError, match="stale_grant"):
         owner._registry.require_current("grant:test-online", 1)
     assert owner.revoke("grant:test-online", operation_id="revoke-online", capability=capability, allow_active=True) == current
+
+
+def test_active_native_memory_inventory_is_empty_on_legacy_seals_and_rejects_unplanned_bytes(
+    active_owner: tuple[ReadGrantRecoveryOwner, OwnerCapability, str],
+) -> None:
+    owner, capability, _ = active_owner
+    service = owner._service
+    filename = f"{NATIVE_MEMORY_AUTHORITY_DIRECTORY}/deployment.json"
+    path = owner._control / filename
+    planned = b'{"fixture":"sealed deployment"}'
+    with service.verified_operation_context() as (_, publication):
+        before = ActiveAuthorityCommitments.capture(service, publication)
+        assert before.native_memory is None
+        assert "native_memory" not in before.model_dump(mode="json")
+        after = ActiveAuthorityCommitments.capture(service, publication, planned_files={filename: planned})
+        assert after.native_memory is not None
+        transition = ActiveAuthorityTransition(before=before, after=after)
+        transition.require_unapplied(service, publication, retained=before)
+
+        ensure_private_directory(path.parent)
+        write_private_file(path, b'{"fixture":"substituted deployment"}')
+        with pytest.raises(RecoveryAuthorityError, match="unplanned partial effect"):
+            transition.require_current_partial(service, publication, retained=before)
+        write_private_file(path, planned)
+        transition.require_current_partial(service, publication, retained=before)
+        after.require_current(service, publication)
+        assert planned not in after.model_dump_json().encode()
+
+    with pytest.raises(RecoveryAuthorityError, match="active authority differs"):
+        owner.verify_ordinary_publications(capability=capability)
+    path.unlink()
+    owner.verify_ordinary_publications(capability=capability)

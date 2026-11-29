@@ -190,13 +190,20 @@ class RuntimePublicationState(BaseModel):
     def is_ordinary_successor_of(self, prior: RuntimePublicationState) -> bool:
         """An ordinary data head extends the same generation, epoch and trust."""
         return (
+            self.vector.partition_ordinal == prior.vector.partition_ordinal + 1
+            and self.is_later_head_in_same_scope(prior)
+        )
+
+    def is_later_head_in_same_scope(self, prior: RuntimePublicationState) -> bool:
+        """Compare verified head coordinates without asserting replay ancestry."""
+        return (
             self.installation_id == prior.installation_id
             and self.repository_id == prior.repository_id
             and self.data_generation_id == prior.data_generation_id
             and self.eligibility_epoch == prior.eligibility_epoch
             and self.trust_registry_digest == prior.trust_registry_digest
             and self.runtime_history_ancestry == prior.runtime_history_ancestry
-            and self.vector.partition_ordinal == prior.vector.partition_ordinal + 1
+            and self.vector.partition_ordinal > prior.vector.partition_ordinal
         )
 
 

@@ -7,8 +7,9 @@ import json
 import logging
 import sqlite3
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
@@ -26,10 +27,13 @@ from memorii.core.storage_administration.service import StorageAdministrationErr
 from memorii.stores.sqlite.private_storage import read_private_file
 from memorii.tools.cli_diagnostics import SafeArgumentParser, diagnostic_code
 
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
+
 _LOGGER = logging.getLogger(__name__)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, historical_replay: HistoricalReplayConfiguration | None = None) -> int:
     parser = SafeArgumentParser(
         prog="memorii-consume",
         description="Admit one host event delivery and dispatch it durably.",
@@ -69,7 +73,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--managed", action="store_true", help="Require the installation's managed command authority")
     parser.add_argument("--prepare", action="store_true", help="Prepare one new managed command without executing it")
     parser.add_argument("--credential-file", type=Path, help="Owner-only file containing the host credential")
+    parser.add_argument("--custody-root", type=Path, help="Independent custody for a registered managed drain")
+    parser.add_argument("--trust-file", type=Path, help="Private retained recovery trust for a registered drain")
+    parser.add_argument("--control-recovery-key-file", type=Path, help="Private control recovery key for a registered drain")
+    parser.add_argument("--owner-principal", help="Installation owner for a registered managed drain")
+    parser.add_argument("--capability-file", type=Path, help="Private owner capability for a registered managed drain")
     arguments = parser.parse_args(argv)
+    media = (
+        arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file,
+        arguments.owner_principal, arguments.capability_file,
+    )
+    if any(value is not None for value in media) and not (
+        arguments.managed and arguments.drain and all(value is not None for value in media)
+    ):
+        parser.error("recovery inputs require --managed --drain and all five owner and custody inputs")
 
     if arguments.managed or arguments.prepare:
         if arguments.producer or arguments.allowlisted_producers:
@@ -78,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--prepare and --drain cannot be combined")
         if not arguments.drain and arguments.credential_file is None:
             parser.error("managed preparation and intake require --credential-file")
-        return _run_managed(arguments)
+        return _run_managed(arguments, historical_replay=historical_replay)
     if arguments.credential_file is not None:
         parser.error("--credential-file requires managed mode")
 
@@ -240,7 +257,9 @@ def _run_legacy(arguments: argparse.Namespace, administration: StorageAdministra
     return 0
 
 
-def _run_managed(arguments: argparse.Namespace) -> int:
+def _run_managed(
+    arguments: argparse.Namespace, *, historical_replay: HistoricalReplayConfiguration | None,
+) -> int:
     root = Path(arguments.installation_root)
     try:
         administration = StorageAdministrationService(root, use_registered_writers=True)
@@ -249,36 +268,74 @@ def _run_managed(arguments: argparse.Namespace) -> int:
         return 3
     with ExitStack() as stack:
         stack.callback(administration.close)
-        return _run_managed_with_store(administration, arguments, stack)
+        return _run_managed_with_store(administration, arguments, stack, historical_replay=historical_replay)
 
 
 def _run_managed_with_store(
     administration: StorageAdministrationService, arguments: argparse.Namespace, stack: ExitStack,
+    *, historical_replay: HistoricalReplayConfiguration | None = None,
 ) -> int:
     from memorii.core.harness_state.credentials import CredentialError, SidecarCredentialStore
     from memorii.core.harness_state.managed_ingress import authenticated_host_commands, spooled_host_commands
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+    from memorii.core.storage_administration.operator import OwnerCapability
+    from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
+    from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
 
     try:
         stack.enter_context(managed_spool_lease(administration))
-        administration.require_unregistered_recovery()
+        live = None
+        if arguments.custody_root is None:
+            administration.require_unregistered_recovery()
+        else:
+            owner = open_live_recovery_owner(
+                administration, custody_path=arguments.custody_root, trust_path=arguments.trust_file,
+                key_file=arguments.control_recovery_key_file,
+            )
+            capability = OwnerCapability(
+                owner_principal=arguments.owner_principal,
+                capability_digest=read_private_file(arguments.capability_file, limit=65).decode("ascii"),
+            )
+            live = LiveRecoveryAuthority.acquire(owner, capability=capability, historical_replay=historical_replay)
         spool = open_managed_spool(administration, directory=arguments.spool_directory)
         if arguments.drain:
             refused = 0
-            with administration.verified_operation_context() as (_, current):
+            committed = 0
+            with (
+                live.lease() if live is not None else nullcontext(),
+                administration.verified_operation_context() as (state, current),
+            ):
+                if live is not None:
+                    live.validate_in_fence(state, current)
                 entries = spool.iter_generation_pending(
                     installation_id=current.installation_id, repository_id=current.repository_id,
                     generation_id=current.data_generation_id,
                 )
             for entry in entries:
-                service = spooled_host_commands(administration, entry.operation_origin)
                 try:
-                    receipt = service.dispatch(entry.delivery.command, operation_origin=entry.operation_origin)
+                    with live.lease() if live is not None else nullcontext():
+                        if live is not None:
+                            if entry.delivery.command.kind not in ("resume_task", "record_observation"):
+                                raise RuntimeCommandError("denied: registered drain requires a native command")
+                            with administration.verified_operation_context() as verified:
+                                live.validate_in_fence(*verified)
+                        service = spooled_host_commands(
+                            administration, entry.operation_origin, require_native_enrollment=live is not None,
+                        )
+                        receipt = service.dispatch(entry.delivery.command, operation_origin=entry.operation_origin)
+                        if live is not None:
+                            with administration.verified_operation_context() as verified:
+                                live.validate_in_fence(*verified)
+                        spool.mark_committed(entry, receipt=receipt)
                 except RuntimeCommandError as exc:
                     refused += 1
                     _LOGGER.error("%s", diagnostic_code(exc))
                     continue
-                spool.mark_committed(entry, receipt=receipt)
-                print(receipt.model_dump_json())
+                committed += 1
+                if live is None:
+                    print(receipt.model_dump_json())
+            if live is not None:
+                print(json.dumps({"committed": committed, "refused": refused}, sort_keys=True))
             return 3 if refused else 0
 
         credential_file: Path = arguments.credential_file
@@ -318,7 +375,7 @@ def _run_managed_with_store(
     except ValueError:
         _LOGGER.error("invalid_request: managed body does not match the closed schema")
         return 2
-    except (RuntimeCommandError, ConsumerDeliveryError) as exc:
+    except (RuntimeCommandError, ConsumerDeliveryError, RecoveryAuthorityError) as exc:
         _LOGGER.error("%s", diagnostic_code(exc))
         return 3
     except (OSError, sqlite3.DatabaseError, CredentialError, RuntimeStateError, StorageAdministrationError):

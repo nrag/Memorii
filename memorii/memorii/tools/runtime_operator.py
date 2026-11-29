@@ -30,6 +30,7 @@ from memorii.stores.sqlite.private_storage import (
 from memorii.tools.cli_diagnostics import SafeArgumentParser, diagnostic_code
 
 if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.preference_topic import PinnedNativePreferenceTopic
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.operator import OwnerCapability, StorageAdministrationOperator
     from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
@@ -91,6 +92,7 @@ def main(
     init.add_argument("--capability-output", type=Path, required=True, help="New private owner capability file")
     serve = commands.add_parser("serve", help="Serve verified native host requests on loopback")
     serve.add_argument("--port", type=int, default=8762)
+    serve.add_argument("--native-preference-topic-file", type=Path, help="Private canonical holder-scoped topic selection")
     _recovery_media(serve, required=False)
 
     mode = commands.add_parser("mode", help="Change the installation mode")
@@ -101,6 +103,7 @@ def main(
     backup = commands.add_parser("backup", help="Backup operations")
     backup_sub = backup.add_subparsers(dest="backup_command", required=True)
     create = backup_sub.add_parser("create", help="Create a backup archive")
+    _recovery_media(create, required=False)
     create.add_argument("--archive-root", type=Path, required=True)
     create.add_argument("--reason", required=True)
     create.add_argument(
@@ -111,6 +114,12 @@ def main(
     )
     verify = backup_sub.add_parser("verify", help="Verify an archive")
     verify.add_argument("--archive-root", type=Path, required=True)
+    issue_receipt = backup_sub.add_parser("issue-historical-receipt", help="Verify staged history and write a signed receipt")
+    _recovery_media(issue_receipt)
+    issue_receipt.add_argument("--plan-file", type=Path, required=True)
+    issue_receipt.add_argument("--staging-root", type=Path, required=True)
+    issue_receipt.add_argument("--receipt-signer-directory", type=Path, required=True)
+    issue_receipt.add_argument("--output-file", type=Path, required=True)
     restore = backup_sub.add_parser("restore-plan", help="Plan a restore")
     restore.add_argument("--archive-root", type=Path, required=True)
     restore.add_argument("--data-loss-acknowledged", action="store_true")
@@ -237,6 +246,7 @@ def main(
     enroll.add_argument("--operation-id", required=True)
     enroll.add_argument("--principal", required=True)
     enroll.add_argument("--native-source", required=True, help="Exact native scope JSON with kind and session_id")
+    _native_capture_profile_argument(enroll)
     enroll.add_argument("--expires-at", required=True, help="ISO-8601 timestamp with offset")
     enroll.add_argument("--credential-output", type=Path, required=True, help="New owner-only host credential file")
     enroll.add_argument("--replaces-grant-id", help="Rotate the prior exact binding to a fresh credential")
@@ -260,6 +270,40 @@ def main(
     source_grant_revoke = source_grant_sub.add_parser("revoke", help="Revoke one exact task/source release grant")
     source_grant_revoke.add_argument("--grant-id", required=True)
 
+    memory = commands.add_parser("runtime-memory", help="Authorize and commit typed native memory")
+    memory_sub = memory.add_subparsers(dest="memory_command", required=True)
+    memory_config = memory_sub.add_parser("configure", help="Bind a dedicated task to the installed local semantic profile")
+    memory_config.add_argument("--task-id", required=True)
+    memory_config.add_argument("--principal", required=True)
+    memory_config.add_argument("--agent-id", required=True)
+    memory_config.add_argument("--expires-at", required=True)
+    memory_grant = memory_sub.add_parser("grant", help="Authorize derived memory for one enrolled chat")
+    memory_grant.add_argument("--command-grant-id", required=True)
+    memory_grant.add_argument("--permission", action="append", choices=("process", "recall"), required=True)
+    memory_revoke = memory_sub.add_parser("revoke", help="Revoke one chat's derived memory authorization")
+    memory_revoke.add_argument("--grant-id", required=True)
+    memory_submit = memory_sub.add_parser("submit", help="Commit a typed fact against a signed native observation")
+    memory_submit.add_argument("--entry-file", type=Path, required=True)
+    memory_submit.add_argument("--proposal-file", type=Path, required=True)
+    memory_submit.add_argument("--evidence-quote-file", type=Path, required=True)
+    preference_grant = memory_sub.add_parser("grant-preference", help="Authorize one holder's exact native chat")
+    preference_grant.add_argument("--command-grant-id", required=True)
+    preference_grant.add_argument("--holder-id", required=True)
+    preference_grant.add_argument("--primary-agent-id", required=True)
+    preference_grant.add_argument(
+        "--permission", action="append", choices=("preference_candidate", "preference_confirm", "preference_read"), required=True,
+    )
+    preference_revoke = memory_sub.add_parser("revoke-preference-grant", help="Revoke one exact native preference grant")
+    preference_revoke.add_argument("--grant-id", required=True)
+    for action, description in (
+        ("submit-preference", "Create a candidate from a signed holder observation"),
+        ("confirm-preference", "Confirm a candidate from a separate signed holder observation"),
+    ):
+        preference_write = memory_sub.add_parser(action, help=description)
+        preference_write.add_argument("--entry-file", type=Path, required=True)
+        preference_write.add_argument("--request-file", type=Path, required=True)
+        preference_write.add_argument("--native-preference-topic-file", type=Path, required=True)
+
     recovery = commands.add_parser("recovery", help="Maintain physically independent offline authority")
     maintenance = recovery.add_subparsers(dest="recovery_command", required=True)
     register = maintenance.add_parser("register", help="Retain an independent read-only maintenance snapshot")
@@ -268,6 +312,7 @@ def main(
     register.add_argument("--trust-output", type=Path, required=True)
     register.add_argument("--retained-signing-keys", type=Path, required=True)
     register.add_argument("--control-recovery-key-file", type=Path, required=True)
+    register.add_argument("--historical-receipt-issuer-file", type=Path)
     verify_ordinary = maintenance.add_parser("verify-ordinary", help="Prove authority-preserving publication history")
     _recovery_media(verify_ordinary)
     recover_mode = maintenance.add_parser("change-mode", help="Seal an exact storage mode change")
@@ -280,6 +325,18 @@ def main(
     _recovery_media(revoke_read)
     revoke_read.add_argument("--grant-id", required=True)
     revoke_read.add_argument("--operation-id", required=True)
+    issue_native_memory = maintenance.add_parser(
+        "issue-native-memory-recall", help="Seal recall permission for one enrolled native chat",
+    )
+    _recovery_media(issue_native_memory)
+    issue_native_memory.add_argument("--command-grant-id", required=True)
+    issue_native_memory.add_argument("--operation-id", required=True)
+    recover_native_memory = maintenance.add_parser(
+        "configure-recovered-native-memory", help="Seal a native recall deployment on a stopped semantic replacement",
+    )
+    _recovery_media(recover_native_memory)
+    recover_native_memory.add_argument("--deployment-file", type=Path, required=True)
+    recover_native_memory.add_argument("--operation-id", required=True)
     revoke_command = maintenance.add_parser("revoke-command-grant", help="Seal one exact command-grant revocation")
     _recovery_media(revoke_command)
     revoke_command.add_argument("--grant-id", required=True)
@@ -297,15 +354,20 @@ def main(
     revoke_structured.add_argument("--grant-kind", choices=("source", "fact", "catalog_visibility"), required=True)
     revoke_structured.add_argument("--grant-id", required=True)
     revoke_structured.add_argument("--operation-id", required=True)
-    recovery_enrollment = maintenance.add_parser("enroll-native", help="Seal fresh native enrollment on a stopped replacement")
-    _recovery_media(recovery_enrollment)
-    recovery_enrollment.add_argument("--operation-id", required=True)
-    recovery_enrollment.add_argument("--task-id", required=True)
-    recovery_enrollment.add_argument("--principal", required=True)
-    recovery_enrollment.add_argument("--native-source", required=True)
-    recovery_enrollment.add_argument("--expires-at", required=True)
-    recovery_enrollment.add_argument("--credential-output", type=Path, required=True)
-    recovery_enrollment.add_argument("--replaces-grant-id")
+    for name, description in (
+        ("enroll-native", "Seal fresh native enrollment on a stopped replacement"),
+        ("enroll-native-primary", "Seal native enrollment for an existing task on the registered active primary"),
+    ):
+        recovery_enrollment = maintenance.add_parser(name, help=description)
+        _recovery_media(recovery_enrollment)
+        recovery_enrollment.add_argument("--operation-id", required=True)
+        recovery_enrollment.add_argument("--task-id", required=True)
+        recovery_enrollment.add_argument("--principal", required=True)
+        recovery_enrollment.add_argument("--native-source", required=True)
+        _native_capture_profile_argument(recovery_enrollment)
+        recovery_enrollment.add_argument("--expires-at", required=True)
+        recovery_enrollment.add_argument("--credential-output", type=Path, required=True)
+        recovery_enrollment.add_argument("--replaces-grant-id")
     recover_forget = maintenance.add_parser("apply-forget", help="Seal one exact reviewed suppression")
     _recovery_media(recover_forget)
     recover_forget.add_argument("--plan-file", type=Path, required=True)
@@ -385,9 +447,13 @@ def main(
 
     try:
         if arguments.command == "recovery":
-            return _run_recovery_maintenance(arguments, administration, require_capability())
+            return _run_recovery_maintenance(
+                arguments, administration, require_capability(), historical_replay=historical_replay,
+            )
         if arguments.command == "runtime-spool":
             return _run_spool_operator(arguments, administration, require_capability())
+        if arguments.command == "runtime-memory":
+            return _run_native_memory_operator(arguments, administration, require_capability())
         if arguments.command in {"init", "serve"} or (
             arguments.command == "runtime-grant" and arguments.grant_command == "enroll-native"
         ):
@@ -417,7 +483,7 @@ def main(
             print(status.model_dump_json())
             return 0
         if arguments.command == "backup":
-            return _run_backup(arguments, operator, require_capability)
+            return _run_backup(arguments, operator, require_capability, historical_replay=historical_replay)
         if arguments.command == "reconcile-delivery":
             from memorii.core.persistence.runtime_repository import RuntimeStateError
             from memorii.core.storage_administration.delivery_reconciliation import (
@@ -679,6 +745,136 @@ def _private_recovery_input(path: Path, *, limit: int) -> bytes:
     return contents
 
 
+def _open_native_preference_topic(
+    administration: StorageAdministrationService, path: Path,
+) -> PinnedNativePreferenceTopic:
+    from pydantic import BaseModel, ConfigDict
+
+    from memorii.core.persistence.runtime_api import RuntimeCommandError
+    from memorii.core.semantic_ingestion.catalog_authority import StructuredFactReadAuthority
+    from memorii.core.semantic_ingestion.preference_topic import PreferenceTopicSelection, pin_native_preference_topic
+    from memorii.core.storage_administration.recovery_authority import decode_recovery_json
+
+    class TopicConfiguration(BaseModel):
+        model_config = ConfigDict(extra="forbid", frozen=True)
+        selection: PreferenceTopicSelection
+        authority: StructuredFactReadAuthority
+
+    try:
+        administration.require_unregistered_recovery()
+        configuration = TopicConfiguration.model_validate(decode_recovery_json(_private_recovery_input(path, limit=64 << 10)))
+        return pin_native_preference_topic(
+            administration, selection=configuration.selection, authority=configuration.authority,
+        )
+    except RuntimeCommandError as exc:
+        raise _CliError("unavailable: native preference topic could not be verified") from exc
+    except (ValueError, UnicodeError) as exc:
+        raise _CliError("invalid_request: native preference topic inputs are invalid", exit_status=2) from exc
+
+
+def _run_native_memory_operator(
+    arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
+) -> int:
+    from memorii.core.harness_state.consumer import ConsumerDeliveryError, ManagedSpoolEntry
+    from memorii.core.harness_state.credentials import IssuedCredential
+    from memorii.core.harness_state.grant_registry import GrantRegistryError
+    from memorii.core.harness_state.native_memory_authority import (
+        NativeMemoryAuthority,
+        NativeMemoryAuthorityError,
+        NativeMemoryDeploymentRequest,
+    )
+    from memorii.core.harness_state.native_memory_preferences import (
+        NativePreferenceCandidateRequest,
+        NativePreferenceConfirmationRequest,
+        NativePreferenceService,
+    )
+    from memorii.core.harness_state.native_memory_submission import (
+        activate_native_memory_processing,
+        submit_native_observation_fact,
+    )
+    from memorii.core.harness_state.native_preference_authority import (
+        NativePreferenceAuthority,
+        NativePreferenceAuthorityError,
+        NativePreferenceGrantRequest,
+    )
+    from memorii.core.harness_state.write_authority import HostCommandAuthorityError
+    from memorii.core.memory_evolution.atomic_store import PreplanningStoreError
+    from memorii.core.persistence.runtime_api import RuntimeCommandError
+    from memorii.core.provider.native_committed_writer import NativeStructuredWriteError
+    from memorii.core.semantic_ingestion.contracts import ProviderSemanticProposal
+    from memorii.core.user_context.preferences import PreferenceHolderAuthority
+
+    authority = NativeMemoryAuthority(administration)
+    try:
+        if arguments.memory_command == "configure":
+            request = NativeMemoryDeploymentRequest.model_validate({
+                "task_id": arguments.task_id, "principal": arguments.principal,
+                "agent_id": arguments.agent_id, "expires_at": arguments.expires_at,
+            })
+            result = authority.configure(request, capability=capability)
+        elif arguments.memory_command == "grant":
+            result = authority.issue(arguments.command_grant_id, tuple(arguments.permission), capability=capability)
+            if "process" in result.permissions:
+                activate_native_memory_processing(administration, capability=capability, grant=result)
+        elif arguments.memory_command == "revoke":
+            result = authority.revoke(arguments.grant_id, capability=capability)
+        elif arguments.memory_command == "grant-preference":
+            result = NativePreferenceAuthority(administration).issue(
+                NativePreferenceGrantRequest(
+                    command_grant_id=arguments.command_grant_id,
+                    holder=PreferenceHolderAuthority(
+                        holder_user_id=arguments.holder_id, primary_agent_id=arguments.primary_agent_id,
+                    ),
+                    permissions=tuple(arguments.permission),
+                ),
+                capability=capability,
+            )
+        elif arguments.memory_command == "revoke-preference-grant":
+            epoch = NativePreferenceAuthority(administration).revoke(arguments.grant_id, capability=capability)
+            print(json.dumps({"grant_id": arguments.grant_id, "grant_epoch": epoch}))
+            return 0
+        elif arguments.memory_command in ("submit-preference", "confirm-preference"):
+            topic = _open_native_preference_topic(administration, arguments.native_preference_topic_file)
+            preference_authority = NativePreferenceAuthority(administration)
+            service = NativePreferenceService(
+                administration, resolve_permission=preference_authority.resolve_in_fence, resolve_topic=topic,
+            )
+            entry = ManagedSpoolEntry.model_validate_json(_private_recovery_input(arguments.entry_file, limit=128 << 10))
+            origin = entry.operation_origin.coordinate
+            credential = IssuedCredential(principal=origin.principal, credential_id=origin.client_namespace)
+            body = _private_recovery_input(arguments.request_file, limit=16 << 10)
+            if arguments.memory_command == "submit-preference":
+                preference = service.create_candidate(credential, entry, NativePreferenceCandidateRequest.model_validate_json(body))
+            else:
+                preference = service.confirm(credential, entry, NativePreferenceConfirmationRequest.model_validate_json(body))
+            if preference is None:
+                raise _CliError("denied: native preference operation was not admitted")
+            print(json.dumps({"preference_id": preference.preference_id, "state": preference.state}))
+            return 0
+        else:
+            entry = ManagedSpoolEntry.model_validate_json(_private_recovery_input(arguments.entry_file, limit=128 << 10))
+            proposal = ProviderSemanticProposal.model_validate_json(_private_recovery_input(arguments.proposal_file, limit=64 << 10))
+            quote = _private_recovery_input(arguments.evidence_quote_file, limit=16 << 10).decode("utf-8")
+            committed = submit_native_observation_fact(
+                administration, capability=capability, entry=entry, proposal=proposal, evidence_quote=quote,
+            )
+            print(json.dumps({
+                "response": committed.response.model_dump(mode="json"), "projection_ids": committed.projection_ids,
+            }))
+            return 0 if committed.response.status == "committed" else 3
+    except (
+        NativeMemoryAuthorityError, NativePreferenceAuthorityError, HostCommandAuthorityError,
+        GrantRegistryError, ConsumerDeliveryError, RuntimeCommandError,
+    ) as exc:
+        raise _CliError(f"{diagnostic_code(exc)}: native memory operation failed") from exc
+    except (NativeStructuredWriteError, PreplanningStoreError) as exc:
+        raise _CliError("unavailable: native structured source or writer could not be verified") from exc
+    except (ValidationError, UnicodeError) as exc:
+        raise _CliError("invalid_request: native memory input is invalid", exit_status=2) from exc
+    print(result.model_dump_json())
+    return 0
+
+
 def _handoff_private_bytes(path: Path, contents: bytes) -> None:
     finish_private_handoff(path)
     try:
@@ -690,15 +886,26 @@ def _handoff_private_bytes(path: Path, contents: bytes) -> None:
             raise _CliError("conflict: recovery output already exists")
 
 
+def _native_capture_profile_argument(parser: ArgumentParser) -> None:
+    parser.add_argument(
+        "--native-capture-profile",
+        help='Owner-attested capture metadata as JSON with agent_id and language "en"',
+    )
+
+
 def _run_recovery_maintenance(
     arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
+    *, historical_replay: HistoricalReplayConfiguration | None,
 ) -> int:
     from memorii.core.harness_state.consumer import ConsumerDeliveryError
     from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest
-    from memorii.core.harness_state.write_authority import NativeSourceScope
+    from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
     from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
     from memorii.core.storage_administration.managed_spool_selection import managed_spool_lease
-    from memorii.core.storage_administration.native_enrollment_recovery import enroll_replacement_native
+    from memorii.core.storage_administration.native_enrollment_recovery import (
+        enroll_registered_primary_native,
+        enroll_replacement_native,
+    )
     from memorii.core.storage_administration.operator import require_owner_capability
     from memorii.core.storage_administration.operator_governance import ForgetPlan
     from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
@@ -711,11 +918,15 @@ def _run_recovery_maintenance(
     require_owner_capability(administration, capability)
     registering = arguments.recovery_command == "register"
     verifying = arguments.recovery_command == "verify-ordinary"
-    shares_spool = verifying or arguments.recovery_command == "revoke-read-grant"
+    shares_spool = verifying or arguments.recovery_command in (
+        "revoke-read-grant", "issue-native-memory-recall", "enroll-native-primary",
+    )
     trust_path = arguments.trust_output if registering else arguments.trust_file
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
     if registering:
         media.append(arguments.retained_signing_keys)
+        if arguments.historical_receipt_issuer_file is not None:
+            media.append(arguments.historical_receipt_issuer_file)
     require_separate_recovery_media(*media)
     key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     try:
@@ -742,6 +953,15 @@ def _run_recovery_maintenance(
                 print(owner.verify_ordinary_publications(capability=capability).model_dump_json())
                 return 0
             if registering:
+                from memorii.core.storage_administration.historical_semantic_receipt import (
+                    HistoricalSemanticReceiptIssuer,
+                )
+
+                issuer = None
+                if arguments.historical_receipt_issuer_file is not None:
+                    issuer = HistoricalSemanticReceiptIssuer.model_validate(decode_recovery_json(
+                        _private_recovery_input(arguments.historical_receipt_issuer_file, limit=8192),
+                    ))
                 require_private_directory(arguments.custody_root)
                 key_name = f"{trust.signer_key_id}.key"
                 signer_material = _private_recovery_input(
@@ -749,11 +969,36 @@ def _run_recovery_maintenance(
                 )
                 _handoff_private_bytes(arguments.retained_signing_keys / key_name, signer_material)
                 _handoff_private_bytes(trust_path, trust.model_dump_json().encode("utf-8"))
-                head = owner.register(capability=capability)
+                head = owner.register(capability=capability, receipt_issuer=issuer)
             elif arguments.recovery_command == "revoke-read-grant":
                 head = owner.revoke(
                     arguments.grant_id, operation_id=arguments.operation_id, capability=capability, allow_active=True,
                 )
+            elif arguments.recovery_command == "issue-native-memory-recall":
+                from memorii.core.storage_administration.native_memory_recovery import (
+                    issue_native_memory_recall_with_recovery,
+                )
+
+                grant = issue_native_memory_recall_with_recovery(
+                    owner, arguments.command_grant_id, operation_id=arguments.operation_id, capability=capability,
+                )
+                print(grant.model_dump_json())
+                return 0
+            elif arguments.recovery_command == "configure-recovered-native-memory":
+                from memorii.core.harness_state.native_memory_authority import NativeMemoryDeploymentRequest
+                from memorii.core.storage_administration.native_memory_recovery import configure_recovered_native_memory
+
+                if historical_replay is None:
+                    raise _CliError("unsupported_configuration: recovered native memory requires the retained semantic verifier")
+                deployment_request = NativeMemoryDeploymentRequest.model_validate_json(
+                    _private_recovery_input(arguments.deployment_file, limit=16 << 10),
+                )
+                deployment = configure_recovered_native_memory(
+                    owner, deployment_request, operation_id=arguments.operation_id,
+                    capability=capability, historical_replay=historical_replay,
+                )
+                print(deployment.model_dump_json())
+                return 0
             elif arguments.recovery_command == "change-mode":
                 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
                 from memorii.core.storage_administration.operator import ModeChangeRequest
@@ -796,15 +1041,23 @@ def _run_recovery_maintenance(
                     owner, grant_kind=arguments.grant_kind, grant_id=arguments.grant_id,
                     operation_id=arguments.operation_id, capability=capability,
                 )
-            elif arguments.recovery_command == "enroll-native":
+            elif arguments.recovery_command in ("enroll-native", "enroll-native-primary"):
                 enrollment = HostEnrollmentRequest.model_validate({
                     "operation_id": arguments.operation_id, "task_id": arguments.task_id,
                     "principal": arguments.principal,
                     "source": NativeSourceScope.model_validate_json(arguments.native_source),
+                    "native_capture_profile": (
+                        None if arguments.native_capture_profile is None
+                        else NativeCaptureProfile.model_validate_json(arguments.native_capture_profile)
+                    ),
                     "expires_at": arguments.expires_at,
                     "replaces_grant_id": arguments.replaces_grant_id,
                 })
-                receipt = enroll_replacement_native(
+                enroll = (
+                    enroll_registered_primary_native if arguments.recovery_command == "enroll-native-primary"
+                    else enroll_replacement_native
+                )
+                receipt = enroll(
                     owner, enrollment, capability=capability, credential_file=arguments.credential_output,
                 )
                 print(receipt.model_dump_json())
@@ -1027,8 +1280,13 @@ def _run_native_operator(
         HostEnrollmentRequest,
         ManagedHostEnrollment,
     )
+    from memorii.core.harness_state.native_processing import run_native_processing
     from memorii.core.harness_state.sidecar import RuntimeSidecar, serve_loopback
-    from memorii.core.harness_state.write_authority import HostCommandAuthorityError, NativeSourceScope
+    from memorii.core.harness_state.write_authority import (
+        HostCommandAuthorityError,
+        NativeCaptureProfile,
+        NativeSourceScope,
+    )
     from memorii.core.persistence.runtime_api import RuntimeCommandError
     from memorii.core.storage_administration.managed_spool_selection import (
         managed_spool_lease,
@@ -1079,31 +1337,44 @@ def _run_native_operator(
                     publication_digest = finalized.payload_digest()
                     spool = open_managed_spool(administration)
                 enrollment = ManagedHostEnrollment(administration)
+                preference_topic = (
+                    None if arguments.native_preference_topic_file is None else
+                    _open_native_preference_topic(administration, arguments.native_preference_topic_file)
+                )
                 sidecar = RuntimeSidecar.for_managed_installation(
                     administration, credentials=enrollment.credentials, enrollment=enrollment, spool=spool,
                     live_recovery=live,
+                    preference_topics=preference_topic,
                 )
-                url, server = serve_loopback(sidecar, port=arguments.port)
-                try:
-                    print(json.dumps({
-                        "status": "ready", "url": url, "publication_digest": publication_digest,
-                    }), flush=True)
-                    if live is None:
-                        threading.Event().wait()
-                    else:
-                        live.wait_until_retired()
-                        raise _CliError("unavailable: custody advanced; restart the native listener against the current seal")
-                except KeyboardInterrupt:
-                    return 0
-                finally:
-                    server.shutdown()
-                    server.server_close()
+                processing = nullcontext() if live is not None else run_native_processing(
+                    administration, capability=capability, spool=spool, publication=finalized,
+                )
+                with processing:
+                    url, server = serve_loopback(sidecar, port=arguments.port)
+                    try:
+                        print(json.dumps({
+                            "status": "ready", "url": url, "publication_digest": publication_digest,
+                        }), flush=True)
+                        if live is None:
+                            threading.Event().wait()
+                        else:
+                            live.wait_until_retired()
+                            raise _CliError("unavailable: custody advanced; restart the native listener against the current seal")
+                    except KeyboardInterrupt:
+                        return 0
+                    finally:
+                        server.shutdown()
+                        server.server_close()
         except ConsumerDeliveryError as exc:
             raise _CliError(f"{diagnostic_code(exc)}: managed intake store is unavailable") from exc
     try:
         request = HostEnrollmentRequest(
             operation_id=arguments.operation_id, principal=arguments.principal,
             source=NativeSourceScope.model_validate_json(arguments.native_source),
+            native_capture_profile=(
+                None if arguments.native_capture_profile is None
+                else NativeCaptureProfile.model_validate_json(arguments.native_capture_profile)
+            ),
             expires_at=datetime.fromisoformat(arguments.expires_at), task_id=arguments.task_id, goal=arguments.goal,
             replaces_grant_id=arguments.replaces_grant_id,
         )
@@ -1122,6 +1393,8 @@ def _run_backup(
     arguments: Namespace,
     operator: StorageAdministrationOperator,
     require_capability: Callable[[], OwnerCapability],
+    *,
+    historical_replay: HistoricalReplayConfiguration | None,
 ) -> int:
     from memorii.core.storage_administration.operator_backup import (
         BackupRestoreOperator,
@@ -1130,17 +1403,64 @@ def _run_backup(
 
     backups = BackupRestoreOperator(operator)
     if arguments.backup_command == "create":
+        from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
+        from memorii.core.storage_administration.recovery_authority import require_separate_recovery_media
+
+        custody, trust, control_key = arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file
+        owner = None
+        if any(path is not None for path in (custody, trust, control_key)):
+            if custody is None or trust is None or control_key is None:
+                raise _CliError("invalid_request: backup requires all three recovery media inputs", exit_status=2)
+            administration = operator._administration
+            require_separate_recovery_media(
+                administration.installation_root, custody, trust, control_key,
+                arguments.archive_root, arguments.recovery_key_file,
+            )
+            owner = open_live_recovery_owner(administration, custody_path=custody, trust_path=trust, key_file=control_key)
         manifest = backups.create_backup(
             capability=require_capability(),
             archive_root=arguments.archive_root,
             reason=arguments.reason,
             recovery_key=_read_secret(arguments.recovery_key_file, size=32, label="recovery key"),
+            recovery_owner=owner,
         )
         print(manifest.model_dump_json())
         return 0
     if arguments.backup_command == "verify":
         manifest = backups.verify_backup(archive_root=arguments.archive_root)
         print(manifest.model_dump_json())
+        return 0
+    if arguments.backup_command == "issue-historical-receipt":
+        from memorii.core.persistence.key_owner import LocalSigningKeyOwner
+        from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
+        from memorii.core.storage_administration.recovery_authority import require_separate_recovery_media
+
+        if historical_replay is None:
+            raise _CliError("unsupported_configuration: receipt issuance requires protected historical replay")
+        administration = operator._administration
+        require_separate_recovery_media(
+            administration.installation_root, arguments.custody_root, arguments.trust_file,
+            arguments.control_recovery_key_file, arguments.staging_root, arguments.plan_file,
+            arguments.receipt_signer_directory, arguments.output_file,
+        )
+        capability = require_capability()
+        receipt_owner = open_live_recovery_owner(
+            administration, custody_path=arguments.custody_root, trust_path=arguments.trust_file,
+            key_file=arguments.control_recovery_key_file,
+        )
+        require_private_directory(arguments.receipt_signer_directory)
+        require_private_directory(arguments.output_file.parent)
+        plan = RestorePlan.model_validate_json(_private_recovery_input(arguments.plan_file, limit=192 << 10))
+        receipt = backups.issue_historical_semantic_receipt(
+            capability=capability, plan=plan, staging_root=arguments.staging_root,
+            registry_history=historical_replay.registry_history,
+            activation_target=historical_replay.activation_target,
+            custody=receipt_owner._custody, trust_key=receipt_owner._public_key,
+            control_recovery_key=receipt_owner._key, signer=LocalSigningKeyOwner(arguments.receipt_signer_directory),
+            include_checkpoint_membership=True,
+        )
+        _handoff_private_bytes(arguments.output_file, receipt.model_dump_json().encode("utf-8"))
+        print(json.dumps({"status": "issued", "receipt_digest": receipt.digest()}))
         return 0
     if arguments.backup_command in {
         "restore-verify-stage", "restore-preview-stage", "restore-activate-current", "restore-activate-older",

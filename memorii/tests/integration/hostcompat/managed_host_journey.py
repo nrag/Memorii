@@ -75,7 +75,9 @@ def _stop_process(process: subprocess.Popen[str]) -> None:
 
 
 class ManagedHostJourney:
-    def __init__(self, root: Path, host, session_id: str) -> None:
+    def __init__(
+        self, root: Path, host, session_id: str, *, observation_port: int = 8762, capture_profile: str | None = None,
+    ) -> None:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.installation = root / "installation"
         self.goal = f"Resume the persisted {host} task"
@@ -84,6 +86,7 @@ class ManagedHostJourney:
         self.model_requests: list[dict] = []
         self.observations: list[tuple[NativeSourceCaptureRequest, RuntimeCommandReceipt]] = []
         self._process: subprocess.Popen[str] | None = None
+        self._observation_port = observation_port
         self._operator = [
             str(Path(sys.executable).with_name("memorii-operator")),
             "--installation-root", str(self.installation), "--owner-principal", "owner",
@@ -95,11 +98,16 @@ class ManagedHostJourney:
             capture_output=True, text=True, timeout=30, check=True,
         )
         self._operator.extend(("--capability-file", str(capability_path)))
+        enrollment_command = [
+            *self._operator, "runtime-grant", "enroll-native", "--operation-id", f"enroll:{host}",
+            "--principal", self.principal, "--native-source", self.source.model_dump_json(),
+            "--expires-at", (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+            "--credential-output", str(credential_path), "--goal", self.goal,
+        ]
+        if capture_profile is not None:
+            enrollment_command.extend(("--native-capture-profile", capture_profile))
         enrolled = subprocess.run(
-            [*self._operator, "runtime-grant", "enroll-native", "--operation-id", f"enroll:{host}",
-             "--principal", self.principal, "--native-source", self.source.model_dump_json(),
-             "--expires-at", (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
-             "--credential-output", str(credential_path), "--goal", self.goal],
+            enrollment_command,
             capture_output=True, text=True, timeout=30, check=True,
         )
         receipt = json.loads(enrolled.stdout)
@@ -109,16 +117,16 @@ class ManagedHostJourney:
         assert self.secret not in enrolled.stdout and self.secret not in enrolled.stderr
         self.start()
         self.environment = {
-            "MEMORII_SIDECAR_URL": "http://127.0.0.1:8762",
+            "MEMORII_SIDECAR_URL": f"http://127.0.0.1:{self._observation_port}",
             "MEMORII_TASK_ID": self.task_id,
             "MEMORII_CREDENTIAL_PATH": str(credential_path),
         }
 
-    def start(self) -> None:
+    def start(self, *, recovery_media: tuple[str, ...] = ()) -> None:
         assert self._process is None
         self.observations.clear()
         process = subprocess.Popen(
-            [*self._operator, "serve", "--port", "0"], stdout=subprocess.PIPE, text=True,
+            [*self._operator, "serve", *recovery_media, "--port", "0"], stdout=subprocess.PIPE, text=True,
         )
         try:
             assert process.stdout is not None
@@ -129,7 +137,9 @@ class ManagedHostJourney:
             assert readiness["status"] == "ready" and readiness["publication_digest"]
             backend = urlsplit(readiness["url"])
             assert backend.scheme == "http" and backend.hostname == "127.0.0.1" and backend.port
-            self._server = ThreadingHTTPServer(("127.0.0.1", 8762), _observation_handler(backend.port, self.observations))
+            self._server = ThreadingHTTPServer(
+                ("127.0.0.1", self._observation_port), _observation_handler(backend.port, self.observations),
+            )
             self._worker = Thread(target=self._server.serve_forever, daemon=True)
             self._worker.start()
         except BaseException:

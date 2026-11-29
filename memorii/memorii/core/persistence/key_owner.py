@@ -30,6 +30,7 @@ from memorii.core.persistence.contracts import (
     RUNTIME_EVENT_BATCH_SIGNATURE_PURPOSE,
     RUNTIME_PUBLICATION_SIGNATURE_PURPOSE,
 )
+from memorii.stores.sqlite.private_storage import read_private_file
 
 INSTALLATION_BACKUP_MANIFEST_SIGNATURE_PURPOSE = (
     "memorii.installation-backup-manifest.v1"
@@ -45,6 +46,7 @@ INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE = "memorii.installation-control-
 INSTALLATION_RECOVERY_HEAD_SIGNATURE_PURPOSE = "memorii.installation-recovery-head.v1"
 INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE = "memorii.installation-recovery-activation.v1"
 COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE = "memorii.command-grant-tombstones.v1"
+NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE = "memorii.native-memory-authority.v1"
 HISTORICAL_SEMANTIC_RECEIPT_SIGNATURE_PURPOSE = "memorii.historical-semantic-verification-receipt.v1"
 RECOVERY_WRITER_PUBLICATION_SIGNATURE_PURPOSE = "memorii.recovery-writer-publication.v1"
 
@@ -61,6 +63,7 @@ _SUPPORTED_PURPOSES = (
     INSTALLATION_RECOVERY_HEAD_SIGNATURE_PURPOSE,
     INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE,
     COMMAND_GRANT_TOMBSTONES_SIGNATURE_PURPOSE,
+    NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE,
     HISTORICAL_SEMANTIC_RECEIPT_SIGNATURE_PURPOSE,
     RECOVERY_WRITER_PUBLICATION_SIGNATURE_PURPOSE,
 )
@@ -146,12 +149,9 @@ class LocalSigningKeyOwner:
             return cached
         key_path = self._private_key_path(key_id)
         try:
-            mode = key_path.stat().st_mode & 0o777
-            pem = key_path.read_bytes()
+            pem = read_private_file(key_path, limit=8192)
         except OSError as exc:
             raise PermissionError(f"signing key is unavailable: {key_id}") from exc
-        if mode & 0o077:
-            raise PermissionError(f"signing key permissions are not owner-only: {key_id}")
         try:
             key = load_pem_private_key(pem, password=None)
         except ValueError as exc:

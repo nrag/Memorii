@@ -1328,26 +1328,42 @@ class HermesCompletedTurnRuntime:
         if not isinstance(source_quote, str):
             raise ValueError("default catalog assertion quotes do not match")
         facts = _default_catalog_lifecycle_facts(proposal)
+        fact_quote = source_quote
+        mention_contexts = (source_quote,)
+        if proposal.retractions:
+            retraction = proposal.retractions[0]
+            if retraction.assertion_quote != source_quote:
+                raise ValueError("default catalog retraction quote does not match")
+            fact_quote = retraction.retracted_fact.assertion_quote
+            anchor = retraction.retraction_anchor_quote
+            fact_start = source_quote.find(fact_quote)
+            anchor_start = source_quote.find(anchor)
+            if (
+                fact_start < 0 or anchor_start < 0
+                or fact_start != source_quote.rfind(fact_quote) or anchor_start != source_quote.rfind(anchor)
+            ):
+                raise ValueError("default catalog retraction evidence is absent or ambiguous")
+            if (
+                fact_quote != source_quote
+                and fact_start < anchor_start + len(anchor) and anchor_start < fact_start + len(fact_quote)
+            ):
+                raise ValueError("default catalog retraction anchor overlaps its target")
+            mention_contexts = (source_quote, fact_quote)
         if any(
-            fact.assertion_quote != source_quote or fact.predicate_anchor_quote != arguments["predicate_anchor_quote"]
+            fact.assertion_quote != fact_quote or fact.predicate_anchor_quote != arguments["predicate_anchor_quote"]
             for fact in facts
         ):
             raise ValueError("default catalog assertion quotes do not match")
-        if proposal.corrections and proposal.corrections[0].assertion_quote != source_quote:
-            raise ValueError("default catalog correction quote does not match")
-        if proposal.retractions and proposal.retractions[0].assertion_quote != source_quote:
-            raise ValueError("default catalog retraction quote does not match")
-        anchors = _default_catalog_lifecycle_anchors(proposal)
         mentions = {mention.local_id: mention for mention in proposal.mentions}
         for fact in facts:
             subject = mentions[fact.subject_entity_ref]
-            if subject.mention_quote != arguments["subject_quote"] or subject.mention_context_quote != source_quote:
+            if subject.mention_quote != arguments["subject_quote"] or subject.mention_context_quote not in mention_contexts:
                 raise ValueError("default catalog subject grounding is invalid")
             if isinstance(fact.object, ProviderEntityObject):
                 object_mention = mentions[fact.object.entity_ref]
                 if (
                     object_mention.mention_quote != arguments["object_quote"]
-                    or object_mention.mention_context_quote != source_quote
+                    or object_mention.mention_context_quote not in mention_contexts
                 ):
                     raise ValueError("default catalog object grounding is invalid")
             else:
@@ -1363,9 +1379,9 @@ class HermesCompletedTurnRuntime:
             arguments["subject_quote"],
             arguments["predicate_anchor_quote"],
             arguments["object_quote"],
-            *anchors,
+            *(quote for fact in facts for quote in fact.temporal_qualifier_quotes),
         ):
-            if not isinstance(quote, str) or source_quote.count(quote) != 1:
+            if not isinstance(quote, str) or fact_quote.count(quote) != 1:
                 raise ValueError("default catalog quote is absent or ambiguous")
 
     @staticmethod
@@ -2394,18 +2410,6 @@ def _validate_default_catalog_fact_grounding(
     for quote in (subject_quote, predicate_anchor_quote, object_quote, *fact.temporal_qualifier_quotes):
         if source_quote.count(quote) != 1:
             raise ValueError("default catalog correction quote is absent or ambiguous")
-
-
-def _default_catalog_lifecycle_anchors(proposal: ProviderSemanticProposal) -> tuple[str, ...]:
-    facts = _default_catalog_lifecycle_facts(proposal)
-    operation_anchors: tuple[str, ...]
-    if proposal.corrections:
-        operation_anchors = (proposal.corrections[0].correction_anchor_quote,)
-    elif proposal.retractions:
-        operation_anchors = (proposal.retractions[0].retraction_anchor_quote,)
-    else:
-        operation_anchors = ()
-    return (*operation_anchors, *(quote for fact in facts for quote in fact.temporal_qualifier_quotes))
 
 
 def _validate_default_catalog_argument_shape(proposal: dict[str, object]) -> None:

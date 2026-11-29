@@ -122,6 +122,30 @@ def require_retained_provider_coverage(
         raise RecoveryAuthorityError("needs_reconciliation: retained recovery bundle lacks historical provider authority")
 
 
+def require_exact_provider_grant_issuance(
+    retained: ProviderAuthorityInventory,
+    before: ProviderAuthorityInventory,
+    after: ProviderAuthorityInventory,
+    issued: tuple[ProviderAuthorityCoordinate, ProviderAuthorityCoordinate],
+) -> ProviderAuthorityInventory:
+    """Bind an observed pair of new grants to its complete retained predecessor."""
+    if retained.merge_verified_terminal_denials(before) != retained:
+        raise RecoveryAuthorityError("needs_reconciliation: provider grant issuance has unsealed terminal denials")
+    retained.require_structured_denials_materialized(before)
+    retained.require_learned_catalog_materialized(before)
+    issued_ids = {item.record_id_digest for item in issued}
+    if len(issued) != 2 or len(issued_ids) != 2 or any(
+        item.source_kind != "semantic_ingestion_structured_grant_state" or item.terminally_revoked is not False
+        for item in issued
+    ):
+        raise RecoveryAuthorityError("denied: provider grant issuance requires two distinct active grant rows")
+    if any(row.record_id_digest in issued_ids for row in (*retained.records, *before.records)):
+        raise RecoveryAuthorityError("denied: issued provider grant identities must be absent from retained and selected authority")
+    if after.records != tuple(sorted((*before.records, *issued), key=lambda row: row.record_id_digest)):
+        raise RecoveryAuthorityError("needs_reconciliation: provider grant issuance changed other selected authority")
+    return ProviderAuthorityInventory(records=tuple(sorted((*retained.records, *issued), key=lambda row: row.record_id_digest)))
+
+
 def read_provider_authority_inventory(
     connection: sqlite3.Connection, partition: PartitionDataRepository,
 ) -> ProviderAuthorityInventory:

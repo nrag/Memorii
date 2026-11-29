@@ -77,10 +77,14 @@ from memorii.stores.sqlite.private_storage import (
 )
 
 if TYPE_CHECKING:
-    from memorii.core.memory_evolution.atomic_store import PreparedStructuredGrantRevocation
+    from memorii.core.memory_evolution.atomic_store import (
+        PreparedRecoveredNativeRecallGrants,
+        PreparedStructuredGrantRevocation,
+    )
     from memorii.core.memory_evolution.semantic_index import SemanticIndexProjection
     from memorii.core.semantic_ingestion.ontology_index import OntologyIndexProjection
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+    from memorii.core.storage_administration.native_memory_recovery import RecoveredNativeRecallGrantPublication
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
     from memorii.core.storage_administration.structured_grant_recovery import StructuredGrantRecoveryPlan
     from memorii.core.storage_administration.suppression_journal import SuppressionRecord
@@ -1015,6 +1019,44 @@ class StorageAdministrationService:
             preconditions=prepared.preconditions, authorization=prepared.authorization, authorize_structured_revocation=require_pending,
         )
 
+    def _publish_recovered_native_recall_grants_in_fence(
+        self, prepared: PreparedRecoveredNativeRecallGrants, *, memory_store: SqliteMemoryPlaneStore,
+        custody: IndependentRecoveryCustody,
+        authorize_candidate: Callable[[RuntimePublicationState], RecoveredNativeRecallGrantPublication],
+    ) -> PublicationOutcome:
+        from memorii.core.storage_administration.native_memory_recovery import NATIVE_RECALL_GRANT_PUBLICATION_BINDING
+        from memorii.core.storage_administration.provider_authority_recovery import provider_authority_coordinate
+        from memorii.core.storage_administration.recovery_authority import PendingRecoveryHead
+
+        if type(memory_store) is not SqliteMemoryPlaneStore or memory_store.partition is not self.partition() or len(prepared.records) != 2:
+            raise StorageAdministrationError("denied: recovered native recall requires its exact managed SQLite grant pair")
+        fact, catalog = (provider_authority_coordinate(record) for record in prepared.records)
+        if fact.terminally_revoked is not False or catalog.terminally_revoked is not False:
+            raise StorageAdministrationError("denied: recovered native recall requires two active structured grants")
+        if self._writer_enrollment is not None:
+            self._writer_enrollment.require_enrolled("memory_plane_batch")
+
+        def require_pending(candidate: RuntimePublicationState) -> str:
+            plan = authorize_candidate(candidate)
+            head = custody._read().payload
+            prior = self._control.read_publication_state(candidate.repository_id)
+            if (
+                not isinstance(head, PendingRecoveryHead) or head.operation != "grant"
+                or head.operation_digest != plan.digest() or head.predecessor != plan.predecessor
+                or head.participants != plan.participants() or plan.issued != (fact, catalog)
+                or prior != plan.prior_publication or plan.candidate != candidate
+                or head.prior_anchor.publication_digest != plan.prior_publication.payload_digest()
+                or (head.prior_anchor.installation_id, head.prior_anchor.repository_id)
+                != (candidate.installation_id, candidate.repository_id)
+            ):
+                raise StorageAdministrationError("denied: native grant publication lacks its exact independent pending authority")
+            return plan.digest()
+
+        return self._publish_memory_plane_batch_in_fence(
+            prepared.records, memory_store=memory_store, operation_binding=NATIVE_RECALL_GRANT_PUBLICATION_BINDING,
+            preconditions=prepared.preconditions, authorization=prepared.authorization, authorize_recovered_native_grants=require_pending,
+        )
+
     def _publish_memory_plane_batch_in_fence(
         self, records: tuple[CanonicalMemoryRecord, ...], *,
         memory_store: SqliteMemoryPlaneStore, operation_binding: str,
@@ -1028,13 +1070,18 @@ class StorageAdministrationService:
         derived_ontology_index: OntologyIndexProjection | None = None,
         authorize_suppression: Callable[[RuntimePublicationState], str] | None = None,
         authorize_structured_revocation: Callable[[RuntimePublicationState], str] | None = None,
+        authorize_recovered_native_grants: Callable[[RuntimePublicationState], str] | None = None,
         semantic_custody: LiveRecoveryAuthority | None = None,
     ) -> PublicationOutcome:
         # Mode re-checked under the fence: a writer that passed the
         # entry check before an owner flipped read_only cannot commit
         # across the barrier.
+        from memorii.core.memory_evolution.writer_admission import RecoveredNativeRecallGrantWriteAuthorization
+
         fenced_state = self._require_operational()
-        authorize_recovery = authorize_suppression or authorize_structured_revocation
+        if isinstance(authorization, RecoveredNativeRecallGrantWriteAuthorization) != (authorize_recovered_native_grants is not None):
+            raise StorageAdministrationError("denied: recovered native grant authorization requires its dedicated publisher")
+        authorize_recovery = authorize_suppression or authorize_structured_revocation or authorize_recovered_native_grants
         if fenced_state.mode == "read_only" and operation_binding != "migrate" and authorize_recovery is None:
             raise InstallationQuarantinedError(
                 "installation is read_only; data publication is denied"
@@ -1158,7 +1205,8 @@ class StorageAdministrationService:
                 if inventory_before is not None and inventory_before != read_provider_authority_inventory(connection, partition):
                     raise StorageAdministrationError("denied: ordinary semantic publication changed provider authority")
             forest = None if capture is None else capture.result
-            epoch = finalized.eligibility_epoch if authorize_structured_revocation is not None else self._effective_epoch(state)
+            stable_grant_epoch = authorize_structured_revocation is not None or authorize_recovered_native_grants is not None
+            epoch = finalized.eligibility_epoch if stable_grant_epoch else self._effective_epoch(state)
             candidate = self._candidate_from_transaction(
                 connection,
                 generation_id=finalized.data_generation_id,

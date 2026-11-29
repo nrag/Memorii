@@ -102,7 +102,7 @@ def _denied() -> RuntimeCommandError:
     return RuntimeCommandError("denied: native source enrollment is unavailable")
 
 
-def _ingress(grant: ResolvedHostCommandAuthority, task_id: str) -> AuthenticatedIngressContext:
+def native_source_ingress(grant: ResolvedHostCommandAuthority, task_id: str) -> AuthenticatedIngressContext:
     source = grant.native_source
     if source is None:
         raise _denied()
@@ -118,15 +118,25 @@ def _ingress(grant: ResolvedHostCommandAuthority, task_id: str) -> Authenticated
         tenant_partition_id=grant.installation_id,
         scopes={f"user:{grant.principal}", f"session:{enrollment}"},
     )
+    profile = grant.native_capture_profile
+    provenance = enrollment if profile is None else canonical_runtime_digest((
+        enrollment, profile.model_dump(mode="json"),
+    ))
     return AuthenticatedIngressContext(
         delivery_principal_binding=binding, required_outcome_scopes=scopes, current_authorized_scopes=scopes,
+        authenticated_agent_id=None if profile is None else profile.agent_id,
+        language_declaration=None if profile is None else profile.language,
+        language_evidence_kind="missing" if profile is None else "authenticated_host_declaration",
+        language_evidence_trust="missing" if profile is None else "trusted",
+        language_governance_agreement="missing" if profile is None else "agrees",
         semantic_egress_governance=AuthenticatedSemanticEgressGovernance(
             classification="private", provider="local", model="none", region="local",
             retention_mode="store_false", training_use=False,
         ),
         semantic_source_authority=AuthenticatedSemanticSourceAuthority(
             authority_class="official", authenticated_provenance_class="authenticated_user",
-            policy_revision="memorii-native-source-v1", provenance_digest=enrollment,
+            policy_revision="memorii-native-source-v1" if profile is None else "memorii-native-capture-attestation-v1",
+            provenance_digest=provenance,
         ),
     )
 
@@ -154,7 +164,7 @@ def resolve_native_source_binding(
         )
     except HostCommandAuthorityError as exc:
         raise _denied() from exc
-    ingress = _ingress(grant, request.task_id)
+    ingress = native_source_ingress(grant, request.task_id)
     assert grant.native_source is not None
     identity = DeliveryIdentity.create(ingress.delivery_principal_binding, request.operation_id)
     source_id = f"semantic_ingestion:source:{identity.delivery_key_digest}"
@@ -262,7 +272,7 @@ class NativeSourceService:
                 grant = self._authorize(secret, request, state, finalized)
                 if grant != authorized:
                     raise _denied()
-                ingress = _ingress(grant, request.task_id)
+                ingress = native_source_ingress(grant, request.task_id)
                 operation_id = native_operation_id(ingress, request.delivery_id)
             for pending in self._spool.pending_resumes(
                 installation_id=grant.installation_id,
@@ -329,12 +339,27 @@ class NativeSourceService:
             entry = self._spool.find(coordinate)
             if entry is None:
                 proof = commands.prepare(command)
+                processing_authorization = None
+                if (
+                    self._live_recovery is None
+                    and grant.native_capture_profile is not None
+                    and grant.native_capture_profile.local_producer is not None
+                ):
+                    from memorii.core.harness_state.native_processing import authorize_native_processing
+
+                    with administration.verified_operation_context() as (state, publication):
+                        if self._authorize(secret, request, state, publication) != grant:
+                            raise _denied()
+                        processing_authorization = authorize_native_processing(
+                            administration, grant, request.task_id, state, publication, proof,
+                        )
                 entry = self._spool.admit(
                     HostEventDelivery(
                         transport_message_id=operation_id, producer_binding=grant.client_namespace, command=command,
                     ),
                     operation_origin=proof,
                     validate=lambda submitted, origin: commands.validate_intake(submitted, operation_origin=origin),
+                    native_processing=processing_authorization,
                 )
             if entry.delivery.command.source_digest != digest:
                 raise RuntimeCommandError("conflict: native delivery changed")
@@ -356,7 +381,7 @@ class NativeSourceService:
             grant = self._authorize(secret, request, state, finalized)
             exclude = (
                 None if request.exclude_delivery_id is None
-                else native_operation_id(_ingress(grant, request.task_id), request.exclude_delivery_id)
+                else native_operation_id(native_source_ingress(grant, request.task_id), request.exclude_delivery_id)
             )
             read = self._resolve_read_grant(request, grant, state, finalized)
             try:

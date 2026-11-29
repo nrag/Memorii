@@ -95,6 +95,7 @@ from memorii.core.memory_evolution.typed_value_registry_history import (
 )
 from memorii.core.memory_evolution.writer_admission import (
     CatalogBundleLocator,
+    RecoveredNativeRecallGrantWriteAuthorization,
     SemanticWriterAdmissionError,
     SemanticWriterAdmissionStore,
     SemanticWriterWriteAuthorization,
@@ -130,7 +131,7 @@ if TYPE_CHECKING:
     from memorii.core.memory_evolution.typed_value_publication import (
         VerifiedTypedValuePublication,
     )
-    from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState
+    from memorii.core.semantic_ingestion.catalog_authority import StructuredFactReadAuthority, StructuredGrantState
     from memorii.core.semantic_ingestion.catalog_capture_pin import CatalogCapturedTurnPin
     from memorii.core.semantic_ingestion.contracts import (
         SemanticArbitrationPolicyBundle,
@@ -1211,6 +1212,13 @@ class PreparedStructuredGrantRevocation:
     replacement: CanonicalMemoryRecord
     preconditions: tuple[RecordDigestPrecondition, RecordDigestPrecondition]
     authorization: SemanticWriterWriteAuthorization
+
+
+@dataclass(frozen=True)
+class PreparedRecoveredNativeRecallGrants:
+    records: tuple[CanonicalMemoryRecord, CanonicalMemoryRecord]
+    preconditions: tuple[RecordAbsentPrecondition, RecordAbsentPrecondition, RecordDigestPrecondition]
+    authorization: RecoveredNativeRecallGrantWriteAuthorization
 
 
 class SemanticIngestionAtomicStore:
@@ -4004,6 +4012,61 @@ class SemanticIngestionAtomicStore:
         if not state.active or state.grant_kind != grant_kind or state.grant.grant_id != grant_id:
             raise PreplanningStoreError("structured submission grant is no longer active in this scope")
         return self._prepare_structured_grant_revocation(prior, state, writer_binding, timestamp=timestamp)
+
+    def prepare_recovered_native_recall_grants(
+        self, authority: StructuredFactReadAuthority, *, task_id: str, deployment_digest: str, timestamp: datetime,
+    ) -> PreparedRecoveredNativeRecallGrants:
+        """Prepare an absent fact/catalog pair for a stopped managed recovery publication."""
+        from memorii.core.persistence.factory import PublishedMemoryPlaneStore
+        from memorii.core.semantic_ingestion.catalog_authority import StructuredFactReadAuthority, StructuredGrantState
+
+        recovery = self._observation_recovery_runtime
+        if (
+            recovery is None or recovery.authority is not None
+            or type(self._memory_plane._records) is not PublishedMemoryPlaneStore
+        ):
+            raise PreplanningStoreError("native recall grant issuance requires a verification-only managed recovery writer")
+        if (
+            type(authority) is not StructuredFactReadAuthority
+            or authority.paired_evaluation_authority is not None or authority.paired_evaluation_bundle is not None
+            or not task_id or len(deployment_digest) != 64 or any(char not in "0123456789abcdef" for char in deployment_digest)
+            or authority.fact_grant.grant_id != f"native-fact:{deployment_digest}"
+            or authority.fact_grant.fact_scope != f"task:{task_id}"
+            or authority.catalog_visibility_grant.grant_id != f"native-catalog:{deployment_digest}"
+            or authority.catalog_visibility_grant.catalog_scope.kind != "base"
+            or authority.fact_grant.grant_version != 1 or authority.catalog_visibility_grant.grant_version != 1
+            or authority.fact_grant.authenticated != authority.authenticated
+            or authority.catalog_visibility_grant.authenticated != authority.authenticated
+            or timestamp.utcoffset() is None
+        ):
+            raise PreplanningStoreError("native recall grants differ from the exact base-catalog deployment scope")
+        fact = self._structured_grant_state_record(
+            StructuredGrantState(schema_version=1, grant_kind="fact", grant=authority.fact_grant, active=True),
+            timestamp=timestamp,
+        )
+        catalog = self._structured_grant_state_record(
+            StructuredGrantState(schema_version=1, grant_kind="catalog_visibility", grant=authority.catalog_visibility_grant, active=True),
+            timestamp=timestamp,
+        )
+        records = fact, catalog
+        if any(self._memory_plane.get_record(record.memory_id) is not None for record in records):
+            raise PreplanningStoreError("native recall grant pair is already present or terminally revoked")
+        binding = recovery.governance.writer
+        writer = self._writers.require_current(binding)
+        return PreparedRecoveredNativeRecallGrants(
+            records=records, preconditions=(
+                RecordAbsentPrecondition(memory_id=fact.memory_id),
+                RecordAbsentPrecondition(memory_id=catalog.memory_id),
+                RecordDigestPrecondition(memory_id=writer.memory_id, expected_digest=record_digest(writer)),
+            ),
+            authorization=self._writers._prepare_recovered_native_recall(records, binding, capability=self._write_capability),
+        )
+
+    def recovered_native_recall_publication(
+        self, prepared: PreparedRecoveredNativeRecallGrants,
+    ) -> AbstractContextManager[None]:
+        """Arm this writer only for its dedicated maintenance publisher."""
+        return self._writers._arm_recovered_native_recall(prepared.authorization)
 
     def _prepare_structured_grant_revocation(
         self, prior: CanonicalMemoryRecord, state: StructuredGrantState, writer_binding: SemanticWriterCommitBinding,

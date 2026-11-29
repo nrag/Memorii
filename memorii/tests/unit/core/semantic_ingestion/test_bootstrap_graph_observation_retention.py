@@ -513,7 +513,7 @@ def test_lifecycle_identity_allocator_reuses_only_one_scoped_prior_claim(
     assert by_mention[subject_mention].logical_entity_id == by_mention[fact.subject_mention_digest].logical_entity_id
     assert by_mention[changed_object_mention].logical_entity_id != by_mention[fact.object.mention_digest].logical_entity_id
 
-    def decision_for(*, state, scope):
+    def assert_unresolved(*, state, scope):
         result = BootstrapCanonicalIdentityBindingAllocationProjectorV3().project(
             operation_inputs=(operation,),
             recovery_key_digest="7" * 64,
@@ -528,12 +528,30 @@ def test_lifecycle_identity_allocator_reuses_only_one_scoped_prior_claim(
             source_plan_checkpoint_digest="9" * 64,
             publication_generation_digest="a" * 64,
         )
-        return next(
+        decision = next(
             item for item in result.authority.cluster_decisions
             if item.proof.source_local_cluster_id == original_cluster.cluster_id
         )
+        assert decision.kind == "absent"
+        targets = BootstrapNativeTargetResolutionProjectorV3().project(
+            operation_input=operation,
+            transaction_group_id=operation.dependency_group.group_id,
+            sealed_snapshot=request.sealed_snapshot,
+            effective_read_set=request.effective_read_set,
+            current_planning_state=state,
+            canonical_identity_authority=result,
+        )
+        assert subject_mention not in {item.mention_digest for item in targets.mention_candidates}
+        outcome = BuiltInBootstrapGraphTargetMaterializationPlannerV3().plan(
+            request=request.model_copy(update={
+                "operation_input": operation, "current_planning_state": state,
+                "target_resolution_authority": targets,
+            }),
+        )
+        assert isinstance(outcome, BootstrapNativePlanningUnavailableV3)
+        assert outcome.reason_codes == ("graph_target_missing",)
 
-    assert decision_for(state=request.current_planning_state, scope=prior_authority.authorized_scope_identity).kind == "absent"
+    assert_unresolved(state=request.current_planning_state, scope=prior_authority.authorized_scope_identity)
     claim = next(
         item for item in plan.planning_state_after.records
         if item.record.payload.record_kind == "claim_assertion"
@@ -543,5 +561,5 @@ def test_lifecycle_identity_allocator_reuses_only_one_scoped_prior_claim(
             "record": claim.record.model_copy(update={"record_id": "duplicate:" + claim.record.record_id})
         }))
     })
-    assert decision_for(state=duplicate_state, scope=prior_authority.authorized_scope_identity).kind == "absent"
-    assert decision_for(state=plan.planning_state_after, scope="scope:foreign").kind == "absent"
+    assert_unresolved(state=duplicate_state, scope=prior_authority.authorized_scope_identity)
+    assert_unresolved(state=plan.planning_state_after, scope="scope:foreign")

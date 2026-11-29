@@ -18,12 +18,15 @@ def build_openapi_document() -> dict[str, object]:
     from memorii.core.harness_state.consolidation_read import ConsolidationReadPage, ConsolidationReadRequest
     from memorii.core.harness_state.consumer import SpoolRecord
     from memorii.core.harness_state.envelope import HarnessStateEnvelope
+    from memorii.core.harness_state.native_memory_preferences import NativePreferenceReadRequest
+    from memorii.core.harness_state.native_memory_recall import NativeMemoryRecall, NativeMemoryRecallRequest
     from memorii.core.harness_state.native_sources import (
         NativeSourceCaptureRequest,
         NativeSourceRecall,
         NativeSourceRecallRequest,
     )
     from memorii.core.harness_state.sidecar import (
+        NativePreferenceRecall,
         SidecarError,
         SidecarIntakeRequest,
         SidecarRequest,
@@ -70,6 +73,12 @@ def build_openapi_document() -> dict[str, object]:
             ),
             "/v1/runtime/source/recall": native_source_route(
                 "recallNativeSource", NativeSourceRecallRequest, NativeSourceRecall,
+            ),
+            "/v1/runtime/memory/recall": native_source_route(
+                "recallNativeMemory", NativeMemoryRecallRequest, NativeMemoryRecall,
+            ),
+            "/v1/runtime/memory/preference/recall": native_source_route(
+                "recallNativePreference", NativePreferenceReadRequest, NativePreferenceRecall,
             ),
             "/v1/consolidation/decision": {
                 "post": {
@@ -244,6 +253,10 @@ def build_openapi_document() -> dict[str, object]:
                 "NativeSourceCaptureRequest": schema(NativeSourceCaptureRequest),
                 "NativeSourceRecallRequest": schema(NativeSourceRecallRequest),
                 "NativeSourceRecall": schema(NativeSourceRecall),
+                "NativeMemoryRecallRequest": schema(NativeMemoryRecallRequest),
+                "NativeMemoryRecall": schema(NativeMemoryRecall),
+                "NativePreferenceReadRequest": schema(NativePreferenceReadRequest),
+                "NativePreferenceRecall": schema(NativePreferenceRecall),
                 "RuntimeCommandReceipt": schema(RuntimeCommandReceipt),
                 "SidecarIntakeRequest": schema(SidecarIntakeRequest),
                 "RuntimeCommandRequest": schema(RuntimeCommandRequest),

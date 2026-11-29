@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ObservationReplayState.v1","implementation_source_digest":"778903e83a9afc7042520ed36247a8bfbcf08728033b86288be58f81c3f45f42","role":"decoder","schema_id":"ObservationReplayState","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ObservationReplayState.v1","implementation_source_digest":"6b40729979a4d22732599f6e7ff67f0b10ca9caffd588242e95182fe79789949","role":"decoder","schema_id":"ObservationReplayState","schema_version":"1","typed_root_kind":"model"}

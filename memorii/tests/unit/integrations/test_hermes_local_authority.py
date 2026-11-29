@@ -34,7 +34,9 @@ from memorii.integrations.hermes_local_authority import (
 from tests.fixtures.semantic_ingestion.default_catalog_proposals import build_default_catalog_proposal
 
 
-def _commit_preference_topic(binding, *, relation_id: str, topic_type: EntityType) -> tuple[str, str]:
+def _commit_preference_topic(
+    binding, *, relation_id: str, topic_type: EntityType, keep_runtime: bool = False,
+) -> tuple[str, str]:
     """Commit and return one canonical topic through the installed semantic writer."""
     row = next(
         row for row in load_default_catalog_acceptance_corpus().rows
@@ -82,7 +84,18 @@ def _commit_preference_topic(binding, *, relation_id: str, topic_type: EntityTyp
     else:
         topic_id = identity["object_assertion_ref"]["logical_entity_id_at_assertion"]
     assert isinstance(topic_id, str)
-    runtime.close()
+    if keep_runtime:
+        completed_at = datetime.now(UTC)
+        assert runtime.complete_captured_turn(
+            user_content=fixture.source, assistant_content="Recorded.", session_id="session:topic",
+            messages=[
+                {"role": "user", "content": fixture.source, "timestamp": completed_at.isoformat()},
+                {"role": "assistant", "content": "Recorded.", "timestamp": completed_at.isoformat()},
+            ],
+            authenticated_author_id=binding.absent_author_id, received_at=completed_at,
+        )
+    else:
+        runtime.close()
     return topic_quote, topic_id
 
 
@@ -1201,3 +1214,293 @@ def test_load_rejects_profile_drift_before_a_factory_can_use_the_sidecar(
 
     with pytest.raises(LocalLevel2AuthorityError, match=r"authorization .* is invalid"):
         load_local_level2_authority(hermes_home=tmp_path)
+
+
+@pytest.mark.parametrize(("host", "invalidate_with"), [("pi", "fact_grant_revocation"), ("openclaw", "source_suppression")])
+def test_native_topic_pin_uses_exact_current_product_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str, invalidate_with: str,
+) -> None:
+    from contextlib import ExitStack
+
+    from memorii.core.persistence.factory import PublishedMemoryPlaneStore
+    from memorii.core.persistence.runtime_api import RuntimeCommandError
+    from memorii.core.semantic_ingestion.catalog_authority import (
+        CatalogOwnerVisibilityGrant,
+        FactScopeGrant,
+        StructuredClaimCatalogBinding,
+        StructuredFactReadAuthority,
+        StructuredGrantState,
+    )
+    from memorii.core.semantic_ingestion.preference_topic import PreferenceTopicSelection, pin_native_preference_topic
+    from memorii.core.storage_administration.managed_spool_selection import register_managed_spool
+    from memorii.core.storage_administration.operator import mint_owner_capability
+    from memorii.core.storage_administration.service import StorageAdministrationService
+    from memorii.core.storage_administration.suppression_journal import (
+        SuppressionCoordinate,
+        SuppressionRecord,
+        write_suppression_record,
+    )
+    from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    root = tmp_path / "memorii"
+    with StorageAdministrationService(root) as administration, ExitStack() as lifetime:
+        administration.initialize()
+        register_managed_spool(administration, capability=mint_owner_capability(administration, "owner:test"), initializing=True)
+        authorize_local_level2(hermes_home=tmp_path)
+        authorize_local_structured_tool(hermes_home=tmp_path)
+        context = SimpleNamespace(
+            storage_root=root, hermes_home=tmp_path, session_id="session:typed-preference",
+            user_id="raw:user:one", agent_identity="profile:primary", platform="cli",
+            agent_context="primary", agent_workspace="hermes", parent_session_id=None,
+        )
+        binding = build_local_level2_runtime_binding(context)
+        runtime = binding.completed_turn_runtime
+        assert runtime is not None
+        published = binding.service._memory_plane._record_store()
+        assert isinstance(published, PublishedMemoryPlaneStore)
+        lifetime.callback(published._administration.close)
+        lifetime.callback(runtime.close)
+        relation_id = "product_provided_by"
+        quote, entity_id = _commit_preference_topic(
+            binding, relation_id=relation_id, topic_type=EntityType.PRODUCT_SERVICE, keep_runtime=True,
+        )
+        records = administration.memory_plane_store().list_records()
+        projection, = (
+            row for row in records if row.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+        )
+        primary, = (row for row in records if row.source_kind == "semantic_ingestion_bootstrap_graph_v3_group_commit_primary")
+        catalog, = (
+            StructuredClaimCatalogBinding.model_validate(row.content["binding"])
+            for row in records if row.source_kind == "semantic_ingestion_structured_claim_catalog_binding"
+        )
+        states = [
+            StructuredGrantState.model_validate(row.content["state"]) for row in records
+            if row.source_kind == "semantic_ingestion_structured_grant_state"
+        ]
+        fact_grant, = (
+            state.grant for state in states if isinstance(state.grant, FactScopeGrant)
+            and state.grant.fact_scope == catalog.fact_scope and state.grant.authenticated == catalog.authenticated
+        )
+        catalog_grant, = (
+            state.grant for state in states if isinstance(state.grant, CatalogOwnerVisibilityGrant)
+            and state.grant.catalog_scope == catalog.catalog_scope and state.grant.authenticated == catalog.authenticated
+        )
+        authority = StructuredFactReadAuthority(
+            authenticated=catalog.authenticated, fact_grant=fact_grant, catalog_visibility_grant=catalog_grant,
+        )
+        assert projection.user_id is not None and catalog.fact_scope == f"user:{projection.user_id}"
+        selection = PreferenceTopicSelection(
+            holder_user_id=projection.user_id, canonical_entity_id=entity_id, asserted_type="product_service",
+            normalized_alias_key=" ".join(quote.casefold().split()), projection_id=projection.memory_id,
+            primary_id=primary.memory_id,
+        )
+        pinned = pin_native_preference_topic(administration, selection=selection, authority=authority)
+        matches = {
+            "canonical_entity_id": entity_id, "asserted_type": "product_service",
+            "normalized_alias_key": selection.normalized_alias_key, "expected_fact_scope": catalog.fact_scope,
+        }
+        with administration.verified_operation_context():
+            assert pinned(**matches)
+            assert not pinned(**(matches | {"expected_fact_scope": "user:different-holder"}))
+            assert not pinned(**(matches | {"normalized_alias_key": "different alias"}))
+            assert not pinned(**(matches | {"asserted_type": "asset"}))
+        with pytest.raises(RuntimeCommandError, match="pinned preference topic evidence"):
+            pin_native_preference_topic(
+                administration, selection=selection.model_copy(update={"holder_user_id": "different-holder"}),
+                authority=authority,
+            )
+        _exercise_native_topic_from_operator_file(administration, tmp_path, host, selection=selection, authority=authority)
+
+        fixture = build_default_catalog_proposal(next(
+            row for row in load_default_catalog_acceptance_corpus().rows if row.relation_id == "asset_owned_by"
+        ))
+        text = fixture.source if invalidate_with == "fact_grant_revocation" else "Keep the tone concise."
+        runtime.capture_user_turn(
+            session_id="session:topic", turn_ordinal=2, message=text,
+            authenticated_author_id=binding.absent_author_id, received_at=datetime.now(UTC),
+        )
+        # A durable raw write keeps the exact semantic proof current.
+        with monkeypatch.context() as forbidden:
+            def fail_scan(*_args, **_kwargs):
+                pytest.fail("a topic match scanned the memory plane")
+            forbidden.setattr(type(administration.memory_plane_store()), "list_records", fail_scan)
+            with administration.verified_operation_context():
+                assert pinned(**matches)
+        if invalidate_with == "fact_grant_revocation":
+            assert "memorii_submit_fact" in {schema["function"]["name"] for schema in runtime.get_tool_schemas()}
+            assert runtime.handle_tool_call(tool_name="memorii_submit_fact", arguments=fixture.tool_arguments())["status"] == "committed"
+            with (
+                administration.verified_operation_context(),
+                pytest.raises(RuntimeCommandError, match="pinned preference topic evidence"),
+            ):
+                pinned(**matches)
+            pinned = pin_native_preference_topic(administration, selection=selection, authority=authority)
+            with administration.verified_operation_context():
+                assert pinned(**matches)
+            assert binding.revoke_structured_submission_grant is not None
+            binding.revoke_structured_submission_grant("fact")
+            with (
+                administration.verified_operation_context(),
+                pytest.raises(RuntimeCommandError, match="pinned preference topic evidence"),
+            ):
+                pinned(**matches)
+        else:
+            write_suppression_record(root / "control", SuppressionRecord(
+                suppression_id="a" * 64, plan_digest="b" * 64, closure_digest="c" * 64, scope_note="test",
+                suppressed=(SuppressionCoordinate(coordinate_kind="source", coordinate_id=projection.content["source_id"]),),
+                applied_at_unix=int(datetime.now(UTC).timestamp()),
+            ))
+            with (
+                administration.verified_operation_context(),
+                pytest.raises(RuntimeCommandError, match="pinned preference topic evidence"),
+            ):
+                pinned(**matches)
+        with pytest.raises(RuntimeCommandError, match="pinned preference topic evidence"):
+            pin_native_preference_topic(administration, selection=selection, authority=authority)
+
+
+def _exercise_native_topic_from_operator_file(administration, tmp_path: Path, host: str, *, selection, authority) -> None:
+    from http.client import HTTPConnection
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+
+    from memorii.core.harness_state.grant_registry import GrantRegistryError
+    from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
+    from memorii.core.harness_state.native_memory_preferences import (
+        NativePreferenceCandidateRequest,
+        NativePreferenceConfirmationRequest,
+        NativePreferenceReadRequest,
+        NativePreferenceService,
+    )
+    from memorii.core.harness_state.native_preference_authority import (
+        NativePreferenceAuthority,
+        NativePreferenceGrantRequest,
+    )
+    from memorii.core.harness_state.native_sources import NativeSourceCaptureRequest, NativeSourceService
+    from memorii.core.harness_state.sidecar import RuntimeSidecar, build_sidecar_handler
+    from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
+    from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
+    from memorii.core.storage_administration.operator import mint_owner_capability
+    from memorii.core.storage_administration.service import StorageAdministrationService
+    from memorii.core.user_context import PreferenceHolderAuthority
+    from memorii.tools.runtime_operator import _open_native_preference_topic
+
+    owner = mint_owner_capability(administration, "owner:test")
+    enrollments = ManagedHostEnrollment(administration)
+    permissions = NativePreferenceAuthority(administration)
+    expiry = datetime.now(UTC) + timedelta(minutes=30)
+    holder = PreferenceHolderAuthority(holder_user_id=selection.holder_user_id, primary_agent_id="agent:local-native")
+    profile = NativeCaptureProfile(agent_id=holder.primary_agent_id, language="en")
+    original = NativeSourceScope.model_validate({"kind": host, "session_id": "native-original"})
+    fresh = NativeSourceScope.model_validate({"kind": host, "session_id": "native-fresh"})
+    sender_path, recipient_path = tmp_path / "sender-credential", tmp_path / "recipient-credential"
+    sender = enrollments.enroll(
+        HostEnrollmentRequest(
+            operation_id="native-original", principal=holder.holder_user_id, source=original,
+            goal="Retain explicitly confirmed preferences", expires_at=expiry, native_capture_profile=profile,
+        ), capability=owner, credential_file=sender_path,
+    )
+    recipient = enrollments.enroll(
+        HostEnrollmentRequest(
+            operation_id="native-fresh", principal=holder.holder_user_id, source=fresh,
+            task_id=sender.task_id, expires_at=expiry, native_capture_profile=profile,
+        ), capability=owner, credential_file=recipient_path,
+    )
+    permissions.issue(NativePreferenceGrantRequest(
+        command_grant_id=sender.command_grant_id, holder=holder,
+        permissions=("preference_candidate", "preference_confirm"),
+    ), capability=owner)
+    grant = permissions.issue(NativePreferenceGrantRequest(
+        command_grant_id=recipient.command_grant_id, holder=holder, permissions=("preference_read",),
+    ), capability=owner)
+    config_path = tmp_path / "native-topic.json"
+    config_path.write_text(json.dumps({
+        "selection": selection.model_dump(mode="json"), "authority": authority.model_dump(mode="json"),
+    }))
+    config_path.chmod(0o600)
+    topic = _open_native_preference_topic(administration, config_path)
+    preference = NativePreferenceService(administration, resolve_permission=permissions.resolve_in_fence, resolve_topic=topic)
+    spool = open_managed_spool(administration)
+    source = NativeSourceService(administration, enrollments.credentials, spool, None, enrollment=enrollments)
+    sender_secret, recipient_secret = sender_path.read_text(), recipient_path.read_text()
+    credential = enrollments.credentials.credential_for(sender_secret)
+    assert credential is not None
+
+    def capture(delivery_id: str, text: str):
+        receipt = source.capture(sender_secret, NativeSourceCaptureRequest(
+            task_id=sender.task_id, source=original, delivery_id=delivery_id, text=text,
+        ))
+        assert receipt.operation_origin is not None
+        entry = spool.find(receipt.operation_origin)
+        assert entry is not None and entry.state == "committed"
+        return entry
+
+    candidate_request = NativePreferenceCandidateRequest(
+        task_id=sender.task_id, source=original, canonical_topic_id=selection.canonical_entity_id,
+        topic_type="ProductService", topic_quote=selection.normalized_alias_key,
+        preference_key="drink", value="tea", evidence_start=0,
+    )
+    assertion = preference_candidate_sentence(
+        topic_quote=candidate_request.topic_quote, preference_key="drink", value="tea",
+    )
+    candidate = preference.create_candidate(credential, capture("assertion", assertion), candidate_request)
+    assert candidate is not None and candidate.state == "candidate"
+    approval = preference_confirmation_sentence(
+        topic_id=candidate.canonical_topic_id, preference_key="drink", value="tea", source_digest=candidate.source_digest,
+    )
+    confirmed = preference.confirm(
+        credential, capture("confirmation", approval),
+        NativePreferenceConfirmationRequest(
+            task_id=sender.task_id, source=original, preference_id=candidate.preference_id,
+            preference_key="drink", value="tea", assertion_source_digest=candidate.source_digest, evidence_start=0,
+        ),
+    )
+    assert confirmed is not None and confirmed.state == "confirmed"
+    request = NativePreferenceReadRequest(
+        task_id=recipient.task_id, source=fresh, canonical_topic_id=selection.canonical_entity_id, preference_key="drink",
+    )
+
+    with StorageAdministrationService(administration.installation_root) as reopened:
+        serving_enrollments = ManagedHostEnrollment(reopened)
+        sidecar = RuntimeSidecar.for_managed_installation(
+            reopened, credentials=serving_enrollments.credentials, enrollment=serving_enrollments,
+            spool=open_managed_spool(reopened), preference_topics=_open_native_preference_topic(reopened, config_path),
+        )
+
+        def assemble() -> tuple[int, bytes]:
+            return sidecar.handle_native_memory_request(
+                bearer_token=recipient_secret, origin=None, body=request.model_dump_json().encode(),
+                host="127.0.0.1", preference=True,
+            )
+
+        status, payload, permit = sidecar.prepare_socket_response(request, secret=recipient_secret, assemble=assemble, mutates=False)
+        assert status == 200 and permit is not None
+        with ThreadingHTTPServer(("127.0.0.1", 0), build_sidecar_handler(sidecar)) as server:
+            def recall() -> tuple[int, bytes]:
+                connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    connection.request(
+                        "POST", "/v1/runtime/memory/preference/recall", request.model_dump_json(),
+                        {"Authorization": f"Bearer {recipient_secret}", "Content-Type": "application/json"},
+                    )
+                    response = connection.getresponse()
+                    return response.status, response.read()
+                finally:
+                    connection.close()
+
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                assert recall() == (200, payload)
+                recalled = json.loads(payload)["preference"]
+                assert recalled["value"] == "tea" and recalled["canonical_topic_id"] == selection.canonical_entity_id
+                assert assertion.encode() not in payload and approval.encode() not in payload
+                permissions.revoke(grant.grant_id, capability=owner)
+                with pytest.raises(GrantRegistryError, match="stale_grant"), sidecar.socket_release(permit, recipient_secret):
+                    pytest.fail("revoked native preference bytes retained a live release permit")
+                denied, body = recall()
+                assert denied == 403 and b"tea" not in body
+            finally:
+                server.shutdown()
+                worker.join()

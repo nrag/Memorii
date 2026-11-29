@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, ValidationError, model_serializer
 
@@ -46,6 +46,9 @@ from memorii.core.semantic_ingestion.learned_relation import OntologyCatalogVers
 from memorii.core.semantic_ingestion.learned_relation_registry import registered_learned_relation
 from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, TemporalValidityStatus
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.bootstrap_group_primary import VerifiedBootstrapGroupPrimary
 
 
 @dataclass(frozen=True)
@@ -335,8 +338,19 @@ def verified_lifecycle_transitions(
     """
     from memorii.core.memory_evolution.bootstrap_group_primary import (
         BootstrapGroupPrimaryVerificationError,
-        decode_verified_bootstrap_graph_group_commit_primary,
+        iter_verified_bootstrap_group_primaries,
     )
+
+    try:
+        return lifecycle_transitions_from_verified_primaries(iter_verified_bootstrap_group_primaries(records))
+    except BootstrapGroupPrimaryVerificationError:
+        return None
+
+
+def lifecycle_transitions_from_verified_primaries(
+    primaries: Iterable[VerifiedBootstrapGroupPrimary],
+) -> tuple[_LifecycleTransition, ...] | None:
+    """Check lifecycle closure on already verified immutable group pairs."""
     from memorii.core.semantic_ingestion.contracts import (
         BootstrapNativeCorrectionEffectV3,
         BootstrapNativeRetractionEffectV3,
@@ -344,15 +358,7 @@ def verified_lifecycle_transitions(
 
     transitions: list[_LifecycleTransition] = []
     seen: set[str] = set()
-    for record in records:
-        if record.source_kind != "semantic_ingestion_bootstrap_graph_v3_group_commit_primary":
-            continue
-        try:
-            request, reload = decode_verified_bootstrap_graph_group_commit_primary(
-                record, require_committed_result=False,
-            )
-        except BootstrapGroupPrimaryVerificationError:
-            return None
+    for record, request, reload in primaries:
         core = reload.persisted_result.core
         if (
             reload.transaction_group_id != request.transaction_group_id

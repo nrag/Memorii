@@ -39,10 +39,20 @@ if TYPE_CHECKING:
     from memorii.core.harness_state.managed_spool_store import ManagedSpoolSnapshot, SqliteManagedSpool
 
 MAX_MANAGED_INTAKE_BYTES = 2 << 20
+NativeProcessingOutcome = Literal["committed", "abstained", "held"]
 
 
 class ConsumerDeliveryError(RuntimeError):
     """Delivery refused; closed reasons carry the cause."""
+
+
+class NativeProcessingAuthorization(BaseModel):
+    """Installation-signed producer binding for exactly one native origin."""
+
+    binding: str = Field(pattern=r"^[0-9a-f]{64}$")
+    signature: str = Field(pattern=r"^[0-9a-f]{128}$")
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class HostEventDelivery(BaseModel):
@@ -203,6 +213,7 @@ class ManagedRuntimeSpool:
         *,
         operation_origin: OperationOrigin,
         validate: Callable[[RuntimeCommandRequest, OperationOrigin], object],
+        native_processing: NativeProcessingAuthorization | None = None,
     ) -> ManagedSpoolEntry:
         """Validate with the trusted managed command owner before retaining."""
         from memorii.core.memory_plane.file_lock import locked_file
@@ -216,7 +227,9 @@ class ManagedRuntimeSpool:
         validate(delivery.command, operation_origin)
         entry = ManagedSpoolEntry(delivery=delivery, operation_origin=operation_origin)
         if self._sqlite is not None:
-            return self._sqlite.admit(entry)
+            return self._sqlite.admit(entry, native_processing=native_processing)
+        if native_processing is not None:
+            raise ConsumerDeliveryError("unavailable: native processing requires the selected SQLite spool")
         path = self._path(operation_origin.coordinate)
         with locked_file(self._directory / "intake.lock", exclusive=True):
             if path.exists():
@@ -338,6 +351,23 @@ class ManagedRuntimeSpool:
             if existing != entry or entry.state != "pending":
                 raise ConsumerDeliveryError("conflict: managed intake changed before acknowledgement")
             self._write(path, entry.model_copy(update={"state": "committed"}))
+
+    def pending_native_processing(
+        self, *, after_sequence: int, generation: tuple[str, str, str], limit: int,
+    ) -> tuple[tuple[ManagedSpoolItem, NativeProcessingAuthorization], ...]:
+        if after_sequence < 0 or not 1 <= limit <= 100:
+            raise ConsumerDeliveryError("invalid_request: invalid native processing page bounds")
+        if self._sqlite is None:
+            # Legacy intake cannot stage an automatic producer authorization.
+            return ()
+        return self._sqlite.pending_native_processing(
+            after_sequence=after_sequence, generation=generation, limit=limit,
+        )
+
+    def finish_native_processing(
+        self, item: ManagedSpoolItem, *, authorization: NativeProcessingAuthorization, outcome: NativeProcessingOutcome,
+    ) -> None:
+        self._selected().finish_native_processing(item, authorization=authorization, outcome=outcome)
 
 
 def command_digest(request: RuntimeCommandRequest) -> str:

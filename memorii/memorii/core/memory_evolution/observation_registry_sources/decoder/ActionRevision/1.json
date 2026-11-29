@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ActionRevision.v1","implementation_source_digest":"f25fc936ca9fba5846c6181cb44b262554c9a7ef952b0c504a42df4247860c2f","role":"decoder","schema_id":"ActionRevision","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ActionRevision.v1","implementation_source_digest":"37e30720ee84ae495a9e28dac66c90c6de914638e26ba5163a9f4ca3e0491920","role":"decoder","schema_id":"ActionRevision","schema_version":"1","typed_root_kind":"model"}

@@ -16,6 +16,7 @@ from memorii.core.harness_state.write_authority import (
     HostCommandAuthorityError,
     HostCommandGrantRequest,
     ManagedHostCommandAuthority,
+    NativeCaptureProfileBinding,
     NativeSourceScope,
 )
 from memorii.core.memory_plane.file_lock import locked_file
@@ -53,7 +54,7 @@ class _ClosedEnrollmentModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class HostEnrollmentRequest(_ClosedEnrollmentModel):
+class HostEnrollmentRequest(NativeCaptureProfileBinding):
     """One explicit owner operation and its finite native scope."""
 
     operation_id: str = Field(min_length=1, max_length=512)
@@ -82,7 +83,7 @@ class HostEnrollmentReceipt(_ClosedEnrollmentModel):
     client_namespace: str
 
 
-class ManagedEnrollmentRecord(_ClosedEnrollmentModel):
+class ManagedEnrollmentRecord(NativeCaptureProfileBinding):
     protocol_version: Literal[1] = 1
     installation_id: str
     repository_id: str
@@ -108,6 +109,7 @@ class ManagedEnrollmentRecord(_ClosedEnrollmentModel):
             allowed_kinds=("resume_task", "record_observation"),
             allowed_task_ids=(self.task_id,),
             native_source=self.source,
+            native_capture_profile=self.native_capture_profile,
             expires_at=self.expires_at,
         )
 
@@ -150,10 +152,14 @@ class ManagedHostEnrollment:
                         request_digest=request_digest,
                         principal=request.principal,
                         source=request.source,
+                        native_capture_profile=request.native_capture_profile,
                         expires_at=request.expires_at,
                     )
                     self._write_record(path, record)
-                elif record.request_digest != request_digest:
+                elif (
+                    record.request_digest != request_digest
+                    or record.native_capture_profile != request.native_capture_profile
+                ):
                     raise HostEnrollmentError("conflict: operation id already binds another enrollment")
                 elif not self._in_generation(record, finalized):
                     raise HostEnrollmentError("needs_reconciliation: enrollment belongs to another generation")
@@ -218,7 +224,8 @@ class ManagedHostEnrollment:
             prior_id is None or record is None or record.credential_id != prior_id
             or not record.handoff_ready or record.read_epoch != 1
             or record.principal != request.principal or record.task_id != request.task_id
-            or record.source != request.source or not self._in_generation(record, publication)
+            or record.source != request.source or record.native_capture_profile != request.native_capture_profile
+            or not self._in_generation(record, publication)
         ):
             raise HostEnrollmentError("denied: prior native enrollment is unavailable for exact rotation")
         return record.command_scope()
@@ -248,7 +255,10 @@ class ManagedHostEnrollment:
             )
         except HostCommandAuthorityError as exc:
             raise HostEnrollmentError("denied: enrolled read authority is unavailable") from exc
-        if grant.native_source != record.source or grant.client_namespace != credential.credential_id:
+        if (
+            grant.native_source != record.source or grant.native_capture_profile != record.native_capture_profile
+            or grant.client_namespace != credential.credential_id
+        ):
             raise HostEnrollmentError("denied: enrolled read authority is unavailable")
         result = RuntimeReadGrant(
             grant_id=f"read:{credential.credential_id}", principal=record.principal,
@@ -329,7 +339,8 @@ class ManagedHostEnrollment:
         if (
             _HOST_CREDENTIAL.fullmatch(grant.credential_id) is None
             or grant.principal != record.principal or grant.allowed_task_ids != (record.task_id,)
-            or grant.native_source != record.source or grant.data_generation_id != record.generation_id
+            or grant.native_source != record.source or grant.native_capture_profile != record.native_capture_profile
+            or grant.data_generation_id != record.generation_id
         ):
             raise HostEnrollmentError("denied: the prior enrollment does not match the replacement scope")
         if epoch == grant.epoch:

@@ -16,6 +16,7 @@ from memorii.core.harness_state.consumer import (
     HostEventDelivery,
     ManagedRuntimeSpool,
     ManagedSpoolEntry,
+    NativeProcessingAuthorization,
     operation_key,
 )
 from memorii.core.harness_state.managed_spool_store import verify_managed_spool_snapshot
@@ -38,9 +39,13 @@ from memorii.core.storage_administration.operator import (
 from memorii.core.storage_administration.service import StorageAdministrationService
 
 
-def _entry(operation_id: str, *, namespace: str = "host:pi", generation: str = "live") -> ManagedSpoolEntry:
+def _entry(
+    operation_id: str, *, namespace: str = "host:pi", generation: str = "live", native: bool = False,
+) -> ManagedSpoolEntry:
     command = RuntimeCommandRequest(
-        kind="resume_task", operation_id=operation_id, task_id="task:continue", expected_revision=1,
+        kind="record_observation" if native else "resume_task",
+        operation_id=operation_id, task_id="task:continue", expected_revision=1,
+        source_digest="1" * 64 if native else None,
     )
     coordinate = OperationOriginCoordinate(
         installation_id="installation", repository_id="partition", generation_id=generation,
@@ -180,6 +185,43 @@ def test_prior_generation_entries_do_not_consume_live_capacity(tmp_path: Path, m
     assert spool.find(original.operation_origin.coordinate) == original
     with pytest.raises(ConsumerDeliveryError, match="installation pending managed intake limit"):
         _admit(spool, _entry("over-limit"))
+
+
+def test_native_processing_capacity_preserves_raw_and_is_generation_scoped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(managed_spool_store, "MAX_PENDING_NATIVE_PROCESSING", 1)
+    spool, path = _selected(tmp_path / "managed")
+    authorization = NativeProcessingAuthorization(binding="0" * 64, signature="f" * 128)
+
+    def admit(identifier: str, *, generation: str) -> ManagedSpoolEntry:
+        entry = _entry(f"native-source:{identifier}", generation=generation, native=True)
+        return spool.admit(
+            entry.delivery, operation_origin=entry.operation_origin, validate=lambda _command, _proof: None,
+            native_processing=authorization,
+        )
+
+    old = admit("old", generation="prior")
+    spool.mark_committed(old, receipt=_receipt(old))
+    active = admit("active", generation="live")
+    exhausted = admit("exhausted", generation="live")
+    spool.mark_committed(exhausted, receipt=_receipt(exhausted))
+
+    def due(generation: str) -> tuple[ManagedSpoolEntry, ...]:
+        return tuple(item.entry for item, _ in spool.pending_native_processing(
+            after_sequence=0, generation=("installation", "partition", generation), limit=16,
+        ))
+
+    assert due("live") == (active,)
+    assert due("prior") == (old.model_copy(update={"state": "committed"}),)
+    assert spool.find(exhausted.operation_origin.coordinate) == exhausted.model_copy(update={"state": "committed"})
+    spool.hold_prior_generation(installation_id="installation", repository_id="partition", generation_id="live")
+    assert due("prior") == ()
+    assert due("live") == (active,)
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute(
+            "SELECT outcome FROM native_processing ORDER BY sequence"
+        ).fetchall() == [("held",), (None,), ("held",)]
 
 
 def test_snapshot_cut_and_prior_generation_hold(tmp_path: Path) -> None:

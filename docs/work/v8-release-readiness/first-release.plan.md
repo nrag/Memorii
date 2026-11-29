@@ -93,7 +93,18 @@ restart after seal advancement, and live custody latency is measured.
 
 ## Current decision and next action
 
-**Hold.** Release readiness is open. Start the integrated recovery closure
-batch and bring up the other gate owners' preflight in parallel. Advance to
-candidate freeze when the end-to-end recovery proof is green and every
-qualification lane has its inputs, owner, and environment ready.
+**Hold.** The [native continuity WorkPlan](../native-host-memory-continuity/implementation.plan.md)
+records exact local model evidence and the remaining DREV-001 gates.
+The registered primary, replacement and socket integration selection,
+Benchmark Contract selection, unit shard 5 and refreshed package smoke
+passed locally. Complete the installed native continuity paths and their
+registered recovery rehearsal before freezing the candidate. The final
+native SSD, hosted, live component, and signature-verified consumer lanes
+must all bind to the frozen artifacts.
+
+The release owner selected `gpt-5.4-nano` for the live component gate.
+The GitHub Actions repository variable was set and verified. The existing
+`OPENAI_API_KEY` secret name is configured. Live evaluation still requires
+the exact frozen revision. The release owner will create the production
+signer after reviewing the other gates. Stage the signing and
+signature-verified consumer step after that review.

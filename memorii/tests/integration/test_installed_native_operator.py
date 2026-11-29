@@ -398,6 +398,149 @@ write_private_file(Path(sys.argv[1]), b'private bytes', exclusive=True)
     assert read_private_file(target, limit=64) == b"private bytes"
 
 
+@pytest.mark.parametrize("source_kind", ["pi", "openclaw"])
+def test_registered_primary_serves_restarts_and_backs_up(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+    source_kind: Literal["pi", "openclaw"],
+) -> None:
+    from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+
+    root, custody, signing = (tmp_path / name for name in ("installation", "custody", "signing"))
+    for directory in (custody, signing):
+        directory.mkdir(mode=0o700)
+    cap, trust, key, bearer = (tmp_path / name for name in ("capability", "trust", "key", "bearer"))
+    write_private_file(key, b"c" * 32)
+    scope = NativeSourceScope(kind=source_kind, session_id="primary-session")
+    args = ["--installation-root", str(root), "--owner-principal", "operator"]
+
+    def invoke(*command: str) -> dict[str, object]:
+        assert main([*args, *command]) == 0
+        result = capsys.readouterr()
+        assert not result.err
+        return json.loads(result.out)
+
+    invoke("init", "--capability-output", str(cap))
+    args.extend(("--capability-file", str(cap)))
+    enrollment = invoke(
+        "runtime-grant", "enroll-native", "--operation-id", "enroll-primary",
+        "--principal", "native", "--native-source", scope.model_dump_json(),
+        "--expires-at", (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+        "--goal", "Remember a primary session", "--credential-output", str(bearer),
+    )
+    revision = invoke("status")["control_revision"]
+    invoke("mode", "--target", "read_only", "--expected-revision", str(revision), "--reason", "register custody")
+    invoke(
+        "recovery", "register", "--custody-root", str(custody), "--custody-id", "primary",
+        "--trust-output", str(trust), "--retained-signing-keys", str(signing),
+        "--control-recovery-key-file", str(key),
+    )
+    media = ["--custody-root", str(custody), "--trust-file", str(trust), "--control-recovery-key-file", str(key)]
+    revision = invoke("status")["control_revision"]
+    invoke(
+        "recovery", "change-mode", *media, "--operation-id", "activate-primary", "--target-mode", "active",
+        "--expected-control-revision", str(revision), "--reason", "activate registered primary",
+    )
+    assert main([*args, "serve", "--port", "0"]) == 3
+    capsys.readouterr()
+    serve = [*args, "serve", *media, "--port", "0"]
+    task_id = str(enrollment["task_id"])
+    capture = NativeSourceCaptureRequest(
+        task_id=task_id, source=scope, delivery_id="primary-turn", text="durable primary message",
+    )
+    recall = NativeSourceRecallRequest(task_id=task_id, source=scope)
+    with _running_recovery_sidecar(serve) as (endpoint, _):
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/capture", bearer, capture.model_dump_json())
+        assert code == 200, body
+    fresh_source = NativeSourceScope(kind=source_kind, session_id="primary-fresh")
+    fresh_bearer = tmp_path / "fresh-bearer"
+    fresh_enrollment = [
+        "recovery", "enroll-native-primary", *media, "--operation-id", "enroll-fresh-primary",
+        "--task-id", task_id, "--principal", "native", "--native-source", fresh_source.model_dump_json(),
+        "--expires-at", (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+        "--credential-output", str(fresh_bearer),
+    ]
+
+    def stop_before_enrollment_seal(*_args: object, **_kwargs: object) -> None:
+        raise OSError("interrupted before primary native enrollment seal")
+
+    with _running_recovery_sidecar(serve) as (_, process):
+        with monkeypatch.context() as patch:
+            patch.setattr(IndependentRecoveryCustody, "_seal_locked", stop_before_enrollment_seal)
+            assert main([*args, *fresh_enrollment]) == 3
+        capsys.readouterr()
+        assert not fresh_bearer.exists()
+        process.wait(timeout=15)
+    fresh_receipt = invoke(*fresh_enrollment)
+    assert fresh_receipt["task_id"] == task_id
+    assert fresh_receipt["command_grant_id"] != enrollment["command_grant_id"]
+    assert invoke(*fresh_enrollment) == fresh_receipt
+    with _running_recovery_sidecar(serve) as (endpoint, _):
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", bearer, recall.model_dump_json())
+        assert code == 200, body
+        assert b"durable primary message" in body
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", fresh_bearer, recall.model_dump_json())
+        assert code == 403, body
+        fresh_recall = NativeSourceRecallRequest(task_id=task_id, source=fresh_source)
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", fresh_bearer, fresh_recall.model_dump_json())
+        assert code == 200 and json.loads(body)["messages"] == [], body
+        wrong = recall.model_copy(update={"source": NativeSourceScope(kind=source_kind, session_id="other")})
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", bearer, wrong.model_dump_json())
+        assert code == 403, body
+        assert b"durable primary message" not in body
+
+    revision = invoke("status")["control_revision"]
+    invoke(
+        "recovery", "change-mode", *media, "--operation-id", "pause-for-backup", "--target-mode", "read_only",
+        "--expected-control-revision", str(revision), "--reason", "back up registered primary",
+    )
+    archive = tmp_path / "registered-archive"
+    data_key = tmp_path / "data-key"
+    write_private_file(data_key, b"d" * 32)
+    backup = [
+        "backup", "create", "--archive-root", str(archive), "--recovery-key-file", str(data_key),
+        "--reason", "capture registered primary writes",
+    ]
+    assert main([*args, *backup]) == 3
+    capsys.readouterr()
+    assert not archive.exists()
+
+    def stop_after_prepare(*_args: object, **_kwargs: object) -> None:
+        raise OSError("interrupted before backup seal")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(IndependentRecoveryCustody, "_seal_locked", stop_after_prepare)
+        assert main([*args, *backup, *media]) == 3
+    capsys.readouterr()
+    assert not archive.exists()
+    pending = json.loads((custody / "head.json").read_bytes())["payload"]
+    assert pending["state"] == "pending" and pending["operation"] == "backup"
+    different_archive = backup.copy()
+    different_archive[3] = str(tmp_path / "other-archive")
+    assert main([*args, *different_archive, *media]) == 3
+    capsys.readouterr()
+    assert not (tmp_path / "other-archive").exists()
+    manifest = invoke(*backup, *media)
+    sealed = json.loads((custody / "head.json").read_bytes())["payload"]
+    assert sealed["state"] == "sealed" and sealed["operation_digest"] == pending["operation_digest"]
+    assert sealed["anchor"]["publication_digest"] == manifest["publication_digest"]
+    assert invoke("backup", "verify", "--archive-root", str(archive)) == manifest
+    revision = invoke("status")["control_revision"]
+    invoke(
+        "recovery", "change-mode", *media, "--operation-id", "resume-after-backup", "--target-mode", "active",
+        "--expected-control-revision", str(revision), "--reason", "test revocation after a fresh backup",
+    )
+    with _running_recovery_sidecar(serve) as (_, process):
+        invoke(
+            "recovery", "revoke-read-grant", *media, "--grant-id", str(enrollment["read_grant_id"]),
+            "--operation-id", "retire-primary-read",
+        )
+        process.wait(timeout=15)
+    with _running_recovery_sidecar(serve) as (endpoint, _):
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", bearer, recall.model_dump_json())
+        assert code == 403, body
+        assert b"durable primary message" not in body
+
+
 @pytest.mark.parametrize("expires_while_pending,source_kind", [(False, "pi"), (False, "openclaw"), (True, "pi")])
 def test_stopped_replacement_enrolls_only_after_sealing_exact_fresh_authority(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
@@ -691,6 +834,14 @@ raise SystemExit(main(sys.argv[1:]))
             "command": resume.model_dump(mode="json"),
         }), proof=signed_resume)
         assert status == 200 and json.loads(admitted)["state"] == "pending", admitted
+        drained = subprocess.run(
+            [
+                sys.executable, "-m", "memorii.tools.runtime_consume", *receiver_args, *authority,
+                "--managed", "--drain",
+            ],
+            capture_output=True, timeout=30, check=True,
+        )
+        assert json.loads(drained.stdout) == {"committed": 1, "refused": 0}
         status, content = _recovery_socket_post(endpoint, capture_route, rotated_bearer, requested_capture.model_dump_json())
         assert status == 200, content
         receipt = RuntimeCommandReceipt.model_validate_json(content)

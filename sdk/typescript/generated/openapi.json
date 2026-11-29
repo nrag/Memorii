@@ -1117,6 +1117,275 @@
         "title": "HarnessStateEnvelope",
         "type": "object"
       },
+      "NativeMemoryRecall": {
+        "$defs": {
+          "NativeCommittedFact": {
+            "additionalProperties": false,
+            "properties": {
+              "claim_id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "title": "Claim Id",
+                "type": "string"
+              },
+              "object": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Object",
+                "type": "string"
+              },
+              "polarity": {
+                "enum": [
+                  "positive",
+                  "negative"
+                ],
+                "title": "Polarity",
+                "type": "string"
+              },
+              "predicate_id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "title": "Predicate Id",
+                "type": "string"
+              },
+              "subject": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Subject",
+                "type": "string"
+              }
+            },
+            "required": [
+              "claim_id",
+              "predicate_id",
+              "subject",
+              "object",
+              "polarity"
+            ],
+            "title": "NativeCommittedFact",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/$defs/NativeCommittedFact"
+            },
+            "maxItems": 8,
+            "title": "Facts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "facts"
+        ],
+        "title": "NativeMemoryRecall",
+        "type": "object"
+      },
+      "NativeMemoryRecallRequest": {
+        "$defs": {
+          "NativeSourceScope": {
+            "additionalProperties": false,
+            "description": "One operator-selected source in a dedicated local harness session.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pi",
+                  "openclaw"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "session_id": {
+                "maxLength": 512,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "title": "Session Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "session_id"
+            ],
+            "title": "NativeSourceScope",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "protocol_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Protocol Version",
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/NativeSourceScope"
+          },
+          "task_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "source",
+          "query"
+        ],
+        "title": "NativeMemoryRecallRequest",
+        "type": "object"
+      },
+      "NativePreferenceReadRequest": {
+        "$defs": {
+          "NativeSourceScope": {
+            "additionalProperties": false,
+            "description": "One operator-selected source in a dedicated local harness session.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pi",
+                  "openclaw"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "session_id": {
+                "maxLength": 512,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$",
+                "title": "Session Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "session_id"
+            ],
+            "title": "NativeSourceScope",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "canonical_topic_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Canonical Topic Id",
+            "type": "string"
+          },
+          "preference_key": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Preference Key",
+            "type": "string"
+          },
+          "protocol_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Protocol Version",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/$defs/NativeSourceScope"
+          },
+          "task_id": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "source",
+          "canonical_topic_id",
+          "preference_key"
+        ],
+        "title": "NativePreferenceReadRequest",
+        "type": "object"
+      },
+      "NativePreferenceRecall": {
+        "$defs": {
+          "NativeConfirmedPreference": {
+            "additionalProperties": false,
+            "properties": {
+              "assertion_source_id": {
+                "maxLength": 512,
+                "minLength": 1,
+                "title": "Assertion Source Id",
+                "type": "string"
+              },
+              "canonical_topic_id": {
+                "maxLength": 256,
+                "minLength": 1,
+                "title": "Canonical Topic Id",
+                "type": "string"
+              },
+              "confirmation_source_id": {
+                "maxLength": 512,
+                "minLength": 1,
+                "title": "Confirmation Source Id",
+                "type": "string"
+              },
+              "preference_id": {
+                "pattern": "^user-preference:[0-9a-f]{64}$",
+                "title": "Preference Id",
+                "type": "string"
+              },
+              "preference_key": {
+                "maxLength": 96,
+                "minLength": 1,
+                "title": "Preference Key",
+                "type": "string"
+              },
+              "value": {
+                "maxLength": 512,
+                "minLength": 1,
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "preference_id",
+              "canonical_topic_id",
+              "preference_key",
+              "value",
+              "assertion_source_id",
+              "confirmation_source_id"
+            ],
+            "title": "NativeConfirmedPreference",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "preference": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/NativeConfirmedPreference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "preference"
+        ],
+        "title": "NativePreferenceRecall",
+        "type": "object"
+      },
       "NativeSourceCaptureRequest": {
         "$defs": {
           "NativeSourceScope": {
@@ -2960,6 +3229,90 @@
               }
             },
             "description": "Closed error envelope (no task-derived data)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runtime/memory/preference/recall": {
+      "post": {
+        "operationId": "recallNativePreference",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativePreferenceReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativePreferenceRecall"
+                }
+              }
+            },
+            "description": "Authorized native source result"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidecarError"
+                }
+              }
+            },
+            "description": "Closed error envelope"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runtime/memory/recall": {
+      "post": {
+        "operationId": "recallNativeMemory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeMemoryRecallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeMemoryRecall"
+                }
+              }
+            },
+            "description": "Authorized native source result"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidecarError"
+                }
+              }
+            },
+            "description": "Closed error envelope"
           }
         },
         "security": [
