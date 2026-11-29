@@ -33,5 +33,19 @@ runtime behavior changed.
 
 The same [required suite on `164d16c2`](https://github.com/nrag/Memorii/actions/runs/46245313369/job/141291014686)
 also passed. The only change between those two results is a typed fixture
-in a separate unit suite. This investigation is complete. Future changes
-to the recovery timing budget belong in a separate performance effort.
+in a separate unit suite.
+
+The [`358a3a9a` hosted run](https://github.com/nrag/Memorii/actions/runs/46248346803/job/141300550447)
+hit the 20-minute deadline again. All three slow recovery cases passed in
+320, 413, and 314 seconds, respectively. The third completed just before
+the cancellation. The aggregate recorded Durable Storage Integration's
+cancellation as its failing dependency. This reproduces deadline pressure
+after the test and workflow pin fixes.
+
+Allocate 30 minutes to the hosted job to cover the measured 17.5 minutes
+for the three cases, setup, and the other 99 cases. Retain the same
+selection, warnings policy, per-operation limits, and exact product
+verification. The installed-proof manifest pins the updated workflow.
+
+The next action is to confirm Durable Storage Integration and its
+aggregate on the revision with the larger job allocation.
