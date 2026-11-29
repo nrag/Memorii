@@ -3417,15 +3417,21 @@ def test_structured_commit_fence_rejects_each_revoked_grant_before_returning_pre
         "source_digest": fence.source_digest,
         "authority": authority.model_dump(mode="python"),
     })
-    records: dict[str, object] = {
-        "semantic_ingestion:retained-structured-submission:" + fence.operation_fence_id:
-            SimpleNamespace(
-                source_kind="semantic_ingestion_retained_structured_submission",
-                content={
-                    "canonical_envelope": base64.b64encode(envelope).decode("ascii"),
-                    "operation_fence_binding": fence.model_dump(mode="json"),
-                },
-            ),
+    retained_id = "semantic_ingestion:retained-structured-submission:" + fence.operation_fence_id
+    records = {
+        retained_id: CanonicalMemoryRecord(
+            memory_id=retained_id,
+            domain=MemoryDomain.EXECUTION,
+            text="",
+            content={
+                "canonical_envelope": base64.b64encode(envelope).decode("ascii"),
+                "operation_fence_binding": fence.model_dump(mode="json"),
+            },
+            status=CommitStatus.COMMITTED,
+            source_kind="semantic_ingestion_retained_structured_submission",
+            timestamp=TEST_NOW,
+            visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
+        ),
     }
     for kind, grant in (
         ("source", authority.source_grant),
