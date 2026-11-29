@@ -47,5 +47,13 @@ for the three cases, setup, and the other 99 cases. Retain the same
 selection, warnings policy, per-operation limits, and exact product
 verification. The installed-proof manifest pins the updated workflow.
 
+[The first 30-minute job](https://github.com/nrag/Memorii/actions/runs/46252230431/job/141312828404)
+passed in 21 minutes 36 seconds. A subsequent source-identical job ended
+with SIGSEGV partway through emitting a timed stack in the last historical
+succession case. Remove the temporary periodic stack dump now that it has
+established the runtime distribution. Preserve pytest's normal fatal
+exception reporting, per-test progress, and durations. The crash location
+alone does not identify a cause.
+
 The next action is to confirm Durable Storage Integration and its
-aggregate on the revision with the larger job allocation.
+aggregate without the temporary timed stack dump.
