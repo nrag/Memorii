@@ -382,6 +382,17 @@ writer succession and governance registration must be resolved together
 before provider serving can be safely composed. The existing hosted
 [Benchmark Contracts repair](https://github.com/nrag/Memorii/actions/runs/46213766583/job/141193053360)
 passed on predecessor `69dc3c39`.
+
+The related [Unit Test Shard 5 rerun](https://github.com/nrag/Memorii/actions/runs/46213766583/job/141193053078)
+also passed on `69dc3c39`. Both earlier failures exercised the private
+catalog import fixed in `d581b0c7`. The next run exposed a separate
+[semantic terminal suite collection failure](https://github.com/nrag/Memorii/actions/runs/46215448149/job/141198388607)
+after a checkpoint regression added a node to the frozen 224-test suite.
+The existing public checkpoint contract test now exercises a real signed
+checkpoint and retained verification after reopen. It validates replay and
+rejects signing and forged signatures. It retains its established node ID.
+The corrected local shard plan retains all 224 nodes and seven measured
+shards within the existing 600-second budget.
 Observation-ledger installations need a typed governance commit that binds
 the graph event, projection successor and ledger receipt together.
 Until that contract exists, the canonical governance owner refuses projected

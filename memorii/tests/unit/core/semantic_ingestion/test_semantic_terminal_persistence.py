@@ -9142,22 +9142,17 @@ def test_terminal_group_jsonl_failure_keeps_old_complete_authority_then_retries(
     assert len(reopened_plane.list_records(source_kind="semantic_projection_trust_history_entry")) == 1
 
 
-def test_public_checkpoint_api_exposes_validation_without_signing_material() -> None:
-    plane, _, store, _, _, _, _ = _setup(verified=False)
-
-    assert not hasattr(event_replay, "ReplayCheckpointKeyMaterial")
-    assert not hasattr(store, "checkpoint_resume_authority")
-    assert not hasattr(store, "checkpoint_signature_authority")
-    assert not hasattr(plane, "claim_semantic_checkpoint_signature_authority")
-    assert callable(store.validate_semantic_replay_checkpoint)
-    assert callable(store.resume_semantic_replay_checkpoint_tail)
-
-
-def test_retained_checkpoint_authority_verifies_without_signing(tmp_path) -> None:
+def test_public_checkpoint_api_exposes_validation_without_signing_material(tmp_path) -> None:
     storage = tmp_path / "retained-checkpoint"
-    _, _, writer, _, fence, service, repository = _setup(
+    plane, _, writer, _, fence, service, repository = _setup(
         verified=True, backend=JsonlMemoryPlaneStore(storage),
     )
+
+    assert not hasattr(event_replay, "ReplayCheckpointKeyMaterial")
+    assert not hasattr(writer, "checkpoint_resume_authority")
+    assert not hasattr(writer, "checkpoint_signature_authority")
+    assert not hasattr(plane, "claim_semantic_checkpoint_signature_authority")
+
     terminal = accepted_terminal(operation_id=fence.operation_id)
     _activate(repository, fence, terminal)
     service.persist(fence=fence, terminal=terminal, authorization_verifier=AUTHORIZATION)
