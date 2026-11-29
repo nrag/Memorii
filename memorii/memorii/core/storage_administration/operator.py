@@ -84,7 +84,7 @@ class InstallationStatus(BaseModel):
     verified_publication_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     storage_schema_version: int | None = Field(default=None, ge=1)
     read_selectors_ready: bool | None = None
-    custody_state: Literal["pending", "registered", "unregistered", "unknown"] = Field(
+    custody_state: Literal["pending", "registered", "unknown"] = Field(
         default="unknown",
         description="Local recovery registration status. Registered does not verify the independent seal.",
     )
@@ -150,9 +150,8 @@ class StorageAdministrationOperator:
                 registration = service._control.read_recovery_registration()
             except (ControlJournalChainError, OSError, sqlite3.DatabaseError):
                 return initial
-            initial = initial.model_copy(update={
-                "custody_state": "registered" if registration is not None else "unregistered",
-            })
+            if registration is not None:
+                initial = initial.model_copy(update={"custody_state": "registered"})
             if state.quarantined_reason is not None:
                 return initial.model_copy(update={"readiness": "quarantined"})
 

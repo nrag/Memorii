@@ -43,10 +43,10 @@ artifact metadata and the verified age of an explicitly selected backup.
 It distinguishes pending and quarantined states without opening the data
 partition. Queue summaries use pinned SQLite views outside the publication
 fence. Queue age is unknown without durable enqueue times. Status reports
-authenticated local recovery registration as registered or unregistered, and
-reports pending local recovery ahead of registration. Unverifiable
-registration reports unknown with offline readiness. Local registration status
-does not establish that independent custody is reachable or current.
+authenticated local recovery registration and gives pending local recovery
+precedence. An absent indexed record reports unknown. A record that fails
+authentication reports unknown with offline readiness. Local registration
+status does not establish that independent custody is reachable or current.
 The native host rehearsal
 still starts its instrumented sidecar in-process. Host acceptance requires
 the foreground operator path from the same final artifact as the native

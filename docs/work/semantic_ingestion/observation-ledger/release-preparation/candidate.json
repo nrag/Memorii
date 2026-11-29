@@ -1920,7 +1920,7 @@
     "memorii/memorii/core/persistence/runtime_checkpoint.py": "877d871fd495191cccff156bbbe563723bc0c1fae5271377a37a5a6cf932abc4",
     "memorii/memorii/core/persistence/runtime_repository.py": "cdef7040464f853fb502210eeb6ef2c33d380165bc4c0f252ec2c95bc6766afa",
     "memorii/memorii/core/semantic_ingestion/structured_fact_read.py": "11a54270863502fc8c26046955441a547650c0713a09bd73310a66d3e78ef46e",
-    "memorii/memorii/core/storage_administration/operator.py": "adc53f3f05e04d10da0390439707a0d464c2c6772d0f2249e402b31f8c8e4406",
+    "memorii/memorii/core/storage_administration/operator.py": "7e561b59b7124365bc54c596829446db7bf9e7b050e44fb081ad78ebd2df5f1b",
     "memorii/memorii/core/storage_administration/operator_governance.py": "40ef0795d89f199fe34cad016a9a1e33ea9bd2eda5843acf48fbefe4f5765d2f",
     "memorii/memorii/core/storage_administration/revoked_identity_view.py": "7106d12c5fc21d9a73294aa784b22a620a5d504c0dc822a98ab1a4afce5cdabb",
     "memorii/memorii/core/storage_administration/service.py": "1d587d159a410c18c5f16233cc523179a641c6a0ab0ee9208dfd0a11917f4bb3",

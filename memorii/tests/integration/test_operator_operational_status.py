@@ -100,7 +100,7 @@ def test_status_reports_signed_scopes_and_selected_archive_without_content(
         assert active.verified_publication_digest == service.acquire_verified_snapshot().tuple_digest
         assert active.storage_schema_version == 8
         assert active.readiness == "ready" and active.effective_mode == "active"
-        assert active.custody_state == "unregistered" and active.backup_state == "unknown"
+        assert active.custody_state == "unknown" and active.backup_state == "unknown"
         assert active.artifact.distribution == "memorii"
         assert active.delivery_queue is not None and active.intake_queue is not None
         assert (active.delivery_queue.pending_count, active.delivery_queue.held_count) == (1, 1)
@@ -184,7 +184,7 @@ def test_status_reports_local_custody_registration_without_media(
     args.extend(("--capability-file", str(capability)))
     assert main([*args, "status"]) == 0
     before = json.loads(capsys.readouterr().out)
-    assert before["custody_state"] == "unregistered"
+    assert before["custody_state"] == "unknown"
     assert main([
         *args, "mode", "--target", "read_only",
         "--expected-revision", str(before["control_revision"]), "--reason", "prepare custody",
