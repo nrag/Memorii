@@ -130,6 +130,30 @@ confirmed the symbol-only delta and the exact source manifest pins.
 The two optional macOS native-serving failures reproduced unchanged on the
 clean baseline and are recorded separately from the hosted gate result.
 
+The standalone installed-wheel run passed both the subtype and household
+witnesses in 700.46 seconds using the wheel from `7e802a9a`. Both remove
+the API key and deny external transport. The separate gate repair is
+`1c07e2dc45fb86cdb33adb7fb93ee2eca7062612`. Its hosted
+[PR Gates run 46203440490](https://github.com/nrag/Memorii/actions/runs/46203440490)
+uses merge `96ef0b6c1b9caec4538048bb463f98bc667142ad` and matching tree
+`e231e2999251bf52f4d1bf6bb4c7c1e638cc226b`. The initial M5 run was
+superseded after the corrected candidate was pushed.
+
+The corrected hosted checkout passed Static Analysis, Package Smoke, and
+Benchmark Contract Tests. The checkout log confirms the merge revision and
+working tree above. The exact combined archive also passed Ruff, Pyright,
+152 identity-hygiene tests, and the isolated package preparation and
+rejection commands.
+
+Shard 2 then exposed a shared test-process leak. An earlier absent-factory
+test replaced `importlib.metadata.entry_points` for the remainder of the
+process. The installed subtype witness reached successful selection and
+commit, then the later Hermes reopen could no longer discover its real
+factory. Running the earlier test alone reproduced the empty registry in
+the same process. The test now scopes the replacement with `monkeypatch`
+and restores entry-point discovery on teardown. The installed witness
+continues to use real discovery.
+
 ## Execution boundary
 
 Reuse `EntityTypeGapSignature`, the existing typed entity registry and

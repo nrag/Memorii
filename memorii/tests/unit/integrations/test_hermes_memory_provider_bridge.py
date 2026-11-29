@@ -142,8 +142,8 @@ def test_distribution_declares_exactly_one_first_party_hermes_service_factory() 
     }
 
 
-def test_bridge_is_a_usable_hermes_abc_subclass_without_touching_storage(bridge_module) -> None:
-    bridge_module.importlib.metadata.entry_points = lambda *, group: ()
+def test_bridge_is_a_usable_hermes_abc_subclass_without_touching_storage(bridge_module, monkeypatch) -> None:
+    monkeypatch.setattr(bridge_module.importlib.metadata, "entry_points", lambda *, group: ())
     provider = bridge_module.MemoriiHermesMemoryProvider()
 
     assert isinstance(provider, bridge_module.MemoryProvider)

@@ -39,6 +39,6 @@ on the corrected v8 revision `a31d0447`. The index owns the next action.
 M5 is active at Level 2. `7e802a9a` implements an owner-authored
 `StaffEngineer` subtype on a selected relation catalog. The focused
 review and retained cold-recall and rollback evidence are in the active
-packet. The clean installed work and household witnesses and hosted gates
-are being verified. The packet distinguishes the inherited recovery
-architecture failure from the subtype changes.
+packet. The clean installed work and household witnesses passed. The
+combined revision `1c07e2dc` also includes the behavior-neutral recovery
+owner API repair and is in hosted verification.
