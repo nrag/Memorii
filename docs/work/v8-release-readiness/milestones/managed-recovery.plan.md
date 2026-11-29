@@ -314,11 +314,8 @@ validated its retained checkpoint, and the replacement refused to verify
 without that key and did not provision a new one. Scoped Pyright, Ruff and
 all 1,980 committed observation candidate pins passed.
 
-Next action: specify the durable receipt for historical checkpoint
-verification and the writer succession it authorizes, bound to the latest
-sealed writer epoch and the selected replay. Provider activation also
-requires custody-backed catalog and writer mutations and canonical graph
-suppression.
+This rehearsal left the durable receipt, writer succession and canonical
+graph suppression open. The later batch below records receipt evidence.
 
 ## First-release implementation preflight
 
@@ -430,6 +427,17 @@ implementation covers archived graphs with a retained checkpoint. Receipt
 issuer rotation, existing-custody issuer enrollment, and an installed
 issuance command still need operator coverage. The ledger model trial did not
 establish a production append or an activated writer transition.
+
+An isolated macOS wheel built from `87206a3e` has SHA-256
+`8ff137456f4486aa45b9c17d2f80e57e992d4cf564cc6fa2bc195cb57b7e58ef`.
+Fresh install selected SQLite v8. All 18 focused installed checks passed
+with warnings treated as errors, including the signed receipt through
+replacement reopen, malformed or mismatched proof, interruption around
+replacement publication, and the activated graph suppression refusal.
+Ruff and scoped Pyright passed. All 1,982 package input pins matched.
+The generic unit shard planner collected 5,428 tests within its configured
+budget. The combined live rehearsal and release qualification remain
+pending.
 
 Next action is to implement the registered successor and its custody-guarded
 publication once the [mixed replay format](../../provider-custody/design.plan.md)
