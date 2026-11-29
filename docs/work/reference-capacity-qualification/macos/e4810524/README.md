@@ -29,3 +29,13 @@ ten attempts.
 [balanced measurements](balanced-measurement.json), [concentrated
 fixture](concentrated-fixture.json), and [concentrated
 measurements](concentrated-measurement.json).
+
+Separate functional rehearsals on the same Mac used the frozen wheel and
+the released candidate archives for Pi 1.7.0 and OpenClaw 2026.11.10.
+Node 26.13.1 ran the actual pinned hosts after `npm ci` with lockfile
+integrity checks and dependency scripts disabled. The container rehearsal
+scripts were adapted for isolated application directories and unused local
+ports. Functional assertions stayed the same. Both exited zero and proved
+signed capture, restart recall, and revocation on fresh unregistered
+managed stores. See the [Pi log](pi-host-journey.txt) and
+[OpenClaw log](openclaw-host-journey.txt).

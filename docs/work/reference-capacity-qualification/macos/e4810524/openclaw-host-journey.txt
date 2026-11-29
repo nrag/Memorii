@@ -1,0 +1,11 @@
+Exact user text committed with a signed observation; duplicate reused the same receipt
+Reopened gateway and sidecar recalled the provisioned task and committed runtime revision
+Restarted native host delivered the remembered text to the model
+Exact user text committed with a signed observation; duplicate reused the same receipt
+An unbound OpenClaw session could not submit to the Memorii task
+Restarted native host delivered the remembered text to the model
+Exact user text committed with a signed observation; duplicate reused the same receipt
+OpenClaw capture and recall recovered without restarting the gateway after 17 unavailable turns
+Revoked enrollment denied recall
+OpenClaw retained its original transcript and omitted the recall projection after revocation and restart
+JOURNEY: PASS (signed capture, restart recall, and revocation)

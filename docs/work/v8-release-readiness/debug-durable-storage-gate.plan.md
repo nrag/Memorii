@@ -55,5 +55,7 @@ established the runtime distribution. Preserve pytest's normal fatal
 exception reporting, per-test progress, and durations. The crash location
 alone does not identify a cause.
 
-The next action is to confirm Durable Storage Integration and its
-aggregate without the temporary timed stack dump.
+[The `5a242dde` hosted run](https://github.com/nrag/Memorii/actions/runs/46255854128)
+passed Durable Storage Integration, all unit shards and the required
+Unit Tests aggregate. The investigation is complete. Any repeated native
+crash warrants a new trace before changing runtime or coverage.

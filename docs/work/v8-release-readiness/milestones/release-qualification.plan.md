@@ -42,7 +42,19 @@ A clean installation selects v8 and passes all 60 installed recovery and
 operator checks, including the public Hermes callbacks and both semantic
 successor variants. The exact pinned Pi and OpenClaw host archives pass
 functional capture, restart recall and revocation in Linux ARM64 validation
-containers.
+containers and directly on native macOS with Node 26.13.1. The native
+rehearsals used the unchanged archive bytes, lockfile dependencies,
+isolated application state, local ports, and the same stub provider and
+functional assertions. These are the unregistered managed operator
+journeys. They do not establish a latency bound or fresh registered serving.
+
+The frozen installed wheel also passed the macOS inherited-ACL test and
+all 27 backup-fence and staged raw-payload upgrade checks with warnings
+treated as errors. The [independent PR review](../pr-review.plan.md) found
+that the installed primary reports ready after custody registration but
+cannot acquire a serving lease, and that the installed backup refuses
+registered installations. These are separate from the passing replacement
+rehearsal and the unregistered backup tests.
 
 The runtime lock and audited Pi/OpenClaw archive bytes are identical to the
 preceding candidate. Its Python runtime, Pi and SDK dependency audits
@@ -93,6 +105,13 @@ updates that workflow digest and the enclosing manifest digest. All
 remain identical. [Package Smoke](https://github.com/nrag/Memorii/actions/runs/46248346803/job/141300550422)
 and [CodeQL](https://github.com/nrag/Memorii/runs/141300705067) passed at
 `358a3a9a`.
+
+The 20-minute hosted storage job timed out again after the three long
+cases finished. The final CI-only changes allowed 30 minutes, aligned the
+job timing inventory, and removed the temporary periodic stack trigger.
+[PR Gates on `5a242dde`](https://github.com/nrag/Memorii/actions/runs/46255854128)
+passed all required jobs and both aggregates. [CodeQL](https://github.com/nrag/Memorii/runs/141324322500)
+passed on the same head. The wheel still comes from `e4810524`.
 
 The required host-hook grid has no installed native driver. The capacity
 driver measures storage directly, and the functional host journeys do not

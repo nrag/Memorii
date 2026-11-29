@@ -6,3 +6,5 @@ cf718463dd4d98514f7ee8d50951a1670295f61fd3cc8a27e132d9fc01e613ff  ./preflight.js
 c4d48cfbaeeaf5b3623721e22ed56a15684bd92778f5c7ac7726233eac754173  ./balanced-measurement.sha256
 1ae8b334493ca3e075a0313b7fdb6dcb6f87fc37e5290f04cec431f34e5ab43b  ./concentrated-measurement.sha256
 1a3e3eb69b4c26c5249ccaea0a52fcb82f63663ef83365992ee9bde3699e1ac5  ./preflight.sha256
+2802d915a0787386a2fe63f3c11f0671df27e1607e4454a2faea4e5ed91b3e12  ./openclaw-host-journey.txt
+5a8de73aae00ccf578f9adcfbade0851111ef27365d122a6aa56584f51fca868  ./pi-host-journey.txt
