@@ -87,6 +87,7 @@ from memorii.core.storage_administration.operator_backup import (
 )
 from memorii.core.storage_administration.provider_authority_recovery import (
     ProviderAuthorityInventory,
+    provider_authority_coordinate,
     read_provider_authority_inventory,
     require_retained_provider_coverage,
 )
@@ -103,6 +104,11 @@ from memorii.core.storage_administration.recovery_authority import (
     sign_recovery_head,
 )
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle, seal_recovery_bundle
+from memorii.core.storage_administration.replacement_semantics import (
+    ReplacementSemanticConfiguration,
+    ReplacementSemanticProof,
+    stage_replacement_semantic_transition,
+)
 from memorii.core.storage_administration.service import (
     REPLACEMENT_RECOVERY_QUARANTINE,
     StorageAdministrationService,
@@ -131,6 +137,7 @@ if TYPE_CHECKING:
         VerifiedObservationActivationTargetVariant,
     )
     from memorii.core.memory_evolution.typed_value_registry_history import ProtectedTypedValueRegistryHistory
+    from memorii.core.storage_administration.replacement_semantics import VerifiedReplacementSemanticProof
 
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _ACTIVATION_FILE = "replacement-activation.json"
@@ -171,6 +178,9 @@ class ReplacementRestorePlan(BaseModel):
     data_loss_acknowledged: Literal[True]
     historical_receipt_digest: _Digest | None = None
     require_historical_replay: Literal[True] | None = None
+    semantic_target_digest: _Digest | None = None
+    semantic_target_key_fingerprint: _Digest | None = None
+    semantic_suppression_id: _Digest | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
@@ -179,6 +189,12 @@ class ReplacementRestorePlan(BaseModel):
             data.pop("historical_receipt_digest", None)
         if self.require_historical_replay is None:
             data.pop("require_historical_replay", None)
+        if self.semantic_target_digest is None:
+            data.pop("semantic_target_digest", None)
+        if self.semantic_target_key_fingerprint is None:
+            data.pop("semantic_target_key_fingerprint", None)
+        if self.semantic_suppression_id is None:
+            data.pop("semantic_suppression_id", None)
         return data
 
     def digest(self) -> str:
@@ -231,6 +247,9 @@ def plan_replacement_restore(
     control_recovery_key: bytes,
     historical_receipt: HistoricalSemanticVerificationReceipt | None = None,
     require_historical_replay: bool = False,
+    semantic_target_digest: str | None = None,
+    semantic_target_key_fingerprint: str | None = None,
+    semantic_suppression_id: str | None = None,
 ) -> ReplacementRestorePreview:
     """Bind the reviewed source and isolated destination to independent authority."""
     require_private_directory(destination.parent)
@@ -262,6 +281,11 @@ def plan_replacement_restore(
             or historical_receipt.archive.publication_signer_fingerprint != anchor.signer_fingerprint
         ):
             raise RecoveryAuthorityError("integrity_error: historical semantic receipt names another archive")
+    if len({value is None for value in (semantic_target_digest, semantic_target_key_fingerprint, semantic_suppression_id)}) != 1:
+        raise RecoveryAuthorityError("invalid_request: semantic recovery requires a target, deployment key and suppression")
+    if semantic_target_key_fingerprint == anchor.signer_fingerprint:
+        raise RecoveryAuthorityError("denied: semantic deployment approval requires a distinct key")
+    require_historical_replay = require_historical_replay or semantic_target_digest is not None
     if require_historical_replay and (historical_receipt is None or historical_receipt.checkpoint_membership is None):
         raise RecoveryAuthorityError("denied: historical replay requires a checkpoint membership receipt")
     plan = ReplacementRestorePlan(
@@ -270,6 +294,8 @@ def plan_replacement_restore(
         isolation_attestation=isolation_attestation, data_loss_acknowledged=data_loss_acknowledged,
         historical_receipt_digest=None if historical_receipt is None else historical_receipt.digest(),
         require_historical_replay=True if require_historical_replay else None,
+        semantic_target_digest=semantic_target_digest, semantic_target_key_fingerprint=semantic_target_key_fingerprint,
+        semantic_suppression_id=semantic_suppression_id,
     )
     with tempfile.TemporaryDirectory(prefix=".replacement-preview-", dir=destination.parent) as scratch:
         verified = Path(scratch) / "authority"
@@ -284,6 +310,15 @@ def plan_replacement_restore(
             authenticate_historical_semantic_receipt(
                 historical_receipt, expected_archive=historical_receipt.archive, issuer=issuer,
             )
+        if semantic_suppression_id is not None:
+            matches = tuple(
+                entry for index, member in enumerate(bundle.members)
+                if member.kind == "suppression" and member.owner_id in ("active", "archived")
+                for entry in _SUPPRESSION_RECORDS.validate_python(_bounded_record(verified / f"member-{index:03d}.snapshot"))
+                if entry.suppression_id == semantic_suppression_id
+            )
+            if len(matches) != 1:
+                raise RecoveryAuthorityError("denied: reviewed semantic suppression is absent or ambiguous in custody")
         for index, member in enumerate(bundle.members):
             if (member.owner_id, member.kind) == ("storage-owner", "finalized_publications"):
                 publications = _PUBLICATION_RECORDS.validate_python(
@@ -334,6 +369,7 @@ class InstallationRecoveryActivation(BaseModel):
     semantic_writer_witness_digest: _Digest | None = None
     receipt_issuer: HistoricalSemanticReceiptIssuer | None = None
     historical_receipt: HistoricalSemanticVerificationReceipt | None = None
+    semantic_proof: ReplacementSemanticProof | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
@@ -348,6 +384,8 @@ class InstallationRecoveryActivation(BaseModel):
             data.pop("receipt_issuer", None)
         if self.historical_receipt is None:
             data.pop("historical_receipt", None)
+        if self.semantic_proof is None:
+            data.pop("semantic_proof", None)
         return data
 
     def unsigned_digest(self) -> str:
@@ -471,7 +509,7 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
         or marker.activation_journal.after_digest
         != _activation_effect_digest(
             marker.activation_state, marker.writer_enrollment_digest,
-            marker.catalog_policy_digest, marker.semantic_writer_witness_digest, marker.receipt_issuer,
+            marker.catalog_policy_digest, marker.semantic_writer_witness_digest, marker.receipt_issuer, marker.semantic_proof,
         )
     ):
         raise RecoveryAuthorityError("integrity_error: signed replacement activation differs from its state")
@@ -483,6 +521,16 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
             signer_fingerprint=marker.plan.signer_fingerprint,
         )
     receipt = marker.historical_receipt
+    if (marker.semantic_proof is None) != (marker.plan.semantic_target_digest is None) or (
+        marker.semantic_proof is not None and (
+            marker.semantic_proof.target.digest() != marker.plan.semantic_target_digest
+            or hashlib.sha256(bytes.fromhex(marker.semantic_proof.target_public_key_hex)).hexdigest()
+            != marker.plan.semantic_target_key_fingerprint
+            or marker.plan.semantic_suppression_id is None
+            or receipt is None
+        )
+    ):
+        raise RecoveryAuthorityError("integrity_error: replacement semantic proof differs from reviewed recovery")
     if (None if receipt is None else receipt.digest()) != marker.plan.historical_receipt_digest:
         raise RecoveryAuthorityError("integrity_error: retained historical semantic receipt differs from the reviewed plan")
     if receipt is not None:
@@ -541,9 +589,12 @@ def _activation_effect_digest(
     state: InstallationControlState, writer_enrollment_digest: str | None, catalog_policy_digest: str | None = None,
     semantic_writer_witness_digest: str | None = None,
     receipt_issuer: HistoricalSemanticReceiptIssuer | None = None,
+    semantic_proof: ReplacementSemanticProof | None = None,
 ) -> str:
     state_payload = state.model_dump(mode="json")
-    if all(value is None for value in (writer_enrollment_digest, catalog_policy_digest, semantic_writer_witness_digest, receipt_issuer)):
+    if all(value is None for value in (
+        writer_enrollment_digest, catalog_policy_digest, semantic_writer_witness_digest, receipt_issuer, semantic_proof,
+    )):
         return canonical_json_digest(state_payload)
     effect = {"state": state_payload, "writer_enrollment_digest": writer_enrollment_digest}
     if catalog_policy_digest is not None:
@@ -552,6 +603,8 @@ def _activation_effect_digest(
         effect["semantic_writer_witness_digest"] = semantic_writer_witness_digest
     if receipt_issuer is not None:
         effect["receipt_issuer_digest"] = receipt_issuer.digest()
+    if semantic_proof is not None:
+        effect["semantic_recovery_proof_digest"] = semantic_proof.digest()
     return canonical_json_digest(effect)
 
 
@@ -599,7 +652,7 @@ def _require_inert_root(
         or marker.activation_journal.after_digest
         != _activation_effect_digest(
             expected, marker.writer_enrollment_digest, marker.catalog_policy_digest,
-            marker.semantic_writer_witness_digest, marker.receipt_issuer,
+            marker.semantic_writer_witness_digest, marker.receipt_issuer, marker.semantic_proof,
         )
     ):
         raise RecoveryAuthorityError("integrity_error: inert replacement control changed since staging")
@@ -656,10 +709,16 @@ def _require_replacement_data(
         provider = read_replacement_provider_authority(service, marker)
         require_retained_provider_coverage(provider, read_provider_authority_inventory(connection, partition))
         writer = read_replacement_writer_witness(service, marker)
-        _require_archived_writer(
-            connection, partition, repository_id=publication.repository_id,
-            witness=writer, receipt=marker.historical_receipt,
-        )
+        if marker.semantic_proof is None:
+            _require_archived_writer(
+                connection, partition, repository_id=publication.repository_id,
+                witness=writer, receipt=marker.historical_receipt,
+            )
+        elif writer is None or (
+            writer.record != read_observed_writer_record(connection, partition)
+            or writer.admission.activation_digest != marker.semantic_proof.activation_digest
+        ):
+            raise RecoveryAuthorityError("integrity_error: restored writer differs from sealed semantic succession")
         if marker.catalog_policy_digest is None:
             return None
         catalog_policy = read_catalog_policy_snapshot(connection, partition, repository_id=publication.repository_id)
@@ -849,6 +908,7 @@ def stage_replacement_restore(
     retained_signing_keys: Path, data_recovery_key: bytes, control_recovery_key: bytes,
     historical_receipt: HistoricalSemanticVerificationReceipt | None = None,
     historical_replay: HistoricalReplayConfiguration | None = None,
+    semantic_recovery: ReplacementSemanticConfiguration | None = None,
 ) -> InstallationRecoveryActivation:
     """Publish an inert root. A separate verified independent seal gates activation."""
     require_private_directory(destination.parent)
@@ -863,6 +923,14 @@ def stage_replacement_restore(
         raise RecoveryAuthorityError("conflict: historical replay configuration differs from reviewed replacement")
     if historical_replay is not None and (historical_receipt is None or historical_receipt.checkpoint_membership is None):
         raise RecoveryAuthorityError("denied: historical replay requires a checkpoint membership receipt")
+    if (None if semantic_recovery is None else semantic_recovery.target.digest()) != plan.semantic_target_digest:
+        raise RecoveryAuthorityError("conflict: semantic recovery target differs from reviewed replacement")
+    if (None if semantic_recovery is None else hashlib.sha256(semantic_recovery.target_public_key).hexdigest()) != (
+        plan.semantic_target_key_fingerprint
+    ):
+        raise RecoveryAuthorityError("conflict: semantic deployment key differs from reviewed replacement")
+    if (semantic_recovery is None) != (plan.semantic_suppression_id is None):
+        raise RecoveryAuthorityError("conflict: semantic suppression differs from reviewed replacement")
     if str(destination.absolute()) != plan.destination:
         raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
     if destination.exists() or destination.is_symlink():
@@ -1037,7 +1105,7 @@ def stage_replacement_restore(
                     authenticate_historical_semantic_receipt(
                         historical_receipt, issuer=receipt_issuer, expected_archive=archive_binding,
                     )
-                    if historical_replay is not None:
+                    if historical_replay is not None and semantic_recovery is None:
                         historical_replay.verify(
                             staged_archive / "partition.sqlite3", archive=archive_binding,
                             receipt=historical_receipt, issuer=receipt_issuer,
@@ -1047,6 +1115,57 @@ def stage_replacement_restore(
                 ensure_private_directory(partition_root)
                 target = partition_root / "partition.sqlite3"
                 copy_private_restore_media(staged_archive / "partition.sqlite3", target)
+                semantic_proof = None
+                if semantic_recovery is not None:
+                    if (
+                        receipt_issuer is None or historical_receipt is None or historical_replay is None
+                        or writer_witness is None or provider_authority is None
+                    ):
+                        raise RecoveryAuthorityError("denied: semantic succession lacks its archived custody evidence")
+                    with (
+                        PartitionDataRepository(target, require_existing=True, protected_storage_root=partition_root) as data,
+                        data.transaction(write=False) as connection,
+                    ):
+                        _require_archived_writer(
+                            connection, data, repository_id=source.publication.repository_id,
+                            witness=writer_witness, receipt=historical_receipt,
+                        )
+                    suppressions = tuple(
+                        item for directory in (control / "suppressions", control / "suppressions-archive")
+                        for item in read_recovery_suppressions(directory)
+                        if item.suppression_id == plan.semantic_suppression_id
+                    )
+                    if len(suppressions) != 1:
+                        raise RecoveryAuthorityError("denied: exactly one reviewed suppression must be in current custody")
+                    suppression = suppressions[0]
+                    journal_matches = tuple(
+                        item for item in journal
+                        if item.revision == suppression.control_journal_position and item.operation == "logical_forget_applied"
+                    )
+                    if len(journal_matches) != 1:
+                        raise RecoveryAuthorityError("denied: suppression effect is absent from the sealed journal")
+                    semantic_proof = stage_replacement_semantic_transition(
+                        target, service=service, plan=plan, archive=historical_receipt.archive,
+                        receipt=historical_receipt, issuer=receipt_issuer,
+                        archive_write_revision=source.publication.vector.memory_write_revision,
+                        historical=historical_replay, configuration=semantic_recovery,
+                        retained_writer=writer_witness, suppression=suppression, suppression_effect=journal_matches[0],
+                        custody=custody, predecessor=predecessor, trust_key=trust_key,
+                    )
+                    with (
+                        PartitionDataRepository(target, require_existing=True, protected_storage_root=partition_root) as data,
+                        data.transaction(write=False) as connection,
+                    ):
+                        successor_record = read_observed_writer_record(connection, data)
+                    if successor_record is None:
+                        raise RecoveryAuthorityError("integrity_error: semantic successor writer is absent")
+                    writer_witness = SemanticWriterRecoveryWitness(repository_id=anchor.repository_id, record=successor_record)
+                    coordinate = provider_authority_coordinate(successor_record)
+                    provider_authority = ProviderAuthorityInventory(records=tuple(
+                        coordinate if item.record_id_digest == coordinate.record_id_digest else item
+                        for item in provider_authority.records
+                    ))
+                    writer_witness.require_inventory(anchor.repository_id, provider_authority)
                 publication = operator._prepare_restored_generation(
                     target, source=source.publication, live=current, preview_digest=plan.digest(),
                     require_upgrade=False, raw_payloads=False, catalog_policy=catalog_policy,
@@ -1065,10 +1184,11 @@ def stage_replacement_restore(
                     require_retained_provider_coverage(
                         provider_authority, read_provider_authority_inventory(connection, data),
                     )
-                    _require_archived_writer(
-                        connection, data, repository_id=publication.repository_id,
-                        witness=writer_witness, receipt=historical_receipt,
-                    )
+                    if semantic_proof is None:
+                        _require_archived_writer(
+                            connection, data, repository_id=publication.repository_id,
+                            witness=writer_witness, receipt=historical_receipt,
+                        )
                     if catalog_policy is not None and read_catalog_policy_snapshot(
                         connection, data, repository_id=publication.repository_id,
                     ) != catalog_policy:
@@ -1109,7 +1229,7 @@ def stage_replacement_restore(
                 entry = service._journal_entry(
                     operation="replacement_activated", before_digest=canonical_json_digest(candidate.model_dump(mode="json")),
                     after_digest=_activation_effect_digest(
-                        ready, writer_enrollment_digest, catalog_policy_digest, writer_witness_digest, receipt_issuer,
+                        ready, writer_enrollment_digest, catalog_policy_digest, writer_witness_digest, receipt_issuer, semantic_proof,
                     ),
                 )
                 pending = sign_recovery_head(
@@ -1137,6 +1257,7 @@ def stage_replacement_restore(
                     semantic_writer_witness_digest=writer_witness_digest,
                     receipt_issuer=receipt_issuer,
                     historical_receipt=historical_receipt,
+                    semantic_proof=semantic_proof,
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -1342,7 +1463,7 @@ def _require_activation_seal(
         or marker.activation_journal.after_digest
         != _activation_effect_digest(
             expected, marker.writer_enrollment_digest, marker.catalog_policy_digest,
-            marker.semantic_writer_witness_digest, marker.receipt_issuer,
+            marker.semantic_writer_witness_digest, marker.receipt_issuer, marker.semantic_proof,
         )
         or (anchor.journal_ordinal, anchor.journal_tip)
         != (marker.activation_journal.revision, marker.activation_journal.entry_digest)
@@ -1404,8 +1525,43 @@ def _verify_successor_authority(
     return read_active_authority_member(manifest, destination)
 
 
+def verify_replacement_marker_semantics(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+    historical: HistoricalReplayConfiguration | None, trust_key: bytes,
+) -> VerifiedReplacementSemanticProof | None:
+    """Reconstruct the semantic context selected by an authenticated replacement marker."""
+    from memorii.core.storage_administration.replacement_semantics import verify_replacement_semantic_proof
+
+    proof = marker.semantic_proof
+    if proof is None:
+        return
+    receipt, issuer = marker.historical_receipt, marker.receipt_issuer
+    if historical is None or receipt is None or issuer is None:
+        raise RecoveryAuthorityError("denied: semantic activation requires the verified historical replay configuration")
+    control = service.installation_root / "control"
+    suppressions = tuple(
+        item for directory in (control / "suppressions", control / "suppressions-archive")
+        for item in read_recovery_suppressions(directory)
+        if item.suppression_id == marker.plan.semantic_suppression_id
+    )
+    if len(suppressions) != 1:
+        raise RecoveryAuthorityError("integrity_error: reviewed suppression is missing from the sealed generation")
+    suppression = suppressions[0]
+    effects = tuple(
+        item for item in service._control.read_journal()
+        if item.revision == suppression.control_journal_position and item.operation == "logical_forget_applied"
+    )
+    if len(effects) != 1:
+        raise RecoveryAuthorityError("integrity_error: historical suppression control effect is absent")
+    return verify_replacement_semantic_proof(
+        service.installation_root / "partition" / "partition.sqlite3", proof=proof, plan=marker.plan, receipt=receipt, issuer=issuer,
+        historical=historical, trust_key=trust_key, suppression=suppression, suppression_effect=effects[0],
+    )
+
+
 def seal_staged_replacement(
     destination: Path, *, custody: IndependentRecoveryCustody, trust_key: bytes, control_recovery_key: bytes,
+    historical_replay: HistoricalReplayConfiguration | None = None,
 ) -> InstallationRecoveryHead:
     """Retain the exact successor bundle before recording the independent seal."""
     require_private_directory(destination)
@@ -1424,12 +1580,16 @@ def seal_staged_replacement(
             anchor = _require_activation_seal(current, marker).anchor
             _require_replacement_writer_enrollment(service, marker)
             read_replacement_writer_witness(service, marker)
+            if marker.semantic_proof is not None:
+                _require_replacement_data(service, marker)
+                verify_replacement_marker_semantics(service, marker, historical_replay, trust_key)
             _verify_successor_authority(
                 custody=custody, anchor=anchor, trust_key=trust_key, control_recovery_key=control_recovery_key,
                 destination=verified, marker=marker,
             )
             return current
         catalog_policy = _require_inert_root(service, marker)
+        verify_replacement_marker_semantics(service, marker, historical_replay, trust_key)
         manifest, sources = _snapshot_successor(service, marker, Path(scratch), catalog_policy)
         anchor = manifest.anchor()
         path = custody.bundle_path(anchor)
@@ -1455,6 +1615,7 @@ def seal_staged_replacement(
 
 def activate_sealed_replacement(
     destination: Path, *, custody: IndependentRecoveryCustody, trust_key: bytes, control_recovery_key: bytes,
+    historical_replay: HistoricalReplayConfiguration | None = None,
 ) -> None:
     """Make the exact inert generation read-only once its sealed successor exists."""
     require_private_directory(destination)
@@ -1479,10 +1640,12 @@ def activate_sealed_replacement(
             and service._control.next_journal_position() == (anchor.journal_ordinal + 1, anchor.journal_tip)
         ):
             _require_replacement_data(service, marker)
+            verify_replacement_marker_semantics(service, marker, historical_replay, trust_key)
             if active is not None:
                 active.require_current(service, marker.publication)
             return
         _require_inert_root(service, marker)
+        verify_replacement_marker_semantics(service, marker, historical_replay, trust_key)
         if active is not None:
             active.require_current(service, marker.publication)
         service._control.write_control_state(expected, marker.activation_journal)

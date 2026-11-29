@@ -23,10 +23,21 @@ from memorii.core.memory_plane.models import CanonicalMemoryRecord, MemoryRecord
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
 SEMANTIC_CHECKPOINT_SECRET_PURPOSE = "semantic-ingestion-replay-checkpoint-signing"
+_SEMANTIC_RECOVERY_CHECKPOINT_SECRET_PREFIX = SEMANTIC_CHECKPOINT_SECRET_PURPOSE + ":recovery:"
 _SEMANTIC_CHECKPOINT_KEY_ID = "semantic-ingestion-checkpoint-key"
 _SEMANTIC_CHECKPOINT_SIGNATURE_DOMAIN = b"memorii.semantic-replay-checkpoint-signature.v1\0"
 RUNTIME_WRITEBACK_CANDIDATE_SOURCE_KIND = "runtime_writeback_candidate"
 RUNTIME_WRITEBACK_CANDIDATE_ID_PREFIX = "cand:runtime:"
+
+
+def semantic_recovery_checkpoint_secret_purpose(recovery_id: str) -> str:
+    if len(recovery_id) != 64 or any(character not in "0123456789abcdef" for character in recovery_id):
+        raise ValueError("semantic checkpoint recovery identity is invalid")
+    return _SEMANTIC_RECOVERY_CHECKPOINT_SECRET_PREFIX + recovery_id
+
+
+def is_semantic_recovery_checkpoint_secret_purpose(purpose: str) -> bool:
+    return purpose.startswith(_SEMANTIC_RECOVERY_CHECKPOINT_SECRET_PREFIX)
 
 
 @runtime_checkable
@@ -64,14 +75,18 @@ class ManagedCatalogMetadataStore(Protocol):
 
 
 class BackendCheckpointSignatureAuthority:
-    __slots__ = ("_secret",)
+    __slots__ = ("_key_id", "_secret")
 
-    def __init__(self, secret: bytes) -> None:
+    def __init__(self, secret: bytes, *, recovery_id: str | None = None) -> None:
         self._secret = secret
+        self._key_id = _SEMANTIC_CHECKPOINT_KEY_ID
+        if recovery_id is not None:
+            semantic_recovery_checkpoint_secret_purpose(recovery_id)
+            self._key_id += f":recovery:{recovery_id}"
 
     @property
     def key_id(self) -> str:
-        return _SEMANTIC_CHECKPOINT_KEY_ID
+        return self._key_id
 
     @property
     def public_key_fingerprint(self) -> str:
@@ -322,7 +337,7 @@ class InMemoryMemoryPlaneStore:
         return False
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         return self._load_or_create_protected_secret(
             purpose=purpose,
@@ -574,7 +589,7 @@ class JsonlMemoryPlaneStore:
         return True
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         return self._load_or_create_protected_secret(
             purpose=purpose,

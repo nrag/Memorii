@@ -415,10 +415,24 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         )
 
 
+@pytest.mark.parametrize(
+    ("semantic_succession", "semantic_target_absent"),
+    [(False, False), (True, False), (True, True)],
+    ids=["archived-proof", "semantic-succession", "semantic-succession-absent"],
+)
 def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, semantic_succession: bool, semantic_target_absent: bool,
 ) -> None:
+    import memorii
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from memorii.core.memory_evolution import observation_recovery
     from memorii.core.memory_evolution.atomic_store import _semantic_replay_authority_id
+    from memorii.core.memory_evolution.observation_recovery import (
+        ObservationRecoveryTargetManifest,
+        SignedObservationRecoveryTarget,
+        installed_observation_recovery_package_digest,
+    )
+    from memorii.core.memory_evolution.writer_admission import writer_admission_from_record
     from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
     from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
     from memorii.core.persistence.key_owner import LocalSigningKeyOwner
@@ -429,7 +443,10 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         authenticate_historical_semantic_receipt,
         decode_historical_semantic_receipt,
     )
+    from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
+    from memorii.core.storage_administration.revoked_identity_view import view_from_control_root
     from tests.integration.test_observation_ledger_activation import _provider_factory, _seed_provider
+    from tests.unit.core.semantic_ingestion.bootstrap_graph_production_roots_support import graph_fact_proposal
     from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
 
     source_root, archive, destination = (tmp_path / name for name in ("old", "archive", "replacement"))
@@ -437,26 +454,59 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     custody_path.mkdir(mode=0o700)
     media = tmp_path / "retained-signers"
     media.mkdir(mode=0o700)
+    semantic_recovery = None
+    suppression_id = None
+    installed_package_file = memorii.__file__
+
+    def measure_loaded_package() -> str:
+        # The archived target fixture selects a separate signed package image.
+        with monkeypatch.context() as actual:
+            actual.setattr(memorii, "__file__", installed_package_file)
+            return installed_observation_recovery_package_digest()
+
+    if semantic_succession:
+        monkeypatch.setattr(observation_recovery, "installed_observation_recovery_package_digest", measure_loaded_package)
+        import tests.integration.test_observation_ledger_activation as activation_fixture
+        import tests.unit.core.semantic_ingestion.test_semantic_provider_composition as provider_fixture
+
+        archived_time = datetime.now(UTC) - timedelta(seconds=1)
+        monkeypatch.setattr(activation_fixture, "TEST_NOW", archived_time)
+        monkeypatch.setattr(provider_fixture, "TEST_NOW", archived_time)
     with StorageAdministrationService(source_root) as source:
         source.initialize()
+        if semantic_succession:
+            _publish(source, "memory:surviving-archive")
         plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(source, source.memory_plane_store()))
-        build, _, _ = _provider_factory(tmp_path, monkeypatch, normalization=True, complete_registry=True)
+        proposal = [graph_fact_proposal()]
+        build, _, provider_clock = _provider_factory(
+            tmp_path, monkeypatch, normalization=True, complete_registry=True, normalization_proposal_ref=proposal,
+        )
         provider = build(plane)
         _seed_provider(provider)
         predecessor_writer = plane.get_record(writer_admission_memory_id())
         assert predecessor_writer is not None
         provider.activate_observation_ledger()
         store = provider._semantic_atomic_store
-        provider.sync_event(
-            operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
-            operation_id="archived-graph-source", task_id="task:one", user_id="user:alice",
-            authenticated_host_ingress=_host_ingress(),
-        )
-        provider.sync_event(
-            operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
-            operation_id="archived-graph-source-followup", task_id="task:one", user_id="user:alice",
-            authenticated_host_ingress=_host_ingress(),
-        )
+        requests = []
+        commit_group = store.commit_or_reload_bootstrap_graph_group_v3
+
+        def capture_group(*, request):
+            requests.append(request)
+            return commit_group(request=request)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "commit_or_reload_bootstrap_graph_group_v3", capture_group)
+            provider.sync_event(
+                operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+                operation_id="archived-graph-source", task_id="task:one", user_id="user:alice",
+                authenticated_host_ingress=_host_ingress(),
+            )
+        if not semantic_succession:
+            provider.sync_event(
+                operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+                operation_id="archived-graph-source-followup", task_id="task:one", user_id="user:alice",
+                authenticated_host_ingress=_host_ingress(),
+            )
         original = store.semantic_replay_authority()
         archived_authority = plane.get_record(_semantic_replay_authority_id())
         archived_writer = plane.get_record(writer_admission_memory_id())
@@ -473,9 +523,54 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         )
         _set_mode(source, "active")
         _publish(source, "memory:after-semantic-archive")
+        if semantic_target_absent:
+            proposal[0] = graph_fact_proposal(group_count=2)
+            provider.sync_event(
+                operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+                operation_id="later-revoked-claim", task_id="task:one", user_id="user:alice",
+                authenticated_host_ingress=_host_ingress(),
+            )
         _set_mode(source, "read_only")
         signer = source._signer_key_id
         public_key = source._signing.public_key_bytes(signer)
+        runtime = provider._composed_semantic_runtime
+        assert runtime is not None
+        registry_history, activation_target = runtime.typed_value_registry_history, runtime.observation_activation_target
+        assert registry_history is not None and activation_target is not None
+        if semantic_succession:
+            archived_claims = {item.record_id for item in original.graph_state.materialized_records if item.record_kind == "claim_assertion"}
+            if semantic_target_absent:
+                current_graph = store.semantic_replay_authority().graph_state
+                later_claims = {item.record_id for item in current_graph.materialized_records if item.record_kind == "claim_assertion"}
+                assert later_claims - archived_claims
+                claim = sorted(later_claims - archived_claims)[0]
+            else:
+                claim, = archived_claims
+            governance = GovernanceOperator(StorageAdministrationOperator(source))
+            capability = mint_owner_capability(source, _OWNER)
+            suppression = governance.plan_forget(
+                capability=capability, selectors=(ForgetTargetSelector(selector_kind="claim", selector_id=claim),),
+                scope_note="rehearse archived semantic suppression",
+            )
+            suppression_id = governance.apply_forget(capability=capability, plan=suppression).suppression_id
+            writer, _ = writer_admission_from_record(archived_writer)
+            deployment_signer = Ed25519PrivateKey.generate()
+            deployment_key = deployment_signer.public_key().public_bytes_raw()
+            manifest = ObservationRecoveryTargetManifest(
+                installation_id=source._control_state().installation_id, repository_id=source._repository_id(),
+                prior_registry_publication_digest=activation_target.publication.publication_manifest.publication_digest,
+                graph_schema_fingerprint=writer.accepted_graph_schema_fingerprint,
+                installed_package_digest=measure_loaded_package(),
+                trusted_key_fingerprint=hashlib.sha256(deployment_key).hexdigest(),
+            )
+            target = SignedObservationRecoveryTarget(
+                manifest=manifest,
+                signature_hex=deployment_signer.sign(manifest.signature_preimage()).hex(),
+            )
+            request, = requests
+            policy_owner = request.ordered_operation_inputs[0].reduction.native_compilation.operation_input.planning_construction_authority
+            assert policy_owner is not None and policy_owner.arbitration_policy_bundle is not None
+            semantic_recovery = ReplacementSemanticConfiguration(target, deployment_key, policy_owner.arbitration_policy_bundle)
         copy_private_restore_media(source_root / "control" / "keys" / f"{signer}.key", media / f"{signer}.key")
         custody = IndependentRecoveryCustody(
             custody_path, custody_id="graph-rehearsal", installation_id=source._control_state().installation_id,
@@ -501,10 +596,6 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         backup_owner.apply_restore(
             capability=capability, plan=archived_plan, staging_root=offline_view, recovery_key=_DATA_KEY,
         )
-        runtime = provider._composed_semantic_runtime
-        assert runtime is not None
-        registry_history, activation_target = runtime.typed_value_registry_history, runtime.observation_activation_target
-        assert registry_history is not None and activation_target is not None
         snapshot = (offline_view / "partition.sqlite3").read_bytes()
         receipt = backup_owner.issue_historical_semantic_receipt(
             capability=capability, plan=archived_plan, staging_root=offline_view,
@@ -516,7 +607,8 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         assert receipt.archive.publication_digest != anchor.publication_digest
         portable_receipt = decode_historical_semantic_receipt(receipt.model_dump_json().encode())
         assert portable_receipt.checkpoint_membership is not None
-        assert len(portable_receipt.checkpoint_membership.entries) > 1
+        if not semantic_succession:
+            assert len(portable_receipt.checkpoint_membership.entries) > 1
         assert any(
             entry.checkpoint_digest == original.latest_checkpoint.checkpoint.checkpoint_digest
             for entry in portable_receipt.checkpoint_membership.entries
@@ -571,6 +663,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         archive=archive, destination=destination, custody=custody, trust_key=public_key,
         isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
         historical_receipt=portable_receipt, require_historical_replay=True,
+        semantic_target_digest=None if semantic_recovery is None else semantic_recovery.target.digest(),
+        semantic_target_key_fingerprint=(
+            None if semantic_recovery is None else hashlib.sha256(semantic_recovery.target_public_key).hexdigest()
+        ),
+        semantic_suppression_id=suppression_id,
     )
     assert preview.latest_publication_differs_from_archive
     assert preview.plan.historical_receipt_digest == portable_receipt.digest()
@@ -587,8 +684,12 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             historical_receipt=portable_receipt,
         )
     assert not destination.exists()
-    def deny_checkpoint_key(*_args, **_kwargs):
-        pytest.fail("staging attempted to access a semantic checkpoint key")
+    claim_checkpoint_key = SqliteMemoryPlaneStore._claim_semantic_checkpoint_signature_authority
+
+    def deny_checkpoint_key(self, **kwargs):
+        if not semantic_succession or kwargs.get("recovery_id") is None:
+            pytest.fail("staging attempted to access the historical semantic checkpoint key")
+        return claim_checkpoint_key(self, **kwargs)
 
     with monkeypatch.context() as patch:
         patch.setattr(SqliteMemoryPlaneStore, "_claim_semantic_checkpoint_signature_authority", deny_checkpoint_key)
@@ -596,7 +697,205 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
             trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
             historical_receipt=portable_receipt, historical_replay=historical_replay,
+            semantic_recovery=semantic_recovery,
         )
+        if semantic_succession:
+            from memorii.core.memory_evolution.graph_effect_contracts import IngestionObservationDelta
+            from memorii.core.memory_evolution.observation_recovery import (
+                RECOVERY_NATIVE_ENTRY_SOURCE_KIND,
+                GovernanceObservationEntry,
+                GovernanceObservationResult,
+                GovernanceSuppressionAbsent,
+                NativeObservationRecoveryEntry,
+                ObservationRecoveryHead,
+                decode_observation_recovery_record,
+                observation_recovery_entry_record_id,
+                observation_recovery_head_record_id,
+            )
+            from memorii.core.memory_plane.store import semantic_recovery_checkpoint_secret_purpose
+            from memorii.core.provider.recovered import RecoveredScopedProvider
+            from memorii.core.scoped_context.authority import InProcessScopedReadAuthority, ScopedNamespaceGrantRow
+            from memorii.core.scoped_context.contracts import (
+                ScopedContextBudget,
+                ScopedContextRequest,
+                ScopedContextStatus,
+                ScopedRecordReference,
+            )
+            from memorii.core.scoped_context.service import source_closure_ids
+            from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+            from memorii.stores.sqlite.partition import PartitionDataRepository
+
+            assert marker.semantic_proof is not None
+            with pytest.raises(RecoveryAuthorityError, match="requires the verified historical replay configuration"):
+                seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+            assert custody.current() == marker.pending_head
+            sealed = seal_staged_replacement(
+                destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+                historical_replay=historical_replay,
+            )
+            activate_sealed_replacement(
+                destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+                historical_replay=historical_replay,
+            )
+            assert view_from_control_root(destination / "control").is_revoked_claim(claim)
+            private_root = tmp_path / "private-native-tail"
+            private_root.mkdir(mode=0o700)
+            private_db = private_root / "partition.sqlite3"
+            private_keys = private_root / ".protected"
+            private_keys.mkdir(mode=0o700)
+            recovery_id = marker.plan.digest()
+            recovery_key_file = hashlib.sha256(semantic_recovery_checkpoint_secret_purpose(recovery_id).encode()).hexdigest() + ".key"
+            archived_key_file = hashlib.sha256(SEMANTIC_CHECKPOINT_SECRET_PURPOSE.encode()).hexdigest() + ".key"
+            with StorageAdministrationService(destination) as replacement:
+                writer = read_replacement_writer_witness(replacement, marker)
+                assert writer is not None
+                assert writer.admission.writer_epoch > retained_writer.admission.writer_epoch
+                assert writer.admission.activation_digest == marker.semantic_proof.activation_digest
+                plane = MemoryPlaneService(record_store=replacement.memory_plane_store())
+                index = plane.get_record(f"semantic_ingestion:revocation:{suppression_id}")
+                assert index is not None
+                assert index.content["revoked_targets"] == [{"coordinate_kind": "claim", "coordinate_id": claim}]
+                projection_claim = next(iter(archived_claims)) if semantic_target_absent else claim
+                selected = {record.memory_id: record for record in plane.list_records()}
+                projection, = (
+                    record for record in selected.values()
+                    if record.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+                    and record.content.get("claim_assertion_id") == projection_claim
+                )
+                live = LiveRecoveryAuthority.acquire_recovered_provider(
+                    ReadGrantRecoveryOwner(replacement, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY),
+                    capability=mint_owner_capability(replacement, _OWNER), historical_replay=historical_replay,
+                )
+                reads = live.recovered_scoped_read_authority
+                guarded = RecoveredScopedProvider(live)
+                now = datetime.now(UTC)
+                survivor = "memory:surviving-archive"
+                grant_ids = {survivor, projection.memory_id} | source_closure_ids(projection, selected)
+                rows = tuple(
+                    ScopedNamespaceGrantRow(
+                        domain=record.domain, task_id=record.task_id, session_id=record.session_id, user_id=record.user_id,
+                        agent_id=record.agent_id, execution_node_id=record.execution_node_id, solver_run_id=record.solver_run_id,
+                        allowed_record_ids=frozenset({record.memory_id}),
+                    )
+                    for identity in sorted(grant_ids)
+                    for record in (selected[identity],)
+                )
+                scope = dict(host_task_id="task:one", host_state_id="recovered-state", expires_at=now + timedelta(minutes=1), rows=rows)
+                old_handle = InProcessScopedReadAuthority(now_provider=lambda: now).provision(**scope)
+                handle = reads.provision(**scope)
+                request = ScopedContextRequest(
+                    host_task_id=scope["host_task_id"], host_state_id=scope["host_state_id"],
+                    declared_complete_mandatory_set=True,
+                    mandatory_record_references=(ScopedRecordReference(record_id=survivor, purpose="state"),),
+                    budget=ScopedContextBudget(
+                        max_mandatory_items=1, max_optional_items=1, max_optional_omission_ids=1, max_rendered_utf8_bytes=4096,
+                    ),
+                    reference_time=now,
+                )
+                assert guarded.retrieve_context(request, opaque_host_ingress=old_handle).status is ScopedContextStatus.DENIED
+                recovered_context = guarded.retrieve_context(request, opaque_host_ingress=handle)
+                assert tuple(item.record_id for item in recovered_context.mandatory_items) == (survivor,)
+                assert recovered_context.authority_binding_receipt is not None
+                assert projection.valid_from is not None
+                assert projection.valid_to is None or projection.valid_from < projection.valid_to
+                projection_request = request.model_copy(update={
+                    "mandatory_record_references": (ScopedRecordReference(record_id=projection.memory_id, purpose="state"),),
+                    "optional_query": projection.text,
+                    "optional_domains": (MemoryDomain.SEMANTIC,),
+                    "reference_time": projection.valid_from,
+                })
+                projection_context = guarded.retrieve_context(projection_request, opaque_host_ingress=handle)
+                if semantic_target_absent:
+                    assert projection_context.status is ScopedContextStatus.COMPLETE
+                    assert tuple(item.record_id for item in projection_context.mandatory_items) == (projection.memory_id,)
+                else:
+                    assert projection_context.status is ScopedContextStatus.MANDATORY_UNRESOLVED
+                reads.revoke(handle)
+                assert guarded.retrieve_context(request, opaque_host_ingress=handle).status is ScopedContextStatus.DENIED
+                if semantic_target_absent:
+                    entry_row = plane.get_record(observation_recovery_entry_record_id(marker.semantic_proof.activation_digest))
+                    assert entry_row is not None
+                    entry = decode_observation_recovery_record(entry_row, artifact=GovernanceObservationEntry)
+                    result_row = plane.get_record(entry.result_record_id)
+                    assert result_row is not None
+                    result = decode_observation_recovery_record(result_row, artifact=GovernanceObservationResult)
+                    entry.require_result(result)
+                    assert isinstance(result.effect, GovernanceSuppressionAbsent)
+                    assert result.before.graph_state_digest == result.after.graph_state_digest == original.graph_state.state_digest
+                    assert result.before.event_batch_digest == result.after.event_batch_digest
+                    assert result.before.checkpoint_digest != result.after.checkpoint_digest
+                    assert not (replacement.partition().protected_storage_root / ".protected" / archived_key_file).exists()
+                    assert custody.current() == sealed
+                    return
+                # Clone the verified sealed image for ordinary writer testing.
+                # The installation and independent seal stay at the cutover.
+                with replacement._verified_recovery_view(marker.publication) as (partition, connection):
+                    copy_sqlite_backup(connection, private_db)
+                    protected = partition.protected_storage_root / ".protected"
+                    assert not (protected / archived_key_file).exists()
+                    copy_private_restore_media(protected / recovery_key_file, private_keys / recovery_key_file)
+
+            activation_digest = marker.semantic_proof.activation_digest
+            retained_view = view_from_control_root(destination / "control")
+            provider_clock[0] = datetime.now(UTC)
+            monkeypatch.setattr(provider_fixture, "TEST_NOW", provider_clock[0])
+
+            def bind_private_provider(partition: PartitionDataRepository):
+                tail_plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(partition), revoked_view=retained_view)
+                tail_provider = build(tail_plane)
+                tail_store = tail_provider._semantic_atomic_store
+                prefix = tail_store.verify_recovered_observation_prefix(
+                    receipt=portable_receipt, expected_archive=portable_receipt.archive, issuer=issuer,
+                    expected_write_revision=marker.semantic_proof.archive_write_revision,
+                )
+                governance_row = tail_plane.get_record(observation_recovery_entry_record_id(activation_digest))
+                assert governance_row is not None
+                governance_entry = decode_observation_recovery_record(governance_row, artifact=GovernanceObservationEntry)
+                assert governance_entry.digest() == marker.semantic_proof.entry_digest
+                tail_store.bind_recovered_observation_runtime(
+                    prefix=prefix, governance=governance_entry, recovery_id=recovery_id,
+                )
+                return tail_provider, tail_plane, governance_entry
+
+            with PartitionDataRepository(
+                private_db, require_existing=True, protected_storage_root=private_root,
+            ) as private_partition:
+                tail_provider, tail_plane, governance_entry = bind_private_provider(private_partition)
+                result = tail_provider.sync_event(
+                    operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+                    operation_id="recovered-native-source", task_id="task:one", user_id="user:alice",
+                    authenticated_host_ingress=_host_ingress().model_copy(update={"received_at": provider_clock[0]}),
+                )
+                native = sorted(
+                    (decode_observation_recovery_record(row, artifact=NativeObservationRecoveryEntry)
+                     for row in tail_plane.list_records(source_kind=RECOVERY_NATIVE_ENTRY_SOURCE_KIND)),
+                    key=lambda item: item.entry.sequence,
+                )
+                assert tuple(item.entry.delta.kind for item in native) == ("terminal_group", "source_finalization"), result.blocked_reasons
+                assert isinstance(group_delta := native[0].entry.delta, IngestionObservationDelta)
+                assert group_delta.terminal_status == "committed"
+                assert native[0].entry.sequence == governance_entry.sequence + 1
+                assert native[0].entry.previous_entry_digest == governance_entry.digest()
+                assert native[1].entry.previous_entry_digest == native[0].digest()
+
+            with PartitionDataRepository(
+                private_db, require_existing=True, protected_storage_root=private_root,
+            ) as reopened_partition:
+                reopened, reopened_plane, _ = bind_private_provider(reopened_partition)
+                reopened.verify_retained_observation_ledger()
+                head_row = reopened_plane.get_record(observation_recovery_head_record_id(activation_digest))
+                assert head_row is not None
+                head = decode_observation_recovery_record(head_row, artifact=ObservationRecoveryHead)
+                assert (head.sequence, head.last_entry_digest) == (native[-1].entry.sequence, native[-1].digest())
+                checkpoint = reopened._semantic_atomic_store.semantic_replay_authority().latest_checkpoint
+                assert checkpoint is not None
+                assert checkpoint.checkpoint.signing_key_id != original.latest_checkpoint.checkpoint.signing_key_id
+                assert checkpoint.checkpoint.writer_epoch == writer.admission.writer_epoch
+            assert not (private_keys / archived_key_file).exists()
+            assert custody.current() == sealed
+            with StorageAdministrationService(destination) as replacement:
+                assert not replacement.memory_plane_store().list_records(source_kind=RECOVERY_NATIVE_ENTRY_SOURCE_KIND)
+            return
     assert marker.historical_receipt == portable_receipt
     assert marker.semantic_writer_witness_digest == retained_writer.digest()
     assert marker.activation_journal.after_digest == canonical_json_digest({

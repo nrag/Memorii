@@ -149,6 +149,26 @@ def test_catalog_release_samples_directives_and_rejects_broken_journal(tmp_path)
         view.sample_snapshot((directive,))
 
 
+def test_native_claim_projection_respects_claim_source_and_entity_revocation() -> None:
+    record = CanonicalMemoryRecord(
+        memory_id="mem:bootstrap-v3:runtime-claim:atlas", domain=MemoryDomain.SEMANTIC,
+        text="Atlas owner", status=CommitStatus.COMMITTED, source_kind="memory_evolution",
+        content={
+            "runtime_context_projection_kind": "bootstrap_v3_claim_assertion",
+            "claim_assertion_id": "claim:atlas", "source_id": "source:atlas",
+            "claim_identity": {"assertion_key_at_recording": {
+                "slot": {"subject_logical_entity_id": "entity:atlas"},
+                "value": {"object_kind": "entity", "object_logical_entity_id": "entity:owner"},
+            }},
+        },
+    )
+    assert _view(claims=frozenset({"claim:other"})).keeps_record(record)
+    assert not _view(claims=frozenset({"claim:atlas"})).keeps_record(record)
+    assert not _view(sources=frozenset({"source:atlas"})).keeps_record(record)
+    assert not _view(entities=frozenset({"entity:atlas"})).keeps_record(record)
+    assert not _view(entities=frozenset({"entity:owner"})).keeps_record(record)
+
+
 def test_retrieval_view_excludes_revoked_identities_before_lifecycle() -> None:
     plane = MemoryPlaneService()
     plane.upsert_record(_claim_record(_claim("claim:gone", "entity:gone", "Gone Owner")))

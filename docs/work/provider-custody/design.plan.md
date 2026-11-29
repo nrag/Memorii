@@ -165,14 +165,23 @@ checkpoint lifecycle and up to 1,024 exact signature inputs.
 
 The operator APIs issue the receipt and configure the pinned replay target.
 The replacement CLI accepts receipt media for the existing maintenance
-route. The installed successor needs a deployment-owned signed target with
-the new decoder publication, a global sequence boundary over the verified
-historical head and a distinct checkpoint signer slot. Existing Profile 3
-writer authorization, activation lookup and replay assume one activation.
-They must select and verify the approved successor layout before accepting
-its first governance entry or any later source or group write.
+route. The semantic replacement APIs also take independently verified
+historical deployment material and the signed Profile 4 manifest. The
+reviewed plan pins a separate deployment key and the exact suppression ID
+in the custody bundle. The Profile 4 governance entry begins a new segment
+of the existing sequence. The entry, result, head, graph effects, checkpoint
+lifecycle and successor admission share one private CAS. The activation
+journal covers its proof, and the independently sealed successor carries
+the new writer witness. The signer slot is distinct from the archived key.
 
-Next action is to freeze the installed successor target manifest and mixed
-replay dispatch. The acceptance vectors must retain the exact Profile 3
-prefix and cover the successor writer, semantic suppression and ordinary
-postactivation writes under the same sealed generation.
+The successor reader uses retained SQLite row versions to reconstruct the
+Profile 3 prefix and preserves its original bytes. Later native source and
+group entries use a typed Profile 4 envelope with the original body schemas.
+The recovered scoped reader holds custody and a freshly issued scope during
+release from the exact sealed read-only publication. Its composition exposes
+only that scoped read. Active serving still needs an ordinary-publication
+owner for Profile 4 mutations on registered roots and exact protected
+release composition in the normal harnesses.
+
+Next action is to qualify the installed successor and guarded read against
+exact recovery artifacts, including replay past the first governance entry.

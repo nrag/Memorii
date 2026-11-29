@@ -27,6 +27,7 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneStore,
     MemoryPlaneTimedWriteSnapshot,
     MemoryPlaneWriteAuthorization,
+    is_semantic_recovery_checkpoint_secret_purpose,
 )
 from memorii.core.memory_plane.unit_of_work import MemoryPlaneUnitOfWork
 from memorii.core.provider.blocking_policy import evaluate_operation_policy
@@ -122,7 +123,7 @@ class MemoryPlaneService:
         return durable
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int = 32) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         loader = getattr(self._records, "load_or_create_protected_secret", None)
         if loader is None:
@@ -137,6 +138,7 @@ class MemoryPlaneService:
         *,
         owner: object,
         existing_only: bool = False,
+        recovery_id: str | None = None,
     ) -> CheckpointSignatureAuthority:
         claimer = getattr(
             self._records,
@@ -145,7 +147,11 @@ class MemoryPlaneService:
         )
         if claimer is None:
             raise RuntimeError("memory-plane backend has no checkpoint signature owner")
-        authority = claimer(owner=owner, existing_only=existing_only)
+        authority = (
+            claimer(owner=owner, existing_only=existing_only)
+            if recovery_id is None
+            else claimer(owner=owner, existing_only=existing_only, recovery_id=recovery_id)
+        )
         if not isinstance(authority, CheckpointSignatureAuthority):
             raise RuntimeError("memory-plane backend returned invalid checkpoint authority")
         return authority
@@ -247,6 +253,12 @@ class MemoryPlaneService:
         """Return one detached full-write snapshot for a conditional writer."""
 
         return self._record_store().read_write_snapshot()
+
+    def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
+        loader = getattr(self._records, "read_retained_write_snapshot", None)
+        if loader is None:
+            raise RuntimeError("memory-plane backend has no retained write history")
+        return loader(write_revision=write_revision)
 
     def read_timed_write_snapshot(
         self, *, now: Callable[[], datetime]

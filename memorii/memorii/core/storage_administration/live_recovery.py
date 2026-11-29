@@ -1,4 +1,4 @@
-"""Retained authority for one registered native serving process."""
+"""Retained authority for registered native serving and recovered scoped reads."""
 
 from __future__ import annotations
 
@@ -7,12 +7,21 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 from threading import Event
+from typing import TYPE_CHECKING
 
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.key_owner import verify_public_signature
+from memorii.core.scoped_context.authority import (
+    InProcessScopedReadAuthority,
+    ResolvedScopedReadGrant,
+    ScopedReadReleaseError,
+)
 from memorii.core.storage_administration.control_recovery_export import (
     read_recovery_suppressions,
     recovery_suppression_digests,
@@ -26,9 +35,31 @@ from memorii.core.storage_administration.recovery_authority import (
     RecoveryAuthorityError,
     RecoverySealChangedError,
 )
-from memorii.core.storage_administration.replacement_restore import load_replacement_activation_for_authority
+from memorii.core.storage_administration.replacement_restore import (
+    InstallationRecoveryActivation,
+    load_replacement_activation_for_authority,
+    verify_replacement_marker_semantics,
+)
+from memorii.core.storage_administration.revoked_identity_view import (
+    RevokedIdentityView,
+    identities_from_suppression_records,
+)
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.stores.sqlite.control import ControlJournalChainError, ControlStateError
+
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
+    from memorii.core.storage_administration.replacement_semantics import VerifiedReplacementSemanticProof
+
+
+@dataclass(frozen=True)
+class RecoveredProviderReleaseContext:
+    """One sealed scoped result handoff. It grants no mutation authority."""
+
+    seal_digest: str
+    publication: RuntimePublicationState
+    grant: ResolvedScopedReadGrant
+    revoked: RevokedIdentityView
 
 
 class LiveRecoveryAuthority:
@@ -47,6 +78,10 @@ class LiveRecoveryAuthority:
         self._lease_active: ContextVar[bool] = ContextVar("live_recovery_lease", default=False)
         self._retired = Event()
         self._verified_position: tuple[tuple[int, str], str] | None = None
+        self._recovered_marker: InstallationRecoveryActivation | None = None
+        self._recovered_scoped_reads: InProcessScopedReadAuthority | None = None
+        self._recovered_semantic_context: VerifiedReplacementSemanticProof | None = None
+        self._recovered_historical_replay: HistoricalReplayConfiguration | None = None
 
     @classmethod
     def acquire(cls, owner: ReadGrantRecoveryOwner, *, capability: OwnerCapability) -> LiveRecoveryAuthority:
@@ -69,6 +104,147 @@ class LiveRecoveryAuthority:
                 service._verified_snapshot_locked()
                 authority.validate_in_fence(watermark.state, watermark.publication)
                 return authority
+
+    @classmethod
+    def acquire_recovered_provider(
+        cls, owner: ReadGrantRecoveryOwner, *, capability: OwnerCapability,
+        historical_replay: HistoricalReplayConfiguration,
+    ) -> LiveRecoveryAuthority:
+        """Verify the exact sealed semantic replacement for read-only host recall."""
+        service, custody = owner._service, owner._custody
+        require_owner_capability(service, capability)
+        with (
+            backup_lifetime_guard(service, exclusive=False),
+            tempfile.TemporaryDirectory(prefix=".provider-recovery-", dir=owner._control) as scratch,
+        ):
+            head = custody.current_sealed()
+            proof = owner._retained_grant_proof(Path(scratch), head)
+            authority = cls(service, custody, head, proof, owner._public_key)
+            with authority.lease(), service._publication_fence(), owner._registry.recovery_lease():
+                watermark = owner._maintenance_watermark(capability)
+                owner._require_ordinary_watermark(proof, watermark)
+                marker, _ = authority._require_recovered_provider_in_fence(watermark.state, watermark.publication)
+                semantics = verify_replacement_marker_semantics(service, marker, historical_replay, owner._public_key)
+                if semantics is None:
+                    raise StorageAdministrationError("unavailable: sealed provider semantics are missing")
+                authority._recovered_marker = marker
+                authority._recovered_semantic_context = semantics
+                authority._recovered_historical_replay = historical_replay
+                authority._recovered_scoped_reads = InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
+        return authority
+
+    @property
+    def recovered_scoped_read_authority(self) -> InProcessScopedReadAuthority:
+        """The trusted host provisions new handles on this generation-local registry."""
+        if self._recovered_scoped_reads is None:
+            raise StorageAdministrationError("unavailable: recovered scoped provider is not configured")
+        return self._recovered_scoped_reads
+
+    @property
+    def recovered_publication(self) -> RuntimePublicationState:
+        """The only verified publication this read-only composition can serve."""
+        if self._recovered_marker is None:
+            raise StorageAdministrationError("unavailable: recovered scoped provider is not configured")
+        return self._recovered_marker.publication
+
+    @property
+    def recovered_plan_digest(self) -> str:
+        """Select the exact verification-only checkpoint slot for this recovery."""
+        if self._recovered_marker is None:
+            raise StorageAdministrationError("unavailable: recovered scoped provider is not configured")
+        return self._recovered_marker.plan.digest()
+
+    @property
+    def recovered_semantic_context(self) -> VerifiedReplacementSemanticProof:
+        """Internal replay material for trusted provider composition."""
+        if self._recovered_semantic_context is None:
+            raise StorageAdministrationError("unavailable: recovered scoped provider is not configured")
+        return self._recovered_semantic_context
+
+    @property
+    def recovered_historical_replay(self) -> HistoricalReplayConfiguration:
+        """The pinned decoder and historical target verified during acquisition."""
+        if self._recovered_historical_replay is None:
+            raise StorageAdministrationError("unavailable: recovered scoped provider is not configured")
+        return self._recovered_historical_replay
+
+    @contextmanager
+    def recovered_provider_release(
+        self, *, expected_publication_digest: str, handle: object, task_id: str, state_id: str,
+    ) -> Iterator[RecoveredProviderReleaseContext]:
+        """Recheck both the independent seal and host scope across one bounded handoff.
+
+        Materialize the candidate outside this fence when its reader also
+        acquires the publication lock. Use the yielded grant and suppression
+        view to validate the candidate before making it externally visible.
+        """
+        reads = self.recovered_scoped_read_authority
+        if expected_publication_digest != self.recovered_publication.payload_digest():
+            raise StorageAdministrationError("unavailable: recovered scoped publication differs from its candidate")
+        service = self.administration
+        with (
+            backup_lifetime_guard(service, exclusive=False),
+            self.lease(blocking=False) as seal,
+            service.publication_release_context() as (state, publication),
+            self._registry.recovery_lease(),
+        ):
+            marker, revoked = self._require_recovered_provider_in_fence(state, publication)
+            if marker != self._recovered_marker:
+                raise StorageAdministrationError("unavailable: recovered provider activation changed")
+            if revoked.is_revoked_task(task_id):
+                raise StorageAdministrationError("denied: recovered scoped task is suppressed")
+            with ExitStack() as scope:
+                try:
+                    grant = scope.enter_context(reads.current_release(handle, task_id=task_id, state_id=state_id))
+                except ScopedReadReleaseError as exc:
+                    raise StorageAdministrationError("denied: recovered scoped grant is not current") from exc
+                yield RecoveredProviderReleaseContext(seal, publication, grant, revoked)
+
+    def _require_recovered_provider_in_fence(
+        self, state: InstallationControlState, publication: RuntimePublicationState,
+    ) -> tuple[InstallationRecoveryActivation, RevokedIdentityView]:
+        service, proof = self.administration, self._proof
+        if (
+            not self._lease_active.get() or state.mode != "read_only" or state != proof.control
+            or publication != proof.publication
+            or publication.payload_digest() != proof.anchor.publication_digest
+        ):
+            raise StorageAdministrationError("unavailable: recovered scoped serving requires its exact sealed read-only publication")
+        try:
+            control = service._control
+            marker = load_replacement_activation_for_authority(
+                service, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            )
+            if (
+                marker is None or marker.semantic_proof is None or marker.historical_receipt is None
+                or marker.publication != publication
+                or control.read_latest_replacement_activation() != marker.activation_journal
+                or proof.receipt_issuer is None or proof.receipt_issuer != marker.receipt_issuer
+                or proof.writer_witness is None or proof.writer_witness.digest() != marker.semantic_writer_witness_digest
+                or proof.active_authority is None
+                or control.next_journal_position() != (proof.anchor.journal_ordinal + 1, proof.anchor.journal_tip)
+                or control.read_managed_spool_binding() != proof.spool_binding
+                or service._trust_registry_digest() != publication.trust_registry_digest
+            ):
+                raise RecoveryAuthorityError("needs_reconciliation: recovered provider authority differs from the sealed replacement")
+            proof.active_authority.require_current(service, publication)
+            self._registry.require_recovery_custody(self._custody._identity[0])
+            root = service.installation_root / "control"
+            suppressions = (
+                read_recovery_suppressions(root / "suppressions"), read_recovery_suppressions(root / "suppressions-archive"),
+            )
+            if (
+                self._registry.recovery_snapshot().digest() != proof.denial_digest
+                or recovery_suppression_digests(suppressions) != proof.suppression_digests
+                or service._verified_snapshot_locked().tuple_digest != proof.anchor.publication_digest
+            ):
+                raise RecoveryAuthorityError("needs_reconciliation: recovered provider read authority changed")
+            return marker, RevokedIdentityView(identities_from_suppression_records(chain.from_iterable(suppressions)))
+        except (
+            OSError, ValueError, RecoveryAuthorityError, GrantRegistryError,
+            ControlJournalChainError, ControlStateError, sqlite3.DatabaseError,
+        ) as exc:
+            raise StorageAdministrationError("unavailable: recovered provider authority could not be verified") from exc
 
     @contextmanager
     def lease(self, *, blocking: bool = True) -> Iterator[str]:

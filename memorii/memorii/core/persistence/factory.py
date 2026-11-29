@@ -13,10 +13,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import ExitStack
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
+from memorii.core.memory_plane.query import DEFAULT_CURSOR_LIFETIME, MemoryPlanePage, MemoryPlaneQuery
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.memory_plane.store import (
@@ -29,6 +30,7 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneWriteAuthorization,
 )
 from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityServingGate
 from memorii.core.storage_administration.service import (
     StorageAdministrationError,
     StorageAdministrationService,
@@ -87,10 +89,12 @@ class PublishedMemoryPlaneStore:
         return self._inner.load_or_create_protected_secret(purpose=purpose, length=length)
 
     def _claim_semantic_checkpoint_signature_authority(
-        self, *, owner: object, existing_only: bool = False,
+        self, *, owner: object, existing_only: bool = False, recovery_id: str | None = None,
     ) -> CheckpointSignatureAuthority:
+        if recovery_id is None:
+            return self._inner._claim_semantic_checkpoint_signature_authority(owner=owner, existing_only=existing_only)
         return self._inner._claim_semantic_checkpoint_signature_authority(
-            owner=owner, existing_only=existing_only,
+            owner=owner, existing_only=existing_only, recovery_id=recovery_id,
         )
 
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
@@ -168,6 +172,9 @@ class PublishedMemoryPlaneStore:
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         return self._inner.read_write_snapshot()
 
+    def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
+        return self._inner.read_retained_write_snapshot(write_revision=write_revision)
+
     def read_timed_write_snapshot(
         self, *, now: Callable[[], datetime]
     ) -> MemoryPlaneTimedWriteSnapshot:
@@ -189,8 +196,14 @@ class PublishedMemoryPlaneStore:
             source_kind=source_kind,
         )
 
-    def query_records(self, *args: object, **kwargs: object) -> object:
-        return self._inner.query_records(*args, **kwargs)
+    def query_records(
+        self, query: MemoryPlaneQuery, *, cursor: str | None = None,
+        now: Callable[[], datetime] | None = None, cursor_lifetime: timedelta = DEFAULT_CURSOR_LIFETIME,
+        revoked_view: RevokedIdentityServingGate | None = None,
+    ) -> MemoryPlanePage:
+        return self._inner.query_records(
+            query, cursor=cursor, now=now, cursor_lifetime=cursor_lifetime, revoked_view=revoked_view,
+        )
 
 
 def detect_legacy_memory_plane_layouts(root: str | Path) -> tuple[str, ...]:
@@ -266,13 +279,14 @@ def select_persistent_memory_plane(
     if managed:
         administration, memory_plane = open_managed_partition(root)
         return PersistentMemorySelection(administration, memory_plane)
-    if layouts:
-        if len(layouts) > 1:
-            raise ManagedPartitionError(
-                "unsupported_configuration",
-                "multiple legacy memory-plane layouts present: " + ", ".join(layouts),
-            )
-        plane_root = root / legacy_layout_directory(layouts[0])
+    if len(layouts) > 1:
+        raise ManagedPartitionError(
+            "unsupported_configuration",
+            "multiple legacy memory-plane layouts present: " + ", ".join(layouts),
+        )
+    if len(layouts) == 1:
+        (layout,) = layouts
+        plane_root = root / legacy_layout_directory(layout)
         return PersistentMemorySelection(
             None,
             MemoryPlaneService(record_store=JsonlMemoryPlaneStore(plane_root)),

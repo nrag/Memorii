@@ -1598,6 +1598,26 @@ class PartitionDataRepository:
             "SELECT memory_id, batch_revision, record_json FROM memory_record_versions ORDER BY memory_id, batch_revision"
         ))
 
+    def read_memory_versions_at_revision(
+        self, connection: sqlite3.Connection, *, write_revision: int,
+    ) -> Iterator[sqlite3.Row]:
+        """Select one latest retained canonical record per ID at a write boundary."""
+        if self.uses_raw_memory_payloads(connection):
+            payload = "CAST(p.body AS TEXT)"
+            join = " JOIN memory_payloads p USING (payload_digest)"
+        else:
+            payload = "v.record_json"
+            join = ""
+        return iter(connection.execute(
+            f"SELECT v.memory_id, {payload} AS record_json"
+            f" FROM memory_record_versions v{join}"
+            " JOIN (SELECT memory_id, MAX(batch_revision) AS batch_revision"
+            " FROM memory_record_versions WHERE batch_revision <= ? GROUP BY memory_id) selected"
+            " ON selected.memory_id = v.memory_id AND selected.batch_revision = v.batch_revision"
+            " ORDER BY v.memory_id",
+            (write_revision,),
+        ))
+
     def first_memory_pair_revision(
         self, connection: sqlite3.Connection, source: tuple[str, str], admission: tuple[str, str],
     ) -> sqlite3.Row | None:

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from threading import RLock
@@ -58,6 +59,10 @@ class ScopedAuthorityBindingReceipt:
 class ScopedHostReadAuthority(Protocol):
     def resolve(self, handle: object, *, task_id: str, state_id: str) -> ResolvedScopedReadGrant | None: ...
     def authorize_release(self, grant: ResolvedScopedReadGrant) -> ScopedAuthorityBindingReceipt | None: ...
+
+
+class ScopedReadReleaseError(RuntimeError):
+    """The process-local scoped handle is absent, expired, or revoked."""
 
 
 class InProcessScopedReadAuthority:
@@ -127,6 +132,15 @@ class InProcessScopedReadAuthority:
                 if entry == grant and self._valid(entry, grant.host_task_id, grant.host_state_id):
                     return ScopedAuthorityBindingReceipt(entry.handle_id, entry.authority_epoch)
         return None
+
+    @contextmanager
+    def current_release(self, handle: object, *, task_id: str, state_id: str) -> Iterator[ResolvedScopedReadGrant]:
+        """Linearize one handoff with revocation of the exact scoped handle."""
+        with self._lock:
+            grant = self.resolve(handle, task_id=task_id, state_id=state_id)
+            if grant is None:
+                raise ScopedReadReleaseError("denied: scoped read authority is not current")
+            yield grant
 
     def _valid(self, grant: ResolvedScopedReadGrant | None, task_id: str, state_id: str) -> bool:
         now = self._now_provider()

@@ -9,14 +9,20 @@ from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicSt
 from memorii.core.memory_evolution.conflict_attention import (
     ConflictClarificationProcessingReceipt,
 )
-from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
+from memorii.core.memory_evolution.ingestion_contracts import SemanticWriterAdmission, encode_typed_value
 from memorii.core.memory_evolution.writer_admission import (
+    RecoveryWriterPublicationIntent,
     SemanticWriterAdmissionError,
     SemanticWriterAdmissionStore,
+    _admission_digest,
     _is_atomic_clarification_projection_write,
     _is_bootstrap_graph_v3_epoch_transition_write,
     _is_bootstrap_graph_v3_terminal_write,
+    _record,
+    _RecoverySuccessionWriteAuthorization,
     bounded_preplanning_ownership_manifest,
+    observation_ledger_ownership_manifest,
+    writer_admission_from_record,
 )
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.semantic_control import (
@@ -31,12 +37,109 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneGovernedWritePolicyRequiredError,
     MemoryPlaneStore,
     RecordAbsentPrecondition,
+    record_digest,
 )
 from memorii.domain.enums import (
     CommitStatus,
     MemoryDomain,
     MemoryRecordVisibility,
 )
+
+
+def test_recovery_writer_succession_fences_archive_and_retained_epochs_without_publishing() -> None:
+    plane = MemoryPlaneService()
+    writers = SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
+    activation = "a" * 64
+    retained_fingerprint = "b" * 64
+    successor_fingerprint = "c" * 64
+    archived_at = datetime(2026, 1, 1, tzinfo=UTC)
+    recovered_at = datetime(2026, 2, 1, tzinfo=UTC)
+    archived = SemanticWriterAdmission(
+        admission_id="semantic",
+        writer_namespace="semantic_ingestion",
+        active_runtime_mode="verified_semantic",
+        active_writer_implementation_fingerprint=retained_fingerprint,
+        accepted_graph_schema_fingerprint="graph",
+        writer_epoch=2,
+        activated_at=archived_at,
+        previous_admission_digest="d" * 64,
+        activation_digest=activation,
+        admission_digest=_admission_digest(
+            "semantic", "verified_semantic", retained_fingerprint, "graph", 2,
+            archived_at, "d" * 64, activation,
+        ),
+    )
+    retained = archived.model_copy(
+        update={
+            "active_runtime_mode": "evidence_only",
+            "writer_epoch": 3,
+            "previous_admission_digest": archived.admission_digest,
+            "admission_digest": _admission_digest(
+                "semantic", "evidence_only", retained_fingerprint, "graph", 3,
+                archived_at, archived.admission_digest, activation,
+            ),
+        },
+    )
+    manifest = observation_ledger_ownership_manifest()
+    archived_record = _record(archived, manifest, archived_at)
+    retained_record = _record(retained, manifest, archived_at)
+    successor_arguments = {
+        "successor_activation_digest": "e" * 64,
+        "successor_writer_implementation_fingerprint": successor_fingerprint,
+        "activated_at": recovered_at,
+    }
+    before = plane.read_write_snapshot()
+    prepared = writers.prepare_recovery_succession(
+        snapshot=(archived_record,),
+        retained_writer_record=retained_record,
+        archived_writer_admission_digest=archived.admission_digest,
+        archived_activation_digest=activation,
+        **successor_arguments,
+    )
+    successor, ownership = writer_admission_from_record(prepared.successor_record)
+    assert prepared.archived_binding == writers.commit_binding(archived)
+    assert prepared.retained_binding == writers.commit_binding(retained)
+    assert prepared.archived_precondition.expected_digest == record_digest(archived_record)
+    assert successor.previous_admission_digest == retained.admission_digest
+    assert successor.writer_epoch == 4
+    assert successor.active_runtime_mode == "evidence_only"
+    assert successor.active_writer_implementation_fingerprint == successor_fingerprint
+    assert ownership == manifest
+    assert prepared.successor_binding == writers.commit_binding(successor)
+    assert plane.read_write_snapshot() == before
+
+    with pytest.raises(SemanticWriterAdmissionError, match="divergent"):
+        writers.prepare_recovery_succession(
+            snapshot=(retained_record,),
+            retained_writer_record=archived_record,
+            archived_writer_admission_digest=retained.admission_digest,
+            archived_activation_digest=activation,
+            **successor_arguments,
+        )
+    with pytest.raises(SemanticWriterAdmissionError, match="verified activated authority"):
+        writers.prepare_recovery_succession(
+            snapshot=(archived_record,),
+            retained_writer_record=retained_record,
+            archived_writer_admission_digest=retained.admission_digest,
+            archived_activation_digest=activation,
+            **successor_arguments,
+        )
+    unresolved = CanonicalMemoryRecord(
+        memory_id="semantic_ingestion:preplanning:example",
+        domain=MemoryDomain.EXECUTION,
+        text="",
+        source_kind="semantic_ingestion_preplanning_control",
+        status=CommitStatus.COMMITTED,
+        content={"control": {"writer_binding": prepared.archived_binding.model_dump(), "state": "preplanning", "lease": None}},
+    )
+    with pytest.raises(SemanticWriterAdmissionError, match="archived writer to be drained"):
+        writers.prepare_recovery_succession(
+            snapshot=(archived_record, unresolved),
+            retained_writer_record=retained_record,
+            archived_writer_admission_digest=archived.admission_digest,
+            archived_activation_digest=activation,
+            **successor_arguments,
+        )
 
 
 @pytest.mark.parametrize("custom_limits", (False, True))
@@ -107,6 +210,35 @@ def _bootstrap_graph_v3_epoch_transition_records() -> tuple[CanonicalMemoryRecor
             },
         ),
     )
+
+
+def test_recovery_writer_intent_cannot_bypass_the_custody_checked_cas() -> None:
+    plane = MemoryPlaneService()
+    SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
+    record = CanonicalMemoryRecord(
+        memory_id="unrelated-transcript",
+        domain=MemoryDomain.TRANSCRIPT,
+        text="ordinary memory",
+        source_kind="transcript",
+        status=CommitStatus.COMMITTED,
+    )
+    authorization = _RecoverySuccessionWriteAuthorization(RecoveryWriterPublicationIntent(
+        predecessor_digest="a" * 64,
+        plan_digest="b" * 64,
+        activation_digest="c" * 64,
+        write_revision=0,
+        partition_identity=(0, 0),
+        current_records_digest="d" * 64,
+        effect_records_digest="e" * 64,
+        signer_key_id="custody-owner",
+        signature="0" * 128,
+    ))
+    before = plane.read_write_snapshot()
+    with pytest.raises(SemanticWriterAdmissionError, match="does not match the exact staged batch"):
+        plane.conditionally_write_records(
+            (record,), preconditions=(RecordAbsentPrecondition(memory_id=record.memory_id),), authorization=authorization,
+        )
+    assert plane.read_write_snapshot() == before
 
 
 def test_bootstrap_graph_v3_epoch_transition_admits_exact_atomic_record_tuple() -> None:

@@ -17,7 +17,7 @@ import os
 import time
 from collections.abc import Callable
 from types import TracebackType
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,6 +39,10 @@ from memorii.stores.sqlite.private_storage import (
     require_private_directory,
     require_private_sqlite,
 )
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.graph_records import RevocationDirectiveRecord
+    from memorii.core.memory_plane.store import RecordDigestPrecondition
 
 
 class ForgetTargetSelector(BaseModel):
@@ -99,6 +103,101 @@ def build_nonsemantic_forget_directive(record: SuppressionRecord) -> CanonicalMe
         },
         status=CommitStatus.COMMITTED,
         source_kind="semantic_ingestion_revocation_directive",
+    )
+
+
+def build_semantic_forget_directive(record: SuppressionRecord) -> RevocationDirectiveRecord | None:
+    """Build the canonical directive for an authenticated suppression."""
+    from hashlib import sha256
+
+    from memorii.core.memory_evolution.graph_records import (
+        ClaimRevocationTarget,
+        EntityRevocationTarget,
+        RevocationClosureCoordinate,
+        RevocationDirectiveRecord,
+        SourceRevocationTarget,
+        canonical_graph_codec_manifest,
+        graph_digest,
+    )
+
+    targets = []
+    for coordinate in record.suppressed:
+        if coordinate.coordinate_kind == "entity":
+            targets.append(EntityRevocationTarget(logical_entity_id=coordinate.coordinate_id))
+        elif coordinate.coordinate_kind == "claim":
+            targets.append(ClaimRevocationTarget(claim_assertion_id=coordinate.coordinate_id))
+        elif coordinate.coordinate_kind == "source":
+            targets.append(SourceRevocationTarget(source_id=coordinate.coordinate_id))
+    if not targets:
+        return None
+    semantic_targets = tuple(sorted(targets, key=lambda target: (target.target_kind, target.model_dump_json())))
+    # The plan-time closure enumeration, bound into the directive
+    # for audit: every record coordinate the plan carried, under
+    # the established reference_disposition carrier kind (the
+    # graph-record union has no plane record kinds).
+    record_ids = {
+        coordinate.coordinate_id for coordinate in record.suppressed if coordinate.coordinate_kind == "record"
+    }
+    closure_coordinates = tuple(
+        RevocationClosureCoordinate(record_kind="reference_disposition", record_id=record_id)
+        for record_id in sorted(record_ids)
+    )
+    codec = {
+        item.record_kind: item
+        for item in canonical_graph_codec_manifest().entries
+    }["revocation_directive"]
+    return RevocationDirectiveRecord.create(
+        operation_id=f"governance:forget:{record.suppression_id}",
+        revocation_id=f"revocation:{record.suppression_id}",
+        suppression_id=record.suppression_id,
+        revoked_targets=semantic_targets,
+        closure_coordinates=closure_coordinates,
+        closure_digest=graph_digest(
+            b"memorii.revocation-closure.v1\0",
+            tuple(
+                coordinate.model_dump(mode="python")
+                for coordinate in closure_coordinates
+            ),
+        ),
+        authority_capability_digest=(
+            record.authority_capability_digest
+            or sha256(
+                b"memorii.governance-capability.v1\0"
+                + record.suppression_id.encode()
+                + record.plan_digest.encode()
+            ).hexdigest()
+        ),
+        control_journal_position=record.control_journal_position,
+        applied_at=_from_unix(record.applied_at_unix),
+        scope_note_digest=sha256(
+            b"memorii.governance-scope-note.v1\0"
+            + record.scope_note.encode()
+        ).hexdigest(),
+        codec_fingerprint=codec.codec_fingerprint,
+    )
+
+
+def build_suppression_tombstones(
+    record: SuppressionRecord, snapshot: tuple[CanonicalMemoryRecord, ...],
+) -> tuple[tuple[CanonicalMemoryRecord, ...], tuple[RecordDigestPrecondition, ...]]:
+    from memorii.core.memory_evolution.revocation_tombstones import tombstone_records_for
+    from memorii.core.memory_plane.store import RecordDigestPrecondition, record_digest
+
+    target_ids = {
+        coordinate.coordinate_id for coordinate in record.suppressed
+        if coordinate.coordinate_kind == "record"
+        and coordinate.record_kind in ("claim_state", "entity_link", "graph_node", "graph_edge")
+    }
+    current = {
+        row.memory_id: row for row in snapshot
+        if row.memory_id in target_ids and row.status == CommitStatus.COMMITTED
+    }
+    tombstones = tombstone_records_for(
+        tuple(current[memory_id] for memory_id in sorted(current)), suppression_id=record.suppression_id,
+    )
+    return tombstones, tuple(
+        RecordDigestPrecondition(memory_id=row.memory_id, expected_digest=record_digest(current[row.memory_id]))
+        for row in tombstones
     )
 
 
@@ -283,16 +382,17 @@ class GovernanceOperator:
                 " barrier (change mode to read_only first)"
             )
         state = service._control_state()
-        record = self._make_suppression_record(
-            plan, capability=capability, installation_id=state.installation_id,
-            already_revoked=already_revoked, journal_position=state.control_revision + 1,
-        )
-        newly = len(record.suppressed)
         with service._publication_fence():
             require_owner_capability(service, capability)
             self._require_unselected_suppression_owner()
             if service._require_operational() != state or state.mode != "read_only":
                 raise OperatorError("conflict: control changed before forget could be applied")
+            position = service._control.next_journal_position()
+            record = self._make_suppression_record(
+                plan, capability=capability, installation_id=state.installation_id,
+                already_revoked=already_revoked, journal_position=position[0],
+            )
+            newly = len(record.suppressed)
             # Record revocation first, while serializing both steps with
             # archive publication and leaving enforcement to barrier release.
             write_suppression_record(control_root, record)
@@ -307,6 +407,7 @@ class GovernanceOperator:
                 ),
                 service._journal_entry(
                     operation="logical_forget_applied",
+                    position=position,
                     before_digest=canonical_json_digest(
                         {
                             "revision": state.control_revision,
@@ -377,53 +478,11 @@ class GovernanceOperator:
         marks the enforcement present for the drain and the serving view.
         """
 
-        from hashlib import sha256 as _sha256
-
-        from memorii.core.memory_evolution.graph_records import (
-            ClaimRevocationTarget,
-            EntityRevocationTarget,
-            RecordRevocationTarget,
-            RevocationDirectiveRecord,
-            SourceRevocationTarget,
-            canonical_graph_codec_manifest,
-            graph_digest,
-        )
-
         service = self._operator._administration
         enforced: list[str] = []
         for record in service.pending_forget_enforcements():
-            targets = []
-            for coordinate in record.suppressed:
-                if coordinate.coordinate_kind == "entity":
-                    targets.append(
-                        EntityRevocationTarget(logical_entity_id=coordinate.coordinate_id)
-                    )
-                elif coordinate.coordinate_kind == "claim":
-                    targets.append(
-                        ClaimRevocationTarget(claim_assertion_id=coordinate.coordinate_id)
-                    )
-                elif coordinate.coordinate_kind == "source":
-                    targets.append(
-                        SourceRevocationTarget(source_id=coordinate.coordinate_id)
-                    )
-                elif coordinate.coordinate_kind == "record" and coordinate.record_kind in (
-                    "claim_state", "entity_link",
-                ):
-                    targets.append(
-                        RecordRevocationTarget(
-                            record_kind="reference_disposition",
-                            record_id=coordinate.coordinate_id,
-                        )
-                    )
-            targets = tuple(sorted(targets, key=lambda item: (
-                item.target_kind, item.model_dump_json()
-            )))
-            semantic_targets = tuple(
-                target
-                for target in targets
-                if target.target_kind in ("entity", "claim", "source")
-            )
-            if not semantic_targets:
+            directive = build_semantic_forget_directive(record)
+            if directive is None:
                 # Nothing semantic to revoke (task-only legacy entries): mark
                 # presence with the index record alone via a no-target-free
                 # directive is impossible, so write the index record directly.
@@ -441,54 +500,6 @@ class GovernanceOperator:
                 )
                 enforced.append(record.suppression_id)
                 continue
-            from memorii.core.memory_evolution.graph_records import (
-                RevocationClosureCoordinate,
-            )
-
-            # The plan-time closure enumeration, bound into the directive
-            # for audit: every record coordinate the plan carried, under
-            # the established reference_disposition carrier kind (the
-            # graph-record union has no plane record kinds).
-            record_ids = {
-                coordinate.coordinate_id for coordinate in record.suppressed if coordinate.coordinate_kind == "record"
-            }
-            closure_coordinates = tuple(
-                RevocationClosureCoordinate(record_kind="reference_disposition", record_id=record_id)
-                for record_id in sorted(record_ids)
-            )
-            codec = {
-                item.record_kind: item
-                for item in canonical_graph_codec_manifest().entries
-            }["revocation_directive"]
-            directive = RevocationDirectiveRecord.create(
-                operation_id=f"governance:forget:{record.suppression_id}",
-                revocation_id=f"revocation:{record.suppression_id}",
-                suppression_id=record.suppression_id,
-                revoked_targets=semantic_targets,
-                closure_coordinates=closure_coordinates,
-                closure_digest=graph_digest(
-                    b"memorii.revocation-closure.v1\0",
-                    tuple(
-                        coordinate.model_dump(mode="python")
-                        for coordinate in closure_coordinates
-                    ),
-                ),
-                authority_capability_digest=(
-                    record.authority_capability_digest
-                    or _sha256(
-                        b"memorii.governance-capability.v1\0"
-                        + record.suppression_id.encode()
-                        + record.plan_digest.encode()
-                    ).hexdigest()
-                ),
-                control_journal_position=record.control_journal_position,
-                applied_at=_from_unix(record.applied_at_unix),
-                scope_note_digest=_sha256(
-                    b"memorii.governance-scope-note.v1\0"
-                    + record.scope_note.encode()
-                ).hexdigest(),
-                codec_fingerprint=codec.codec_fingerprint,
-            )
             tombstones, tombstone_preconditions = self._tombstones_for(record, store)
             store.commit_governance_revocation(
                 directive=directive,
@@ -704,6 +715,21 @@ class GovernanceOperator:
             for _, state in claim_states
             if state.get("claim_id")
         }
+        if any(selector.selector_kind == "claim" and selector.selector_id not in known_claim_ids for selector in selectors):
+            from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+            from memorii.core.memory_evolution.writer_admission import (
+                SemanticWriterAdmissionStore,
+                bounded_preplanning_ownership_manifest,
+            )
+            from memorii.core.memory_plane.service import MemoryPlaneService
+            from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
+
+            plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(partition))
+            writers = SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
+            graph = SemanticIngestionAtomicStore(plane, writers).semantic_replay_state()
+            known_claim_ids.update(
+                row.record_id for row in graph.materialized_records if row.record_kind == "claim_assertion"
+            )
         known_source_ids = {
             source_id
             for source_ids in claim_sources.values()

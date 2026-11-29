@@ -43,7 +43,9 @@ from memorii.core.memory_plane.store import (
     clone_record,
     contains_runtime_context,
     is_runtime_writeback_candidate,
+    is_semantic_recovery_checkpoint_secret_purpose,
     read_protected_secret_file,
+    semantic_recovery_checkpoint_secret_purpose,
     validate_expected_write_revision,
     validate_governed_write,
     validate_preconditions,
@@ -139,6 +141,7 @@ class SqliteMemoryPlaneStore:
         self._governed_write_policy: GovernedWritePolicy | None = None
         self._checkpoint_signature_owner: object | None = None
         self._checkpoint_signature_authority: BackendCheckpointSignatureAuthority | None = None
+        self._recovery_checkpoint_authorities: dict[str, BackendCheckpointSignatureAuthority] = {}
         self._validated_chain_key: tuple[int, int] | None = None
 
     @property
@@ -150,7 +153,7 @@ class SqliteMemoryPlaneStore:
         return self._partition
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         return self._load_or_create_protected_secret(purpose=purpose, length=length)
 
@@ -186,21 +189,35 @@ class SqliteMemoryPlaneStore:
         *,
         owner: object,
         existing_only: bool = False,
+        recovery_id: str | None = None,
     ) -> CheckpointSignatureAuthority:
         if self._checkpoint_signature_owner is None:
             self._checkpoint_signature_owner = owner
         elif self._checkpoint_signature_owner is not owner:
             raise PermissionError("checkpoint signing authority is already owned")
-        if self._checkpoint_signature_authority is None:
-            purpose = SEMANTIC_CHECKPOINT_SECRET_PURPOSE
+        authority = (
+            self._checkpoint_signature_authority
+            if recovery_id is None
+            else self._recovery_checkpoint_authorities.get(recovery_id)
+        )
+        if authority is None:
+            purpose = (
+                SEMANTIC_CHECKPOINT_SECRET_PURPOSE
+                if recovery_id is None
+                else semantic_recovery_checkpoint_secret_purpose(recovery_id)
+            )
             if existing_only:
                 name = hashlib.sha256(purpose.encode("utf-8")).hexdigest() + ".key"
                 protected = self._partition.protected_storage_root / ".protected"
                 secret = read_protected_secret_file(protected / name, length=32)
             else:
                 secret = self._load_or_create_protected_secret(purpose=purpose, length=32)
-            self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
-        return self._checkpoint_signature_authority
+            authority = BackendCheckpointSignatureAuthority(secret, recovery_id=recovery_id)
+            if recovery_id is None:
+                self._checkpoint_signature_authority = authority
+            else:
+                self._recovery_checkpoint_authorities[recovery_id] = authority
+        return authority
 
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
         self._governed_write_policy = policy
@@ -368,6 +385,20 @@ class SqliteMemoryPlaneStore:
             return write_revision, tuple(
                 clone_record(record) for record in current_records.values()
             )
+
+    def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
+        with self._partition.transaction(write=False) as connection:
+            self._ensure_validated_chain(connection)
+            current, _ = self._partition.read_revision_state(connection)
+            if type(write_revision) is not int or not 0 <= write_revision <= current:
+                raise MemoryPlaneRevisionConflictError("retained write revision is outside canonical history")
+            records: list[CanonicalMemoryRecord] = []
+            for row in self._partition.read_memory_versions_at_revision(connection, write_revision=write_revision):
+                record = _decode_record(row["record_json"])
+                if record.memory_id != row["memory_id"]:
+                    raise MemoryPlaneCorruptionError("retained record identity differs from its version row")
+                records.append(record)
+            return tuple(records)
 
     def read_timed_write_snapshot(
         self, *, now: Callable[[], datetime]

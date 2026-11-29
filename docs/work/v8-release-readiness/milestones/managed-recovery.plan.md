@@ -470,11 +470,43 @@ zero mismatches across 6,516 Profile 3 decoder pin rows. Ruff and scoped
 Pyright passed. The combined serving rehearsal and release gates remain
 pending.
 
-Next action is to implement the signed successor target and dispatch from
-the [provider custody design](../../provider-custody/design.plan.md). That
-transition needs one CAS and seal for the successor writer, governance entry,
-graph/reference effects and new checkpoint lifecycle, followed by installed
-revocation, unaffected recall, and fresh-write proof before release gates.
+## Sealed writer and semantic suppression
+
+Implementation baseline is `0fe742f2`. Recovery uses a distinct
+deployment-key pin for the Profile 4 target and retains Profile 3 wire
+artifacts and installed source commitments. The reviewed plan binds the
+target and exact suppression from independent custody. The writer owner
+checks the current seal, archived inventory, successor epoch, registered
+entry/result/head and full governance effects before committing the private
+SQLite batch. The signed replacement activation binds the resulting
+semantic proof and writer witness, and the seal owner replays the archive
+and successor before activating it in read-only mode.
+
+The installed macOS wheel built from the isolated rehearsal snapshot
+(`9869ae095677afd26bd2e76c2e2ef82abfcc400adda2655633959cddc4900b45`)
+passed 9 focused checks. Its replacement case used an older archive and
+a real postarchive suppression, verified exact keyless replay, created a
+fresh signer in a separate slot, cut over one writer and governance append,
+and checked the revocation index and denial view after activation. The
+wheel selected SQLite v8 on fresh install. This isolated snapshot was
+built before the later provider-release changes.
+
+The absence rehearsal used a claim introduced after the selected archive.
+The sealed successor retained its denial, preserved the archived event
+watermark, graph, references and projections, and signed a fresh checkpoint
+at the same watermark. Missing source and runtime dependency coordinates
+still fail closed when the archive cannot prove their absence.
+
+Independent release review found that handing out a full provider object
+would expose sibling reads outside the custody fence, and that a generic
+published adapter could be paired with the wrong SQLite store. The narrow
+scoped composition now creates its own view from the custody owner's
+partition. It uses the verified historical prefix and verification-only
+successor key binding, yields the exact suppression records sampled under
+the seal, and keeps the freshly issued scope locked through handoff.
+
+Next action is to prove the installed scoped release and ordinary native
+append paths under the successor, then qualify the exact release revision.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

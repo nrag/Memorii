@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -56,7 +59,13 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneWriteAuthorization,
     RecordAbsentPrecondition,
     RecordDigestPrecondition,
+    clone_record,
     record_digest,
+)
+from memorii.core.persistence.key_owner import (
+    RECOVERY_WRITER_PUBLICATION_SIGNATURE_PURPOSE,
+    LocalSigningKeyOwner,
+    verify_public_signature,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
@@ -66,7 +75,15 @@ if TYPE_CHECKING:
     )
     from memorii.core.memory_evolution.observation_ledger_contracts import (
         ObservationLedgerActivation,
+        ObservationLedgerEntry,
         ObservationLedgerHead,
+    )
+    from memorii.core.memory_evolution.observation_recovery import (
+        GovernanceObservationEntry,
+        GovernanceObservationResult,
+        GovernanceSemanticCommitments,
+        ObservationRecoveryBoundary,
+        SignedObservationRecoveryTarget,
     )
     from memorii.core.semantic_ingestion.catalog_authority import (
         AuthenticatedPrincipalAgent,
@@ -75,6 +92,11 @@ if TYPE_CHECKING:
     )
     from memorii.core.semantic_ingestion.catalog_capture_pin import VerifiedCatalogBundle
     from memorii.core.semantic_ingestion.learned_relation import CatalogPointer
+    from memorii.core.storage_administration.recovery_authority import (
+        IndependentRecoveryCustody,
+        InstallationRecoveryHead,
+    )
+    from memorii.core.storage_administration.suppression_journal import SuppressionRecord
 
 
 if TYPE_CHECKING:
@@ -153,6 +175,43 @@ _METHODS = frozenset(
 
 class SemanticWriterAdmissionError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class PreparedRecoveryWriterSuccession:
+    """Writer candidate for an independently authorized recovery publication."""
+
+    archived_binding: SemanticWriterCommitBinding
+    retained_binding: SemanticWriterCommitBinding
+    successor_binding: SemanticWriterCommitBinding
+    successor_record: CanonicalMemoryRecord
+    archived_precondition: RecordDigestPrecondition
+
+
+@dataclass(frozen=True)
+class RecoveryWriterPublicationIntent:
+    """The custody signer's exact statement over one privately staged CAS."""
+
+    predecessor_digest: str
+    plan_digest: str
+    activation_digest: str
+    write_revision: int
+    partition_identity: tuple[int, int]
+    current_records_digest: str
+    effect_records_digest: str
+    signer_key_id: str
+    signature: str
+
+    def unsigned_digest(self) -> str:
+        return sha256(encode_typed_value((
+            self.predecessor_digest, self.plan_digest, self.activation_digest, self.write_revision,
+            self.partition_identity, self.current_records_digest, self.effect_records_digest, self.signer_key_id,
+        ))).hexdigest()
+
+
+@dataclass(frozen=True)
+class _RecoverySuccessionWriteAuthorization(MemoryPlaneWriteAuthorization):
+    intent: RecoveryWriterPublicationIntent
 
 
 @dataclass(frozen=True)
@@ -348,6 +407,9 @@ class SemanticWriterAdmissionStore:
             SemanticCatalogAuthorityAdministrationGrant | None
         ) = None
         self._transition_owner = object()
+        self._recovery_succession_authorization: ContextVar[_RecoverySuccessionWriteAuthorization | None] = ContextVar(
+            "recovery_succession_authorization", default=None,
+        )
         self._memory_plane.install_governed_write_policy(SemanticGovernedWritePolicy(self))
 
     def _configure_observation_artifact_limits(
@@ -530,6 +592,322 @@ class SemanticWriterAdmissionStore:
         if not self._is_supported_manifest(manifest):
             raise SemanticWriterAdmissionError("semantic writer manifest is mismatched")
         return admission
+
+    def prepare_recovery_succession(
+        self,
+        *,
+        snapshot: tuple[CanonicalMemoryRecord, ...],
+        retained_writer_record: CanonicalMemoryRecord,
+        archived_writer_admission_digest: str,
+        archived_activation_digest: str,
+        successor_activation_digest: str,
+        successor_writer_implementation_fingerprint: str,
+        activated_at: datetime,
+    ) -> PreparedRecoveryWriterSuccession:
+        """Join the verified archive and custody writer without changing either."""
+        archived_rows = tuple(record for record in snapshot if record.memory_id == writer_admission_memory_id())
+        if len(archived_rows) != 1 or retained_writer_record.memory_id != writer_admission_memory_id():
+            raise SemanticWriterAdmissionError("semantic recovery writer inventory is absent or ambiguous")
+        archived_record = archived_rows[0]
+        archived, archived_manifest = writer_admission_from_record(archived_record)
+        retained, retained_manifest = writer_admission_from_record(retained_writer_record)
+        manifest = observation_ledger_ownership_manifest()
+        if (
+            archived.admission_digest != archived_writer_admission_digest
+            or archived.activation_digest is None
+            or archived.activation_digest != archived_activation_digest
+            or retained.activation_digest is None
+            or archived_manifest != manifest
+            or retained_manifest != manifest
+            or archived_record.content.get("draining") is not False
+            or retained_writer_record.content.get("draining") is not False
+        ):
+            raise SemanticWriterAdmissionError("semantic recovery writer does not match the verified activated authority")
+        if (
+            retained.admission_id != archived.admission_id
+            or retained.accepted_graph_schema_fingerprint != archived.accepted_graph_schema_fingerprint
+            or retained.writer_epoch < archived.writer_epoch
+            or (
+                retained.writer_epoch == archived.writer_epoch
+                and record_digest(archived_record) != record_digest(retained_writer_record)
+            )
+        ):
+            raise SemanticWriterAdmissionError("retained writer is older than or divergent from the archive")
+        if (
+            "legacy_pre_cutover" in (archived.active_runtime_mode, retained.active_runtime_mode)
+            or activated_at.utcoffset() is None
+            or archived.activated_at.utcoffset() is None
+            or retained.activated_at.utcoffset() is None
+            or activated_at < max(archived.activated_at, retained.activated_at)
+            or successor_activation_digest in (archived.activation_digest, retained.activation_digest)
+            or any(
+                len(value) != 64 or any(character not in "0123456789abcdef" for character in value)
+                for value in (successor_activation_digest, successor_writer_implementation_fingerprint)
+            )
+        ):
+            raise SemanticWriterAdmissionError("semantic recovery successor activation is invalid")
+        archived_binding = self.commit_binding(archived)
+        for record in snapshot:
+            if record.source_kind != "semantic_ingestion_preplanning_control":
+                continue
+            try:
+                control = record.content["control"]
+                binding = SemanticWriterCommitBinding.model_validate(control["writer_binding"])
+                state, lease = control["state"], control["lease"]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise SemanticWriterAdmissionError("semantic recovery operation inventory is corrupt") from exc
+            if (
+                binding.expected_writer_epoch > archived.writer_epoch
+                or (binding.expected_writer_epoch == archived.writer_epoch and binding != archived_binding)
+                or state not in ("terminal", "lease_recovery_exhausted")
+                or lease is not None
+                or record.mutation_fence is not None
+            ):
+                raise SemanticWriterAdmissionError("semantic recovery requires the archived writer to be drained")
+
+        mode = "evidence_only" if "evidence_only" in (archived.active_runtime_mode, retained.active_runtime_mode) else "verified_semantic"
+        epoch = retained.writer_epoch + 1
+        activated_at = activated_at.astimezone(UTC)
+        successor = SemanticWriterAdmission(
+            admission_id=retained.admission_id,
+            writer_namespace=retained.writer_namespace,
+            active_runtime_mode=mode,
+            active_writer_implementation_fingerprint=successor_writer_implementation_fingerprint,
+            accepted_graph_schema_fingerprint=retained.accepted_graph_schema_fingerprint,
+            writer_epoch=epoch,
+            activated_at=activated_at,
+            previous_admission_digest=retained.admission_digest,
+            activation_digest=successor_activation_digest,
+            admission_digest=_admission_digest(
+                retained.admission_id, mode, successor_writer_implementation_fingerprint,
+                retained.accepted_graph_schema_fingerprint, epoch, activated_at, retained.admission_digest,
+                successor_activation_digest,
+            ),
+        )
+        retained_binding = self.commit_binding(retained)
+        return PreparedRecoveryWriterSuccession(
+            archived_binding=archived_binding,
+            retained_binding=retained_binding,
+            successor_binding=self.commit_binding(successor),
+            successor_record=_record(successor, manifest, activated_at, activation_predecessor_binding=retained_binding),
+            archived_precondition=RecordDigestPrecondition(
+                memory_id=archived_record.memory_id, expected_digest=record_digest(archived_record),
+            ),
+        )
+
+    def sign_recovery_succession_intent(
+        self,
+        *,
+        boundary: ObservationRecoveryBoundary,
+        plan_digest: str,
+        expected_write_revision: int,
+        snapshot: tuple[CanonicalMemoryRecord, ...],
+        records: tuple[CanonicalMemoryRecord, ...],
+        signer: LocalSigningKeyOwner,
+        signer_key_id: str,
+    ) -> RecoveryWriterPublicationIntent:
+        """Sign the exact proposed effect on this detached partition."""
+        if (
+            re.fullmatch(r"[0-9a-f]{64}", plan_digest) is None
+            or type(expected_write_revision) is not int
+            or expected_write_revision < 0
+        ):
+            raise SemanticWriterAdmissionError("recovery writer plan coordinate is invalid")
+        intent = RecoveryWriterPublicationIntent(
+            predecessor_digest=boundary.sealed_custody_head_digest,
+            plan_digest=plan_digest,
+            activation_digest=boundary.activation_digest(),
+            write_revision=expected_write_revision,
+            partition_identity=self._recovery_partition_identity(),
+            current_records_digest=_recovery_record_inventory_digest(snapshot),
+            effect_records_digest=_recovery_record_inventory_digest(records, ordered=True),
+            signer_key_id=signer_key_id,
+            signature="",
+        )
+        return replace(intent, signature=signer.sign(
+            signer_key_id, RECOVERY_WRITER_PUBLICATION_SIGNATURE_PURPOSE, intent.unsigned_digest(),
+        ))
+
+    def commit_recovery_succession(
+        self,
+        *,
+        prepared: PreparedRecoveryWriterSuccession,
+        records: tuple[CanonicalMemoryRecord, ...],
+        intent: RecoveryWriterPublicationIntent,
+        boundary: ObservationRecoveryBoundary,
+        plan_digest: str,
+        custody: IndependentRecoveryCustody,
+        predecessor: InstallationRecoveryHead,
+        trusted_public_key: bytes,
+        signed_target: SignedObservationRecoveryTarget,
+        target_trusted_public_key: bytes,
+        expected_target_digest: str,
+        suppression: SuppressionRecord,
+    ) -> int:
+        """Apply the one signed writer and governance batch to private staging."""
+        from memorii.core.memory_evolution.observation_recovery import verify_observation_recovery_target
+        from memorii.core.storage_administration.recovery_authority import SealedRecoveryHead
+
+        anchor = predecessor.payload
+        prepared = replace(prepared, successor_record=clone_record(prepared.successor_record))
+        records = tuple(clone_record(record) for record in records)
+        effects = (prepared.successor_record, *records)
+        if (
+            not isinstance(anchor, SealedRecoveryHead)
+            or intent.predecessor_digest != predecessor.digest()
+            or intent.predecessor_digest != boundary.sealed_custody_head_digest
+            or intent.activation_digest != boundary.activation_digest()
+            or intent.plan_digest != plan_digest
+            or (anchor.anchor.installation_id, anchor.anchor.repository_id) != (
+                boundary.installation_id, boundary.repository_id,
+            )
+            or intent.signer_key_id != predecessor.signer_key_id
+            or sha256(trusted_public_key).hexdigest() != anchor.anchor.signer_fingerprint
+            or intent.effect_records_digest != _recovery_record_inventory_digest(effects, ordered=True)
+            or not verify_public_signature(
+                trusted_public_key, RECOVERY_WRITER_PUBLICATION_SIGNATURE_PURPOSE,
+                intent.unsigned_digest(), intent.signature,
+            )
+        ):
+            raise SemanticWriterAdmissionError("recovery writer intent differs from sealed custody or effects")
+
+        def require_same_partition() -> None:
+            if self._recovery_partition_identity() != intent.partition_identity:
+                raise SemanticWriterAdmissionError("recovery writer partition differs from reviewed staging")
+
+        with custody.guard_current_seal(predecessor):
+            require_same_partition()
+            revision, snapshot = self._memory_plane.read_write_snapshot()
+            if revision != intent.write_revision or _recovery_record_inventory_digest(snapshot) != intent.current_records_digest:
+                raise SemanticWriterAdmissionError("recovery writer snapshot differs from reviewed staging")
+            if verify_observation_recovery_target(
+                signed_target, trusted_public_key=target_trusted_public_key,
+                expected_target_digest=expected_target_digest, installation_id=boundary.installation_id,
+                repository_id=boundary.repository_id, prior_registry_publication_digest=boundary.prior_registry_publication_digest,
+                graph_schema_fingerprint=prepared.archived_binding.graph_schema_fingerprint,
+            ) != boundary.target:
+                raise SemanticWriterAdmissionError("recovery writer target differs from the installed successor")
+            self._validate_recovery_succession_closure(prepared, records, snapshot, boundary, suppression)
+            current = {record.memory_id: record for record in snapshot}
+            conditions: list[MemoryPlanePrecondition] = [prepared.archived_precondition]
+            for record in records:
+                previous = current.get(record.memory_id)
+                conditions.append(
+                    RecordAbsentPrecondition(memory_id=record.memory_id) if previous is None
+                    else RecordDigestPrecondition(memory_id=record.memory_id, expected_digest=record_digest(previous))
+                )
+            if self._recovery_succession_authorization.get() is not None:
+                raise SemanticWriterAdmissionError("recovery writer succession cannot be nested")
+            authorization = _RecoverySuccessionWriteAuthorization(intent)
+            token = self._recovery_succession_authorization.set(authorization)
+            try:
+                return self._memory_plane.conditionally_write_records(
+                    effects, preconditions=tuple(conditions), expected_write_revision=intent.write_revision,
+                    authorization=authorization, transaction_precondition=require_same_partition,
+                )
+            finally:
+                self._recovery_succession_authorization.reset(token)
+
+    def _recovery_partition_identity(self) -> tuple[int, int]:
+        from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
+        from memorii.stores.sqlite.private_storage import require_private_file
+
+        store = self._memory_plane._records
+        if type(store) is not SqliteMemoryPlaneStore:
+            raise SemanticWriterAdmissionError("recovery writer requires a detached SQLite partition")
+        path = store.partition.database_path
+        require_private_file(path)
+        identity = path.stat(follow_symlinks=False)
+        return identity.st_dev, identity.st_ino
+
+    def _validate_recovery_succession_closure(
+        self,
+        prepared: PreparedRecoveryWriterSuccession,
+        effects: tuple[CanonicalMemoryRecord, ...],
+        snapshot: tuple[CanonicalMemoryRecord, ...],
+        boundary: ObservationRecoveryBoundary,
+        suppression: SuppressionRecord,
+    ) -> None:
+        from memorii.core.memory_evolution.observation_activation_runtime import validate_registered_artifact
+        from memorii.core.memory_evolution.observation_ledger_contracts import ObservationLedgerHead
+        from memorii.core.memory_evolution.observation_recovery import (
+            RECOVERY_ENTRY_SOURCE_KIND,
+            RECOVERY_HEAD_SOURCE_KIND,
+            RECOVERY_RESULT_SOURCE_KIND,
+            GovernanceObservationEntry,
+            GovernanceObservationResult,
+            ObservationRecoveryHead,
+            decode_observation_recovery_record,
+        )
+
+        current = {record.memory_id: record for record in snapshot}
+        writer_row = current.get(writer_admission_memory_id())
+        if writer_row is None or (
+            prepared.archived_precondition.memory_id != writer_row.memory_id
+            or prepared.archived_precondition.expected_digest != record_digest(writer_row)
+        ):
+            raise SemanticWriterAdmissionError("recovery writer does not replace the reviewed archived writer")
+        archived, archived_manifest = writer_admission_from_record(writer_row)
+        successor, successor_manifest = writer_admission_from_record(prepared.successor_record)
+        retained = prepared.retained_binding
+        if (
+            prepared.successor_record.memory_id != writer_row.memory_id
+            or prepared.archived_binding != self.commit_binding(archived)
+            or prepared.successor_binding != self.commit_binding(successor)
+            or archived_manifest != observation_ledger_ownership_manifest()
+            or successor_manifest != archived_manifest
+            or successor.admission_id != archived.admission_id
+            or successor.accepted_graph_schema_fingerprint != archived.accepted_graph_schema_fingerprint
+            or (archived.admission_digest, archived.writer_epoch, archived.active_runtime_mode) != (
+                boundary.archived_writer_admission_digest, boundary.archived_writer_epoch, boundary.archived_runtime_mode,
+            )
+            or (retained.admission_digest, retained.expected_writer_epoch, retained.runtime_mode) != (
+                boundary.retained_writer_admission_digest, boundary.retained_writer_epoch, boundary.retained_runtime_mode,
+            )
+            or successor.previous_admission_digest != retained.admission_digest
+            or successor.writer_epoch != retained.expected_writer_epoch + 1
+            or prepared.successor_record != _record(
+                successor, successor_manifest, successor.activated_at, activation_predecessor_binding=retained,
+            )
+            or writer_row.content.get("draining") is not False
+        ):
+            raise SemanticWriterAdmissionError("recovery writer succession differs from its verified boundary")
+
+        history, target = self._typed_value_registry_history, self._observation_activation_target
+        head_row = current.get(observation_ledger_head_memory_id(boundary.prior_head.repository_id))
+        if history is None or target is None or head_row is None or (
+            target.publication.publication_manifest.publication_digest != boundary.prior_registry_publication_digest
+            or target.identity.observation_schema_fingerprint != boundary.prior_observation_schema_fingerprint
+            or target.identity.ledger_codec_fingerprint != boundary.prior_ledger_codec_fingerprint
+            or archived.activation_digest != boundary.prior_head.activation_digest
+        ):
+            raise SemanticWriterAdmissionError("recovery writer archived ledger authority is unavailable")
+        try:
+            raw_head = head_row.content["artifact"].encode("utf-8")
+            decoded_head = validate_registered_artifact(
+                raw_head, schema_id="ObservationLedgerHead", history=history, limits=self._observation_artifact_limits,
+            )
+            if type(decoded_head) is not ObservationLedgerHead:
+                raise SemanticWriterAdmissionError("archived observation head has the wrong type")
+            boundary.require_prior_head(encoded_head=raw_head, decoded_head=decoded_head)
+            entry_row = _one_recovery_record(effects, RECOVERY_ENTRY_SOURCE_KIND)
+            result_row = _one_recovery_record(effects, RECOVERY_RESULT_SOURCE_KIND)
+            recovered_head_row = _one_recovery_record(effects, RECOVERY_HEAD_SOURCE_KIND)
+            ledger_rows = (entry_row, result_row, recovered_head_row)
+            if any(row.memory_id in current for row in ledger_rows):
+                raise SemanticWriterAdmissionError("recovery writer cannot overwrite a successor ledger member")
+            entry = decode_observation_recovery_record(entry_row, artifact=GovernanceObservationEntry)
+            result = decode_observation_recovery_record(result_row, artifact=GovernanceObservationResult)
+            head = decode_observation_recovery_record(recovered_head_row, artifact=ObservationRecoveryHead)
+            if entry.boundary != boundary or entry.writer != prepared.successor_binding:
+                raise SemanticWriterAdmissionError("recovery writer differs from its governance entry")
+            entry.require_result(result)
+            head.require_entry(entry)
+            _validate_recovery_governance_effects(
+                tuple(record for record in effects if record not in ledger_rows), snapshot, entry, result, suppression,
+            )
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise SemanticWriterAdmissionError("recovery writer governance closure is invalid") from exc
 
     def transition(
         self,
@@ -1028,6 +1406,234 @@ class SemanticWriterAdmissionStore:
             )
 
 
+def _recovery_record_inventory_digest(
+    records: tuple[CanonicalMemoryRecord, ...], *, ordered: bool = False,
+) -> str:
+    entries = tuple((record.memory_id, sha256(record.model_dump_json().encode("utf-8")).hexdigest()) for record in records)
+    if len({identity for identity, _ in entries}) != len(entries):
+        raise SemanticWriterAdmissionError("recovery writer inventory contains duplicate records")
+    return sha256(encode_typed_value(entries if ordered else tuple(sorted(entries)))).hexdigest()
+
+
+def recovery_governance_tombstone_digest(records: tuple[CanonicalMemoryRecord, ...]) -> str:
+    """Commit the exact tombstone inventory independently from mutation order."""
+    return _recovery_record_inventory_digest(records)
+
+
+def _one_recovery_record(records: tuple[CanonicalMemoryRecord, ...], source_kind: str) -> CanonicalMemoryRecord:
+    selected = tuple(record for record in records if record.source_kind == source_kind)
+    if len(selected) != 1:
+        raise SemanticWriterAdmissionError("recovery writer requires one record per governance member")
+    return selected[0]
+
+
+def _recovery_graph_commitments(records: tuple[CanonicalMemoryRecord, ...]) -> GovernanceSemanticCommitments:
+    from memorii.core.memory_evolution.observation_recovery import GovernanceSemanticCommitments
+    from memorii.core.memory_evolution.reference_integrity import (
+        ReferenceEdgeLedgerSnapshot,
+        validate_reference_integrity_converse,
+    )
+    from memorii.core.semantic_ingestion.event_replay import (
+        decode_semantic_replay_authority,
+        decode_semantic_replay_state,
+    )
+
+    aggregate = decode_semantic_replay_authority(
+        bytes.fromhex(_one_recovery_record(records, "semantic_ingestion_replay_authority").content["canonical_hex"]),
+    )
+    state = decode_semantic_replay_state(
+        bytes.fromhex(_one_recovery_record(records, "semantic_ingestion_replay_state").content["canonical_hex"]),
+    )
+    if state != aggregate.graph_state or aggregate.semantic_conflict_replay_binding is None:
+        raise SemanticWriterAdmissionError("recovery governance graph authority differs from its aggregate")
+    reference = next((record for record in records if record.memory_id == "semantic_ingestion:reference-integrity:ledger"), None)
+    ledger_digest = None
+    if reference is not None:
+        ledger = ReferenceEdgeLedgerSnapshot.model_validate(decode_typed_value(bytes.fromhex(reference.content["canonical_hex"])))
+        validate_reference_integrity_converse(ledger, state)
+        ledger_digest = ledger.ledger_digest
+    pointers = {
+        binding.projection_kind: binding.active_pointer_digest for binding in aggregate.projection_history_bindings
+    }
+    return GovernanceSemanticCommitments(
+        graph_revision=state.graph_revision, graph_state_digest=state.state_digest,
+        event_batch_digest=state.last_event_batch_digest, reference_ledger_digest=ledger_digest,
+        temporal_projection_digest=pointers.get("temporal"), trust_projection_digest=pointers.get("trust"),
+        conflict_replay_digest=aggregate.semantic_conflict_replay_binding.binding_digest,
+        checkpoint_digest=None if aggregate.latest_checkpoint is None else aggregate.latest_checkpoint.checkpoint.checkpoint_digest,
+        replay_authority_digest=aggregate.aggregate_digest,
+    )
+
+
+def _validate_recovery_governance_effects(
+    records: tuple[CanonicalMemoryRecord, ...],
+    snapshot: tuple[CanonicalMemoryRecord, ...],
+    entry: GovernanceObservationEntry,
+    result: GovernanceObservationResult,
+    suppression: SuppressionRecord,
+) -> None:
+    from memorii.core.memory_evolution.observation_recovery import (
+        GovernanceSuppressionAbsent,
+        GovernanceSuppressionApplied,
+    )
+    from memorii.core.memory_evolution.recovery_suppression_coverage import recovery_suppression_absence_digest
+    from memorii.core.semantic_ingestion.event_replay import (
+        decode_event_schema_registry_history,
+        decode_replay_checkpoint_lifecycle,
+        decode_semantic_memory_event_batch,
+        decode_semantic_replay_authority,
+        replay_semantic_event_batches,
+    )
+    from memorii.core.storage_administration.operator_governance import (
+        build_semantic_forget_directive,
+        build_suppression_tombstones,
+    )
+
+    if (result.suppression_id, result.plan_digest, result.closure_digest) != (
+        suppression.suppression_id, suppression.plan_digest, suppression.closure_digest,
+    ):
+        raise SemanticWriterAdmissionError("recovery governance result differs from the sealed suppression")
+    current = {record.memory_id: record for record in snapshot}
+    counts = Counter(record.source_kind for record in records)
+    if any(
+        (previous := current.get(record.memory_id)) is not None
+        and (previous.source_kind != record.source_kind or previous.domain != record.domain)
+        for record in records
+    ):
+        raise SemanticWriterAdmissionError("recovery governance cannot change a retained row's domain or source kind")
+    applied = isinstance(result.effect, GovernanceSuppressionApplied)
+    if counts["semantic_ingestion_revocation_directive"] != 1:
+        raise SemanticWriterAdmissionError("recovery governance requires its exact directive index")
+    directive = _one_recovery_record(records, "semantic_ingestion_revocation_directive")
+    expected_directive = build_semantic_forget_directive(suppression)
+    expected_targets = {
+        (coordinate.coordinate_kind, coordinate.coordinate_id)
+        for coordinate in suppression.suppressed if coordinate.coordinate_kind in ("entity", "claim", "source")
+    }
+    indexed_targets = tuple(
+        (target["coordinate_kind"], target["coordinate_id"]) for target in directive.content["revoked_targets"]
+    )
+    if (
+        expected_directive is None
+        or directive.memory_id != f"semantic_ingestion:revocation:{result.suppression_id}"
+        or directive.memory_id in current
+        or directive.content.get("suppression_id") != result.suppression_id
+        or directive.content.get("plan_digest") != expected_directive.scope_note_digest
+        or set(directive.content) != {"suppression_id", "plan_digest", "revoked_targets"}
+        or len(indexed_targets) != len(expected_targets)
+        or set(indexed_targets) != expected_targets
+        or directive.domain != MemoryDomain.SEMANTIC
+        or directive.status != CommitStatus.COMMITTED
+        or directive.text != f"revoked:{result.suppression_id}"
+    ):
+        raise SemanticWriterAdmissionError("recovery governance directive index differs from the reviewed suppression")
+
+    lifecycle_kind = "semantic_ingestion_checkpoint_lifecycle"
+    aggregate_kind = "semantic_ingestion_replay_authority"
+    if not applied and set(counts) - {"semantic_ingestion_revocation_directive", lifecycle_kind, aggregate_kind}:
+        raise SemanticWriterAdmissionError("absent recovery suppression cannot write graph effects")
+    if applied:
+        projection_rows = tuple(record for record in records if record.source_kind in _SEMANTIC_PROJECTION_SOURCE_KINDS)
+        conflict_rows = tuple(record for record in records if record.source_kind == "semantic_ingestion_conflict_authority")
+        graph_rows = [record for record in records if record not in (*projection_rows, *conflict_rows)]
+        if not _is_governance_revocation_write(graph_rows):
+            raise SemanticWriterAdmissionError("recovery governance graph batch is incomplete")
+        if any(
+            not record.memory_id.startswith("semantic_projection:")
+            or record.source_kind not in {
+                f"semantic_projection_{owner}_{kind}"
+                for owner in ("temporal", "trust")
+                for kind in ("certificate", "generation", "history_entry", "active_pointer", "projection", "migration_catch_up")
+            }
+            or (
+                record.memory_id in current
+                and (not record.source_kind.endswith("_active_pointer") or not record.memory_id.endswith(":active_pointer:active"))
+            )
+            for record in projection_rows
+        ):
+            raise SemanticWriterAdmissionError("recovery governance projection batch exceeds the closed publication shape")
+        if conflict_rows:
+            _validate_conflict_authority_atomic_closure(
+                conflict_rows, records, snapshot, directive.timestamp,
+            )
+
+    before = _recovery_graph_commitments(snapshot)
+    refreshed_checkpoint = result.after.checkpoint_digest != result.before.checkpoint_digest
+    if before != result.before or counts[lifecycle_kind] != int(refreshed_checkpoint) or counts[aggregate_kind] != int(refreshed_checkpoint):
+        raise SemanticWriterAdmissionError("recovery governance differs from the archived authority or checkpoint effect")
+    merged = dict(current)
+    merged.update((record.memory_id, record) for record in records)
+    if _recovery_graph_commitments(tuple(merged.values())) != result.after:
+        raise SemanticWriterAdmissionError("recovery governance effects differ from the declared semantic state")
+
+    if not refreshed_checkpoint:
+        raise SemanticWriterAdmissionError("recovery governance must issue a fresh checkpoint")
+    lifecycle_row = _one_recovery_record(records, lifecycle_kind)
+    prior_lifecycle = decode_replay_checkpoint_lifecycle(
+        bytes.fromhex(_one_recovery_record(snapshot, lifecycle_kind).content["canonical_hex"]),
+    )
+    lifecycle = decode_replay_checkpoint_lifecycle(bytes.fromhex(lifecycle_row.content["canonical_hex"]))
+    aggregate = decode_semantic_replay_authority(bytes.fromhex(_one_recovery_record(records, aggregate_kind).content["canonical_hex"]))
+    prior_aggregate = decode_semantic_replay_authority(bytes.fromhex(_one_recovery_record(snapshot, aggregate_kind).content["canonical_hex"]))
+    checkpoint = aggregate.latest_checkpoint
+    prior_checkpoint = prior_aggregate.latest_checkpoint
+    if checkpoint is None or prior_checkpoint is None or (
+        lifecycle_row.memory_id != "semantic_ingestion:event-authority:checkpoint-lifecycle"
+        or lifecycle.authority_digest != entry.boundary.successor_checkpoint_lifecycle_digest
+        or lifecycle.predecessor_authority_digest != prior_lifecycle.authority_digest
+        or lifecycle.authority_revision != prior_lifecycle.authority_revision + 1
+        or checkpoint.checkpoint.writer_epoch != entry.writer.expected_writer_epoch
+        or checkpoint.checkpoint.signing_key_id == prior_checkpoint.checkpoint.signing_key_id
+        or checkpoint.checkpoint.trust_policy_digest != lifecycle.trust_policy_digest
+    ):
+        raise SemanticWriterAdmissionError("recovery governance checkpoint is outside the successor lifecycle")
+    if isinstance(result.effect, GovernanceSuppressionAbsent):
+        references = before.reference_ledger_digest
+        if (
+            references is None
+            or result.effect.absence_proof_digest != recovery_suppression_absence_digest(
+                suppression=suppression, boundary=entry.boundary, graph_state=prior_aggregate.graph_state,
+                records=snapshot, reference_ledger_digest=references,
+            )
+            or checkpoint.watermark_batch != prior_checkpoint.watermark_batch
+            or aggregate.graph_state != prior_aggregate.graph_state
+            or aggregate.observation_bindings != prior_aggregate.observation_bindings
+            or aggregate.progress_bindings != prior_aggregate.progress_bindings
+            or aggregate.artifact_bindings != prior_aggregate.artifact_bindings
+            or aggregate.reconstructed_authority_digest != prior_aggregate.reconstructed_authority_digest
+            or aggregate.projection_history_bindings != prior_aggregate.projection_history_bindings
+            or aggregate.semantic_conflict_replay_binding != prior_aggregate.semantic_conflict_replay_binding
+            or aggregate.aggregate_revision != prior_aggregate.aggregate_revision + 1
+        ):
+            raise SemanticWriterAdmissionError("absent recovery suppression differs from the exact archive")
+        return
+    event_row = _one_recovery_record(records, "semantic_ingestion_event_batch")
+    history_row = _one_recovery_record(records, "semantic_ingestion_event_schema_registry_history")
+    history = decode_event_schema_registry_history(bytes.fromhex(history_row.content["canonical_hex"]))
+    archived_history = _one_recovery_record(snapshot, history_row.source_kind)
+    event = decode_semantic_memory_event_batch(bytes.fromhex(event_row.content["canonical_hex"]), registry_history=history)
+    tombstones = tuple(record for record in records if record.source_kind == "memory_evolution")
+    expected_tombstones, _ = build_suppression_tombstones(suppression, snapshot)
+    if (
+        history_row.memory_id != archived_history.memory_id
+        or history_row.content != archived_history.content
+        or event_row.memory_id in current
+        or event_row.memory_id != f"semantic_ingestion:event-authority:batch:{event.log_position.sequence:020d}"
+        or event.source_event_batch_digest != result.effect.event_batch_digest
+        or event.writer_epoch != entry.writer.expected_writer_epoch
+        or len(event.events) != 1
+        or event.events[0].payload.entity.record != expected_directive
+        or any(record.memory_id not in current for record in tombstones)
+        or tombstones != expected_tombstones
+        or recovery_governance_tombstone_digest(tombstones) != result.effect.tombstone_set_digest
+        or replay_semantic_event_batches(
+            repository_id=event.repository_id, batches=(event,), registry_history=history,
+            initial_state=prior_aggregate.graph_state,
+        ) != aggregate.graph_state
+    ):
+        raise SemanticWriterAdmissionError("recovery governance event differs from the exact reviewed graph delta")
+
+
 class SemanticGovernedWritePolicy:
     """Feature policy supplied to memory_plane without a reverse import."""
 
@@ -1070,6 +1676,14 @@ class SemanticGovernedWritePolicy:
         current: tuple[CanonicalMemoryRecord, ...],
         authorization: MemoryPlaneWriteAuthorization | None,
     ) -> None:
+        if isinstance(authorization, _RecoverySuccessionWriteAuthorization):
+            if (
+                authorization is not self._admissions._recovery_succession_authorization.get()
+                or authorization.intent.current_records_digest != _recovery_record_inventory_digest(current)
+                or authorization.intent.effect_records_digest != _recovery_record_inventory_digest(records, ordered=True)
+            ):
+                raise SemanticWriterAdmissionError("recovery writer authorization does not match the exact staged batch")
+            return
         governed = [record for record in records if is_semantic_control_record(record)]
         if not governed:
             return
@@ -1261,51 +1875,49 @@ class SemanticGovernedWritePolicy:
             raise SemanticWriterAdmissionError("governed semantic writer is not the atomic owner")
         if authorization.admission != current_admission or authorization.manifest != current_manifest:
             raise SemanticWriterAdmissionError("governed semantic authorization is stale")
-        if (
-            _is_capability_monitor_observation_write(governed)
-            or is_capability_monitor_status_initialization_write(governed)
-        ):
-            return
-        if _is_hermes_captured_turn_atomic_write(
-            governed,
-            self._admissions.commit_binding(current_admission),
-        ):
-            return
-        if _is_catalog_captured_turn_pin_write(
-            governed, current, self._admissions.commit_binding(current_admission),
-            self._admissions._catalog_bundle_locator,
-        ):
-            return
-        if _is_captured_retained_structured_submission_write(
-            governed,
-            self._admissions.commit_binding(current_admission),
-            current,
-        ):
-            return
-        if _is_hermes_captured_turn_completion_write(
-            governed,
-            self._admissions.commit_binding(current_admission),
-            current,
-        ):
-            return
+        recovery_ledger_write = any(record.source_kind.startswith("semantic_ingestion_observation_recovery_") for record in governed)
+        if not recovery_ledger_write:
+            if (
+                _is_capability_monitor_observation_write(governed)
+                or is_capability_monitor_status_initialization_write(governed)
+            ):
+                return
+            if _is_hermes_captured_turn_atomic_write(
+                governed,
+                self._admissions.commit_binding(current_admission),
+            ):
+                return
+            if _is_catalog_captured_turn_pin_write(
+                governed, current, self._admissions.commit_binding(current_admission),
+                self._admissions._catalog_bundle_locator,
+            ):
+                return
+            if _is_captured_retained_structured_submission_write(
+                governed,
+                self._admissions.commit_binding(current_admission),
+                current,
+            ):
+                return
+            if _is_hermes_captured_turn_completion_write(
+                governed,
+                self._admissions.commit_binding(current_admission),
+                current,
+            ):
+                return
         if current_admission.activation_digest is not None:
             registered_snapshot_validator = self._admissions._activated_observation_snapshot_validators.get(authorization.owner)
-            if _is_activated_observation_ledger_write(
-                governed,
-                current,
-                history=self._admissions._typed_value_registry_history,
-                target=self._admissions._observation_activation_target,
-                limits=self._admissions._observation_artifact_limits,
-                snapshot_validator=(
-                    registered_snapshot_validator
-                    if registered_snapshot_validator is not None else None
-                ),
-            ) or _is_activated_preterminal_write(
-                governed, current, admissions=self._admissions
-            ) or _is_activated_structured_grant_revocation_write(
-                governed, current,
-            ) or _is_activated_agent_local_catalog_visibility_grant_write(
-                governed, current,
+            if (
+                _is_activated_observation_ledger_write(
+                    governed, current, history=self._admissions._typed_value_registry_history,
+                    target=self._admissions._observation_activation_target,
+                    limits=self._admissions._observation_artifact_limits,
+                    snapshot_validator=registered_snapshot_validator,
+                )
+                or (not recovery_ledger_write and (
+                    _is_activated_preterminal_write(governed, current, admissions=self._admissions)
+                    or _is_activated_structured_grant_revocation_write(governed, current)
+                    or _is_activated_agent_local_catalog_visibility_grant_write(governed, current)
+                ))
             ):
                 if authorization.lease_expires_at is not None and (
                     authorization.server_now is None
@@ -1316,6 +1928,8 @@ class SemanticGovernedWritePolicy:
             raise SemanticWriterAdmissionError(
                 "activated writer requires a complete observation ledger closure"
             )
+        if recovery_ledger_write:
+            raise SemanticWriterAdmissionError("recovery observation ledger requires its activated writer")
         if any(record.source_kind == "semantic_ingestion_writer_admission" for record in governed):
             raise SemanticWriterAdmissionError("writer admission transition lacks transition authority")
         if (
@@ -5723,9 +6337,11 @@ def _is_activated_observation_ledger_write(
     """Accept one verified source/group closure and its single ledger transition."""
     from memorii.core.memory_evolution.observation_ledger_contracts import (
         ObservationGroupResultLocator,
-        ObservationLedgerEntry,
-        ObservationLedgerHead,
         ObservationSourceResultLocator,
+    )
+    from memorii.core.memory_evolution.observation_recovery import (
+        RECOVERY_HEAD_SOURCE_KIND,
+        RECOVERY_NATIVE_ENTRY_SOURCE_KIND,
     )
     from memorii.core.semantic_ingestion.contracts import (
         BootstrapGraphGroupCommitReloadV3,
@@ -5736,8 +6352,12 @@ def _is_activated_observation_ledger_write(
 
     if history is None or target is None:
         return False
-    entries = [record for record in governed if record.source_kind == "semantic_ingestion_observation_ledger_entry"]
-    heads = [record for record in governed if record.source_kind == "semantic_ingestion_observation_ledger_head"]
+    entries = [record for record in governed if record.source_kind in (
+        "semantic_ingestion_observation_ledger_entry", RECOVERY_NATIVE_ENTRY_SOURCE_KIND,
+    )]
+    heads = [record for record in governed if record.source_kind in (
+        "semantic_ingestion_observation_ledger_head", RECOVERY_HEAD_SOURCE_KIND,
+    )]
     if len(entries) != 1 or len(heads) != 1:
         return False
     if snapshot_validator is None:
@@ -5763,7 +6383,7 @@ def _is_activated_observation_ledger_write(
             for record in current
             if record.memory_id == writer_admission_memory_id()
         )
-        admission, _ = writer_admission_from_record(writer_record)
+        admission, manifest = writer_admission_from_record(writer_record)
         binding = SemanticWriterCommitBinding.model_validate(
             control_record.content["control"]["writer_binding"]
         )
@@ -5792,53 +6412,21 @@ def _is_activated_observation_ledger_write(
     ):
         return False
     try:
-        if (
-            entry_record.content.get("semantic_ingestion_kind") != "observation_ledger_entry"
-            or head_record.content.get("semantic_ingestion_kind") != "observation_ledger_head"
-            or set(entry_record.content) != {"semantic_ingestion_kind", "artifact"}
-            or set(head_record.content) != {"semantic_ingestion_kind", "artifact"}
-            or type(entry_record.content["artifact"]) is not str
-            or type(head_record.content["artifact"]) is not str
-        ):
-            return False
-        entry_raw = entry_record.content["artifact"].encode("utf-8")
-        head_raw = head_record.content["artifact"].encode("utf-8")
         proofs = _new_activated_observation_artifact_proofs(
             history=history, target=target, limits=limits,
         )
-        entry = proofs.selected_value(entry_raw, schema_id="ObservationLedgerEntry")
-        next_head = proofs.selected_value(head_raw, schema_id="ObservationLedgerHead")
-        current_head_record = next(record for record in current if record.source_kind == "semantic_ingestion_observation_ledger_head")
-        current_head = proofs.selected_value(
-            current_head_record.content["artifact"].encode("utf-8"),
-            schema_id="ObservationLedgerHead",
+        if manifest != observation_ledger_ownership_manifest() or admission.activation_digest is None:
+            return False
+        entry = (
+            _verified_recovery_native_ledger_transition(
+                entry_record, head_record, current, binding=binding, history=history, target=target, limits=limits,
+            )
+            if entry_record.source_kind == RECOVERY_NATIVE_ENTRY_SOURCE_KIND
+            else _verified_profile_three_ledger_transition(
+                entry_record, head_record, current, activation_digest=admission.activation_digest, proofs=proofs,
+            )
         )
-        writer_record = next(record for record in current if record.memory_id == writer_admission_memory_id())
-        admission, manifest = writer_admission_from_record(writer_record)
-        if (
-            type(entry) is not ObservationLedgerEntry
-            or type(next_head) is not ObservationLedgerHead
-            or type(current_head) is not ObservationLedgerHead
-            or admission.activation_digest is None
-            or manifest != observation_ledger_ownership_manifest()
-            or entry.activation_digest != admission.activation_digest
-            or entry.repository_id != current_head.repository_id
-            or next_head.repository_id != current_head.repository_id
-            or next_head.activation_digest != admission.activation_digest
-            or entry.sequence != current_head.sequence + 1
-            or entry.previous_entry_digest != current_head.last_entry_digest
-            or entry.delta.observation_revision_before != current_head.observation_revision
-            or next_head.sequence != entry.sequence
-            or next_head.observation_revision != entry.delta.observation_revision_after
-            or next_head.last_delta_id != entry.delta.observation_delta_id
-            or next_head.last_delta_digest != entry.delta.delta_digest
-            or next_head.last_entry_digest != entry.entry_digest
-            or head_record.memory_id != observation_ledger_head_memory_id(entry.repository_id)
-            or entry_record.memory_id != "semantic_ingestion:observation-ledger:entry:" + sha256(
-                b"memorii.observation-ledger-entry.v1\0"
-                + encode_typed_value((entry.repository_id, entry.delta.observation_delta_id))
-            ).hexdigest()
-        ):
+        if entry is None:
             return False
         if is_group:
             primary = next(record for record in group_base if record.content.get("semantic_ingestion_kind") == "bootstrap_graph_v3_group_commit_primary")
@@ -5901,6 +6489,115 @@ def _is_activated_observation_ledger_write(
         )
     except (KeyError, StopIteration, TypeError, ValueError):
         return False
+
+
+def _verified_profile_three_ledger_transition(
+    entry_record: CanonicalMemoryRecord,
+    head_record: CanonicalMemoryRecord,
+    current: tuple[CanonicalMemoryRecord, ...],
+    *,
+    activation_digest: str,
+    proofs: ActivatedObservationArtifactProofContext,
+) -> ObservationLedgerEntry | None:
+    from memorii.core.memory_evolution.observation_ledger_contracts import ObservationLedgerEntry, ObservationLedgerHead
+
+    if (
+        entry_record.content.get("semantic_ingestion_kind") != "observation_ledger_entry"
+        or head_record.content.get("semantic_ingestion_kind") != "observation_ledger_head"
+        or set(entry_record.content) != {"semantic_ingestion_kind", "artifact"}
+        or set(head_record.content) != {"semantic_ingestion_kind", "artifact"}
+        or type(entry_record.content["artifact"]) is not str
+        or type(head_record.content["artifact"]) is not str
+    ):
+        return None
+    entry = proofs.selected_value(entry_record.content["artifact"].encode("utf-8"), schema_id="ObservationLedgerEntry")
+    head = proofs.selected_value(head_record.content["artifact"].encode("utf-8"), schema_id="ObservationLedgerHead")
+    current_head_record = next(record for record in current if record.source_kind == "semantic_ingestion_observation_ledger_head")
+    current_head = proofs.selected_value(current_head_record.content["artifact"].encode("utf-8"), schema_id="ObservationLedgerHead")
+    if (
+        type(entry) is not ObservationLedgerEntry
+        or type(head) is not ObservationLedgerHead
+        or type(current_head) is not ObservationLedgerHead
+        or current_head.activation_digest != activation_digest
+        or entry.activation_digest != activation_digest
+        or entry.repository_id != current_head.repository_id
+        or head.repository_id != current_head.repository_id
+        or head.activation_digest != activation_digest
+        or entry.sequence != current_head.sequence + 1
+        or entry.previous_entry_digest != current_head.last_entry_digest
+        or entry.delta.observation_revision_before != current_head.observation_revision
+        or head.sequence != entry.sequence
+        or head.observation_revision != entry.delta.observation_revision_after
+        or head.last_delta_id != entry.delta.observation_delta_id
+        or head.last_delta_digest != entry.delta.delta_digest
+        or head.last_entry_digest != entry.entry_digest
+        or head_record.memory_id != observation_ledger_head_memory_id(entry.repository_id)
+        or entry_record.memory_id != "semantic_ingestion:observation-ledger:entry:" + sha256(
+            b"memorii.observation-ledger-entry.v1\0"
+            + encode_typed_value((entry.repository_id, entry.delta.observation_delta_id))
+        ).hexdigest()
+    ):
+        return None
+    return entry
+
+
+def _verified_recovery_native_ledger_transition(
+    entry_record: CanonicalMemoryRecord,
+    head_record: CanonicalMemoryRecord,
+    current: tuple[CanonicalMemoryRecord, ...],
+    *,
+    binding: SemanticWriterCommitBinding,
+    history: ProtectedTypedValueRegistryHistory,
+    target: VerifiedObservationActivationTargetVariant,
+    limits: ProtectedTypedValueArtifactReaderLimits,
+) -> ObservationLedgerEntry | None:
+    from memorii.core.memory_evolution.observation_activation_runtime import (
+        emit_registered_observation_artifact,
+        registered_semantic_payload,
+        semantic_payload_digest,
+    )
+    from memorii.core.memory_evolution.observation_recovery import (
+        GovernanceObservationEntry,
+        NativeObservationRecoveryEntry,
+        ObservationRecoveryHead,
+        decode_observation_recovery_record,
+        observation_recovery_entry_record_id,
+        observation_recovery_head_record_id,
+    )
+
+    activation = binding.activation_digest
+    if activation is None:
+        return None
+    by_id = {record.memory_id: record for record in current}
+    if len(by_id) != len(current) or entry_record.memory_id in by_id:
+        return None
+    native = decode_observation_recovery_record(entry_record, artifact=NativeObservationRecoveryEntry)
+    successor = decode_observation_recovery_record(head_record, artifact=ObservationRecoveryHead)
+    previous = decode_observation_recovery_record(
+        by_id[observation_recovery_head_record_id(activation)], artifact=ObservationRecoveryHead,
+    )
+    governance = decode_observation_recovery_record(
+        by_id[observation_recovery_entry_record_id(activation)], artifact=GovernanceObservationEntry,
+    )
+    entry = native.entry
+    if (
+        governance.boundary.activation_digest() != activation
+        or native.target != governance.boundary.target
+        or native.target.writer_implementation_fingerprint != binding.writer_implementation_fingerprint
+        or native.target.graph_schema_fingerprint != binding.graph_schema_fingerprint
+        or successor != ObservationRecoveryHead.advance(native=native, previous=previous)
+    ):
+        return None
+    selected_entry = emit_registered_observation_artifact(
+        entry, schema_id="ObservationLedgerEntry", history=history, publication=target.publication, limits=limits,
+    )
+    payload = registered_semantic_payload(entry.delta, history=history, publication=target.publication, limits=limits)
+    if (
+        selected_entry.value != entry
+        or semantic_payload_digest(payload, history=history, publication=target.publication, limits=limits) != entry.semantic_payload_digest
+    ):
+        return None
+    return entry
 
 
 def _new_activated_observation_artifact_proofs(
@@ -5985,7 +6682,9 @@ def _is_activated_preterminal_write(
     source/group terminal.  They cannot carry a ledger mutation and terminal
     writes remain exclusively owned by the coupled-ledger recognizer above.
     """
-    if any(record.source_kind.startswith("semantic_ingestion_observation_ledger_") for record in governed):
+    if any(record.source_kind.startswith((
+        "semantic_ingestion_observation_ledger_", "semantic_ingestion_observation_recovery_",
+    )) for record in governed):
         return False
     if _is_reference_integrity_bootstrap_write(governed):
         return True
