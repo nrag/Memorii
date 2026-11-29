@@ -53,7 +53,14 @@ def test_native_preference_grants_bind_holder_chat_and_revocation(tmp_path: Path
             preference.issue(read.model_copy(update={
                 "holder": holder.model_copy(update={"holder_user_id": "user:b"}),
             }), capability=owner)
+        with administration.verified_operation_context() as (state, publication):
+            planned = preference._plan_grant(read, state=state, publication=publication)
+            planned_path = preference._file(planned.grant_id)
+            assert preference._load(planned_path) is None
+            planned_bytes = preference._signed_payload(planned)
         grant = preference.issue(read, capability=owner)
+        assert grant == planned
+        assert planned_path.read_bytes() == planned_bytes
         assert preference.issue(read, capability=owner) == grant
         with administration.verified_operation_context() as verified:
             resolved = preference.resolve_in_fence(fresh_credential, a.task_id, fresh, "preference_read", *verified)

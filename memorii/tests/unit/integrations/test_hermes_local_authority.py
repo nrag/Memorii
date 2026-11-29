@@ -1216,7 +1216,10 @@ def test_load_rejects_profile_drift_before_a_factory_can_use_the_sidecar(
         load_local_level2_authority(hermes_home=tmp_path)
 
 
-@pytest.mark.parametrize(("host", "invalidate_with"), [("pi", "fact_grant_revocation"), ("openclaw", "source_suppression")])
+@pytest.mark.parametrize(
+    ("host", "invalidate_with"),
+    [("pi", "fact_grant_revocation"), ("openclaw", "source_suppression"), ("pi", "registered_custody")],
+)
 def test_native_topic_pin_uses_exact_current_product_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str, invalidate_with: str,
 ) -> None:
@@ -1310,6 +1313,12 @@ def test_native_topic_pin_uses_exact_current_product_service(
                 administration, selection=selection.model_copy(update={"holder_user_id": "different-holder"}),
                 authority=authority,
             )
+        if invalidate_with == "registered_custody":
+            lifetime.close()
+            _exercise_native_topic_from_operator_file(
+                administration, tmp_path, host, selection=selection, authority=authority, registered=True,
+            )
+            return
         _exercise_native_topic_from_operator_file(administration, tmp_path, host, selection=selection, authority=authority)
 
         fixture = build_default_catalog_proposal(next(
@@ -1360,7 +1369,9 @@ def test_native_topic_pin_uses_exact_current_product_service(
             pin_native_preference_topic(administration, selection=selection, authority=authority)
 
 
-def _exercise_native_topic_from_operator_file(administration, tmp_path: Path, host: str, *, selection, authority) -> None:
+def _exercise_native_topic_from_operator_file(
+    administration, tmp_path: Path, host: str, *, selection, authority, registered: bool = False,
+) -> None:
     from http.client import HTTPConnection
     from http.server import ThreadingHTTPServer
     from threading import Thread
@@ -1411,9 +1422,9 @@ def _exercise_native_topic_from_operator_file(administration, tmp_path: Path, ho
         command_grant_id=sender.command_grant_id, holder=holder,
         permissions=("preference_candidate", "preference_confirm"),
     ), capability=owner)
-    grant = permissions.issue(NativePreferenceGrantRequest(
+    read_grant_request = NativePreferenceGrantRequest(
         command_grant_id=recipient.command_grant_id, holder=holder, permissions=("preference_read",),
-    ), capability=owner)
+    )
     config_path = tmp_path / "native-topic.json"
     config_path.write_text(json.dumps({
         "selection": selection.model_dump(mode="json"), "authority": authority.model_dump(mode="json"),
@@ -1460,6 +1471,12 @@ def _exercise_native_topic_from_operator_file(administration, tmp_path: Path, ho
     request = NativePreferenceReadRequest(
         task_id=recipient.task_id, source=fresh, canonical_topic_id=selection.canonical_entity_id, preference_key="drink",
     )
+    if registered:
+        _exercise_registered_preference_socket(
+            administration, tmp_path, config_path, read_grant_request, request, recipient_secret, owner,
+        )
+        return
+    grant = permissions.issue(read_grant_request, capability=owner)
 
     with StorageAdministrationService(administration.installation_root) as reopened:
         serving_enrollments = ManagedHostEnrollment(reopened)
@@ -1504,3 +1521,99 @@ def _exercise_native_topic_from_operator_file(administration, tmp_path: Path, ho
             finally:
                 server.shutdown()
                 worker.join()
+
+
+def _exercise_registered_preference_socket(
+    administration, tmp_path: Path, topic_file: Path, grant_request, request, secret: str, capability,
+) -> None:
+    from contextlib import contextmanager
+    from http.client import HTTPConnection
+    from urllib.parse import urlsplit
+
+    from memorii.core.harness_state.managed_enrollment import ManagedHostEnrollment
+    from memorii.core.harness_state.sidecar import RuntimeSidecar, serve_loopback
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+    from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
+    from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
+    from memorii.core.storage_administration.native_memory_recovery import issue_native_preference_recall_with_recovery
+    from memorii.core.storage_administration.operator import ModeChangeRequest, StorageAdministrationOperator
+    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+    from memorii.core.storage_administration.recovery_authority import (
+        IndependentRecoveryCustody,
+        RecoveryAuthorityError,
+    )
+    from memorii.core.storage_administration.service import StorageAdministrationService
+    from memorii.tools.runtime_operator import _open_native_preference_topic
+
+    StorageAdministrationOperator(administration).change_mode(ModeChangeRequest(
+        target_mode="read_only", expected_control_revision=administration._control_state().control_revision,
+        reason="Register confirmed native preference recall custody",
+    ), capability=capability)
+    key = administration._signing.public_key_bytes(administration._signer_key_id)
+    directory = tmp_path / "preference-custody"
+    directory.mkdir(mode=0o700)
+    custody = IndependentRecoveryCustody(
+        directory, custody_id="preference-test", installation_id=administration._control_state().installation_id,
+        repository_id=administration._repository_id(), trusted_public_keys={administration._signer_key_id: key},
+    )
+
+    def owner(service):
+        return ReadGrantRecoveryOwner(service, custody=custody, public_key=key, recovery_key=b"p" * 32)
+
+    owner(administration).register(capability=capability)
+    change_mode_with_recovery(owner(administration), ModeChangeRequest(
+        target_mode="active", expected_control_revision=administration._control_state().control_revision,
+        reason="Activate confirmed native preference recall",
+    ), operation_id="enable-preference-custody", capability=capability)
+
+    @contextmanager
+    def listen():
+        with StorageAdministrationService(administration.installation_root) as service:
+            live = LiveRecoveryAuthority.acquire(owner(service), capability=capability)
+            enrollment = ManagedHostEnrollment(service)
+            topic = _open_native_preference_topic(service, topic_file, live_recovery=live)
+            sidecar = RuntimeSidecar.for_managed_installation(
+                service, credentials=enrollment.credentials, enrollment=enrollment,
+                spool=open_managed_spool(service), preference_topics=topic, live_recovery=live,
+            )
+            url, server = serve_loopback(sidecar)
+            try:
+                yield urlsplit(url).port
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def recall(port, scoped=request):
+        connection = HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request(
+                "POST", "/v1/runtime/memory/preference/recall", scoped.model_dump_json(),
+                {"Authorization": f"Bearer {secret}", "Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()
+
+    with listen() as port:
+        assert recall(port)[0] == 403
+    with pytest.raises(RecoveryAuthorityError, match="recall only"):
+        issue_native_preference_recall_with_recovery(
+            owner(administration), grant_request.model_copy(update={"permissions": ("preference_confirm",)}),
+            operation_id="denied-preference-confirm", capability=capability,
+        )
+    grant = issue_native_preference_recall_with_recovery(
+        owner(administration), grant_request, operation_id="issue-preference-reader", capability=capability,
+    )
+    assert grant == issue_native_preference_recall_with_recovery(
+        owner(administration), grant_request, operation_id="issue-preference-reader", capability=capability,
+    )
+    with listen() as port:
+        status, payload = recall(port)
+        assert status == 200 and payload["preference"]["value"] == "tea"
+        cross_chat = request.model_copy(update={"source": request.source.model_copy(update={"session_id": "unrelated"})})
+        assert recall(port, cross_chat)[0] == 403
+        owner(administration).revoke(grant.grant_id, operation_id="revoke-preference-recall", capability=capability, allow_active=True)
+        assert recall(port)[0] == 503
+    with listen() as port:
+        assert recall(port)[0] == 403

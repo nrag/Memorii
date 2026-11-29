@@ -17,6 +17,11 @@ from memorii.core.harness_state.native_memory_authority import (
     NativeMemoryDeploymentRequest,
     NativeMemoryGrant,
 )
+from memorii.core.harness_state.native_preference_authority import (
+    NativePreferenceAuthority,
+    NativePreferenceGrant,
+    NativePreferenceGrantRequest,
+)
 from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
 from memorii.core.memory_evolution.writer_admission import (
     SemanticWriterAdmissionStore,
@@ -110,7 +115,7 @@ class _NativeRecallGrantPlan(BaseModel):
     operation_id: str = Field(min_length=1, max_length=512)
     predecessor: str = Field(pattern=r"^[0-9a-f]{64}$")
     watermark_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    grant: NativeMemoryGrant
+    grant: NativeMemoryGrant | NativePreferenceGrant
     active_transition: ActiveAuthorityTransition
 
     def digest(self) -> str:
@@ -391,6 +396,31 @@ def issue_native_memory_recall_with_recovery(
     owner: ReadGrantRecoveryOwner, command_grant_id: str, *, operation_id: str, capability: OwnerCapability,
 ) -> NativeMemoryGrant:
     """Apply one exact recall-only grant on a sealed active deployment."""
+    grant = _issue_native_read_with_recovery(
+        owner, command_grant_id, operation_id=operation_id, capability=capability,
+    )
+    assert isinstance(grant, NativeMemoryGrant)
+    return grant
+
+
+def issue_native_preference_recall_with_recovery(
+    owner: ReadGrantRecoveryOwner, request: NativePreferenceGrantRequest, *,
+    operation_id: str, capability: OwnerCapability,
+) -> NativePreferenceGrant:
+    """Seal recall of current confirmed preferences for one exact chat."""
+    if request.permissions != ("preference_read",):
+        raise RecoveryAuthorityError("denied: registered native preference grants support recall only")
+    grant = _issue_native_read_with_recovery(
+        owner, request.command_grant_id, operation_id=operation_id, capability=capability, preference=request,
+    )
+    assert isinstance(grant, NativePreferenceGrant)
+    return grant
+
+
+def _issue_native_read_with_recovery(
+    owner: ReadGrantRecoveryOwner, command_grant_id: str, *, operation_id: str, capability: OwnerCapability,
+    preference: NativePreferenceGrantRequest | None = None,
+) -> NativeMemoryGrant | NativePreferenceGrant:
     if not command_grant_id or not 0 < len(operation_id) <= 512:
         raise ValueError("command grant and bounded native memory operation id are required")
     service, custody, registry = owner._service, owner._custody, owner._registry
@@ -430,14 +460,23 @@ def issue_native_memory_recall_with_recovery(
                 plan = None
             if plan is not None and (plan.operation_id != operation_id or plan.grant.command_grant_id != command_grant_id):
                 raise RecoveryAuthorityError("conflict: operation id identifies another native recall grant")
-            grant = authority._plan_grant(
-                command_grant_id, ("recall",), state=watermark.state, publication=watermark.publication,
-            )
-            _require_catalog_read_grants(watermark, grant)
+            if preference is None:
+                grant = authority._plan_grant(
+                    command_grant_id, ("recall",), state=watermark.state, publication=watermark.publication,
+                )
+                _require_catalog_read_grants(watermark, grant)
+                name = authority._grant_file(grant.grant_id)
+                previous = authority._load(name)
+                signed = authority._signed_payload(grant)
+            else:
+                preference_authority = NativePreferenceAuthority(service)
+                grant = preference_authority._plan_grant(preference, state=watermark.state, publication=watermark.publication)
+                path = preference_authority._file(grant.grant_id)
+                name = path.name
+                previous = preference_authority._load(path)
+                signed = preference_authority._signed_payload(grant)
             registry.require_current(f"read:{grant.credential_id}", 1)
             registry.require_current(grant.grant_id, 1)
-            name = authority._grant_file(grant.grant_id)
-            previous = authority._load(name)
             if isinstance(current.payload, SealedRecoveryHead):
                 owner._require_ordinary_watermark(retained, watermark)
                 if plan is not None and _matches_seal(current, plan):
@@ -465,7 +504,7 @@ def issue_native_memory_recall_with_recovery(
                         before=retained.active_authority,
                         after=ActiveAuthorityCommitments.capture(
                             service, watermark.publication,
-                            planned_files={f"{_OWNER}/{name}": authority._signed_payload(grant)},
+                            planned_files={f"{_OWNER}/{name}": signed},
                         ),
                     ),
                 )
@@ -496,7 +535,8 @@ def issue_native_memory_recall_with_recovery(
             plan.active_transition.require_current_partial(service, watermark.publication, retained=retained.active_authority)
             owner._require_ordinary_watermark(retained, watermark, planned_active_change=True)
             if previous is None:
-                authority._store(name, grant, exclusive=True)
+                ensure_private_directory(authority._root)
+                write_private_file(authority._root / name, signed, exclusive=True)
             else:
                 fsync_directory(authority._root)
             plan.active_transition.after.require_current(service, watermark.publication)

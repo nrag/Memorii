@@ -331,6 +331,12 @@ def main(
     _recovery_media(issue_native_memory)
     issue_native_memory.add_argument("--command-grant-id", required=True)
     issue_native_memory.add_argument("--operation-id", required=True)
+    issue_native_preference = maintenance.add_parser(
+        "issue-native-preference-recall", help="Seal confirmed preference recall for one enrolled native chat",
+    )
+    _recovery_media(issue_native_preference)
+    issue_native_preference.add_argument("--grant-request-file", type=Path, required=True)
+    issue_native_preference.add_argument("--operation-id", required=True)
     recover_native_memory = maintenance.add_parser(
         "configure-recovered-native-memory", help="Seal a native recall deployment on a stopped semantic replacement",
     )
@@ -746,7 +752,7 @@ def _private_recovery_input(path: Path, *, limit: int) -> bytes:
 
 
 def _open_native_preference_topic(
-    administration: StorageAdministrationService, path: Path,
+    administration: StorageAdministrationService, path: Path, *, live_recovery: LiveRecoveryAuthority | None = None,
 ) -> PinnedNativePreferenceTopic:
     from pydantic import BaseModel, ConfigDict
 
@@ -761,10 +767,9 @@ def _open_native_preference_topic(
         authority: StructuredFactReadAuthority
 
     try:
-        administration.require_unregistered_recovery()
         configuration = TopicConfiguration.model_validate(decode_recovery_json(_private_recovery_input(path, limit=64 << 10)))
         return pin_native_preference_topic(
-            administration, selection=configuration.selection, authority=configuration.authority,
+            administration, selection=configuration.selection, authority=configuration.authority, live_recovery=live_recovery,
         )
     except RuntimeCommandError as exc:
         raise _CliError("unavailable: native preference topic could not be verified") from exc
@@ -919,7 +924,7 @@ def _run_recovery_maintenance(
     registering = arguments.recovery_command == "register"
     verifying = arguments.recovery_command == "verify-ordinary"
     shares_spool = verifying or arguments.recovery_command in (
-        "revoke-read-grant", "issue-native-memory-recall", "enroll-native-primary",
+        "revoke-read-grant", "issue-native-memory-recall", "issue-native-preference-recall", "enroll-native-primary",
     )
     trust_path = arguments.trust_output if registering else arguments.trust_file
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
@@ -983,6 +988,20 @@ def _run_recovery_maintenance(
                     owner, arguments.command_grant_id, operation_id=arguments.operation_id, capability=capability,
                 )
                 print(grant.model_dump_json())
+                return 0
+            elif arguments.recovery_command == "issue-native-preference-recall":
+                from memorii.core.harness_state.native_preference_authority import NativePreferenceGrantRequest
+                from memorii.core.storage_administration.native_memory_recovery import (
+                    issue_native_preference_recall_with_recovery,
+                )
+
+                request = NativePreferenceGrantRequest.model_validate_json(
+                    _private_recovery_input(arguments.grant_request_file, limit=16 << 10),
+                )
+                preference_grant = issue_native_preference_recall_with_recovery(
+                    owner, request, operation_id=arguments.operation_id, capability=capability,
+                )
+                print(preference_grant.model_dump_json())
                 return 0
             elif arguments.recovery_command == "configure-recovered-native-memory":
                 from memorii.core.harness_state.native_memory_authority import NativeMemoryDeploymentRequest
@@ -1339,7 +1358,7 @@ def _run_native_operator(
                 enrollment = ManagedHostEnrollment(administration)
                 preference_topic = (
                     None if arguments.native_preference_topic_file is None else
-                    _open_native_preference_topic(administration, arguments.native_preference_topic_file)
+                    _open_native_preference_topic(administration, arguments.native_preference_topic_file, live_recovery=live)
                 )
                 sidecar = RuntimeSidecar.for_managed_installation(
                     administration, credentials=enrollment.credentials, enrollment=enrollment, spool=spool,

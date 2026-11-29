@@ -489,6 +489,20 @@ before the original grant retry. The corrected primary test passed in
 17.57 s on the same installed wheel. No release-scale backup pause is
 claimed for the sealed-successor inventory path.
 
+### Registered Confirmed Preference Recall
+
+A registered active installation can seal a separate read-only
+preference grant for one enrolled chat. Serving requires the same
+live custody that authenticated the owner-pinned topic at startup.
+The sidecar rechecks custody and existing read release coordinates
+before sending bytes. The registered Pi socket case read the actual
+confirmed ProductService preference after reopening, denied missing
+and wrong-chat grants, retired the prior listener after revocation,
+and denied the revoked reader on a newly started listener.
+Candidate and confirmation writes in this rehearsal predate custody
+registration. Automatic topic refresh, registered writes, and actual
+model-input qualification remain open.
+
 The no-egress local producer accepts an explicit supported ownership
 grammar. The semantic reader returns unavailable when its verified
 authority inventory exceeds the fixed scan budget. Full DREV-001

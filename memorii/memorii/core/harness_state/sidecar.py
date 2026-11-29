@@ -155,7 +155,7 @@ class NativePreferenceRecall(BaseModel):
 
 
 def _is_live_native_request(request: _ReleaseRequest) -> bool:
-    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest) or (
+    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest) or (
         isinstance(request, RuntimeCommandRequest) and request.kind == "resume_task"
     )
 
@@ -342,13 +342,22 @@ class RuntimeSidecar:
             NativeMemoryAuthority(administration, live_recovery=live_recovery)
             if administration is not None and enrollment is not None else None
         )
-        if preference_topics is not None and (administration is None or enrollment is None or live_recovery is not None):
-            raise StorageAdministrationError("native preferences require exact local enrollment")
+        if preference_topics is not None:
+            from memorii.core.semantic_ingestion.preference_topic import PinnedNativePreferenceTopic
+
+            if administration is None or enrollment is None or (
+                live_recovery is not None and (
+                    not isinstance(preference_topics, PinnedNativePreferenceTopic)
+                    or preference_topics._live_recovery is not live_recovery
+                )
+            ):
+                raise StorageAdministrationError("native preferences require an exact verified enrollment and topic")
         self._native_preferences = (
             NativePreferenceService(
                 administration,
-                resolve_permission=NativePreferenceAuthority(administration).resolve_in_fence,
+                resolve_permission=NativePreferenceAuthority(administration, live_recovery=live_recovery).resolve_in_fence,
                 resolve_topic=preference_topics,
+                custody_lease=None if live_recovery is None else live_recovery.lease,
             )
             if administration is not None and preference_topics is not None else None
         )

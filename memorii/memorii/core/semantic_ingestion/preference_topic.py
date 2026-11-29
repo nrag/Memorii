@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import unicodedata
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from stat import S_ISDIR
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,6 +45,9 @@ from memorii.core.semantic_ingestion.structured_fact_read import (
 from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView, RevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.enums import CommitStatus
+
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 
 class PreferenceTopicSelection(BaseModel):
@@ -149,6 +153,7 @@ class PinnedNativePreferenceTopic:
     _stamp: _ContentStamp
     _dependencies: _TopicDependencies
     _suppression_stamp: tuple[tuple[int, int, int] | None, ...]
+    _live_recovery: LiveRecoveryAuthority | None = None
 
     def __call__(
         self, *, canonical_entity_id: str, asserted_type: str, normalized_alias_key: str, expected_fact_scope: str,
@@ -239,6 +244,7 @@ def _claim_and_mentions(
 def pin_native_preference_topic(
     administration: StorageAdministrationService, *, selection: PreferenceTopicSelection,
     authority: StructuredFactReadAuthority,
+    live_recovery: LiveRecoveryAuthority | None = None,
 ) -> PinnedNativePreferenceTopic:
     """Prepare a current topic with separately resolved user fact/catalog grants.
 
@@ -247,7 +253,16 @@ def pin_native_preference_topic(
     """
     if authority.fact_grant.fact_scope != f"user:{selection.holder_user_id}" or authority.paired_evaluation_authority is not None:
         raise _unavailable()
-    with administration.verified_operation_context() as (_, publication):
+    if live_recovery is not None and live_recovery.administration is not administration:
+        raise _unavailable()
+    with (
+        nullcontext() if live_recovery is None else live_recovery.lease(),
+        administration.verified_operation_context() as (state, publication),
+    ):
+        if live_recovery is None:
+            administration.require_unregistered_recovery()
+        else:
+            live_recovery.validate_in_fence(state, publication)
         now = datetime.now(UTC)
         plane = MemoryPlaneService(record_store=administration.memory_plane_store())
         writer = SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
@@ -275,7 +290,9 @@ def pin_native_preference_topic(
             selection.canonical_entity_id, selection.asserted_type,
             sha256(selection.normalized_alias_key.encode()).hexdigest(), f"user:{selection.holder_user_id}",
         )
-        return PinnedNativePreferenceTopic(administration, selector, _position(publication), stamp, dependencies, suppression_stamp)
+        return PinnedNativePreferenceTopic(
+            administration, selector, _position(publication), stamp, dependencies, suppression_stamp, live_recovery,
+        )
 
 
 def _verified_dependencies(
