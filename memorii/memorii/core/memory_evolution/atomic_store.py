@@ -16960,7 +16960,8 @@ class SemanticIngestionAtomicStore:
             token = self._detached_checkpoint_authority.set(prefix.checkpoint_authority)
             try:
                 self._verify_native_group_entry_snapshot(
-                    entry, snapshot_records=historical, required_read_record_ids=required_read_record_ids,
+                    entry, snapshot_records=historical, historical_conflict_binding=historical_conflict_binding,
+                    required_read_record_ids=required_read_record_ids,
                 )
             finally:
                 self._detached_checkpoint_authority.reset(token)
