@@ -74,7 +74,12 @@ from memorii.core.storage_administration.operator_backup import (
     open_backup_snapshot,
 )
 from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
-from memorii.core.storage_administration.provider_authority_recovery import ProviderAuthorityInventory
+from memorii.core.storage_administration.provider_authority_recovery import (
+    ProviderAuthorityCoordinate,
+    ProviderAuthorityInventory,
+    read_provider_authority_inventory,
+    stage_structured_grant_denials,
+)
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -114,6 +119,7 @@ from memorii.core.storage_administration.writer_recovery_witness import (
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
 from memorii.stores.sqlite import private_storage
+from memorii.stores.sqlite.partition import PartitionDataRepository
 from memorii.stores.sqlite.private_storage import write_private_file
 
 _DATA_KEY = b"d" * 32
@@ -457,6 +463,7 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     media.mkdir(mode=0o700)
     semantic_recovery = None
     suppression_id = None
+    revoked_fact_grant = None
     installed_package_file = memorii.__file__
 
     def measure_loaded_package() -> str:
@@ -489,8 +496,32 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         _seed_provider(provider)
         predecessor_writer = plane.get_record(writer_admission_memory_id())
         assert predecessor_writer is not None
-        provider.activate_observation_ledger()
         store = provider._semantic_atomic_store
+        if semantic_succession:
+            principal = AuthenticatedPrincipalAgent(principal_id="former-semantic-reader", agent_id="fixture-provider")
+            catalog_scope = CatalogAuthorityScope(schema_version=1, kind="base")
+            revoked_fact_grant = FactScopeGrant(
+                grant_id="rehearsal-fact", grant_version=1, fact_scope="user:former-semantic-reader", authenticated=principal,
+            )
+            writers = provider._semantic_writer_admission
+            store.provision_structured_submission_grant_states(
+                writer_binding=writers.commit_binding(writers.current()),
+                authority=ResolvedStructuredSubmissionAuthority(
+                    authenticated=principal,
+                    source_grant=SourceScopeGrant(
+                        grant_id="rehearsal-source", grant_version=1, source_scope="task:fixture", authenticated=principal,
+                    ),
+                    fact_grant=revoked_fact_grant,
+                    catalog_visibility_grant=CatalogOwnerVisibilityGrant(
+                        grant_id="rehearsal-catalog", grant_version=1, catalog_scope=catalog_scope,
+                        authenticated=principal, purpose="visibility_status",
+                    ),
+                    catalog=ResolvedCatalogAuthority(
+                        catalog_scope=catalog_scope, catalog_digest="1" * 64, genesis_selection_digest="2" * 64,
+                    ),
+                ),
+            )
+        provider.activate_observation_ledger()
         requests = []
         commit_group = store.commit_or_reload_bootstrap_graph_group_v3
 
@@ -540,6 +571,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         )
         _set_mode(source, "active")
         _publish(source, "memory:after-semantic-archive")
+        if revoked_fact_grant is not None:
+            writers = provider._semantic_writer_admission
+            store.revoke_structured_submission_grant(
+                grant_kind="fact", grant=revoked_fact_grant, writer_binding=writers.commit_binding(writers.current()),
+            )
         if semantic_target_absent:
             proposal[0] = graph_fact_proposal(group_count=2)
             provider.sync_event(
@@ -769,6 +805,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
                 assert writer.admission.writer_epoch > retained_writer.admission.writer_epoch
                 assert writer.admission.activation_digest == marker.semantic_proof.activation_digest
                 plane = MemoryPlaneService(record_store=replacement.memory_plane_store())
+                assert revoked_fact_grant is not None
+                fact = plane.get_record(structured_grant_state_record_id("fact", revoked_fact_grant.grant_id))
+                assert fact is not None
+                restored_fact = StructuredGrantState.model_validate(fact.content["state"])
+                assert restored_fact.grant == revoked_fact_grant and not restored_fact.active
                 index = plane.get_record(f"semantic_ingestion:revocation:{suppression_id}")
                 assert index is not None
                 assert index.content["revoked_targets"] == [{"coordinate_kind": "claim", "coordinate_id": claim}]
@@ -1058,6 +1099,24 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         assert verified == original.graph_state
 
 
+def test_older_learned_catalog_coordinates_require_serving_reconciliation() -> None:
+    selection = ProviderAuthorityCoordinate(
+        source_kind="learned_ontology_catalog_pointer_v1", record_id_digest="1" * 64, record_digest="2" * 64,
+    )
+    version = ProviderAuthorityCoordinate(
+        source_kind="learned_ontology_catalog_version_v1", record_id_digest="3" * 64, record_digest="4" * 64,
+    )
+    retained = ProviderAuthorityInventory(records=(selection, version))
+    retained.require_learned_catalog_materialized(retained)
+    for observed in (
+        ProviderAuthorityInventory(records=(selection,)),
+        ProviderAuthorityInventory(records=(selection.model_copy(update={"record_digest": "5" * 64}), version)),
+    ):
+        retained.require_historical_coverage(observed)
+        with pytest.raises(RecoveryAuthorityError, match="learned catalog authority differs"):
+            retained.require_learned_catalog_materialized(observed)
+
+
 def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = tmp_path / "original"
     destination = tmp_path / "replacement"
@@ -1316,6 +1375,34 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         historical_fact = replacement.memory_plane_store().get_record(fact_key)
         assert historical_fact is not None
         assert StructuredGrantState.model_validate(historical_fact.content["state"]).active
+        # The maintenance image still exposes its archived grant coordinates.
+        # Serving cannot trust those records until the selected denial is
+        # re-applied by the canonical writer in a private successor image.
+        partition = replacement.partition()
+        denial_preview = tmp_path / "provider-denial-preview"
+        denial_preview.mkdir(mode=0o700)
+        preview_path = denial_preview / "partition.sqlite3"
+        with partition.transaction(write=False) as connection:
+            original_inventory = read_provider_authority_inventory(connection, partition)
+            provider.require_historical_coverage(original_inventory)
+            with pytest.raises(RecoveryAuthorityError, match="structured grant denial is absent"):
+                provider.require_structured_denials_materialized(original_inventory)
+            copy_sqlite_backup(connection, preview_path)
+        with PartitionDataRepository(preview_path, require_existing=True, protected_storage_root=denial_preview) as preview:
+            stage_structured_grant_denials(preview, provider)
+            with preview.transaction(write=False) as connection:
+                restored_inventory = read_provider_authority_inventory(connection, preview)
+                provider.require_structured_denials_materialized(restored_inventory)
+                restored_fact = next(row for row in restored_inventory.records if row.record_id_digest == fact_coordinate.record_id_digest)
+                assert restored_fact.grant_scope_digest == fact_coordinate.grant_scope_digest
+                assert restored_fact.terminally_revoked
+                assert set(restored_inventory.records) - {restored_fact} == set(original_inventory.records) - {
+                    row for row in original_inventory.records if row.record_id_digest == fact_coordinate.record_id_digest
+                }
+                stage_revision = preview.read_revision_state(connection)
+            stage_structured_grant_denials(preview, provider)
+            with preview.transaction(write=False) as connection:
+                assert preview.read_revision_state(connection) == stage_revision
         with pytest.raises(OperatorError, match="owner capability does not match"):
             require_owner_capability(replacement, cap)
         assert SidecarCredentialStore(destination / "control" / "credentials").credential_for(old_secret) is None

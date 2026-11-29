@@ -171,11 +171,14 @@ def retain_native_source(
     atomic = SemanticIngestionAtomicStore(
         plane, writers, typed_value_registry_history=history, observation_activation_target=target,
     )
-    if semantic_custody is not None:
-        store.bind_active_semantic_runtime(atomic, verification_only=True)
-    binding = writers.commit_binding(writers.current())
     try:
-        atomic.publish_admitted_source(prepared=prepared, writer_binding=binding)
+        if semantic_custody is None:
+            atomic.publish_admitted_source(prepared=prepared, writer_binding=writers.commit_binding(writers.current()))
+        else:
+            binding, graph_revision = store.prepare_active_native_source(atomic)
+            atomic.publish_recovered_native_source(
+                prepared=prepared, writer_binding=binding, graph_revision=graph_revision,
+            )
     except PreplanningStoreError:
         # Another publication may have retained the same delivery at its own server time.
         retained = read_exact_source()

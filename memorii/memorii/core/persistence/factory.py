@@ -40,6 +40,7 @@ from memorii.domain.enums import CommitStatus, MemoryDomain
 
 if TYPE_CHECKING:
     from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+    from memorii.core.memory_evolution.ingestion_contracts import SemanticWriterCommitBinding
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 _CONTROL_DATABASE = Path("control") / "control.sqlite3"
@@ -107,9 +108,7 @@ class PublishedMemoryPlaneStore:
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
         self._inner.install_governed_write_policy(policy)
 
-    def bind_active_semantic_runtime(
-        self, atomic_store: SemanticIngestionAtomicStore, *, verification_only: bool = False,
-    ) -> None:
+    def bind_active_semantic_runtime(self, atomic_store: SemanticIngestionAtomicStore) -> None:
         """Bind this store's canonical writer to the verified replacement."""
         recovery = self._semantic_custody
         if recovery is None or atomic_store._memory_plane._records is not self:
@@ -122,8 +121,48 @@ class PublishedMemoryPlaneStore:
             recovery.require_active_semantic_in_fence(state, publication)
             atomic_store.bind_recovered_observation_runtime(
                 prefix=context.prefix, governance=context.governance, recovery_id=recovery.recovered_plan_digest,
-                verification_only=verification_only,
             )
+
+    def prepare_active_native_source(
+        self, atomic_store: SemanticIngestionAtomicStore,
+    ) -> tuple[SemanticWriterCommitBinding, str]:
+        """Resolve the Step-1 writer and the current graph revision from custody."""
+        from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, _semantic_event_batch_id
+        from memorii.core.semantic_ingestion.event_replay import decode_semantic_memory_event_batch
+
+        recovery = self._semantic_custody
+        if recovery is None or atomic_store._memory_plane._records is not self:
+            raise ManagedPartitionError("unsupported_configuration", "semantic recovery authority is unavailable")
+        governance = recovery.recovered_semantic_context.governance
+        binding = governance.writer
+        with (
+            recovery.semantic_write_lease(),
+            self._administration.publication_release_context(blocking=True) as (state, publication),
+        ):
+            recovery.require_active_semantic_in_fence(state, publication)
+            with self._administration._verified_recovery_view(publication) as (partition, connection):
+                # Batch IDs encode a zero-padded sequence in lexical order.
+                row = partition.read_last_current_record_row(
+                    connection, first_id=_semantic_event_batch_id(1), last_id=_semantic_event_batch_id(10**20 - 1),
+                )
+            atomic_store.bind_recovered_native_source_writer(binding)
+        if row is None:
+            raise PreplanningStoreError("recovered semantic event watermark is absent")
+        try:
+            record = CanonicalMemoryRecord.model_validate_json(row["record_json"])
+            batch = decode_semantic_memory_event_batch(
+                bytes.fromhex(record.content["canonical_hex"]), registry_history=atomic_store._event_schema_registry_history,
+            )
+            if (
+                record.memory_id != row["memory_id"] or record.memory_id != _semantic_event_batch_id(batch.log_position.sequence)
+                or record.source_kind != "semantic_ingestion_event_batch"
+                or record.content.get("event_batch_digest") != batch.source_event_batch_digest
+                or batch.repository_id != governance.boundary.prior_head.repository_id
+            ):
+                raise ValueError("semantic event batch coordinate is invalid")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PreplanningStoreError("recovered semantic event watermark is invalid") from exc
+        return binding, batch.events[-1].payload.graph_revision_after
 
     def stage_record(
         self,

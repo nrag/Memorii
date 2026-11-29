@@ -1307,6 +1307,7 @@ class SemanticIngestionAtomicStore:
         ) | None = None
         self._verified_observation_replay_cache: tuple[str, ObservationReplayState] | None = None
         self._observation_recovery_runtime: ObservationRecoveryRuntime | None = None
+        self._recovered_native_source_writer: SemanticWriterCommitBinding | None = None
         self._detached_checkpoint_authority: ContextVar[ReplayCheckpointResumeAuthority | None] = ContextVar(
             "detached_checkpoint_authority", default=None,
         )
@@ -2742,7 +2743,7 @@ class SemanticIngestionAtomicStore:
         return resolved
 
     def _mint_source_retention_seal_member(
-        self, prepared: PreparedSourceAdmission,
+        self, prepared: PreparedSourceAdmission, *, graph_revision: str | None = None,
     ) -> CanonicalMemoryRecord | None:
         """Mint the admission-anchor seal member for one admission CAS.
 
@@ -2781,7 +2782,7 @@ class SemanticIngestionAtomicStore:
                 source_id=admission.operation_fence_binding.source_id,
                 operation_fence_id=admission.operation_fence_binding.operation_fence_id,
                 retained_at=retained.timestamp,
-                graph_revision=self.semantic_replay_state().graph_revision,
+                graph_revision=self.semantic_replay_state().graph_revision if graph_revision is None else graph_revision,
                 clock_identity=self._ingestion_time_clock_identity,
                 source_record_digest=record_digest(retained),
                 attestation_digest="0" * 64,
@@ -3047,6 +3048,31 @@ class SemanticIngestionAtomicStore:
                 transaction_precondition=transaction_precondition,
             )
 
+    def bind_recovered_native_source_writer(self, binding: SemanticWriterCommitBinding) -> None:
+        """Bind the settled successor for evidence-only intake without a graph signer."""
+        if self._recovered_native_source_writer is not None or not self._memory_plane.is_durable_store:
+            raise PreplanningStoreError("native source recovery binding is not available")
+        self._writers._bind_recovered_observation_writer(capability=self._write_capability, binding=binding)
+        self._recovered_native_source_writer = binding
+
+    def publish_recovered_native_source(
+        self, *, prepared: PreparedSourceAdmission, writer_binding: SemanticWriterCommitBinding, graph_revision: str,
+    ) -> SourceAdmissionAccepted:
+        """Persist one evidence-only source at the graph revision sampled under custody."""
+        if (
+            writer_binding != self._recovered_native_source_writer or not graph_revision
+            or not any(
+                record.source_kind == "semantic_ingestion_profile_outcome" and record.content.get("kind") == "disabled"
+                for record in prepared.records
+            )
+        ):
+            raise PreplanningStoreError("native source recovery does not own this admission")
+        linearization = self._semantic_integrity_linearization
+        with nullcontext() if linearization is None else linearization.exclusive():
+            return self._publish_admitted_source_linearized(
+                prepared=prepared, writer_binding=writer_binding, graph_revision=graph_revision,
+            )
+
     def publish_admitted_source_with_prepared_source(
         self, *, prepared: PreparedSourceAdmission, prepared_source: object,
         capture_ledger: object | None = None,
@@ -3167,9 +3193,10 @@ class SemanticIngestionAtomicStore:
         prepared: PreparedSourceAdmission,
         writer_binding: SemanticWriterCommitBinding,
         transaction_precondition: Callable[[], None] | None = None,
+        graph_revision: str | None = None,
     ) -> SourceAdmissionAccepted:
         admission = prepared.accepted
-        seal_member = self._mint_source_retention_seal_member(prepared)
+        seal_member = self._mint_source_retention_seal_member(prepared, graph_revision=graph_revision)
         admission_records = (
             prepared.records if seal_member is None else (*prepared.records, seal_member)
         )
@@ -3574,19 +3601,21 @@ class SemanticIngestionAtomicStore:
 
     def _recover_captured_turn_ordinary_operation(
         self, *, fence: OperationFenceBinding, authenticated_ingress: AuthenticatedIngressContext,
+        memory_plane: MemoryPlaneService | None = None,
     ) -> tuple[RetainedSourceOperationAccepted, tuple[CanonicalMemoryRecord, ...]] | None:
         from memorii.core.memory_evolution.admission import (
             GovernedSourceAdmissionService,
             RetainedSourceOperationRequest,
         )
 
-        completion_link = self._memory_plane.get_record(
+        plane = self._memory_plane if memory_plane is None else memory_plane
+        completion_link = plane.get_record(
             "semantic_ingestion:captured-turn-ordinary-operation:" + fence.operation_fence_id
         )
         if completion_link is None:
             return None
         ledger, coordination_record, coordination = self._load_captured_turn_coordination(
-            source_id=fence.source_id, source_digest=fence.source_digest,
+            source_id=fence.source_id, source_digest=fence.source_digest, memory_plane=plane,
         )
         completion_digest = coordination.completion_digest
         if (
@@ -3597,7 +3626,7 @@ class SemanticIngestionAtomicStore:
         ):
             raise PreplanningStoreError("captured ordinary recovery coordinate is substituted")
         try:
-            accepted = GovernedSourceAdmissionService(self._memory_plane).allocate_retained_source_operation(
+            accepted = GovernedSourceAdmissionService(plane).allocate_retained_source_operation(
                 request=RetainedSourceOperationRequest(
                     source_id=fence.source_id, source_digest=fence.source_digest,
                     canonical_envelope=_captured_turn_ordinary_envelope(ledger.capture_id, completion_digest),
@@ -3606,7 +3635,7 @@ class SemanticIngestionAtomicStore:
             )
         except ValueError as exc:
             raise PreplanningStoreError("captured ordinary recovery source is unavailable") from exc
-        operation_link = self._memory_plane.get_record(
+        operation_link = plane.get_record(
             "semantic_ingestion:retained-source-operation:" + fence.operation_fence_id
         )
         if (
@@ -3697,14 +3726,16 @@ class SemanticIngestionAtomicStore:
 
     def _load_captured_turn_coordination(
         self, *, source_id: str, source_digest: str,
+        memory_plane: MemoryPlaneService | None = None,
     ) -> tuple[HermesCapturedTurnLedger, CanonicalMemoryRecord, HermesCapturedTurnCoordination]:
         from memorii.core.semantic_ingestion.hermes_captured_turn import (
             HermesCapturedTurnCoordination,
             HermesCapturedTurnLedger,
         )
 
+        plane = self._memory_plane if memory_plane is None else memory_plane
         ledgers = [
-            record for record in self._memory_plane.list_records(
+            record for record in plane.list_records(
                 source_kind="semantic_ingestion_hermes_captured_turn"
             )
             if record.content.get("source_id") == source_id
@@ -3715,7 +3746,7 @@ class SemanticIngestionAtomicStore:
         try:
             ledger = HermesCapturedTurnLedger.model_validate(ledgers[0].content)
             expected_coordination = HermesCapturedTurnCoordination.captured(ledger)
-            coordination_record = self._memory_plane.get_record(expected_coordination.memory_id)
+            coordination_record = plane.get_record(expected_coordination.memory_id)
             coordination = HermesCapturedTurnCoordination.model_validate(
                 coordination_record.content["coordination"] if coordination_record is not None else None
             )
@@ -5061,9 +5092,15 @@ class SemanticIngestionAtomicStore:
         # This reader deliberately uses the caller's assembled snapshot.  A
         # fresh store read here could validate a different image from the one
         # whose projection is about to be released.
+        from memorii.core.memory_evolution.observation_recovery import (
+            RECOVERY_NATIVE_ENTRY_SOURCE_KIND,
+            NativeObservationRecoveryEntry,
+            decode_observation_recovery_record,
+        )
         from memorii.core.memory_evolution.record_projection import (
             runtime_context_records_from_committed_claims,
         )
+        from memorii.core.memory_plane.store import ReadOnlyMemoryPlaneSnapshotStore
         from memorii.core.semantic_ingestion.contracts import (
             BootstrapGraphOperationCommitResultV3,
             ClaimAssertion,
@@ -5114,12 +5151,9 @@ class SemanticIngestionAtomicStore:
             return "unavailable"
         primary, request, reload = candidates[0]
         required_ids.add(primary.memory_id)
-        # Retained-source identities are minted only by the structured
-        # submission admission path.  This durable operation coordinate keeps
-        # a missing or damaged submission-link record from downgrading a new
-        # claim into a pre-catalog legacy claim.
-        if require_legacy and request.source_operation_id.startswith("retained-source:v1:"):
-            return "not_legacy"
+        # A derived operation may be a structured submission or an ordinary
+        # captured turn. Only the latter can use the scoped ordinary reader.
+        derived_operation = request.source_operation_id.startswith("retained-source:v1:")
         retained_id = (
             "semantic_ingestion:retained-structured-submission:"
             + request.operation_fence_binding.operation_fence_id
@@ -5174,11 +5208,21 @@ class SemanticIngestionAtomicStore:
             ledger_record = snapshot.get(reload.ledger_entry_id)
             if ledger_record is None:
                 return "unavailable"
-            entry = _ledger_entry_from_record(
-                ledger_record,
-                history=self._typed_value_registry_history,
-                limits=self._observation_artifact_limits,
-            )
+            if ledger_record.source_kind == RECOVERY_NATIVE_ENTRY_SOURCE_KIND:
+                recovery = self._observation_recovery_runtime
+                native = decode_observation_recovery_record(ledger_record, artifact=NativeObservationRecoveryEntry)
+                if (
+                    recovery is None or native.target != recovery.governance.boundary.target
+                    or native.entry.activation_digest != recovery.governance.boundary.activation_digest()
+                ):
+                    return "unavailable"
+                entry = native.entry
+            else:
+                entry = _ledger_entry_from_record(
+                    ledger_record,
+                    history=self._typed_value_registry_history,
+                    limits=self._observation_artifact_limits,
+                )
             if entry.entry_digest != reload.ledger_entry_digest:
                 return "unavailable"
             # The native recovery validator works solely from this caller's
@@ -5225,13 +5269,27 @@ class SemanticIngestionAtomicStore:
             fence = request.operation_fence_binding
             if admission_index.content.get("operation_fence_binding") != fence.model_dump(mode="json"):
                 if require_legacy:
-                    return "unavailable"
-                required_ids.add("semantic_ingestion:retained-source-operation:" + fence.operation_fence_id)
+                    if not derived_operation or "semantic_ingestion:captured-turn-ordinary-operation:" + fence.operation_fence_id not in snapshot:
+                        return "not_legacy"
+                    ingress = AuthenticatedIngressContext.model_validate(
+                        source.content["source_admission"]["retained_authenticated_ingress"]
+                    )
+                    detached_plane = MemoryPlaneService(record_store=ReadOnlyMemoryPlaneSnapshotStore(
+                        write_revision=0, records=records,
+                    ))
+                    if self._recover_captured_turn_ordinary_operation(
+                        fence=fence, authenticated_ingress=ingress, memory_plane=detached_plane,
+                    ) is None:
+                        return "unavailable"
+                else:
+                    required_ids.add("semantic_ingestion:retained-source-operation:" + fence.operation_fence_id)
                 self._retention_seal_fence(
                     delivery_key_digest=fence.delivery_key_digest,
                     operation_fence=fence,
                     get_record=snapshot.get,
                 )
+            elif require_legacy and derived_operation:
+                return "not_legacy"
 
             # A marker is authoritative even when the corresponding binding
             # has been deleted or damaged.  Never reinterpret a new claim as

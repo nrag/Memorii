@@ -1587,6 +1587,16 @@ class PartitionDataRepository:
             (memory_id,),
         ).fetchone()
 
+    def read_last_current_record_row(
+        self, connection: sqlite3.Connection, *, first_id: str, last_id: str,
+    ) -> sqlite3.Row | None:
+        """Fetch the final current record in an indexed inclusive ID range."""
+        return connection.execute(
+            self._current_memory_select(connection)
+            + " WHERE memory_id BETWEEN ? AND ? ORDER BY memory_id DESC LIMIT 1",
+            (first_id, last_id),
+        ).fetchone()
+
     def read_memory_version_rows(self, connection: sqlite3.Connection) -> Iterator[sqlite3.Row]:
         if self.uses_raw_memory_payloads(connection):
             return iter(connection.execute(

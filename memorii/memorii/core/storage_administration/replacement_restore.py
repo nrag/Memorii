@@ -91,6 +91,7 @@ from memorii.core.storage_administration.provider_authority_recovery import (
     provider_authority_coordinate,
     read_provider_authority_inventory,
     require_retained_provider_coverage,
+    stage_structured_grant_denials,
 )
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -1214,6 +1215,10 @@ def stage_replacement_restore(
                         for item in provider_authority.records
                     ))
                     writer_witness.require_inventory(anchor.repository_id, provider_authority)
+                    with PartitionDataRepository(
+                        target, require_existing=True, protected_storage_root=partition_root,
+                    ) as data:
+                        stage_structured_grant_denials(data, provider_authority)
                 publication = operator._prepare_restored_generation(
                     target, source=source.publication, live=current, preview_digest=plan.digest(),
                     require_upgrade=False, raw_payloads=False, catalog_policy=catalog_policy,

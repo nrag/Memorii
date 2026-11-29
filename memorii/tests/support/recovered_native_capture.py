@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
 from pathlib import Path
 from typing import Literal
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
@@ -18,6 +19,8 @@ from memorii.core.harness_state.native_sources import (
 )
 from memorii.core.harness_state.sidecar import RuntimeSidecar, serve_loopback
 from memorii.core.harness_state.write_authority import NativeSourceScope
+from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.persistence.runtime_contracts import RuntimeCommandReceipt
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
@@ -125,7 +128,17 @@ def rehearse_recovered_native_capture(
 
     sealed = custody.current_sealed()
     captured = []
-    with listener() as url:
+    with (
+        listener() as url,
+        patch.object(
+            SqliteMemoryPlaneStore, "read_write_snapshot",
+            side_effect=AssertionError("native capture must use bounded lookups after startup"),
+        ),
+        patch.object(
+            SemanticIngestionAtomicStore, "semantic_replay_state",
+            side_effect=AssertionError("native capture must not replay the semantic graph"),
+        ),
+    ):
         for scope, _, secret in enrollments:
             capture = NativeSourceCaptureRequest(
                 task_id=task_id, source=scope, delivery_id=f"native-semantic-{scope.kind}-turn",

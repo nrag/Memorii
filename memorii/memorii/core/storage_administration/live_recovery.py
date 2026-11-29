@@ -34,7 +34,11 @@ from memorii.core.storage_administration.control_recovery_export import (
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import backup_lifetime_guard
 from memorii.core.storage_administration.provider_authority_recovery import pin_provider_authority_inventory
-from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner, RetainedReadGrantProof
+from memorii.core.storage_administration.read_grant_recovery import (
+    ReadGrantRecoveryOwner,
+    RecoveryWatermark,
+    RetainedReadGrantProof,
+)
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     InstallationRecoveryHead,
@@ -123,12 +127,10 @@ class LiveRecoveryAuthority:
                     service, installation_id=watermark.publication.installation_id, repository_id=watermark.publication.repository_id,
                 )
                 if marker is not None and marker.semantic_proof is not None:
+                    authority._active_provider_inventory_digest = authority._pin_recovered_provider_inventory(watermark)
                     authority._bind_recovered_semantics(
                         marker, historical_replay, current_publication=watermark.publication,
                     )
-                    authority._active_provider_inventory_digest = pin_provider_authority_inventory(
-                        service, watermark.publication,
-                    ).digest()
                 return authority
 
     @classmethod
@@ -150,8 +152,20 @@ class LiveRecoveryAuthority:
                 watermark = owner._maintenance_watermark(capability)
                 owner._require_ordinary_watermark(proof, watermark)
                 marker, _ = authority._require_recovered_provider_in_fence(watermark.state, watermark.publication)
+                authority._pin_recovered_provider_inventory(watermark)
                 authority._bind_recovered_semantics(marker, historical_replay)
         return authority
+
+    def _pin_recovered_provider_inventory(self, watermark: RecoveryWatermark) -> str:
+        # The retained watermark merges independent denials so maintenance can
+        # inspect older archives. Serving consults the actual records.
+        retained = watermark.provider_authority
+        if retained is None:
+            raise RecoveryAuthorityError("needs_reconciliation: the selected publication lacks provider authority")
+        observed = pin_provider_authority_inventory(self.administration, watermark.publication)
+        retained.require_structured_denials_materialized(observed)
+        retained.require_learned_catalog_materialized(observed)
+        return observed.digest()
 
     def _bind_recovered_semantics(
         self, marker: InstallationRecoveryActivation, historical_replay: HistoricalReplayConfiguration | None,

@@ -282,6 +282,12 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         try:
             assert "Mars Venus 001 project status is active." in third.prefetch("Mars Venus 001 project status")
             assert "Mars Venus 001 project owner is Ada." not in third.prefetch("Mars Venus 001 project owner")
+            authorization = restored / "local-level2.json"
+            withdrawn = authorization.rename(authorization.with_suffix(".withdrawn"))
+            try:
+                assert third.prefetch("Mars Venus 001 project status") == ""
+            finally:
+                withdrawn.rename(authorization)
         finally:
             third.shutdown()
     assert custody.current_sealed() == sealed

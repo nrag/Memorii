@@ -557,6 +557,19 @@ Hermes bridge revealed a different recovery coordinate for captured turns.
 The ordinary completion creates a derived operation on the retained source.
 The handoff now verifies the exact captured-turn coordination, completion,
 derived operation fence and original admitted source before resuming it.
+The public Hermes callback rehearsal committed a new status fact, restarted,
+recalled it, and withheld the previously visible archived owner fact in the
+same scope. Its model response was scripted. Release-model and pinned host
+certification have separate evidence.
+
+The active native boundary now takes the graph revision from one indexed,
+authenticated event-batch read after startup verifies the archive and tail.
+The combined rehearsal passed with full memory snapshots and semantic replay
+forbidden on native source dispatch. Semantic restore also applies retained
+structured-grant denials in the candidate before signing its publication.
+Startup refuses an active serving grant that disagrees with a retained
+terminal denial. Learned catalog selection must match the current seal to
+serve; a differing archived selection remains available for maintenance.
 
 Next action is to pass the combined active-harness rehearsal for registered
 provider writes and release. The installed operator must carry the verified

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -97,6 +99,19 @@ class ProviderAuthorityInventory(BaseModel):
                 combined[record.record_id_digest] = record
         return ProviderAuthorityInventory(records=tuple(combined[key] for key in sorted(combined)))
 
+    def require_structured_denials_materialized(self, observed: ProviderAuthorityInventory) -> None:
+        """Reject an archive grant that would reauthorize an independently sealed denial."""
+        denied = {record.record_id_digest for record in self.records if record.terminally_revoked}
+        if any(record.record_id_digest in denied and record.terminally_revoked is not True for record in observed.records):
+            raise RecoveryAuthorityError("needs_reconciliation: a retained structured grant denial is absent from the serving image")
+
+    def require_learned_catalog_materialized(self, observed: ProviderAuthorityInventory) -> None:
+        """Refuse serving until the retained learned catalog is present exactly."""
+        retained = tuple(row for row in self.records if row.source_kind in LEARNED_CATALOG_AUTHORITY_SOURCE_KINDS)
+        current = tuple(row for row in observed.records if row.source_kind in LEARNED_CATALOG_AUTHORITY_SOURCE_KINDS)
+        if current != retained:
+            raise RecoveryAuthorityError("needs_reconciliation: retained learned catalog authority differs from the serving image")
+
 
 def require_retained_provider_coverage(
     retained: ProviderAuthorityInventory | None, historical: ProviderAuthorityInventory,
@@ -111,18 +126,76 @@ def read_provider_authority_inventory(
     connection: sqlite3.Connection, partition: PartitionDataRepository,
 ) -> ProviderAuthorityInventory:
     """Project authority from an exact SQLite view verified by the caller."""
-    coordinates = []
-    for key, kind, raw in partition.iter_memory_authority_rows(
-        connection, source_kinds=tuple(sorted(PROVIDER_AUTHORITY_SOURCE_KINDS)),
-        limit=_MAX_ROWS + 1, row_bytes=_MAX_ROW_BYTES,
-    ):
-        if len(coordinates) == _MAX_ROWS or raw is None:
+    coordinates = (
+        provider_authority_coordinate(record)
+        for record in _read_authority_records(
+            connection, partition, source_kinds=tuple(sorted(PROVIDER_AUTHORITY_SOURCE_KINDS)),
+        )
+    )
+    return ProviderAuthorityInventory(records=tuple(sorted(coordinates, key=lambda item: item.record_id_digest)))
+
+
+def _read_authority_records(
+    connection: sqlite3.Connection, partition: PartitionDataRepository, *, source_kinds: tuple[str, ...],
+) -> Iterator[CanonicalMemoryRecord]:
+    for index, (key, kind, raw) in enumerate(partition.iter_memory_authority_rows(
+        connection, source_kinds=source_kinds, limit=_MAX_ROWS + 1, row_bytes=_MAX_ROW_BYTES,
+    )):
+        if index == _MAX_ROWS or raw is None:
             raise RecoveryAuthorityError("resource_exhausted: provider authority inventory exceeds its bound")
         record = CanonicalMemoryRecord.model_validate_json(raw)
         if (record.memory_id, record.source_kind) != (key, kind):
             raise RecoveryAuthorityError("integrity_error: provider authority row has substituted identity")
-        coordinates.append(provider_authority_coordinate(record))
-    return ProviderAuthorityInventory(records=tuple(sorted(coordinates, key=lambda item: item.record_id_digest)))
+        yield record
+
+
+def stage_structured_grant_denials(partition: PartitionDataRepository, retained: ProviderAuthorityInventory) -> None:
+    """Reapply only authenticated terminal decisions to a private archive image."""
+    from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+    from memorii.core.memory_evolution.writer_admission import (
+        SemanticWriterAdmissionStore,
+        bounded_preplanning_ownership_manifest,
+    )
+    from memorii.core.memory_plane.service import MemoryPlaneService
+    from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
+    from memorii.core.semantic_ingestion.catalog_authority import StructuredGrantState
+
+    denied = {record.record_id_digest: record for record in retained.records if record.terminally_revoked}
+    if not denied:
+        return
+    with partition.transaction(write=False) as connection:
+        prior_records = tuple(_read_authority_records(
+            connection, partition, source_kinds=("semantic_ingestion_structured_grant_state",),
+        ))
+    affected = []
+    for record in prior_records:
+        coordinate = provider_authority_coordinate(record)
+        denial = denied.get(coordinate.record_id_digest)
+        if denial is None:
+            continue
+        if coordinate.grant_scope_digest != denial.grant_scope_digest:
+            raise RecoveryAuthorityError("integrity_error: retained structured denial has a different grant scope")
+        if not coordinate.terminally_revoked:
+            affected.append(record)
+    if not affected:
+        return
+    plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(partition))
+    writers = SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
+    atomic = SemanticIngestionAtomicStore(plane, writers)
+    binding = writers.commit_binding(writers.current())
+    restored_at = datetime.now(UTC)
+    for record in affected:
+        state = StructuredGrantState.model_validate(record.content["state"])
+        prepared = atomic.prepare_existing_structured_grant_revocation(
+            grant_kind=state.grant_kind, grant_id=state.grant.grant_id, writer_binding=binding, timestamp=restored_at,
+        )
+        if prepared.prior != record:
+            raise RecoveryAuthorityError("needs_reconciliation: captured archived grant changed during staging")
+        plane.conditionally_write_records(
+            (prepared.replacement,), preconditions=prepared.preconditions, authorization=prepared.authorization,
+        )
+    with partition.transaction(write=False) as connection:
+        retained.require_structured_denials_materialized(read_provider_authority_inventory(connection, partition))
 
 
 def provider_authority_coordinate(record: CanonicalMemoryRecord) -> ProviderAuthorityCoordinate:
