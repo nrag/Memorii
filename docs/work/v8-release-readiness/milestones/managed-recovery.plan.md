@@ -295,11 +295,17 @@ admission and structured revocation prepare without provisioning an unrelated
 checkpoint signing key. The existing backend authority initializes only on
 first checkpoint use.
 
-Next action: define how a replacement obtains exact current catalog and
-writer authority when the archive contains older versions. The current
-content-free inventory cannot reconstruct that state. Provider activation
-also requires custody-backed catalog and writer mutations and the canonical
-semantic graph suppression path with its retained policy and ledger proof.
+The replacement owner now stages authenticated standing local catalog
+policies and the verified packaged selection from independent custody. The
+older-archive rehearsal verifies that the retained pause and new consent
+survive activation, and the archived writer and structured grants do not
+authorize provider serving. A provider lifetime lease excludes initial
+custody registration until already-open providers close.
+
+Next action: verify the archived semantic checkpoint with its original
+authority, then bind an explicit writer successor to the latest sealed
+writer epoch and the selected replay. Provider activation also requires
+custody-backed catalog and writer mutations and canonical graph suppression.
 Observation-ledger installations need a typed governance commit that binds
 the graph event, projection successor and ledger receipt together.
 Until that contract exists, the canonical governance owner refuses projected

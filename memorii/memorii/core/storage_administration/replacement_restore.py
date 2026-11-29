@@ -46,6 +46,11 @@ from memorii.core.storage_administration.active_authority import (
     read_active_authority_member,
 )
 from memorii.core.storage_administration.backup_cipher import decrypt_backup_participant
+from memorii.core.storage_administration.catalog_policy_recovery import (
+    CATALOG_POLICY_MEMBER,
+    CatalogPolicyRecoverySnapshot,
+    read_catalog_policy_snapshot,
+)
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
@@ -266,6 +271,7 @@ class InstallationRecoveryActivation(BaseModel):
     source_release_denials_digest: _Digest | None = None
     provider_authority_digest: _Digest | None = None
     writer_enrollment_digest: _Digest | None = None
+    catalog_policy_digest: _Digest | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
@@ -281,6 +287,8 @@ class InstallationRecoveryActivation(BaseModel):
             excluded.add("provider_authority_digest")
         if self.writer_enrollment_digest is None:
             excluded.add("writer_enrollment_digest")
+        if self.catalog_policy_digest is None:
+            excluded.add("catalog_policy_digest")
         return canonical_json_digest(self.model_dump(mode="json", exclude=excluded))
 
 
@@ -388,7 +396,7 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
     if (
         marker.activation_journal.operation != operation
         or marker.activation_journal.after_digest
-        != _activation_effect_digest(marker.activation_state, marker.writer_enrollment_digest)
+        != _activation_effect_digest(marker.activation_state, marker.writer_enrollment_digest, marker.catalog_policy_digest)
     ):
         raise RecoveryAuthorityError("integrity_error: signed replacement activation differs from its state")
     marker.plan.isolation_attestation.require_authority(pending.prior_anchor)
@@ -432,11 +440,16 @@ def expected_replacement_source_release_denials(
     return None if marker is None else marker.source_release_denials_digest
 
 
-def _activation_effect_digest(state: InstallationControlState, writer_enrollment_digest: str | None) -> str:
+def _activation_effect_digest(
+    state: InstallationControlState, writer_enrollment_digest: str | None, catalog_policy_digest: str | None = None,
+) -> str:
     state_payload = state.model_dump(mode="json")
-    if writer_enrollment_digest is None:
+    if writer_enrollment_digest is None and catalog_policy_digest is None:
         return canonical_json_digest(state_payload)
-    return canonical_json_digest({"state": state_payload, "writer_enrollment_digest": writer_enrollment_digest})
+    effect = {"state": state_payload, "writer_enrollment_digest": writer_enrollment_digest}
+    if catalog_policy_digest is not None:
+        effect["catalog_policy_digest"] = catalog_policy_digest
+    return canonical_json_digest(effect)
 
 
 def _require_replacement_writer_enrollment(
@@ -467,7 +480,9 @@ def require_replacement_live_writer_enrollment(
         _require_replacement_writer_enrollment(service, marker)
 
 
-def _require_inert_root(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
+def _require_inert_root(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+) -> CatalogPolicyRecoverySnapshot | None:
     state = service._control_state()
     expected = marker.activation_state
     publication = marker.publication
@@ -478,13 +493,16 @@ def _require_inert_root(service: StorageAdministrationService, marker: Installat
         or service._control.read_publication_state(publication.repository_id) != publication
         or service._control.next_journal_position() != (marker.activation_journal.revision, marker.activation_journal.prior_digest)
         or marker.activation_journal.before_digest != canonical_json_digest(state.model_dump(mode="json"))
-        or marker.activation_journal.after_digest != _activation_effect_digest(expected, marker.writer_enrollment_digest)
+        or marker.activation_journal.after_digest
+        != _activation_effect_digest(expected, marker.writer_enrollment_digest, marker.catalog_policy_digest)
     ):
         raise RecoveryAuthorityError("integrity_error: inert replacement control changed since staging")
-    _require_replacement_data(service, marker)
+    return _require_replacement_data(service, marker)
 
 
-def _require_replacement_data(service: StorageAdministrationService, marker: InstallationRecoveryActivation) -> None:
+def _require_replacement_data(
+    service: StorageAdministrationService, marker: InstallationRecoveryActivation,
+) -> CatalogPolicyRecoverySnapshot | None:
     from memorii.core.harness_state.managed_spool_store import managed_spool_store_path
 
     publication = marker.publication
@@ -531,6 +549,13 @@ def _require_replacement_data(service: StorageAdministrationService, marker: Ins
             raise RecoveryAuthorityError("integrity_error: replacement source release inventory is invalid") from exc
         provider = read_replacement_provider_authority(service, marker)
         require_retained_provider_coverage(provider, read_provider_authority_inventory(connection, partition))
+        if marker.catalog_policy_digest is None:
+            return None
+        catalog_policy = read_catalog_policy_snapshot(connection, partition, repository_id=publication.repository_id)
+        if catalog_policy is None or catalog_policy.digest() != marker.catalog_policy_digest:
+            raise RecoveryAuthorityError("integrity_error: replacement catalog policy differs from custody")
+        catalog_policy.require_inventory(provider)
+        return catalog_policy
 
 
 def _provider_authority_path(root: Path) -> Path:
@@ -680,7 +705,7 @@ def stage_replacement_restore(
             read_denial_key = ("read-grants", "deny_state")
             optional_members = {
                 read_denial_key, COMMAND_GRANT_DENIAL_MEMBER, SOURCE_RELEASE_DENIAL_MEMBER, PROVIDER_AUTHORITY_MEMBER,
-                ACTIVE_AUTHORITY_MEMBER,
+                ACTIVE_AUTHORITY_MEMBER, CATALOG_POLICY_MEMBER,
             }
             if set(sources) - optional_members != recognized or any(
                 member.schema_version != 1 for member in authority.members
@@ -731,6 +756,14 @@ def stage_replacement_restore(
                 member = next(item for item in authority.members if (item.owner_id, item.kind) == PROVIDER_AUTHORITY_MEMBER)
                 if member.source_coordinate != provider_authority.digest():
                     raise RecoveryAuthorityError("integrity_error: anchored provider authority differs from its coordinate")
+            catalog_policy = None
+            if CATALOG_POLICY_MEMBER in sources:
+                catalog_policy = CatalogPolicyRecoverySnapshot.model_validate(_bounded_record(sources[CATALOG_POLICY_MEMBER]))
+                member = next(item for item in authority.members if (item.owner_id, item.kind) == CATALOG_POLICY_MEMBER)
+                if member.source_coordinate != catalog_policy.digest():
+                    raise RecoveryAuthorityError("integrity_error: anchored catalog policy differs from its coordinate")
+                catalog_policy.require_partition(anchor.repository_id)
+                catalog_policy.require_inventory(provider_authority)
             staged_archive = workspace / "archive"
             ensure_private_directory(staged_archive)
             with StorageAdministrationService(working, signer_key_id=authority.signer_key_id) as service:
@@ -780,7 +813,7 @@ def stage_replacement_restore(
                 copy_private_restore_media(staged_archive / "partition.sqlite3", target)
                 publication = operator._prepare_restored_generation(
                     target, source=source.publication, live=current, preview_digest=plan.digest(),
-                    require_upgrade=False, raw_payloads=False,
+                    require_upgrade=False, raw_payloads=False, catalog_policy=catalog_policy,
                 )
                 spool_digest = _restore_spool(binding, source_manifest, staged_archive, working, publication)
                 with (
@@ -796,6 +829,10 @@ def stage_replacement_restore(
                     require_retained_provider_coverage(
                         provider_authority, read_provider_authority_inventory(connection, data),
                     )
+                    if catalog_policy is not None and read_catalog_policy_snapshot(
+                        connection, data, repository_id=publication.repository_id,
+                    ) != catalog_policy:
+                        raise RecoveryAuthorityError("integrity_error: restored catalog policy differs from custody")
                 candidate = state.model_copy(update={
                     "mode": "read_only", "control_revision": state.control_revision + 1,
                     "quarantined_reason": REPLACEMENT_RECOVERY_QUARANTINE,
@@ -823,9 +860,10 @@ def stage_replacement_restore(
                 ready = candidate.model_copy(update={
                     "control_revision": candidate.control_revision + 1, "quarantined_reason": None,
                 })
+                catalog_policy_digest = None if catalog_policy is None else catalog_policy.digest()
                 entry = service._journal_entry(
                     operation="replacement_activated", before_digest=canonical_json_digest(candidate.model_dump(mode="json")),
-                    after_digest=_activation_effect_digest(ready, writer_enrollment_digest),
+                    after_digest=_activation_effect_digest(ready, writer_enrollment_digest, catalog_policy_digest),
                 )
                 pending = sign_recovery_head(
                     PendingRecoveryHead(
@@ -848,6 +886,7 @@ def stage_replacement_restore(
                     source_release_denials_digest=None if source_release_denials is None else source_release_denials.digest(),
                     provider_authority_digest=None if provider_authority is None else provider_authority.digest(),
                     writer_enrollment_digest=writer_enrollment_digest,
+                    catalog_policy_digest=catalog_policy_digest,
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -1047,7 +1086,8 @@ def _require_activation_seal(
         or anchor.installation_id != publication.installation_id or anchor.repository_id != publication.repository_id
         or anchor.publication_digest != publication.payload_digest() or anchor.control_revision != expected.control_revision
         or anchor.eligibility_epoch != expected.eligibility_epoch
-        or marker.activation_journal.after_digest != _activation_effect_digest(expected, marker.writer_enrollment_digest)
+        or marker.activation_journal.after_digest
+        != _activation_effect_digest(expected, marker.writer_enrollment_digest, marker.catalog_policy_digest)
         or (anchor.journal_ordinal, anchor.journal_tip)
         != (marker.activation_journal.revision, marker.activation_journal.entry_digest)
     ):
@@ -1057,6 +1097,7 @@ def _require_activation_seal(
 
 def _snapshot_successor(
     service: StorageAdministrationService, marker: InstallationRecoveryActivation, scratch: Path,
+    catalog_policy: CatalogPolicyRecoverySnapshot | None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     destination = scratch / "control.sqlite3"
     with open_backup_snapshot(service.control_path()) as source:
@@ -1078,6 +1119,7 @@ def _snapshot_successor(
         command_denials=_replacement_command_denials(service, marker),
         source_release_denials=_replacement_source_release_denials(service, marker),
         provider_authority=read_replacement_provider_authority(service, marker),
+        catalog_policy=catalog_policy,
         active_authority=ActiveAuthorityCommitments.capture_inert_replacement(service, marker.publication),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),
@@ -1109,8 +1151,8 @@ def seal_staged_replacement(
         StorageAdministrationService(destination, signer_key_id=marker.signer_key_id) as service,
         service._publication_fence(),
     ):
-        _require_inert_root(service, marker)
-        manifest, sources = _snapshot_successor(service, marker, Path(scratch))
+        catalog_policy = _require_inert_root(service, marker)
+        manifest, sources = _snapshot_successor(service, marker, Path(scratch), catalog_policy)
         anchor = manifest.anchor()
         path = custody.bundle_path(anchor)
         if path.exists() or path.is_symlink():

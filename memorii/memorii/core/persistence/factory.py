@@ -12,6 +12,7 @@ exists on managed roots.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
@@ -27,9 +28,8 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneTimedWriteSnapshot,
     MemoryPlaneWriteAuthorization,
 )
+from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
 from memorii.core.storage_administration.service import (
-    InstallationIntegrityError,
-    InstallationQuarantinedError,
     StorageAdministrationError,
     StorageAdministrationService,
 )
@@ -326,32 +326,32 @@ def open_managed_partition(
             "no initialized control authority; run the owner-authorized "
             "installation initializer first",
         )
-    administration = None
-    try:
-        administration = StorageAdministrationService(root)
-        administration.acquire_verified_snapshot()
-    except (StorageAdministrationError, InstallationIntegrityError, InstallationQuarantinedError) as exc:
-        if administration is not None:
-            administration.close()
-        raise ManagedPartitionError("integrity", str(exc)) from exc
-    try:
-        administration.require_unregistered_recovery()
-    except StorageAdministrationError as exc:
-        administration.close()
-        raise ManagedPartitionError(
-            "unsupported_configuration", "provider serving requires a verified live recovery composition",
-        ) from exc
-    partition = administration.partition()
-    inner = SqliteMemoryPlaneStore(partition)
-    published = PublishedMemoryPlaneStore(administration, inner)
     from memorii.core.storage_administration.revoked_identity_view import (
         RefreshingRevokedIdentityView,
     )
 
-    return administration, MemoryPlaneService(
-        record_store=published,
-        revoked_view=RefreshingRevokedIdentityView(root / "control"),
-    )
+    with ExitStack() as provider, ExitStack() as startup:
+        try:
+            provider.enter_context(provider_lifetime_lease(root))
+            administration = startup.enter_context(StorageAdministrationService(root))
+        except (StorageAdministrationError, OSError) as exc:
+            raise ManagedPartitionError("integrity", str(exc)) from exc
+        try:
+            administration.require_unregistered_recovery()
+        except StorageAdministrationError as exc:
+            raise ManagedPartitionError(
+                "unsupported_configuration",
+                "provider serving requires a verified live recovery composition",
+            ) from exc
+        try:
+            administration.acquire_verified_snapshot()
+        except StorageAdministrationError as exc:
+            raise ManagedPartitionError("integrity", str(exc)) from exc
+        published = PublishedMemoryPlaneStore(administration, SqliteMemoryPlaneStore(administration.partition()))
+        plane = MemoryPlaneService(record_store=published, revoked_view=RefreshingRevokedIdentityView(root / "control"))
+        administration._provider_lifetime = provider.pop_all()
+        startup.pop_all()
+        return administration, plane
 
 
 __all__ = [

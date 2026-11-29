@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn
@@ -172,6 +172,7 @@ class StorageAdministrationService:
         self._root = Path(installation_root)
         self._signer_key_id = signer_key_id
         self._writer_enrollment = writer_enrollment
+        self._provider_lifetime: ExitStack | None = None
         control_root = self._root / "control"
         try:
             prepare_installation_root(self._root)
@@ -451,6 +452,9 @@ class StorageAdministrationService:
             self._partition.close()
             self._partition = None
         self._control.close()
+        if self._provider_lifetime is not None:
+            self._provider_lifetime.close()
+            self._provider_lifetime = None
 
     def __enter__(self) -> StorageAdministrationService:
         return self
@@ -1385,6 +1389,16 @@ class StorageAdministrationService:
         """Deny mutations outside the registered independent recovery owners."""
         if self._recovery_registered():
             raise StorageAdministrationError("unsupported_configuration: mutation requires independent recovery custody")
+
+    def bind_unregistered_provider_lifetime(self) -> None:
+        """Retain a shared lease before exposing this administration service to a provider."""
+        from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
+
+        if self._provider_lifetime is None:
+            with ExitStack() as lifetime:
+                lifetime.enter_context(provider_lifetime_lease(self._root))
+                self.require_unregistered_recovery()
+                self._provider_lifetime = lifetime.pop_all()
 
     def _recovery_registered(self) -> bool:
         try:

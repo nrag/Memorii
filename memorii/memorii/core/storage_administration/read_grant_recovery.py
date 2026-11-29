@@ -35,6 +35,10 @@ from memorii.core.storage_administration.active_authority import (
     ActiveAuthorityCommitments,
     read_active_authority_member,
 )
+from memorii.core.storage_administration.catalog_policy_recovery import (
+    CatalogPolicyRecoverySnapshot,
+    pin_catalog_policy_snapshot,
+)
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
@@ -120,10 +124,13 @@ class RetainedReadGrantProof(NamedTuple):
 class _PinnedControl(NamedTuple):
     connection: sqlite3.Connection
     active_authority: ActiveAuthorityCommitments | None
+    catalog_policy: CatalogPolicyRecoverySnapshot | None
 
     def require_current(self, service: StorageAdministrationService, publication: RuntimePublicationState) -> None:
         if self.active_authority is not None:
             self.active_authority.require_current(service, publication)
+        if self.catalog_policy is not None and self.catalog_policy != pin_catalog_policy_snapshot(service, publication):
+            raise RecoveryAuthorityError("conflict: catalog policy changed during recovery sealing")
 
 
 class OrdinaryRecoveryPublicationProof(BaseModel):
@@ -247,13 +254,22 @@ class ReadGrantRecoveryOwner:
         return retained.merge_verified_terminal_denials(observed)
 
     def _pin_control(self, stack: ExitStack, *, include_active: bool = True) -> _PinnedControl:
+        from memorii.core.storage_administration.replacement_restore import load_replacement_activation_for_authority
+
         connection = stack.enter_context(open_backup_snapshot(self._service.control_path()))
         connection.execute("SELECT id FROM installation_control").fetchone()
         publication = self._service._control.read_publication_state(self._service._repository_id())
         if publication is None:
             raise RecoveryAuthorityError("needs_reconciliation: recovery snapshot has no current publication")
         active = ActiveAuthorityCommitments.capture(self._service, publication) if include_active else None
-        return _PinnedControl(connection, active)
+        marker = load_replacement_activation_for_authority(
+            self._service, installation_id=publication.installation_id, repository_id=publication.repository_id,
+        )
+        catalog_policy = (
+            pin_catalog_policy_snapshot(self._service, publication)
+            if marker is None or marker.catalog_policy_digest is not None else None
+        )
+        return _PinnedControl(connection, active, catalog_policy)
 
     def _retain_bundle(
         self, workspace: Path, pinned: _PinnedControl, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
@@ -273,6 +289,7 @@ class ReadGrantRecoveryOwner:
             source_release_denials=source_release_denials,
             provider_authority=provider_authority,
             active_authority=pinned.active_authority,
+            catalog_policy=pinned.catalog_policy,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -287,9 +304,12 @@ class ReadGrantRecoveryOwner:
 
     def register(self, *, capability: OwnerCapability) -> InstallationRecoveryHead:
         """Retain the initial read-grant/suppression snapshot in external custody."""
+        from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
+
         custody, registry, service = self._custody, self._registry, self._service
         require_owner_capability(service, capability)
         with (
+            provider_lifetime_lease(service.installation_root, exclusive=True),
             backup_lifetime_guard(service, exclusive=False),
             tempfile.TemporaryDirectory(prefix=".read-grant-recovery-", dir=self._control) as scratch,
             custody._writer_lease(), ExitStack() as stack,

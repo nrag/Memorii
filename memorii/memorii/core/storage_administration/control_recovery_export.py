@@ -14,6 +14,10 @@ from memorii.core.persistence.contracts import InstallationControlState, Runtime
 from memorii.core.persistence.key_owner import INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE
 from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseDenialSnapshot
 from memorii.core.storage_administration.active_authority import ACTIVE_AUTHORITY_MEMBER, ActiveAuthorityCommitments
+from memorii.core.storage_administration.catalog_policy_recovery import (
+    CATALOG_POLICY_MEMBER,
+    CatalogPolicyRecoverySnapshot,
+)
 from memorii.core.storage_administration.provider_authority_recovery import ProviderAuthorityInventory
 from memorii.core.storage_administration.recovery_authority import (
     InstallationControlRecoveryBundle,
@@ -80,6 +84,7 @@ def export_control_recovery(
     source_release_denials: RuntimeSourceReleaseDenialSnapshot | None,
     provider_authority: ProviderAuthorityInventory | None,
     active_authority: ActiveAuthorityCommitments | None = None,
+    catalog_policy: CatalogPolicyRecoverySnapshot | None = None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     """Build the signed manifest after the verified live views are pinned."""
     with ControlDatabase(snapshot, journal_verifier=service._verify_journal_signature) as control:
@@ -108,6 +113,9 @@ def export_control_recovery(
         payloads[SOURCE_RELEASE_DENIAL_MEMBER] = source_release_denials.model_dump(mode="json")
     if provider_authority is not None:
         payloads[PROVIDER_AUTHORITY_MEMBER] = provider_authority.model_dump(mode="json")
+    if catalog_policy is not None:
+        catalog_policy.require_partition(publication.repository_id)
+        catalog_policy.require_inventory(provider_authority)
     if active_authority is not None:
         if active_authority.generation_id != publication.data_generation_id:
             raise ValueError("active authority commitment belongs to another generation")
@@ -117,6 +125,12 @@ def export_control_recovery(
         path = output / f"{owner}-{kind}.json"
         write_private_file(path, _metadata_bytes(payload), exclusive=True)
         sources[owner, kind] = path
+    if catalog_policy is not None:
+        owner, kind = CATALOG_POLICY_MEMBER
+        path = output / f"{owner}-{kind}.json"
+        # Provider coordinates already commit to the journal record's exact nested field order.
+        write_private_file(path, catalog_policy.model_dump_json().encode(), exclusive=True)
+        sources[CATALOG_POLICY_MEMBER] = path
     journal_tip = journal[-1].entry_digest
     members, paths = [], []
     for (owner, kind), path in sorted(sources.items()):
@@ -133,6 +147,8 @@ def export_control_recovery(
             coordinate = source_release_denials.digest()
         if (owner, kind) == PROVIDER_AUTHORITY_MEMBER and provider_authority is not None:
             coordinate = provider_authority.digest()
+        if (owner, kind) == CATALOG_POLICY_MEMBER and catalog_policy is not None:
+            coordinate = catalog_policy.digest()
         if (owner, kind) == ACTIVE_AUTHORITY_MEMBER and active_authority is not None:
             coordinate = active_authority.digest()
         members.append(RecoveryBundleMember.model_validate({

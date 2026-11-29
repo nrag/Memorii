@@ -105,6 +105,7 @@ _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 if TYPE_CHECKING:
     from memorii.core.harness_state.managed_spool_store import ManagedSpoolSnapshot
+    from memorii.core.storage_administration.catalog_policy_recovery import CatalogPolicyRecoverySnapshot
 
 
 class BackupParticipant(BaseModel):
@@ -1271,7 +1272,10 @@ class BackupRestoreOperator:
         preview_digest: str,
         require_upgrade: bool,
         raw_payloads: bool,
+        catalog_policy: CatalogPolicyRecoverySnapshot | None = None,
     ) -> RuntimePublicationState:
+        from memorii.core.storage_administration.catalog_policy_recovery import stage_catalog_policy_in_transaction
+
         service = self._operator._administration
         generation_id = uuid.uuid4().hex
         ancestry = source.runtime_history_ancestry
@@ -1318,6 +1322,9 @@ class BackupRestoreOperator:
                 connection, changes=changes, previous=previous, runtime_revision=revision,
                 sign=lambda purpose, digest: service._signing.sign(service._signer_key_id, purpose, digest),
             )
+            if catalog_policy is not None:
+                stage_catalog_policy_in_transaction(connection, staged, catalog_policy, repository_id=live.repository_id)
+            write_revision, data_revision = staged.read_revision_state(connection)
             manifest = RuntimeMaterializationManifest(catalogs=staged.compute_materialization_manifest(connection))
             ordinal = live.vector.partition_ordinal + 1
             publication = service._sign_state(RuntimePublicationState(
@@ -1325,7 +1332,10 @@ class BackupRestoreOperator:
                 data_generation_id=generation_id, position=BatchPosition(sequence=ordinal, digest=manifest.digest()),
                 manifest_digest=manifest.digest(), trust_registry_digest=live.trust_registry_digest,
                 eligibility_epoch=live.eligibility_epoch,
-                vector=source.vector.model_copy(update={"partition_ordinal": ordinal, "runtime_position": head}),
+                vector=source.vector.model_copy(update={
+                    "partition_ordinal": ordinal, "runtime_position": head,
+                    "memory_write_revision": write_revision, "memory_data_revision": data_revision,
+                }),
                 runtime_history_ancestry=ancestry, signature="0" * 128,
             ))
             staged.write_publication_row(

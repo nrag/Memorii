@@ -26,7 +26,7 @@ from memorii.core.semantic_ingestion.learned_relation import (
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
-_KIND = "catalog_management_policy_v1"
+CATALOG_MANAGEMENT_POLICY_KIND = "catalog_management_policy_v1"
 
 
 class CatalogManagementPolicy(BaseModel):
@@ -63,44 +63,54 @@ class ManagedCatalogEnrollmentReceipt(ManagedCatalogEnrollmentDecision):
     generation: int = Field(ge=1)
 
 
+def _catalog_management_record_id(partition_id: str, scope: AgentLocalCatalogAuthorityScope) -> str:
+    return "catalog-management:" + contract_digest(
+        b"memorii.catalog-management.v1", (partition_id, scope.model_dump(mode="json")),
+    )
+
+
+def read_catalog_management_policy_record(record: CanonicalMemoryRecord) -> CatalogManagementPolicy | _ManagedCatalogPolicy:
+    """Decode standing consent and authenticate its canonical logical coordinate."""
+    try:
+        if (record.source_kind != CATALOG_MANAGEMENT_POLICY_KIND or record.domain != MemoryDomain.EXECUTION
+                or record.status != CommitStatus.COMMITTED
+                or record.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
+                or set(record.content) != {"policy"}):
+            raise ValueError("invalid catalog management record")
+        raw = record.content["policy"]
+        if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int:
+            raise ValueError("invalid catalog management schema")
+        policy = (
+            _ManagedCatalogPolicy.model_validate(raw)
+            if raw["schema_version"] == 2
+            else CatalogManagementPolicy.model_validate(raw)
+        )
+        if (
+            policy.model_dump(mode="json") != raw or record.text != policy.state
+            or record.memory_id != _catalog_management_record_id(policy.partition_id, policy.catalog_scope)
+        ):
+            raise ValueError("invalid catalog management coordinate")
+        return policy
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("invalid catalog management policy") from exc
+
+
 class CatalogManagementRepository:
     def __init__(self, plane: MemoryPlaneService, *, partition_id: str,
                  scope: AgentLocalCatalogAuthorityScope) -> None:
         self._plane = plane
         self._partition = partition_id
         self._scope = scope
-        self._key = "catalog-management:" + contract_digest(
-            b"memorii.catalog-management.v1", (partition_id, scope.model_dump(mode="json")),
-        )
+        self._key = _catalog_management_record_id(partition_id, scope)
 
     def _read(self) -> tuple[CanonicalMemoryRecord | None, CatalogManagementPolicy | _ManagedCatalogPolicy | None]:
         record = self._plane.get_record(self._key)
         if record is None:
             return None, None
-        try:
-            if (record.source_kind != _KIND or record.domain != MemoryDomain.EXECUTION
-                    or record.status != CommitStatus.COMMITTED
-                    or record.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
-                    or set(record.content) != {"policy"}):
-                raise ValueError("invalid catalog management record")
-            raw = record.content["policy"]
-            if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int:
-                raise ValueError("invalid catalog management schema")
-            policy = (
-                _ManagedCatalogPolicy.model_validate(raw)
-                if raw["schema_version"] == 2
-                else CatalogManagementPolicy.model_validate(raw)
-            )
-            if (
-                policy.model_dump(mode="json") != raw
-                or policy.partition_id != self._partition
-                or policy.catalog_scope != self._scope
-                or record.text != policy.state
-            ):
-                raise ValueError("invalid catalog management coordinate")
-            return record, policy
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("invalid catalog management policy") from exc
+        policy = read_catalog_management_policy_record(record)
+        if policy.partition_id != self._partition or policy.catalog_scope != self._scope:
+            raise ValueError("invalid catalog management coordinate")
+        return record, policy
 
     @staticmethod
     def _status(policy: CatalogManagementPolicy | _ManagedCatalogPolicy | None) -> dict[str, object]:
@@ -149,7 +159,7 @@ class CatalogManagementRepository:
         record = CanonicalMemoryRecord(
             memory_id=self._key, domain=MemoryDomain.EXECUTION,
             text=replacement.state, content={"policy": replacement.model_dump(mode="json")},
-            status=CommitStatus.COMMITTED, source_kind=_KIND,
+            status=CommitStatus.COMMITTED, source_kind=CATALOG_MANAGEMENT_POLICY_KIND,
             visibility=MemoryRecordVisibility.INTERNAL_CONTROL, timestamp=datetime.now(UTC),
         )
         condition = (

@@ -201,6 +201,57 @@ applied transitions seal without redispatch. Missing or unrecognizable
 participant state requires offline reconciliation. Report pending, effective
 local denial, sealed and unavailable as distinct outcomes.
 
+### Catalog authority on replacement
+
+Retain current local catalog management policies in a dedicated encrypted
+recovery member. A policy is durable operator consent for one exact catalog
+scope. The member carries canonical local policy records with their signed
+inventory coordinates. It carries no bearer material, structured grants,
+managed enrollment decisions, or private keys. Select the member solely from
+the current verified custody seal and bind it to the authenticated storage
+repository. Each row must keep its original logical partition, scope,
+canonical identity, policy generation, and retained record digest. A host
+must prove that logical identity independently before using the policy.
+
+After archive verification and before signing its new generation, apply the
+retained policies through the memory-plane store in private staging. Require
+the expected archived row or its absence. A retained generation must be at
+least as recent as the archive. Equal generations must have identical bytes.
+Conflicting ownership, a missing retained scope, or a newer archive policy
+refuses reconciliation. Include the resulting records in the signed batch and
+materialization manifest. Bind and recheck the resulting policy inventory at
+replacement sealing and activation. Older bundles without this member remain
+eligible for the existing maintenance and native scopes.
+
+For the installed seed and packaged default child, custody retains the exact
+selection pointer and immutable version records. Validate the package and
+historical seed pins, and bind the pointer to the signed inventory. Stage
+the existing catalog administration transactions in order with exact
+record preconditions. Refuse a divergent archived selection. If the current
+inventory includes a managed-host policy or an unsupported base selection,
+omit this catalog member and preserve the existing maintenance and native
+restore paths.
+
+Semantic writer admission binds a particular activation, ledger head, policy
+and verified graph replay. Provider startup requires an exact verified
+authority closure at the selected data watermark. If the retained writer and
+the archive differ, a successor must prove the archive's checkpoint and
+complete tail against historical authority, bind the verified result to the
+latest sealed writer epoch and allocate a fresh serving epoch. A publication
+signature authenticates the archived data image. The semantic checkpoint's
+signature is verified separately with its historical symmetric authority or
+an independently verifiable attestation of that exact checkpoint and replay
+watermark made by a trusted verifier. No such attestation is present in the
+current archive format.
+
+Semantic suppression requires a typed governance receipt for an activated
+observation ledger. The owner must prove the retained directive and its
+closure against the selected graph and commit the graph event, reference
+updates, projection successor, checkpoint and ledger head together. A
+directive whose target is absent requires a proof tied to the selected replay
+watermark. Provider serving remains gated until the recovered writer and
+semantic suppression are verified against the same sealed generation.
+
 ### Plan, stage, activate
 
 Add a managed replacement-host operation to the existing backup owner and

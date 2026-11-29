@@ -28,6 +28,7 @@ from memorii.core.persistence.key_owner import (
     INSTALLATION_CONTROL_RECOVERY_SIGNATURE_PURPOSE,
 )
 from memorii.core.semantic_ingestion.catalog_authority import (
+    AgentLocalCatalogAuthorityScope,
     AuthenticatedPrincipalAgent,
     CatalogAuthorityScope,
     CatalogOwnerVisibilityGrant,
@@ -39,11 +40,17 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     StructuredGrantState,
     structured_grant_state_record_id,
 )
+from memorii.core.semantic_ingestion.catalog_management import CatalogManagementRepository
+from memorii.core.semantic_ingestion.default_catalog_package import load_packaged_default_catalog_release
 from memorii.core.storage_administration import (
     command_grant_recovery,
     operator_backup,
     read_grant_recovery,
     replacement_restore,
+)
+from memorii.core.storage_administration.catalog_policy_recovery import (
+    CATALOG_POLICY_MEMBER,
+    CatalogPolicyRecoverySnapshot,
 )
 from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
 from memorii.core.storage_administration.control_recovery_export import (
@@ -367,6 +374,7 @@ def test_older_archive_restores_inert_after_interrupted_publication(
         plan = preview.plan
 
     marker = stage()
+    assert marker.catalog_policy_digest is None
     assert stage() == marker
     assert custody.current() == marker.pending_head
     with pytest.raises(RecoveryAuthorityError, match="forward reconciliation"):
@@ -409,6 +417,9 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     archive = tmp_path / "older-archive"
     grant_id = "read-grant:revoked-after-archive"
     operation_id = "operator-revokes-old-grant"
+    policy_scope = AgentLocalCatalogAuthorityScope(principal_id="former-reader", agent_id="fixture-provider")
+    new_policy_scope = AgentLocalCatalogAuthorityScope(principal_id="current-reader", agent_id="fixture-provider")
+    hermes_partition_id = "local:" + "b" * 64
     with StorageAdministrationService(original) as source:
         source.initialize()
         _publish(source, "memory:forgotten-after-archive")
@@ -420,7 +431,10 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
             admission_id="fixture-provider-writer", writer_implementation_fingerprint="evidence-only",
             graph_schema_fingerprint="fixture-graph",
         )
-        SelectedCatalogAuthorityRepository(plane, writer_admission=writers).ensure_seed_genesis()
+        catalogs = SelectedCatalogAuthorityRepository(plane, writer_admission=writers)
+        catalogs.ensure_seed_genesis()
+        policy = CatalogManagementRepository(plane, partition_id=hermes_partition_id, scope=policy_scope)
+        assert policy.set_state("enabled")["generation"] == 1
         principal = AuthenticatedPrincipalAgent(principal_id="former-reader", agent_id="fixture-provider")
         catalog_scope = CatalogAuthorityScope(schema_version=1, kind="base")
         fact_grant = FactScopeGrant(
@@ -458,6 +472,11 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
             capability=cap, archive_root=archive, reason="archive before postarchive denials", recovery_key=_DATA_KEY,
         )
         _set_mode(source, "active")
+        catalogs.install_default_catalog_release()
+        assert policy.set_state("paused")["generation"] == 2
+        assert CatalogManagementRepository(plane, partition_id=source._repository_id(), scope=new_policy_scope).set_state(
+            "enabled",
+        )["generation"] == 1
         semantic.revoke_structured_submission_grant(
             grant_kind="fact", grant=fact_grant, writer_binding=writers.commit_binding(writer),
         )
@@ -569,8 +588,21 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     assert b"fixture-provider-fact" not in provider_bytes
     assert b"user:former-reader" not in provider_bytes
     provider = ProviderAuthorityInventory.model_validate_json(provider_bytes)
+    catalog_index = next(
+        index for index, member in enumerate(bundle.members) if (member.owner_id, member.kind) == CATALOG_POLICY_MEMBER
+    )
+    retained_catalog = CatalogPolicyRecoverySnapshot.model_validate_json(
+        (verified / f"member-{catalog_index:03d}.snapshot").read_bytes(),
+    )
+    assert retained_catalog.digest() == bundle.members[catalog_index].source_coordinate
+    assert retained_catalog.repository_id == anchor.repository_id
+    retained_catalog.require_inventory(provider)
+    with pytest.raises(RecoveryAuthorityError, match="belongs to another repository"):
+        retained_catalog.require_partition("unrelated-repository")
+    with pytest.raises(RecoveryAuthorityError, match="omits its signed base selection"):
+        retained_catalog.model_copy(update={"base_catalog": None}).require_inventory(provider)
     fact_key = structured_grant_state_record_id("fact", fact_grant.grant_id)
-    assert len(provider.records) == 5
+    assert len(provider.records) == 7
     assert sum(item.source_kind == "semantic_ingestion_catalog_selection_pointer" for item in provider.records) == 1
     fact_coordinate, = (
         entry for entry in provider.records if entry.record_id_digest == hashlib.sha256(fact_key.encode()).hexdigest()
@@ -593,6 +625,7 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
     assert marker.read_grant_denials_digest is not None
     assert marker.command_grant_denials_digest is not None
     assert marker.provider_authority_digest == provider.digest()
+    assert marker.catalog_policy_digest is not None
     writer_registry = destination / "control" / "writers" / "writers.json"
     staged_writers = writer_registry.read_bytes()
     write_private_file(writer_registry, b"[]")
@@ -616,6 +649,19 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         open_managed_partition(destination)
     current_tombstones = tombstones.read_bytes()
     with StorageAdministrationService(destination) as replacement:
+        restored_plane = MemoryPlaneService(record_store=replacement.memory_plane_store())
+        assert CatalogManagementRepository(restored_plane, partition_id=hermes_partition_id, scope=policy_scope).status() == {
+            "state": "paused", "generation": 2, "origin": "local_operator",
+        }
+        assert CatalogManagementRepository(restored_plane, partition_id=anchor.repository_id, scope=policy_scope).status() == {
+            "state": "disabled", "generation": 0, "origin": None,
+        }
+        assert CatalogManagementRepository(restored_plane, partition_id=anchor.repository_id, scope=new_policy_scope).status() == {
+            "state": "enabled", "generation": 1, "origin": "local_operator",
+        }
+        restored_writers = SemanticWriterAdmissionStore(restored_plane, bounded_preplanning_ownership_manifest())
+        restored_catalog = SelectedCatalogAuthorityRepository(restored_plane, writer_admission=restored_writers).resolve_selected_bundle()
+        assert restored_catalog.version == load_packaged_default_catalog_release().child_version
         historical_fact = replacement.memory_plane_store().get_record(fact_key)
         assert historical_fact is not None
         assert StructuredGrantState.model_validate(historical_fact.content["state"]).active

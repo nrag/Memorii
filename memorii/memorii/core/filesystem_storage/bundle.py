@@ -99,6 +99,7 @@ class FilesystemStorageBundle:
         in-memory fallback: the caller supplies the verified installation
         administration, never a bare directory string.
         """
+        administration.bind_unregistered_provider_lifetime()
         resolved_root = Path(storage_root)
         resolved_policy = policy or FilesystemStoragePolicy()
         bundle = cls(
