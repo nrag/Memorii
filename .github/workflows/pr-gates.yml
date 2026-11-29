@@ -463,7 +463,7 @@ jobs:
       - name: Run durable storage and migration integration journeys
         working-directory: memorii
         run: >-
-          pytest -W error
+          pytest -v -W error -o faulthandler_timeout=120 --durations=15
           tests/integration/test_partition_storage_recovery.py
           tests/integration/test_incremental_materialization.py
           tests/integration/test_indexed_governed_source_admission.py
