@@ -520,8 +520,22 @@ predecessor wheel refused a Profile 4 activation while preserving control
 state. The protected active harness opening and semantic writes under
 independent custody still need production composition.
 
-Next action is to record the clean-wheel and hosted checks for the sealed
-transition, then complete the active harness entrypoints and qualification.
+The clean wheel from product commit `a9a6efda` had SHA-256
+`882a1833ddcf37bd035834f65d90c62d17095c6d1d0019f8b1cc487f310b874a`.
+Fresh installation selected SQLite v8 and all 58 installed checks passed
+with warnings as errors. The package verification matched 1,990 pins.
+Local checks also passed for the benchmark contract/source fingerprint
+selection (312), scoped context production binding (146), native socket
+release (8), and forget parity and source suppression (11). Ruff and
+scoped Pyright passed. The [hosted PR gates for the code revision](https://github.com/nrag/Memorii/actions/runs/46225006447)
+run separately from qualification.
+
+Next action is to complete the active harness composition for registered
+provider writes and release. The installed operator must carry the verified
+historical configuration through stage, seal and activate. The runtime must
+keep ordinary semantic publication bound to current independent custody and
+preserve the cutover proof when replay advances beyond the first governance
+entry. Qualify those paths on the exact supported host artifacts.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
