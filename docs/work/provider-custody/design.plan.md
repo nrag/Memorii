@@ -104,6 +104,24 @@ checkpoint authority for each entry. Historical bytes are verified within
 their old segment. Current append uses only the new segment and an exact
 head precondition. A missing segment or overlapping prefix is unavailable.
 
+Use a successor observation profile with a new binding version. Keep the
+exact Profile 3 envelopes, registry commitments, decoder source bytes, and
+historical wheel. Reuse source and group body schemas in the successor with
+new envelope bindings. Adding a root to the old publication would change
+the pinned decoder sources and activation fingerprint. In the successor,
+sign the exact prior encoded head, global sequence, previous entry digest
+and observation revision with the historical receipt, archive and current
+custody coordinates. The successor activation commits that boundary. Its
+first governance entry takes the next global sequence and binds the
+immutable result digest. The result binds its locator and sequence without
+including the digest of the entry that contains it.
+
+A receipt with digests alone cannot serve historical materialization.
+Retain the pinned historical verifier for exact reads, or authenticate a
+bounded typed replay state and the exact membership of every checkpoint and
+result the successor relies on. The active decoder must reconstruct an
+authenticated historical result without relabeling it as a new observation.
+
 The joint rehearsal uses the same installation and exact installed profile
 with two archived native graph checkpoints and an archive older than the
 latest authority. Issue the historical receipt offline, take the source
@@ -123,8 +141,13 @@ keep registration and host identity initialization ordered. An older
 archive with an activated graph preserves its exact replay authority record
 and reconstructs the graph, but verifying the checkpoint still requires the
 original verifier. The replacement read refuses before creating a key.
-The projection-backed governance fixture still refuses the legacy write
-without changing its publication or projection authority.
+The installed archive probe decrypts and verifies an exact backup through
+the backup owner. Using the historical key from its original owner, it
+validates the full archived observation ledger and reconstructs the signed
+semantic replay authority without changing the archived memory revisions or
+copying a key into the staged archive. The projection-backed governance
+fixture still refuses the legacy write without changing its publication or
+projection authority.
 
 Next action is to freeze the receipt signer enrollment, successor admission
 and mixed-ledger registry and decoder contracts together, with independent

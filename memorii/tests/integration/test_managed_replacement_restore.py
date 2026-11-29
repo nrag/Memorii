@@ -419,9 +419,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from memorii.core.memory_evolution.atomic_store import _semantic_replay_authority_id
+    from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
     from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
     from memorii.core.provider.models import ProviderOperation
     from memorii.core.semantic_ingestion.event_replay import validate_replay_checkpoint
+    from memorii.stores.sqlite.partition import PartitionDataRepository
     from tests.integration.test_observation_ledger_activation import _provider_factory, _seed_provider
     from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
 
@@ -455,9 +457,34 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
 
         _set_mode(source, "read_only")
         capability = mint_owner_capability(source, _OWNER)
-        BackupRestoreOperator(StorageAdministrationOperator(source)).create_backup(
+        backup_owner = BackupRestoreOperator(StorageAdministrationOperator(source))
+        backup_owner.create_backup(
             capability=capability, archive_root=archive, reason="active semantic graph", recovery_key=_DATA_KEY,
         )
+        archived_plan = backup_owner.plan_restore(
+            capability=capability, archive_root=archive, data_loss_acknowledged=False,
+        )
+        offline_view = tmp_path / "offline-verification-source"
+        backup_owner.apply_restore(
+            capability=capability, plan=archived_plan, staging_root=offline_view, recovery_key=_DATA_KEY,
+        )
+        attestation = backup_owner.verify_staged_restore(
+            capability=capability, plan=archived_plan, staging_root=offline_view,
+        )
+        assert attestation.archive_manifest_digest == archived_plan.archive_manifest_digest
+        with PartitionDataRepository(
+            offline_view / "partition.sqlite3",
+            protected_storage_root=source.partition().protected_storage_root,
+            require_existing=True,
+        ) as verified_archive:
+            archived_plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(verified_archive))
+            archival_provider = build(archived_plane)
+            before = archived_plane.read_write_snapshot()
+            archival_provider.verify_retained_observation_ledger()
+            assert archival_provider._semantic_atomic_store.semantic_replay_authority() == original
+            assert archived_plane.read_write_snapshot() == before
+        assert not (offline_view / ".protected").exists()
+
         _set_mode(source, "active")
         _publish(source, "memory:after-semantic-archive")
         _set_mode(source, "read_only")
