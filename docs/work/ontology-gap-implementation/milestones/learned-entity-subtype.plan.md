@@ -1,6 +1,6 @@
 # Create and use a learned entity subtype
 
-- Order: 5. Status: active at Level 2. Baseline: `d50221e8b9e1b76b52621a7d8cfb95bc537beac8`. Candidate `7e802a9a9ba4aaf8019b0be10d8d5262d18834e6`.
+- Order: 5. Status: complete at Level 2. Baseline: `d50221e8b9e1b76b52621a7d8cfb95bc537beac8`. Implementation: `7e802a9a9ba4aaf8019b0be10d8d5262d18834e6`. Verified head: `cd32181313b09b486a43f61a62f3b9becc0fb41b`.
 - Requirements: partial OLE-01/02/03/04/05/06/08/11/13.
 - Dependencies: generic grounded candidate and owner selection path. Freeze a real subtype witness and how its identity, protected use and exact type-registry version are proved.
 
@@ -154,6 +154,23 @@ the same process. The test now scopes the replacement with `monkeypatch`
 and restores entry-point discovery on teardown. The installed witness
 continues to use real discovery.
 
+The two-step metadata probe passed after the correction. The earlier
+negative test still verifies the precise missing-factory error and an
+empty tool list. Independent review confirmed that the installed witness
+uses the registered factory and the metadata stub now restores on teardown.
+The test-only revision is `cd32181313b09b486a43f61a62f3b9becc0fb41b`.
+[Hosted run 46207012415](https://github.com/nrag/Memorii/actions/runs/46207012415)
+uses merge `28789bcd2b557c78ad08e15dd4e5f5415f1c61db` and matching tree
+`32a68da980d16b3aaa0159c6602287ffba8f0c4e`.
+
+The ordered missing-factory and installed subtype tests passed together
+in 388.10 seconds from the corrected test archive and matching wheel.
+The subtype witness used real distribution metadata after the earlier
+test restored discovery.
+All 1,977 manifest entries match the corrected head, and its product
+source matches the wheel used for that proof. Hosted Static Analysis
+and Package Smoke passed on the corrected merge checkout.
+
 ## Execution boundary
 
 Reuse `EntityTypeGapSignature`, the existing typed entity registry and
@@ -192,3 +209,64 @@ python -W error -m pytest -q -p no:cacheprovider \
 Close with installed subtype evidence, current gate and compatibility
 results, field-aware identity checks and focused review. Record which
 broader requirements remain partial or deferred in the index.
+
+## Level 2 closure
+
+The no-key installed work witness passed ten paired evaluation cases and
+proved separate owner approval and selection against the exact learned
+`job_shadows` parent. Both installed bindings returned the same protected
+`StaffEngineer` proof after restart, denied peer scope, and preserved
+historical recall after rollback. The household bill regression passed
+without a key. The witness covers one owner-authored `Person` subtype,
+the inherited `reports_to` relation, and source-local identity. Automatic
+subtype discovery and broader type capabilities remain open in the index.
+
+On 2026-11-28, all 60 jobs passed on the verified head, including all six
+unit shards, [Unit Timing Inventory](https://github.com/nrag/Memorii/actions/runs/46207012415/job/141182693061)
+and [Unit Tests](https://github.com/nrag/Memorii/actions/runs/46207012415/job/141183340517).
+Running the inventory merge locally on the six hosted shard artifacts
+also succeeded and reported 5,420 merged entries. This record closes
+M5 and the five-milestone Level 2 WorkPlan.
+
+```yaml
+base_revision: d50221e8b9e1b76b52621a7d8cfb95bc537beac8
+reviewed_revision: cd32181313b09b486a43f61a62f3b9becc0fb41b
+tested_revision: cd32181313b09b486a43f61a62f3b9becc0fb41b
+tested_tree_digest: 32a68da980d16b3aaa0159c6602287ffba8f0c4e
+tree_state: clean committed archive matching the hosted merge tree
+changed_surface_inventory_complete: true
+scope_delta_resolved: true
+authority_chains_complete: true
+required_local_jobs: &local_level2
+  - Closed subtype, exact parent, and historical checkpoint regressions
+  - Installed no-key subtype and household witnesses
+  - Ordered missing-factory and protected recall tests on the matching package
+  - Ruff, Pyright, identity hygiene, and source manifest verification
+  - Package Smoke preparation, installed proof, and rejection checks
+  - Recovery architecture and focused recovery regressions
+passed_local_jobs: *local_level2
+known_local_failures: []
+failure_exclusions: []
+workflow_identities:
+  - path: .github/workflows/pr-gates.yml
+    sha256: 8e4afc28dd86267a618becc2d11b30ddf92809bbeba1e467fe458364a943b0e7
+ci_event: pull_request
+ci_executed_sha: 28789bcd2b557c78ad08e15dd4e5f5415f1c61db
+ci_executed_ref: refs/pull/126/merge
+remaining_validated_p1_p2: []
+remaining_blocks_approval: []
+remaining_changes_required: []
+local_ci_parity: Local macOS Python 3.12.16 exercised focused contracts and installed witnesses. Hosted Linux Python 3.11 and the workflow matrix exercised the full gate inventory.
+acceptance_gate_inventory:
+  - Static Analysis, Package Smoke, and all six unit shards
+  - Unit Timing Inventory and Unit Tests aggregation
+  - Scoped Context Integration, Hermes installed checks, and native host container
+  - Observer activation, platform and SDK checks, and compatibility
+  - Semantic ingestion, bootstrap, and benchmark contracts and artifacts
+github_run_urls:
+  - https://github.com/nrag/Memorii/actions/runs/46207012415
+pr_head_sha: cd32181313b09b486a43f61a62f3b9becc0fb41b
+pr_base_sha: 885c7db7ad8bba1aa0dd7d88c8f162d26c3bed0d
+merge_base_sha: 885c7db7ad8bba1aa0dd7d88c8f162d26c3bed0d
+required_checks_green: true
+```

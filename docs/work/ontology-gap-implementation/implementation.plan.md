@@ -3,7 +3,7 @@
 - Work ID: ontology-gap-implementation
 - Work type: implementation
 - Delivery fidelity: Level 2 for signed-in local work and household trials
-- Status: active
+- Status: complete at Level 2
 - Coordinator: Codex
 - Created: 2026-11-27
 - Last updated: 2026-11-28
@@ -24,11 +24,11 @@ relation, a manually submitted candidate with the observer and model disabled,
 and a separate learned subtype. The existing catalog stays useful without
 API keys. The signed-in account owns its local household logs and fact scope.
 
-**4/5 milestones closed at Level 2.** Both installed bindings support
+**5/5 milestones closed at Level 2.** Both installed bindings support
 packaged discovery, protected reads, and the selected learned catalog
-workflow. Observed and owner-authored relation creation are verified. The OLE rows below track
-additional acceptance in later milestones
-or separate follow-up. Close in order. Each milestone requires its frozen
+workflow. The installed witnesses cover observed and owner-authored relation
+creation, and owner-authored subtype approval and protected recall. The OLE
+rows below retain the status of broader requirements. Each milestone requires its frozen
 design, scope-relevant manual work and household witnesses on the installed
 path, ordinary failure proof, current gates, focused review and
 `remaining_validated_p1_p2: []`. Name both witnesses when freezing the
@@ -78,7 +78,7 @@ the push range before publication.
 | 2 | [Learned catalog review and recall](milestones/learned-catalog-review-and-recall.plan.md) | Standing catalog management, evaluation recovery, and protected recall of a selected exact-parent `mentors` version. | Complete for Level 2. The installed no-key journey and all 60 hosted PR Gates jobs passed. |
 | 3 | [Verified recurring gap](milestones/verified-recurring-gap.plan.md) | Two adapters yield one durable, scoped, explainable gap from independent evidence. | Complete for Level 2. The offline installed work and household witnesses and all 60 hosted jobs passed. |
 | 4 | [Grounded relation creation](milestones/grounded-relation-creation.plan.md) | Observed and manual paths exercise a different relation through paired evaluation, owner selection and protected use. | Complete for Level 2. Both no-key relation workflows and the household bill regression passed. All 60 hosted jobs passed. |
-| 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Active at Level 2. Clean no-key subtype and household witnesses passed. The combined revision with the shared recovery gate repair is in hosted verification. |
+| 5 | [Learned entity subtype](milestones/learned-entity-subtype.plan.md) | An independently evidenced subtype is approved and usable with inherited capabilities. | Complete for Level 2. Both installed bindings recalled the approved `StaffEngineer` proof after restart without a key. The household bill regression and all 60 hosted jobs passed. |
 
 ## Requirement coverage
 
@@ -145,10 +145,10 @@ pytest -W error tests/integration/test_scoped_context_production_binding.py -p n
 
 | Gate | Command or workflow owner | Status |
 | --- | --- | --- |
-| Static Analysis and unit shards | `static-analysis`, `unit-test-shards`, `unit-timing-inventory` | Passed for M4 at `a31d0447` |
-| Package Smoke | `package-smoke` with acquisition, installed proof, rejection checks and wheel import probes | Passed for M4 at `a31d0447` |
-| Scoped Context Integration and installed host checks | `scoped-context-integration`, affected host jobs, and packet's bill and learner journeys | Passed for M4 at `a31d0447` |
-| Aggregate PR checks | `unit-tests`, `semantic-ingestion`, `benchmark-contracts` | Passed for M4 at `a31d0447` |
+| Static Analysis and unit shards | `static-analysis`, `unit-test-shards`, `unit-timing-inventory` | Passed for M5 at `cd321813` |
+| Package Smoke | `package-smoke` with acquisition, installed proof, rejection checks and wheel import probes | Passed for M5 at `cd321813` |
+| Scoped Context Integration and installed host checks | `scoped-context-integration`, affected host jobs, and packet's bill and learner journeys | Passed for M5 at `cd321813` |
+| Aggregate PR checks | `unit-tests`, `semantic-ingestion`, `benchmark-contracts` | Passed for M5 at `cd321813` |
 
 The P2 at the pinned baseline was that the
 [reproduction commands](../learned-ontology/ontology-capability-audit.md#reproduction-commands)
@@ -193,7 +193,13 @@ withdrawal checks. Hosted evidence for the retry candidate is tracked on
   including Unit Timing Inventory and Unit Tests. The M4 packet records
   the exact hosted checkout and installed no-key evidence.
 
-## Next action
+- 2026-11-28. M5 closed at tested head `cd321813`. The ordered installed
+  tests passed with real Hermes factory discovery. All 60 jobs passed in
+  [PR Gates run 46207012415](https://github.com/nrag/Memorii/actions/runs/46207012415),
+  including Unit Timing Inventory and Unit Tests.
 
-Verify the ordered installed tests and hosted gates after isolating the
-Hermes entry-point test stub, then record M5 closure.
+## Closure
+
+The [M5 closure record](milestones/learned-entity-subtype.plan.md#level-2-closure)
+pins the final Level 2 implementation, review, and gate evidence for this
+WorkPlan. The parent WorkPlan tracks the broader follow-up.

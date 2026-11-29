@@ -1,6 +1,6 @@
 # Resume ontology lifecycle implementation
 
-Read the [index](implementation.plan.md) and the active
+Read the [index](implementation.plan.md) and the completed
 [learned entity subtype packet](milestones/learned-entity-subtype.plan.md).
 The [reviewed gap analysis](../learned-ontology/design-gap-closure.plan.md) is
 the parent. The [entrypoint preflight](production-entrypoint-bindings.md) maps
@@ -34,11 +34,13 @@ M4 is closed at Level 2. The
 records observed and owner-authored `job_shadows` against the same exact
 packaged parent. Both no-key work witnesses and the household bill check
 passed using the installed wheel from `7651ee8d`. All 60 hosted jobs passed
-on the corrected v8 revision `a31d0447`. The index owns the next action.
+on the corrected v8 revision `a31d0447`.
 
-M5 is active at Level 2. `7e802a9a` implements an owner-authored
-`StaffEngineer` subtype on a selected relation catalog. The focused
-review and retained cold-recall and rollback evidence are in the active
-packet. The clean installed work and household witnesses passed. The
-combined revision `1c07e2dc` also includes the behavior-neutral recovery
-owner API repair and is in hosted verification.
+M5 is closed at Level 2. The owner-approved `StaffEngineer` subtype
+retains the `Person` identity representation and uses the inherited
+`reports_to` relation. Both no-key installed bindings recalled its exact
+protected proof after restart and after rollback to the prior
+`job_shadows` version. The household bill regression and the ordered
+installed tests passed. All 60 hosted jobs passed on `cd321813`, including
+the timing inventory and Unit Tests aggregate. The index records all five
+milestones as complete at Level 2 and tracks broader requirements.
