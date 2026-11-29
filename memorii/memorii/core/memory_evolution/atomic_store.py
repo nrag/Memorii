@@ -1288,17 +1288,26 @@ class SemanticIngestionAtomicStore:
 
     @cached_property
     def _retained_checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
-        """Bind an existing key without acquiring a write lock during protected recall."""
+        """Bind only verification authority for an existing checkpoint key."""
         return self._bind_checkpoint_resume_authority(existing_only=True)
 
     def _bind_checkpoint_resume_authority(self, *, existing_only: bool) -> ReplayCheckpointResumeAuthority:
+        backend_authority = self._memory_plane._claim_semantic_checkpoint_signature_authority(
+            owner=_SEMANTIC_CHECKPOINT_SIGNATURE_OWNER,
+            existing_only=existing_only,
+        )
+        signature_authority = (
+            _RetainedCheckpointVerifier(
+                key_id=backend_authority.key_id,
+                public_key_fingerprint=backend_authority.public_key_fingerprint,
+                _verify=backend_authority.verify_checkpoint_signature,
+            )
+            if existing_only else backend_authority
+        )
         return _store_checkpoint_authority(
             registry=self._event_schema_registry,
             registry_history=self._event_schema_registry_history,
-            signature_authority=self._memory_plane._claim_semantic_checkpoint_signature_authority(
-                owner=_SEMANTIC_CHECKPOINT_SIGNATURE_OWNER,
-                existing_only=existing_only,
-            ),
+            signature_authority=signature_authority,
             persistence_scope="durable" if self._memory_plane.is_durable_store else "ephemeral",
             current_time_provider=self._now,
         )
@@ -9018,7 +9027,7 @@ class SemanticIngestionAtomicStore:
 
         return validate_replay_checkpoint(
             checkpoint,
-            authority=self._checkpoint_resume_authority,
+            authority=self._retained_checkpoint_resume_authority,
             projection_history_verifier=self._projection_history,
             semantic_conflict_verifier=self._projection_history,
         )
@@ -9037,7 +9046,7 @@ class SemanticIngestionAtomicStore:
         return replay_semantic_checkpoint_tail(
             checkpoint,
             tail_batches=tail_batches,
-            authority=self._checkpoint_resume_authority,
+            authority=self._retained_checkpoint_resume_authority,
             projection_history_verifier=self._projection_history,
             semantic_conflict_verifier=self._projection_history,
         )
@@ -20082,6 +20091,19 @@ def _bootstrap_graph_v3_terminal_members(*, request: BootstrapGraphTerminalPubli
     if any(offsets.get(kind, 0) != len(values) for kind, values in payloads.items()):
         raise PreplanningStoreError("bootstrap graph terminal member intent is incomplete")
     return tuple(members)
+
+
+@dataclass(frozen=True)
+class _RetainedCheckpointVerifier:
+    key_id: str
+    public_key_fingerprint: str
+    _verify: Callable[[str, str], bool]
+
+    def sign_checkpoint_digest(self, checkpoint_digest: str) -> str:
+        raise PermissionError("retained checkpoint authority is verification-only")
+
+    def verify_checkpoint_signature(self, checkpoint_digest: str, signature: str) -> bool:
+        return self._verify(checkpoint_digest, signature)
 
 
 def _store_checkpoint_authority(

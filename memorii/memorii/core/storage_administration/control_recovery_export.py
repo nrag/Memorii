@@ -26,6 +26,10 @@ from memorii.core.storage_administration.recovery_authority import (
 )
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.core.storage_administration.suppression_journal import SuppressionRecord
+from memorii.core.storage_administration.writer_recovery_witness import (
+    SEMANTIC_WRITER_MEMBER,
+    SemanticWriterRecoveryWitness,
+)
 from memorii.stores.sqlite.control import ControlDatabase
 from memorii.stores.sqlite.private_storage import (
     open_private_file,
@@ -85,6 +89,7 @@ def export_control_recovery(
     provider_authority: ProviderAuthorityInventory | None,
     active_authority: ActiveAuthorityCommitments | None = None,
     catalog_policy: CatalogPolicyRecoverySnapshot | None = None,
+    writer_witness: SemanticWriterRecoveryWitness | None = None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     """Build the signed manifest after the verified live views are pinned."""
     with ControlDatabase(snapshot, journal_verifier=service._verify_journal_signature) as control:
@@ -116,6 +121,8 @@ def export_control_recovery(
     if catalog_policy is not None:
         catalog_policy.require_partition(publication.repository_id)
         catalog_policy.require_inventory(provider_authority)
+    if writer_witness is not None:
+        writer_witness.require_inventory(publication.repository_id, provider_authority)
     if active_authority is not None:
         if active_authority.generation_id != publication.data_generation_id:
             raise ValueError("active authority commitment belongs to another generation")
@@ -131,6 +138,11 @@ def export_control_recovery(
         # Provider coordinates already commit to the journal record's exact nested field order.
         write_private_file(path, catalog_policy.model_dump_json().encode(), exclusive=True)
         sources[CATALOG_POLICY_MEMBER] = path
+    if writer_witness is not None:
+        owner, kind = SEMANTIC_WRITER_MEMBER
+        path = output / f"{owner}-{kind}.json"
+        write_private_file(path, writer_witness.model_dump_json().encode(), exclusive=True)
+        sources[SEMANTIC_WRITER_MEMBER] = path
     journal_tip = journal[-1].entry_digest
     members, paths = [], []
     for (owner, kind), path in sorted(sources.items()):
@@ -151,6 +163,8 @@ def export_control_recovery(
             coordinate = catalog_policy.digest()
         if (owner, kind) == ACTIVE_AUTHORITY_MEMBER and active_authority is not None:
             coordinate = active_authority.digest()
+        if (owner, kind) == SEMANTIC_WRITER_MEMBER and writer_witness is not None:
+            coordinate = writer_witness.digest()
         members.append(RecoveryBundleMember.model_validate({
             "owner_id": owner, "kind": kind, "schema_version": 1, "size_bytes": path.stat().st_size, "digest": digest.hexdigest(),
             "source_coordinate": coordinate,

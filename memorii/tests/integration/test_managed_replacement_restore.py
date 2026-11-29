@@ -8,6 +8,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from stat import S_IMODE
 
 import pytest
 from memorii.core.harness_state.credentials import SidecarCredentialStore
@@ -17,6 +18,7 @@ from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicSt
 from memorii.core.memory_evolution.writer_admission import (
     SemanticWriterAdmissionStore,
     bounded_preplanning_ownership_manifest,
+    writer_admission_memory_id,
 )
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
@@ -77,6 +79,7 @@ from memorii.core.storage_administration.read_grant_recovery import ReadGrantRec
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     InstallationControlRecoveryBundle,
+    InstallationRecoveryAnchor,
     InstallationRecoveryHead,
     RecoveryAuthorityError,
     RecoveryBundleMember,
@@ -91,6 +94,7 @@ from memorii.core.storage_administration.replacement_restore import (
     abort_unpublished_replacement,
     activate_sealed_replacement,
     plan_replacement_restore,
+    read_replacement_writer_witness,
     seal_staged_replacement,
     stage_replacement_restore,
 )
@@ -103,6 +107,10 @@ from memorii.core.storage_administration.suppression_journal import (
     SuppressionRecord,
     read_suppression_records,
     write_suppression_record,
+)
+from memorii.core.storage_administration.writer_recovery_witness import (
+    SEMANTIC_WRITER_MEMBER,
+    SemanticWriterRecoveryWitness,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
 from memorii.stores.sqlite import private_storage
@@ -428,6 +436,8 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         build, _, _ = _provider_factory(tmp_path, monkeypatch, normalization=True, complete_registry=True)
         provider = build(plane)
         _seed_provider(provider)
+        predecessor_writer = plane.get_record(writer_admission_memory_id())
+        assert predecessor_writer is not None
         provider.activate_observation_ledger()
         store = provider._semantic_atomic_store
         provider.sync_event(
@@ -437,7 +447,9 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         )
         original = store.semantic_replay_authority()
         archived_authority = plane.get_record(_semantic_replay_authority_id())
+        archived_writer = plane.get_record(writer_admission_memory_id())
         assert archived_authority is not None
+        assert archived_writer is not None
         assert original.latest_checkpoint is not None
         assert original.projection_history_bindings
 
@@ -464,20 +476,117 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             method="verified_isolation", evidence_digest="f" * 64,
         )
 
+    def verify_witness(anchor: InstallationRecoveryAnchor, label: str) -> SemanticWriterRecoveryWitness:
+        opened = tmp_path / label
+        manifest = open_recovery_bundle(
+            custody.bundle_path(anchor), anchor=anchor, public_key=public_key,
+            recovery_key=_CONTROL_KEY, destination=opened,
+        )
+        position = next(
+            index for index, member in enumerate(manifest.members)
+            if (member.owner_id, member.kind) == SEMANTIC_WRITER_MEMBER
+        )
+        payload = (opened / f"member-{position:03d}.snapshot").read_bytes()
+        witness = SemanticWriterRecoveryWitness.model_validate_json(payload)
+        assert witness.digest() == manifest.members[position].source_coordinate
+        assert witness.repository_id == anchor.repository_id
+        assert b"Atlas owner is Bob" not in payload
+        return witness
+
+    retained_writer = verify_witness(anchor, "retained-writer-before-restore")
+    assert retained_writer.record == archived_writer
+    assert retained_writer.admission.activation_digest is not None
+    retained_writer.require_historical_coverage(predecessor_writer, repository_id=anchor.repository_id)
+    with pytest.raises(RecoveryAuthorityError, match="differs from provider authority"):
+        retained_writer.require_inventory(anchor.repository_id, ProviderAuthorityInventory())
+    with pytest.raises(RecoveryAuthorityError, match="divergent from the archive"):
+        retained_writer.require_historical_coverage(
+            archived_writer.model_copy(update={"content": {**archived_writer.content, "draining": True}}),
+            repository_id=anchor.repository_id,
+        )
+    with pytest.raises(RecoveryAuthorityError, match="divergent from the archive"):
+        retained_writer.require_historical_coverage(
+            archived_writer.model_copy(update={"content": dict(reversed(archived_writer.content.items()))}),
+            repository_id=anchor.repository_id,
+        )
+
     source_root.rename(tmp_path / "offline-original")
     preview = plan_replacement_restore(
         archive=archive, destination=destination, custody=custody, trust_key=public_key,
         isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
     )
     assert preview.latest_publication_differs_from_archive
-    stage_replacement_restore(
+    marker = stage_replacement_restore(
         preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
         trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
     )
-    seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    assert marker.semantic_writer_witness_digest == retained_writer.digest()
+    assert marker.activation_journal.after_digest == canonical_json_digest({
+        "state": marker.activation_state.model_dump(mode="json"),
+        "writer_enrollment_digest": marker.writer_enrollment_digest,
+        "semantic_writer_witness_digest": retained_writer.digest(),
+        **({"catalog_policy_digest": marker.catalog_policy_digest} if marker.catalog_policy_digest is not None else {}),
+    })
+    witness_file = destination / "control" / "retained-semantic-writer.json"
+    assert S_IMODE(witness_file.stat().st_mode) == 0o600
+    hidden_witness = witness_file.rename(witness_file.with_suffix(".held"))
+    with pytest.raises(RecoveryAuthorityError, match="retained writer witness is missing"):
+        seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    hidden_witness.rename(witness_file)
+
+    export = replacement_restore.export_control_recovery
+    omitted_anchor = None
+
+    def omit_writer(*args, **kwargs):
+        nonlocal omitted_anchor
+        assert kwargs.pop("writer_witness") == retained_writer
+        manifest, paths = export(*args, **kwargs)
+        omitted_anchor = manifest.anchor()
+        return manifest, paths
+
+    # Exercise a validly signed and encrypted successor that lost the writer
+    # member at export, while leaving the replacement's signed journal intact.
+    with monkeypatch.context() as patch:
+        patch.setattr(replacement_restore, "export_control_recovery", omit_writer)
+        with pytest.raises(RecoveryAuthorityError, match="sealed successor writer witness differs"):
+            seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    assert custody.current() == marker.pending_head
+    assert omitted_anchor is not None
+    with StorageAdministrationService(destination) as replacement:
+        omitted = sign_recovery_head(
+            SealedRecoveryHead(
+                anchor=omitted_anchor, predecessor=marker.plan.predecessor, pending_digest=marker.pending_head.digest(),
+                operation_digest=marker.plan.digest(), outcome="applied",
+            ),
+            signer=replacement._signing, signer_key_id=marker.signer_key_id,
+        )
+    custody.seal(omitted, effects={"storage-owner": marker.activation_journal.entry_digest})
+    with pytest.raises(RecoveryAuthorityError, match="sealed successor writer witness differs"):
+        seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    with pytest.raises(RecoveryAuthorityError, match="sealed successor writer witness differs"):
+        activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    with StorageAdministrationService(destination) as replacement:
+        assert replacement._control_state().quarantined_reason == REPLACEMENT_RECOVERY_QUARANTINE
+    with custody._writer_lease():
+        custody._write(marker.pending_head)
+    successor = seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    assert verify_witness(successor.payload.anchor, "retained-writer-after-restore") == retained_writer
+    hidden_witness = witness_file.rename(witness_file.with_suffix(".held"))
+    with pytest.raises(RecoveryAuthorityError, match="retained writer witness is missing"):
+        seal_staged_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    hidden_witness.rename(witness_file)
+    activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    with custody._writer_lease():
+        custody._write(omitted)
+    with pytest.raises(RecoveryAuthorityError, match="sealed successor writer witness differs"):
+        activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
+    with custody._writer_lease():
+        custody._write(successor)
     activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
     with StorageAdministrationService(destination) as replacement:
         recovered_plane = MemoryPlaneService(record_store=replacement.memory_plane_store())
+        assert read_replacement_writer_witness(replacement, marker) == retained_writer
+        assert recovered_plane.get_record(writer_admission_memory_id()) == archived_writer
         recovered = SemanticIngestionAtomicStore(
             recovered_plane, SemanticWriterAdmissionStore(recovered_plane, bounded_preplanning_ownership_manifest()),
         )

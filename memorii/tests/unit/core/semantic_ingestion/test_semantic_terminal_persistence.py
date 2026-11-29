@@ -9153,6 +9153,38 @@ def test_public_checkpoint_api_exposes_validation_without_signing_material() -> 
     assert callable(store.resume_semantic_replay_checkpoint_tail)
 
 
+def test_retained_checkpoint_authority_verifies_without_signing(tmp_path) -> None:
+    storage = tmp_path / "retained-checkpoint"
+    _, _, writer, _, fence, service, repository = _setup(
+        verified=True, backend=JsonlMemoryPlaneStore(storage),
+    )
+    terminal = accepted_terminal(operation_id=fence.operation_id)
+    _activate(repository, fence, terminal)
+    service.persist(fence=fence, terminal=terminal, authorization_verifier=AUTHORIZATION)
+    written = writer.semantic_replay_authority()
+    assert written.latest_checkpoint is not None
+
+    plane = MemoryPlaneService(record_store=JsonlMemoryPlaneStore(storage))
+    reopened = SemanticIngestionAtomicStore(
+        plane,
+        SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest(), now_provider=lambda: NOW),
+        now_provider=lambda: NOW,
+    )
+    bundle = written.latest_checkpoint
+    assert reopened.validate_semantic_replay_checkpoint(bundle) == written.graph_state
+    assert reopened.resume_semantic_replay_checkpoint_tail(bundle, ()) == written.graph_state
+
+    checkpoint = bundle.checkpoint
+    retained = reopened._retained_checkpoint_resume_authority
+    verifier = retained.signature_authority_provider(checkpoint.signing_key_id)
+    assert verifier is not None
+    assert verifier.public_key_fingerprint == retained.trust_policy.keys[0].public_key_fingerprint
+    assert verifier.verify_checkpoint_signature(checkpoint.checkpoint_digest, checkpoint.signature)
+    assert not verifier.verify_checkpoint_signature(checkpoint.checkpoint_digest, "f" * 64)
+    with pytest.raises(PermissionError, match="verification-only"):
+        verifier.sign_checkpoint_digest(checkpoint.checkpoint_digest)
+
+
 @pytest.mark.parametrize("backend_kind", ("memory", "jsonl"))
 def test_checkpoint_secret_cannot_be_retrieved_through_public_storage_api(
     backend_kind: str,

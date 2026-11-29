@@ -354,6 +354,34 @@ the catalog owner export. The baseline hosted failure ran on merge
 `1688bd398f79e2c6091a0a5c875527ebccd8b25c` in
 [job 141187715690](https://github.com/nrag/Memorii/actions/runs/46212049463/job/141187715690).
 Local results do not close the final candidate gates.
+
+## Writer and suppression closure batch
+
+Implementation baseline `69dc3c39`. Storage retains the current typed
+activated writer record in its own encrypted custody member and binds it to
+the provider inventory and the replacement activation journal. Replacement
+keeps the witness separately from its archived writer row. That witness is
+an antirollback floor for maintenance. Advancing the live writer requires a
+new independently sealed witness and an authorized continuity transition.
+Existing catalogs, native serving, ontology and v8 selection stay in scope.
+
+The semantic checkpoint owner's retained read paths validate with the
+existing backend fingerprint and signature authority through a verifier
+that refuses signing. Ordinary checkpoint creation continues to use the
+writing owner. Focused tests cover positive reopen and tail replay, rejected
+signing and forged signatures, and a real older replacement without the
+historical key. Recovery tests cover the encrypted witness and carry into
+successor custody. These fixtures exercise the preserved writer record and
+archive integrity. They do not certify writer succession or suppression.
+
+The proposed [integrated recovery contract](../../provider-custody/design.plan.md#proposed-integrated-recovery-contract)
+retains historical checkpoint verification, one observation ordering, and
+frozen legacy decoder identities. The existing activation fingerprints
+reject additions to their selected registry. The receipt issuer's trust,
+writer succession and governance registration must be resolved together
+before provider serving can be safely composed. The existing hosted
+[Benchmark Contracts repair](https://github.com/nrag/Memorii/actions/runs/46213766583/job/141193053360)
+passed on predecessor `69dc3c39`.
 Observation-ledger installations need a typed governance commit that binds
 the graph event, projection successor and ledger receipt together.
 Until that contract exists, the canonical governance owner refuses projected

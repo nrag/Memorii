@@ -71,6 +71,50 @@ revoked and unaffected results, exact replay and cache invalidation, both
 sides of SQLite commit, and process interruption before and after custody
 seal. Retain native and legacy behavior through these tests.
 
+## Proposed integrated recovery contract
+
+This section records the candidate design for review. The release design
+and registered observation formats remain authoritative until the design is
+approved with its compatibility and release evidence.
+
+| Durable boundary | Proposal and rejection rule |
+| --- | --- |
+| Historical verification | An offline owner opens the exact staged backup under the existing signed archive checks, then replays the semantic graph, reference history, active projections and observation prefix against the archived registry and original checkpoint verifier. Validate every embedded native checkpoint as well as the aggregate checkpoint. The historical HMAC key stays with its owner. An independently enrolled receipt signer authenticates repository, installation, archive manifest, publication, generation and materialization digests, historical activation/admission and head, lifecycle and key identity, schema and registry history, ordered checkpoint inventory and replay results. A verifier selected by the archive or a replacement-signed assertion of prior verification is rejected. |
+| Current writer witness | Independent custody retains the exact current canonical admission record and its verified inventory coordinate. Its publication belongs to the same repository and chain. The value is separate from the restored archive writer and carries no secret. A missing member leaves maintenance available. A pending writer or an unsupported policy profile gives no serving authorization. |
+| Successor and continuity | The installed replacement owner binds the historical receipt and selected archived head to the latest independent seal and typed writer witness. The fresh serving epoch is above both retained epochs. Maintain effective restrictions, including evidence-only demotion. Reconcile or hold prior pending writes. Bind an independently trusted new checkpoint key and lifecycle to the exact archived barrier and the new active writer. Old activation, old checkpoints and old ledger entries remain immutable under historical verifiers. Detached receipt membership may authenticate only the exact historical checkpoint bytes it verified. New commits require the currently selected authority. An epoch, digest or receipt outside the boundary refuses activation. |
+| Activated suppression | Publish an additive, versioned governance entry with an immutable result locator and receipt. Preserve the existing group and source encodings and package their historical decoders with their original commitments. Select a signed successor observation target with a continuity anchor over the exact prior activation and head. The governance entry consumes the next sequence in the same authoritative ordering. Its receipt commits the reviewed suppression and closure, graph event and exact reference, projection and checkpoint effects. A proved absence at the restored watermark records a scoped proof and consumes a sequence without inventing graph state. Missing evidence is unavailable. Entry and result digests are formed in one direction so each can be checked without a cycle. |
+| Custody and release | Stage the canonical graph, reference, projection, checkpoint, writer and ledger changes with matching revision and record preconditions. The independent pending transition commits the reviewed candidate before local effect. Publish once, validate exact installed replay and reconcile or seal before opening a provider. Bind startup, intake and protected Hermes callback release to the same current seal and fresh scope. Pi and OpenClaw retain their separately verified socket release path. |
+
+The current typed-value decoder selects one exact publication and admits
+only the source and group arms. Adding a root changes the activation
+fingerprints. A replacement cannot append a governance record to that
+unchanged activation. An independent governance head would also change the
+product's ordering contract. The proposal therefore preserves one ordering
+and requires a compatible signed successor with frozen historical readers.
+
+Proposed trust rule is to require receipt-issuer enrollment with the
+independent custody owner before issuance, scoped to the installation,
+repository and verification purpose. At restore, a current verified seal
+must still authorize that verifier and its enrollment revision must cover
+the receipt. Revocation or compromise requires an independently authorized
+new proof before activation. In the ledger, the successor starts a new
+registered segment at the exact verified prior head and next sequence.
+The authenticated segment boundary chooses one exact decoder history and
+checkpoint authority for each entry. Historical bytes are verified within
+their old segment. Current append uses only the new segment and an exact
+head precondition. A missing segment or overlapping prefix is unavailable.
+
+The joint rehearsal uses the same installation and exact installed profile
+with two archived native graph checkpoints and an archive older than the
+latest authority. Issue the historical receipt offline, take the source
+offline, restore, enforce one retained suppression and rotate credentials.
+Prove retained recall, suppressed denial, fresh writes and restart after
+activation. Verify absence of the historical key on the new host. Repeat
+failure cuts on both sides of local commit and independent seal, and reject
+substituted receipt, stale seal, wrong scope, changed historical checkpoint,
+stale writer and missing registry or trust. An unpublished failure permits
+abort. Published effects require forward reconciliation.
+
 ## Status and next action
 
 The standing local policy and packaged selection restore through the
@@ -82,11 +126,8 @@ original verifier. The replacement read refuses before creating a key.
 The projection-backed governance fixture still refuses the legacy write
 without changing its publication or projection authority.
 
-Next action is to design a verifier-only historical checkpoint receipt and
-an explicit writer successor at the archive-selected graph watermark. The
-receipt must bind repository, archive publication, lifecycle and historical
-key identity, checkpoint and complete tail, and the reconstructed graph,
-projection, and ledger coordinates. The successor must reference that
-receipt, the latest independently retained writer, and the fresh lifecycle
-and writer epoch. Archives with missing historical proof remain eligible
-for existing maintenance paths. Provider activation remains gated.
+Next action is to freeze the receipt signer enrollment, successor admission
+and mixed-ledger registry and decoder contracts together, with independent
+review and exact historical activation vectors. Archives with missing proof
+remain eligible for existing maintenance paths. Provider activation remains
+gated.

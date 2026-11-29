@@ -74,6 +74,11 @@ from memorii.core.storage_administration.recovery_authority import (
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle, seal_recovery_bundle
 from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.core.storage_administration.suppression_journal import SuppressionRecord
+from memorii.core.storage_administration.writer_recovery_witness import (
+    SemanticWriterRecoveryWitness,
+    pin_observed_writer_witness,
+    read_writer_witness_member,
+)
 from memorii.stores.sqlite.control import ControlDatabase, ControlJournalChainError
 from memorii.stores.sqlite.private_storage import ensure_private_directory, read_private_file, write_private_file
 
@@ -119,18 +124,38 @@ class RetainedReadGrantProof(NamedTuple):
     publication: RuntimePublicationState
     spool_binding: InstalledManagedSpoolBinding | None
     active_authority: ActiveAuthorityCommitments | None
+    writer_witness: SemanticWriterRecoveryWitness | None
 
 
 class _PinnedControl(NamedTuple):
     connection: sqlite3.Connection
     active_authority: ActiveAuthorityCommitments | None
     catalog_policy: CatalogPolicyRecoverySnapshot | None
+    writer_witness: SemanticWriterRecoveryWitness | None
 
     def require_current(self, service: StorageAdministrationService, publication: RuntimePublicationState) -> None:
         if self.active_authority is not None:
             self.active_authority.require_current(service, publication)
         if self.catalog_policy is not None and self.catalog_policy != pin_catalog_policy_snapshot(service, publication):
             raise RecoveryAuthorityError("conflict: catalog policy changed during recovery sealing")
+        if self.writer_witness is not None and self.writer_witness != _current_writer_witness(service, publication):
+            raise RecoveryAuthorityError("conflict: retained writer witness changed during recovery sealing")
+
+
+def _current_writer_witness(
+    service: StorageAdministrationService, publication: RuntimePublicationState,
+) -> SemanticWriterRecoveryWitness | None:
+    from memorii.core.storage_administration.replacement_restore import (
+        load_replacement_activation_for_authority,
+        read_replacement_writer_witness,
+    )
+
+    marker = load_replacement_activation_for_authority(
+        service, installation_id=publication.installation_id, repository_id=publication.repository_id,
+    )
+    if marker is None:
+        return pin_observed_writer_witness(service, publication)
+    return read_replacement_writer_witness(service, marker)
 
 
 class OrdinaryRecoveryPublicationProof(BaseModel):
@@ -269,7 +294,7 @@ class ReadGrantRecoveryOwner:
             pin_catalog_policy_snapshot(self._service, publication)
             if marker is None or marker.catalog_policy_digest is not None else None
         )
-        return _PinnedControl(connection, active, catalog_policy)
+        return _PinnedControl(connection, active, catalog_policy, _current_writer_witness(self._service, publication))
 
     def _retain_bundle(
         self, workspace: Path, pinned: _PinnedControl, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
@@ -290,6 +315,7 @@ class ReadGrantRecoveryOwner:
             provider_authority=provider_authority,
             active_authority=pinned.active_authority,
             catalog_policy=pinned.catalog_policy,
+            writer_witness=pinned.writer_witness,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -438,6 +464,7 @@ class ReadGrantRecoveryOwner:
             if source_release_digest != source_release_member.source_coordinate:
                 raise RecoveryAuthorityError("integrity_error: retained source release denial coordinate differs")
         provider_digest = None
+        provider_inventory = None
         if provider_member is not None:
             if provider_member.schema_version != 1 or provider_member.size_bytes > MAX_RECOVERY_METADATA_BYTES:
                 raise RecoveryAuthorityError("unsupported_configuration: provider authority inventory is unsupported")
@@ -445,13 +472,15 @@ class ReadGrantRecoveryOwner:
             content = read_private_file(
                 workspace / "previous" / f"member-{position:03d}.snapshot", limit=provider_member.size_bytes,
             )
-            provider_digest = ProviderAuthorityInventory.model_validate(decode_recovery_json(content)).digest()
+            provider_inventory = ProviderAuthorityInventory.model_validate(decode_recovery_json(content))
+            provider_digest = provider_inventory.digest()
             if provider_digest != provider_member.source_coordinate:
                 raise RecoveryAuthorityError("integrity_error: retained provider authority coordinate differs")
         return RetainedReadGrantProof(
             anchor, grant_member.source_coordinate, (active.digest, archived.digest), state, command_digest,
             source_release_digest, provider_digest, publication, spool_binding,
             read_active_authority_member(manifest, workspace / "previous"),
+            read_writer_witness_member(manifest, workspace / "previous", provider_inventory),
         )
 
     def _require_unchanged_authority(
@@ -459,6 +488,8 @@ class ReadGrantRecoveryOwner:
     ) -> None:
         if not planned_active_change and retained.active_authority is not None:
             retained.active_authority.require_current(self._service, watermark.publication)
+        if retained.writer_witness is not None and retained.writer_witness != _current_writer_witness(self._service, watermark.publication):
+            raise RecoveryAuthorityError("needs_reconciliation: live writer witness differs from retained state")
         anchor = retained.anchor
         if retained.command_denial_digest is None:
             if watermark.command_denials.tombstones:
