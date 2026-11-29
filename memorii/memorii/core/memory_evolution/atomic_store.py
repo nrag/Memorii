@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from hashlib import sha256
@@ -55,6 +56,11 @@ from memorii.core.memory_evolution.conflict_attention import (
     conflict_clarification_processing_operation_id,
     decode_persisted_conflict_generation,
     verified_user_confirmation_digest,
+)
+from memorii.core.memory_evolution.historical_checkpoint_membership import (
+    MAX_HISTORICAL_CHECKPOINTS,
+    HistoricalCheckpointMembership,
+    HistoricalCheckpointSignature,
 )
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedIngressContext,
@@ -128,6 +134,12 @@ if TYPE_CHECKING:
     )
     from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
     from memorii.core.semantic_ingestion.event_replay import SemanticMemoryEventBatch, SemanticReplayCheckpointBundle
+    from memorii.core.storage_administration.historical_semantic_receipt import (
+        HistoricalSemanticArchiveBinding,
+        HistoricalSemanticReceiptIssuer,
+        HistoricalSemanticReplayBinding,
+        HistoricalSemanticVerificationReceipt,
+    )
 
     class _GraphV3AuthorityRequest(Protocol):
         """The store's current-authority verifier's deliberately small view."""
@@ -1208,6 +1220,9 @@ class SemanticIngestionAtomicStore:
             tuple[ProtectedTypedValueRegistryHistory, VerifiedTypedValuePublication] | None
         ) | None = None
         self._verified_observation_replay_cache: tuple[str, ObservationReplayState] | None = None
+        self._detached_checkpoint_authority: ContextVar[ReplayCheckpointResumeAuthority | None] = ContextVar(
+            "detached_checkpoint_authority", default=None,
+        )
         from memorii.core.semantic_ingestion.event_replay import (
             SemanticEventSchemaRegistry,
             SemanticEventSchemaRegistryHistory,
@@ -1287,15 +1302,109 @@ class SemanticIngestionAtomicStore:
             publication_capability=self._write_capability,
         )
 
-    @cached_property
+    @property
     def _checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
         """Provision backend signing authority only when a checkpoint needs it."""
-        return self._bind_checkpoint_resume_authority(existing_only=False)
+        if self._detached_checkpoint_authority.get() is not None:
+            raise PermissionError("detached checkpoint replay cannot use signing authority")
+        return self._local_checkpoint_resume_authority
 
     @cached_property
+    def _local_checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
+        return self._bind_checkpoint_resume_authority(existing_only=False)
+
+    @property
     def _retained_checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
-        """Bind only verification authority for an existing checkpoint key."""
+        """Bind verification authority for the exact selected checkpoint lifecycle."""
+        detached = self._detached_checkpoint_authority.get()
+        if detached is not None:
+            return detached
+        return self._local_retained_checkpoint_resume_authority
+
+    @cached_property
+    def _local_retained_checkpoint_resume_authority(self) -> ReplayCheckpointResumeAuthority:
         return self._bind_checkpoint_resume_authority(existing_only=True)
+
+    @contextmanager
+    def capture_historical_checkpoint_membership(self) -> Iterator[_HistoricalCheckpointCapture]:
+        """Record only signature inputs validated by the original key owner."""
+        original = self._local_retained_checkpoint_resume_authority
+        verifier = original.signature_authority_provider(original.signing_key_id)
+        if verifier is None:
+            raise PreplanningStoreError("retained checkpoint verifier is unavailable")
+        capture = _HistoricalCheckpointCapture(
+            key_id=verifier.key_id,
+            key_fingerprint=verifier.public_key_fingerprint,
+            lifecycle_digest=original.lifecycle.authority_digest,
+        )
+
+        def verify(checkpoint_digest: str, signature: str) -> bool:
+            if not verifier.verify_checkpoint_signature(checkpoint_digest, signature):
+                return False
+            capture.record(checkpoint_digest, signature)
+            return True
+
+        scoped = _RetainedCheckpointVerifier(verifier.key_id, verifier.public_key_fingerprint, verify)
+        with self._use_detached_checkpoint_verifier(scoped, capture.lifecycle_digest):
+            yield capture
+
+    @contextmanager
+    def _historical_checkpoint_replay(
+        self,
+        *,
+        receipt: HistoricalSemanticVerificationReceipt,
+        expected_archive: HistoricalSemanticArchiveBinding,
+        issuer: HistoricalSemanticReceiptIssuer,
+    ) -> Iterator[HistoricalSemanticReplayBinding]:
+        """Select an independently authenticated, verification-only checkpoint prefix."""
+        from memorii.core.storage_administration.historical_semantic_receipt import (
+            authenticate_historical_semantic_receipt,
+        )
+
+        replay = authenticate_historical_semantic_receipt(receipt, expected_archive=expected_archive, issuer=issuer)
+        membership = receipt.checkpoint_membership
+        if membership is None or (
+            membership.digest() != replay.checkpoint_membership_digest
+            or membership.key_id != replay.checkpoint_key_id
+            or membership.key_fingerprint != replay.checkpoint_key_fingerprint
+            or membership.lifecycle_digest != replay.checkpoint_lifecycle_digest
+        ):
+            raise PreplanningStoreError("historical receipt does not cover its checkpoint membership")
+        signatures = {entry.checkpoint_digest: entry.signature for entry in membership.entries}
+        verified: set[str] = set()
+
+        def verify(checkpoint_digest: str, signature: str) -> bool:
+            if signatures.get(checkpoint_digest) != signature:
+                return False
+            verified.add(checkpoint_digest)
+            return True
+
+        scoped = _RetainedCheckpointVerifier(membership.key_id, membership.key_fingerprint, verify)
+        with self._use_detached_checkpoint_verifier(scoped, membership.lifecycle_digest):
+            yield replay
+        if verified != signatures.keys():
+            raise PreplanningStoreError("historical checkpoint replay did not verify its exact membership")
+
+    @contextmanager
+    def _use_detached_checkpoint_verifier(
+        self, verifier: _RetainedCheckpointVerifier, lifecycle_digest: str,
+    ) -> Iterator[None]:
+        if self._detached_checkpoint_authority.get() is not None:
+            raise PreplanningStoreError("detached checkpoint verification is already active")
+        authority = _store_checkpoint_authority(
+            registry=self._event_schema_registry,
+            registry_history=self._event_schema_registry_history,
+            signature_authority=verifier,
+            persistence_scope="durable" if self._memory_plane.is_durable_store else "ephemeral",
+            current_time_provider=self._now,
+        )
+        if authority.lifecycle.authority_digest != lifecycle_digest:
+            raise PreplanningStoreError("historical checkpoint lifecycle differs from the selected registry")
+        token = self._detached_checkpoint_authority.set(authority)
+        try:
+            yield
+        finally:
+            self._detached_checkpoint_authority.reset(token)
 
     def _bind_checkpoint_resume_authority(self, *, existing_only: bool) -> ReplayCheckpointResumeAuthority:
         backend_authority = self._memory_plane._claim_semantic_checkpoint_signature_authority(
@@ -9071,6 +9180,69 @@ class SemanticIngestionAtomicStore:
             key_fingerprint=verifier.public_key_fingerprint,
         )
 
+    def historical_semantic_replay_binding(
+        self, *, expected_write_revision: int,
+    ) -> HistoricalSemanticReplayBinding:
+        """Fully verify the archived writer, graph, ledger, and selected checkpoint."""
+        from memorii.core.semantic_ingestion.contracts import contract_digest
+        from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticReplayBinding
+
+        history = self._typed_value_registry_history
+        if history is None:
+            raise PreplanningStoreError("historical semantic replay requires a verified registry history")
+        writer = self._writers.current()
+        self.verify_retained_observation_ledger(writer_binding=self._writers.commit_binding(writer))
+        revision, records = self._memory_plane.read_write_snapshot()
+        if revision != expected_write_revision:
+            raise PreplanningStoreError("historical semantic replay differs from the archived revision")
+        detached = self.read_detached_observation_authority(
+            write_revision=revision, records=records, snapshot_created_at=self._now(),
+        )
+        aggregate = self.semantic_replay_authority()
+        checkpoint = aggregate.latest_checkpoint
+        if (
+            checkpoint is None
+            or writer.activation_digest != detached.observation.activation_digest
+            or aggregate.graph_state != detached.semantic_state
+            or self._memory_plane.read_write_snapshot() != (revision, records)
+        ):
+            raise PreplanningStoreError("historical semantic replay is incomplete or changed")
+        identity = self.verify_historical_checkpoint_identity(checkpoint)
+        return HistoricalSemanticReplayBinding(
+            writer_admission_digest=writer.admission_digest,
+            activation_digest=detached.observation.activation_digest,
+            observation_head_digest=detached.observation.head.head_digest,
+            checkpoint_lifecycle_digest=identity.lifecycle_digest,
+            checkpoint_key_id=checkpoint.checkpoint.signing_key_id,
+            checkpoint_key_fingerprint=identity.key_fingerprint,
+            registry_history_digest=contract_digest(
+                b"memorii.historical-semantic-receipt.registry-history.v1",
+                tuple(item.publication_manifest.publication_digest for item in history.publications),
+            ),
+            graph_state_digest=detached.semantic_state.state_digest,
+            replay_inventory_digest=contract_digest(b"memorii.historical-semantic-receipt.inventory.v1", (
+                detached.observation.state_digest, detached.references.ledger_digest, aggregate.aggregate_digest,
+                tuple(sorted((record.memory_id, record_digest(record)) for record in records)),
+            )),
+        )
+
+    def verify_historical_archived_replay(
+        self,
+        *,
+        receipt: HistoricalSemanticVerificationReceipt,
+        expected_archive: HistoricalSemanticArchiveBinding,
+        issuer: HistoricalSemanticReceiptIssuer,
+        expected_write_revision: int,
+    ) -> HistoricalSemanticReplayBinding:
+        """Reconstruct and compare exact archived replay without the historical key."""
+        with self._historical_checkpoint_replay(receipt=receipt, expected_archive=expected_archive, issuer=issuer) as expected:
+            replay = self.historical_semantic_replay_binding(expected_write_revision=expected_write_revision)
+            if replay.model_dump(mode="python", exclude={"checkpoint_membership_digest"}) != expected.model_dump(
+                mode="python", exclude={"checkpoint_membership_digest"},
+            ):
+                raise PreplanningStoreError("historical semantic replay differs from the signed archive proof")
+        return expected
+
     def semantic_replay_authority(self) -> SemanticReplayAuthorityAggregate:
         """Reconstruct and validate the complete production replay closure."""
 
@@ -15862,7 +16034,8 @@ class SemanticIngestionAtomicStore:
             for record_id in sorted(snapshot_records)
         ))).hexdigest()
         cached = self._verified_observation_replay_cache
-        if selected_artifact_proofs is None and cached is not None and cached[0] == snapshot_digest:
+        cache_allowed = self._detached_checkpoint_authority.get() is None
+        if cache_allowed and selected_artifact_proofs is None and cached is not None and cached[0] == snapshot_digest:
             return cached[1]
         entry_records = tuple(record for record in snapshot_records.values()
                               if record.source_kind == "semantic_ingestion_observation_ledger_entry")
@@ -15932,7 +16105,8 @@ class SemanticIngestionAtomicStore:
             )
             if not isinstance(replay.value, ObservationReplayState):
                 raise ValueError("observation replay state type is invalid")
-            self._verified_observation_replay_cache = (snapshot_digest, replay.value)
+            if cache_allowed:
+                self._verified_observation_replay_cache = (snapshot_digest, replay.value)
             return replay.value
         except (KeyError, TypeError, ValueError) as exc:
             raise PreplanningStoreError("schema-3 observation replay is corrupt") from exc
@@ -20124,6 +20298,34 @@ class _RetainedCheckpointVerifier:
 
     def verify_checkpoint_signature(self, checkpoint_digest: str, signature: str) -> bool:
         return self._verify(checkpoint_digest, signature)
+
+
+@dataclass(frozen=True)
+class _HistoricalCheckpointCapture:
+    key_id: str
+    key_fingerprint: str
+    lifecycle_digest: str
+    _signatures: dict[str, str] = field(default_factory=dict, init=False)
+
+    def record(self, checkpoint_digest: str, signature: str) -> None:
+        if checkpoint_digest in self._signatures:
+            if self._signatures[checkpoint_digest] != signature:
+                raise PreplanningStoreError("historical checkpoint has inconsistent signatures")
+            return
+        if len(self._signatures) >= MAX_HISTORICAL_CHECKPOINTS:
+            raise PreplanningStoreError("historical checkpoint membership exceeds the recovery bound")
+        self._signatures[checkpoint_digest] = signature
+
+    def membership(self) -> HistoricalCheckpointMembership:
+        return HistoricalCheckpointMembership(
+            key_id=self.key_id,
+            key_fingerprint=self.key_fingerprint,
+            lifecycle_digest=self.lifecycle_digest,
+            entries=tuple(
+                HistoricalCheckpointSignature(checkpoint_digest=digest, signature=signature)
+                for digest, signature in sorted(self._signatures.items())
+            ),
+        )
 
 
 def _store_checkpoint_authority(

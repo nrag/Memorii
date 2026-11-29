@@ -419,6 +419,7 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from memorii.core.memory_evolution.atomic_store import _semantic_replay_authority_id
+    from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
     from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
     from memorii.core.persistence.key_owner import LocalSigningKeyOwner
     from memorii.core.provider.models import ProviderOperation
@@ -449,6 +450,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         provider.sync_event(
             operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
             operation_id="archived-graph-source", task_id="task:one", user_id="user:alice",
+            authenticated_host_ingress=_host_ingress(),
+        )
+        provider.sync_event(
+            operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+            operation_id="archived-graph-source-followup", task_id="task:one", user_id="user:alice",
             authenticated_host_ingress=_host_ingress(),
         )
         original = store.semantic_replay_authority()
@@ -504,10 +510,17 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             capability=capability, plan=archived_plan, staging_root=offline_view,
             registry_history=registry_history, activation_target=activation_target,
             custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, signer=receipt_signer,
+            include_checkpoint_membership=True,
         )
         assert receipt.archive.archive_manifest_digest == archived_plan.archive_manifest_digest
         assert receipt.archive.publication_digest != anchor.publication_digest
         portable_receipt = decode_historical_semantic_receipt(receipt.model_dump_json().encode())
+        assert portable_receipt.checkpoint_membership is not None
+        assert len(portable_receipt.checkpoint_membership.entries) > 1
+        assert any(
+            entry.checkpoint_digest == original.latest_checkpoint.checkpoint.checkpoint_digest
+            for entry in portable_receipt.checkpoint_membership.entries
+        )
         proof = authenticate_historical_semantic_receipt(portable_receipt, expected_archive=receipt.archive, issuer=issuer)
         assert proof.graph_state_digest == original.graph_state.state_digest
         assert proof.checkpoint_key_id == original.latest_checkpoint.checkpoint.signing_key_id
@@ -553,10 +566,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         )
 
     source_root.rename(tmp_path / "offline-original")
+    historical_replay = replacement_restore.HistoricalReplayConfiguration(registry_history, activation_target)
     preview = plan_replacement_restore(
         archive=archive, destination=destination, custody=custody, trust_key=public_key,
         isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
-        historical_receipt=portable_receipt,
+        historical_receipt=portable_receipt, require_historical_replay=True,
     )
     assert preview.latest_publication_differs_from_archive
     assert preview.plan.historical_receipt_digest == portable_receipt.digest()
@@ -566,11 +580,23 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
         )
     assert not destination.exists()
-    marker = stage_replacement_restore(
-        preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
-        trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
-        historical_receipt=portable_receipt,
-    )
+    with pytest.raises(RecoveryAuthorityError, match="replay configuration differs from reviewed replacement"):
+        stage_replacement_restore(
+            preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+            trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
+            historical_receipt=portable_receipt,
+        )
+    assert not destination.exists()
+    def deny_checkpoint_key(*_args, **_kwargs):
+        pytest.fail("staging attempted to access a semantic checkpoint key")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqliteMemoryPlaneStore, "_claim_semantic_checkpoint_signature_authority", deny_checkpoint_key)
+        marker = stage_replacement_restore(
+            preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+            trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
+            historical_receipt=portable_receipt, historical_replay=historical_replay,
+        )
     assert marker.historical_receipt == portable_receipt
     assert marker.semantic_writer_witness_digest == retained_writer.digest()
     assert marker.activation_journal.after_digest == canonical_json_digest({

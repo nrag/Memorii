@@ -10,8 +10,9 @@ import sqlite3
 import stat
 import tempfile
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -125,6 +126,12 @@ from memorii.stores.sqlite.private_storage import (
     write_private_file,
 )
 
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.observation_activation_configuration import (
+        VerifiedObservationActivationTargetVariant,
+    )
+    from memorii.core.memory_evolution.typed_value_registry_history import ProtectedTypedValueRegistryHistory
+
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _ACTIVATION_FILE = "replacement-activation.json"
 _CLEANUP_NONCE = ".replacement-cleanup-proof"
@@ -163,12 +170,15 @@ class ReplacementRestorePlan(BaseModel):
     isolation_attestation: PriorHostIsolationAttestation
     data_loss_acknowledged: Literal[True]
     historical_receipt_digest: _Digest | None = None
+    require_historical_replay: Literal[True] | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
         data = serialize(self)
         if self.historical_receipt_digest is None:
             data.pop("historical_receipt_digest", None)
+        if self.require_historical_replay is None:
+            data.pop("require_historical_replay", None)
         return data
 
     def digest(self) -> str:
@@ -220,6 +230,7 @@ def plan_replacement_restore(
     isolation_attestation: PriorHostIsolationAttestation, data_loss_acknowledged: Literal[True],
     control_recovery_key: bytes,
     historical_receipt: HistoricalSemanticVerificationReceipt | None = None,
+    require_historical_replay: bool = False,
 ) -> ReplacementRestorePreview:
     """Bind the reviewed source and isolated destination to independent authority."""
     require_private_directory(destination.parent)
@@ -251,11 +262,14 @@ def plan_replacement_restore(
             or historical_receipt.archive.publication_signer_fingerprint != anchor.signer_fingerprint
         ):
             raise RecoveryAuthorityError("integrity_error: historical semantic receipt names another archive")
+    if require_historical_replay and (historical_receipt is None or historical_receipt.checkpoint_membership is None):
+        raise RecoveryAuthorityError("denied: historical replay requires a checkpoint membership receipt")
     plan = ReplacementRestorePlan(
         archive_digest=manifest.manifest_digest, predecessor=predecessor.digest(),
         custody_id=anchor.custody_id, destination=str(destination), signer_fingerprint=anchor.signer_fingerprint,
         isolation_attestation=isolation_attestation, data_loss_acknowledged=data_loss_acknowledged,
         historical_receipt_digest=None if historical_receipt is None else historical_receipt.digest(),
+        require_historical_replay=True if require_historical_replay else None,
     )
     with tempfile.TemporaryDirectory(prefix=".replacement-preview-", dir=destination.parent) as scratch:
         verified = Path(scratch) / "authority"
@@ -786,11 +800,55 @@ def _publish_replacement(
     fsync_directory(destination.parent)
 
 
+@dataclass(frozen=True)
+class HistoricalReplayConfiguration:
+    """Independently configured verifier for the archived observation target."""
+
+    registry_history: ProtectedTypedValueRegistryHistory
+    activation_target: VerifiedObservationActivationTargetVariant
+
+    def verify(
+        self, archived_partition: Path, *, archive: HistoricalSemanticArchiveBinding,
+        receipt: HistoricalSemanticVerificationReceipt, issuer: HistoricalSemanticReceiptIssuer,
+        write_revision: int,
+    ) -> None:
+        from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+        from memorii.core.memory_evolution.writer_admission import (
+            SemanticWriterAdmissionStore,
+            bounded_preplanning_ownership_manifest,
+        )
+        from memorii.core.memory_plane.service import MemoryPlaneService
+        from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
+
+        def require_read_only(connection: sqlite3.Connection) -> None:
+            connection.execute("PRAGMA query_only = ON")
+
+        with PartitionDataRepository(
+            archived_partition, require_existing=True, protected_storage_root=archived_partition.parent,
+            transaction_guard=require_read_only,
+        ) as partition:
+            plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(partition))
+            writers = SemanticWriterAdmissionStore(
+                plane, bounded_preplanning_ownership_manifest(),
+                typed_value_registry_history=self.registry_history,
+                observation_activation_target=self.activation_target,
+            )
+            store = SemanticIngestionAtomicStore(
+                plane, writers, typed_value_registry_history=self.registry_history,
+                observation_activation_target=self.activation_target,
+            )
+            store.verify_historical_archived_replay(
+                receipt=receipt, expected_archive=archive, issuer=issuer,
+                expected_write_revision=write_revision,
+            )
+
+
 def stage_replacement_restore(
     plan: ReplacementRestorePlan, *, custody: IndependentRecoveryCustody,
     archive: Path, bundle: Path, destination: Path, trust_key: bytes,
     retained_signing_keys: Path, data_recovery_key: bytes, control_recovery_key: bytes,
     historical_receipt: HistoricalSemanticVerificationReceipt | None = None,
+    historical_replay: HistoricalReplayConfiguration | None = None,
 ) -> InstallationRecoveryActivation:
     """Publish an inert root. A separate verified independent seal gates activation."""
     require_private_directory(destination.parent)
@@ -801,6 +859,10 @@ def stage_replacement_restore(
         historical_receipt = HistoricalSemanticVerificationReceipt.model_validate(historical_receipt)
     if (None if historical_receipt is None else historical_receipt.digest()) != plan.historical_receipt_digest:
         raise RecoveryAuthorityError("conflict: historical semantic receipt differs from reviewed replacement")
+    if (historical_replay is not None) != (plan.require_historical_replay is True):
+        raise RecoveryAuthorityError("conflict: historical replay configuration differs from reviewed replacement")
+    if historical_replay is not None and (historical_receipt is None or historical_receipt.checkpoint_membership is None):
+        raise RecoveryAuthorityError("denied: historical replay requires a checkpoint membership receipt")
     if str(destination.absolute()) != plan.destination:
         raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
     if destination.exists() or destination.is_symlink():
@@ -963,18 +1025,24 @@ def stage_replacement_restore(
                 if historical_receipt is not None:
                     if receipt_issuer is None:
                         raise RecoveryAuthorityError("denied: historical semantic receipt issuer is not enrolled")
-                    authenticate_historical_semantic_receipt(
-                        historical_receipt, issuer=receipt_issuer,
-                        expected_archive=HistoricalSemanticArchiveBinding(
-                            installation_id=source.publication.installation_id,
-                            repository_id=source.publication.repository_id,
-                            archive_manifest_digest=source_manifest.manifest_digest,
-                            publication_digest=source.publication.payload_digest(),
-                            publication_signer_fingerprint=anchor.signer_fingerprint,
-                            generation_id=source.publication.data_generation_id,
-                            materialization_digest=source.publication.manifest_digest,
-                        ),
+                    archive_binding = HistoricalSemanticArchiveBinding(
+                        installation_id=source.publication.installation_id,
+                        repository_id=source.publication.repository_id,
+                        archive_manifest_digest=source_manifest.manifest_digest,
+                        publication_digest=source.publication.payload_digest(),
+                        publication_signer_fingerprint=anchor.signer_fingerprint,
+                        generation_id=source.publication.data_generation_id,
+                        materialization_digest=source.publication.manifest_digest,
                     )
+                    authenticate_historical_semantic_receipt(
+                        historical_receipt, issuer=receipt_issuer, expected_archive=archive_binding,
+                    )
+                    if historical_replay is not None:
+                        historical_replay.verify(
+                            staged_archive / "partition.sqlite3", archive=archive_binding,
+                            receipt=historical_receipt, issuer=receipt_issuer,
+                            write_revision=source.publication.vector.memory_write_revision,
+                        )
                 partition_root = working / "partition"
                 ensure_private_directory(partition_root)
                 target = partition_root / "partition.sqlite3"
@@ -1074,7 +1142,10 @@ def stage_replacement_restore(
                 activation = activation.model_copy(update={"signature": service._signing.sign(
                     authority.signer_key_id, INSTALLATION_RECOVERY_ACTIVATION_SIGNATURE_PURPOSE, activation.unsigned_digest(),
                 )})
-                write_private_file(control / _ACTIVATION_FILE, activation.model_dump_json().encode("utf-8"), exclusive=True)
+                activation_bytes = activation.model_dump_json().encode("utf-8")
+                if len(activation_bytes) > _CAP_BYTES:
+                    raise RecoveryAuthorityError("resource_exhausted: replacement activation exceeds its byte bound")
+                write_private_file(control / _ACTIVATION_FILE, activation_bytes, exclusive=True)
 
             sqlite_snapshot_digest(control / "control.sqlite3")
             fsync_directory(control)

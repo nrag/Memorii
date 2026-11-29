@@ -439,11 +439,30 @@ The generic unit shard planner collected 5,428 tests within its configured
 budget. The combined live rehearsal and release qualification remain
 pending.
 
-Next action is to implement the registered successor and its custody-guarded
-publication once the [mixed replay format](../../provider-custody/design.plan.md)
-can reconstruct the historical prefix without the original key. The same
-publication must install the fresh writer and suppression receipt, and pass
-the combined installed rehearsal before enabling provider serving.
+## Keyless archived replay
+
+Implementation baseline is `4e49ae16`. Level 3 fidelity remains selected.
+Receipt v2 binds the ordered and bounded original checkpoint signature
+inventory. The replacement stage replays the exact archive in a private
+read-only view before publishing a plan that requires historical replay.
+The verification-only authority is scoped to that detached read and
+consumes the full signed set. It creates no signing key or cache entry
+for a live provider. Existing receipt v1 and maintenance plan encodings
+stay compatible.
+
+The canonical admission preparation experiment derived the next epoch
+above the archived and independently retained writers and preserved the
+stricter runtime mode. A standalone codec experiment derived the next
+governance sequence and exact prior-head binding. No published target or
+production dispatch recognizes these experimental forms. The current
+activated writer guard and projection publication continue to deny such
+a transition rather than publishing a detached graph authority.
+
+Next action is to implement the signed successor target and dispatch from
+the [provider custody design](../../provider-custody/design.plan.md). That
+transition needs one CAS and seal for the successor writer, governance entry,
+graph/reference effects and new checkpoint lifecycle, followed by installed
+revocation, unaffected recall, and fresh-write proof before release gates.
 
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent

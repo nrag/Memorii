@@ -152,13 +152,27 @@ projection authority.
 The receipt implementation uses a distinct Ed25519 purpose and the issuer
 enrolled in the current independent seal. The replacement plan binds its
 exact digest. Staging joins it to the restored archive and writer, and the
-signed activation marker retains it for reopening. The receipt attests to
-replay results. A replacement still needs authenticated historical state and
-checkpoint membership to replay the prefix without the original HMAC key.
-The historical owner issues the receipt through its Python operator API.
-The replacement CLI accepts the receipt as private recovery media.
+signed activation marker retains it for reopening. The historical owner
+can issue a version 2 receipt that binds every checkpoint digest and
+original signature verified during replay. The replacement plan can require
+a keyless replay of the exact decrypted archive before any local publish.
+The verifier uses the enrolled issuer, archived target and registry history.
+It consumes every signed member and compares the resulting graph, ledger
+and full record inventory commitments. Its verification-only scope cannot
+issue a checkpoint or install an active writer. The version 1 receipt
+remains available for maintenance. The version 2 receipt supports one
+checkpoint lifecycle and up to 1,024 exact signature inputs.
 
-Next action is to specify the registered successor activation and mixed
-replay format, including the portable historical state and checkpoint
-membership it consumes. The format needs exact Profile 3 activation
-vectors and leaves Profile 3 source, group and head bytes immutable.
+The operator APIs issue the receipt and configure the pinned replay target.
+The replacement CLI accepts receipt media for the existing maintenance
+route. The installed successor needs a deployment-owned signed target with
+the new decoder publication, a global sequence boundary over the verified
+historical head and a distinct checkpoint signer slot. Existing Profile 3
+writer authorization, activation lookup and replay assume one activation.
+They must select and verify the approved successor layout before accepting
+its first governance entry or any later source or group write.
+
+Next action is to freeze the installed successor target manifest and mixed
+replay dispatch. The acceptance vectors must retain the exact Profile 3
+prefix and cover the successor writer, semantic suppression and ordinary
+postactivation writes under the same sealed generation.

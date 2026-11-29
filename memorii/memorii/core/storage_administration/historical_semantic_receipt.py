@@ -5,8 +5,18 @@ from __future__ import annotations
 import hashlib
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
+from memorii.core.memory_evolution.historical_checkpoint_membership import HistoricalCheckpointMembership
 from memorii.core.persistence.contracts import canonical_json_digest
 from memorii.core.persistence.key_owner import (
     HISTORICAL_SEMANTIC_RECEIPT_SIGNATURE_PURPOSE,
@@ -18,7 +28,7 @@ from memorii.core.storage_administration.recovery_authority import RecoveryAutho
 _Identity = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,511}$")]
 _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 _Signature = Annotated[str, Field(pattern=r"^[0-9a-f]{128}$")]
-_MAX_RECEIPT_BYTES = 16 << 10
+MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES = 192 << 10
 
 
 class _ReceiptRecord(BaseModel):
@@ -26,9 +36,7 @@ class _ReceiptRecord(BaseModel):
 
 
 class _VersionedReceiptRecord(_ReceiptRecord):
-    protocol_version: Literal[1] = 1
-
-    @field_validator("protocol_version", mode="before")
+    @field_validator("protocol_version", mode="before", check_fields=False)
     @classmethod
     def require_integer_version(cls, value: object) -> object:
         if type(value) is not int:
@@ -60,11 +68,20 @@ class HistoricalSemanticReplayBinding(_ReceiptRecord):
     registry_history_digest: _Digest
     graph_state_digest: _Digest
     replay_inventory_digest: _Digest
+    checkpoint_membership_digest: _Digest | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = serialize(self)
+        if self.checkpoint_membership_digest is None:
+            data.pop("checkpoint_membership_digest", None)
+        return data
 
 
 class HistoricalSemanticReceiptIssuer(_VersionedReceiptRecord):
     """Public issuer enrollment selected by the independently verified custody owner."""
 
+    protocol_version: Literal[1] = 1
     installation_id: _Identity
     repository_id: _Identity
     custody_id: _Identity
@@ -87,11 +104,36 @@ class HistoricalSemanticReceiptIssuer(_VersionedReceiptRecord):
 
 
 class HistoricalSemanticVerificationReceipt(_VersionedReceiptRecord):
+    protocol_version: Literal[1, 2] = 1
     archive: HistoricalSemanticArchiveBinding
     replay: HistoricalSemanticReplayBinding
     issuer_enrollment_digest: _Digest
     signer_key_id: _Identity
     signature: _Signature
+    checkpoint_membership: HistoricalCheckpointMembership | None = None
+
+    @model_validator(mode="after")
+    def _require_membership_binding(self) -> HistoricalSemanticVerificationReceipt:
+        membership = self.checkpoint_membership
+        replay = self.replay
+        if self.protocol_version == 1:
+            if membership is not None or replay.checkpoint_membership_digest is not None:
+                raise ValueError("historical receipt v1 cannot carry checkpoint membership")
+        elif membership is None or (
+            membership.digest(), membership.key_id, membership.key_fingerprint, membership.lifecycle_digest,
+        ) != (
+            replay.checkpoint_membership_digest, replay.checkpoint_key_id, replay.checkpoint_key_fingerprint,
+            replay.checkpoint_lifecycle_digest,
+        ):
+            raise ValueError("historical checkpoint membership differs from its receipt binding")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = serialize(self)
+        if self.checkpoint_membership is None:
+            data.pop("checkpoint_membership", None)
+        return data
 
     def unsigned_digest(self) -> str:
         return canonical_json_digest({
@@ -109,6 +151,7 @@ class HistoricalSemanticVerificationReceipt(_VersionedReceiptRecord):
 def issue_historical_semantic_receipt(
     *, archive: HistoricalSemanticArchiveBinding, replay: HistoricalSemanticReplayBinding,
     issuer: HistoricalSemanticReceiptIssuer, signer: LocalSigningKeyOwner,
+    checkpoint_membership: HistoricalCheckpointMembership | None = None,
 ) -> HistoricalSemanticVerificationReceipt:
     """Seal the historical owner's verified result with its independently enrolled key."""
     issuer = HistoricalSemanticReceiptIssuer.model_validate(issuer)
@@ -117,8 +160,10 @@ def issue_historical_semantic_receipt(
     if signer.public_key_bytes(issuer.signer_key_id) != issuer.public_key:
         raise RecoveryAuthorityError("denied: historical receipt signing key differs from its enrollment")
     unsigned = HistoricalSemanticVerificationReceipt(
+        protocol_version=1 if checkpoint_membership is None else 2,
         archive=archive, replay=replay, issuer_enrollment_digest=issuer.digest(),
         signer_key_id=issuer.signer_key_id, signature="0" * 128,
+        checkpoint_membership=checkpoint_membership,
     )
     return unsigned.model_copy(update={"signature": signer.sign(
         issuer.signer_key_id, HISTORICAL_SEMANTIC_RECEIPT_SIGNATURE_PURPOSE, unsigned.unsigned_digest(),
@@ -127,7 +172,7 @@ def issue_historical_semantic_receipt(
 
 def decode_historical_semantic_receipt(data: bytes) -> HistoricalSemanticVerificationReceipt:
     """Decode bounded portable recovery media without accepting duplicate fields."""
-    if len(data) > _MAX_RECEIPT_BYTES:
+    if len(data) > MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES:
         raise RecoveryAuthorityError("resource_exhausted: historical semantic receipt exceeds its byte bound")
     try:
         return HistoricalSemanticVerificationReceipt.model_validate(decode_recovery_json(data))

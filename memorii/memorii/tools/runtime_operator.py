@@ -820,7 +820,10 @@ def _run_recovery_maintenance(
 
 
 def _run_replacement_operator(arguments: Namespace) -> int:
-    from memorii.core.storage_administration.historical_semantic_receipt import decode_historical_semantic_receipt
+    from memorii.core.storage_administration.historical_semantic_receipt import (
+        MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES,
+        decode_historical_semantic_receipt,
+    )
     from memorii.core.storage_administration.operator import mint_owner_capability
     from memorii.core.storage_administration.recovery_authority import (
         PendingRecoveryHead,
@@ -852,7 +855,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
     _require_separate_media(*media)
     historical_receipt = (
         None if historical_receipt_file is None else decode_historical_semantic_receipt(
-            _private_recovery_input(historical_receipt_file, limit=16 << 10),
+            _private_recovery_input(historical_receipt_file, limit=MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES),
         )
     )
     trust = RetainedRecoveryTrust.model_validate(

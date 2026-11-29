@@ -3,8 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from memorii.core.memory_evolution.historical_checkpoint_membership import (
+    MAX_HISTORICAL_CHECKPOINTS,
+    HistoricalCheckpointMembership,
+    HistoricalCheckpointSignature,
+)
 from memorii.core.persistence.key_owner import RUNTIME_CHECKPOINT_SIGNATURE_PURPOSE, LocalSigningKeyOwner
 from memorii.core.storage_administration.historical_semantic_receipt import (
+    MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES,
     HistoricalSemanticArchiveBinding,
     HistoricalSemanticReceiptIssuer,
     HistoricalSemanticReplayBinding,
@@ -13,6 +19,7 @@ from memorii.core.storage_administration.historical_semantic_receipt import (
     issue_historical_semantic_receipt,
 )
 from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
+from pydantic import ValidationError
 
 
 @pytest.fixture
@@ -98,4 +105,38 @@ def test_receipt_decode_refuses_duplicate_unknown_and_oversize_fields(receipt_in
         with pytest.raises(RecoveryAuthorityError, match="receipt is malformed"):
             decode_historical_semantic_receipt(candidate)
     with pytest.raises(RecoveryAuthorityError, match="byte bound"):
-        decode_historical_semantic_receipt(b" " * (17 << 10))
+        decode_historical_semantic_receipt(b" " * (MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES + 1))
+
+
+def test_receipt_authenticates_bounded_checkpoint_membership(receipt_inputs) -> None:
+    archive, replay, issuer, signer = receipt_inputs
+    entries = tuple(
+        HistoricalCheckpointSignature(checkpoint_digest=f"{number:064x}", signature="c" * 64)
+        for number in range(MAX_HISTORICAL_CHECKPOINTS)
+    )
+    membership = HistoricalCheckpointMembership(
+        key_id=replay.checkpoint_key_id,
+        key_fingerprint=replay.checkpoint_key_fingerprint,
+        lifecycle_digest=replay.checkpoint_lifecycle_digest,
+        entries=entries,
+    )
+    replay = replay.model_copy(update={"checkpoint_membership_digest": membership.digest()})
+    receipt = issue_historical_semantic_receipt(
+        archive=archive, replay=replay, issuer=issuer, signer=signer, checkpoint_membership=membership,
+    )
+    encoded = receipt.model_dump_json().encode()
+    assert len(encoded) < MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES
+    decoded = decode_historical_semantic_receipt(encoded)
+    assert decoded.protocol_version == 2
+    assert decoded.checkpoint_membership == membership
+    assert authenticate_historical_semantic_receipt(decoded, expected_archive=archive, issuer=issuer) == replay
+    with pytest.raises(RecoveryAuthorityError, match="receipt is malformed"):
+        decode_historical_semantic_receipt(
+            encoded.replace(b'"signature":"' + b'c' * 64 + b'"', b'"signature":"' + b'd' * 64 + b'"', 1),
+        )
+    with pytest.raises(ValidationError, match="unique and ordered"):
+        HistoricalCheckpointMembership.model_validate(membership.model_copy(update={"entries": entries[::-1]}))
+    with pytest.raises(ValidationError, match="1024"):
+        HistoricalCheckpointMembership.model_validate(
+            membership.model_copy(update={"entries": (*entries, entries[-1])}),
+        )
