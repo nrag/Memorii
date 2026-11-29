@@ -127,7 +127,7 @@ if TYPE_CHECKING:
         SemanticArbitrationPolicyBundle,
     )
     from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
-    from memorii.core.semantic_ingestion.event_replay import SemanticMemoryEventBatch
+    from memorii.core.semantic_ingestion.event_replay import SemanticMemoryEventBatch, SemanticReplayCheckpointBundle
 
     class _GraphV3AuthorityRequest(Protocol):
         """The store's current-authority verifier's deliberately small view."""
@@ -272,6 +272,12 @@ class DetachedSemanticObservationAuthority:
     graph_deltas: tuple[GraphRevisionDelta, ...]
     group_requests: tuple[BootstrapGraphGroupCommitRequestV3, ...]
     projection_history: ProjectionHistoryRepository
+
+
+@dataclass(frozen=True)
+class VerifiedSemanticCheckpointIdentity:
+    lifecycle_digest: str
+    key_fingerprint: str
 
 
 def _activation_record_shape(record: CanonicalMemoryRecord, source_kind: str) -> bool:
@@ -9049,6 +9055,20 @@ class SemanticIngestionAtomicStore:
             authority=self._retained_checkpoint_resume_authority,
             projection_history_verifier=self._projection_history,
             semantic_conflict_verifier=self._projection_history,
+        )
+
+    def verify_historical_checkpoint_identity(
+        self, checkpoint: SemanticReplayCheckpointBundle,
+    ) -> VerifiedSemanticCheckpointIdentity:
+        """Return checkpoint signer coordinates only after retained verification."""
+        self.validate_semantic_replay_checkpoint(checkpoint)
+        authority = self._retained_checkpoint_resume_authority
+        verifier = authority.signature_authority_provider(checkpoint.checkpoint.signing_key_id)
+        if verifier is None:
+            raise PreplanningStoreError("retained checkpoint verifier is unavailable")
+        return VerifiedSemanticCheckpointIdentity(
+            lifecycle_digest=authority.lifecycle.authority_digest,
+            key_fingerprint=verifier.public_key_fingerprint,
         )
 
     def semantic_replay_authority(self) -> SemanticReplayAuthorityAggregate:

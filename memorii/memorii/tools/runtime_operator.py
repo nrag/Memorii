@@ -110,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     replacement_plan.add_argument("--archive-root", type=Path, required=True)
     replacement_plan.add_argument("--isolation-evidence-file", type=Path, required=True)
     replacement_plan.add_argument("--data-loss-acknowledged", action="store_true", required=True)
+    replacement_plan.add_argument("--historical-receipt-file", type=Path)
     replacement_stage = backup_sub.add_parser("replacement-stage", help="Publish a reviewed inert replacement")
     _recovery_media(replacement_stage)
     _reviewed_replacement(replacement_stage)
@@ -117,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     replacement_stage.add_argument("--isolation-evidence-file", type=Path, required=True)
     replacement_stage.add_argument("--retained-signing-keys", type=Path, required=True)
     replacement_stage.add_argument("--data-recovery-key-file", type=Path, required=True)
+    replacement_stage.add_argument("--historical-receipt-file", type=Path)
     replacement_seal = backup_sub.add_parser("replacement-seal", help="Retain the exact replacement authority")
     _recovery_media(replacement_seal)
     replacement_activate = backup_sub.add_parser("replacement-activate", help="Open a sealed replacement read-only")
@@ -818,6 +820,7 @@ def _run_recovery_maintenance(
 
 
 def _run_replacement_operator(arguments: Namespace) -> int:
+    from memorii.core.storage_administration.historical_semantic_receipt import decode_historical_semantic_receipt
     from memorii.core.storage_administration.operator import mint_owner_capability
     from memorii.core.storage_administration.recovery_authority import (
         PendingRecoveryHead,
@@ -838,11 +841,20 @@ def _run_replacement_operator(arguments: Namespace) -> int:
     command = arguments.backup_command
     destination = arguments.installation_root.parent.resolve() / arguments.installation_root.name
     media = [destination, arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file]
+    historical_receipt_file = None
     if command in ("replacement-plan", "replacement-stage"):
         media.extend((arguments.archive_root, arguments.isolation_evidence_file))
+        historical_receipt_file = arguments.historical_receipt_file
+        if historical_receipt_file is not None:
+            media.append(historical_receipt_file)
     if command == "replacement-stage":
         media.extend((arguments.retained_signing_keys, arguments.data_recovery_key_file))
     _require_separate_media(*media)
+    historical_receipt = (
+        None if historical_receipt_file is None else decode_historical_semantic_receipt(
+            _private_recovery_input(historical_receipt_file, limit=16 << 10),
+        )
+    )
     trust = RetainedRecoveryTrust.model_validate(
         decode_recovery_json(_private_recovery_input(arguments.trust_file, limit=8192)),
     )
@@ -858,6 +870,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
         preview = plan_replacement_restore(
             archive=arguments.archive_root, destination=destination, custody=custody, trust_key=trust.public_key,
             isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=control_key,
+            historical_receipt=historical_receipt,
         )
         print(preview.model_dump_json())
         return 0
@@ -883,7 +896,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
             plan, custody=custody, archive=arguments.archive_root, bundle=custody.bundle_path(anchor),
             destination=destination, trust_key=trust.public_key, retained_signing_keys=arguments.retained_signing_keys,
             data_recovery_key=_read_secret(arguments.data_recovery_key_file, size=32, label="data recovery key"),
-            control_recovery_key=control_key,
+            control_recovery_key=control_key, historical_receipt=historical_receipt,
         )
         print(json.dumps({
             "status": "staged", "plan_digest": marker.plan.digest(), "generation_id": marker.publication.data_generation_id,

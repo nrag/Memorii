@@ -419,11 +419,15 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from memorii.core.memory_evolution.atomic_store import _semantic_replay_authority_id
-    from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
     from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
+    from memorii.core.persistence.key_owner import LocalSigningKeyOwner
     from memorii.core.provider.models import ProviderOperation
     from memorii.core.semantic_ingestion.event_replay import validate_replay_checkpoint
-    from memorii.stores.sqlite.partition import PartitionDataRepository
+    from memorii.core.storage_administration.historical_semantic_receipt import (
+        HistoricalSemanticReceiptIssuer,
+        authenticate_historical_semantic_receipt,
+        decode_historical_semantic_receipt,
+    )
     from tests.integration.test_observation_ledger_activation import _provider_factory, _seed_provider
     from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
 
@@ -461,30 +465,6 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         backup_owner.create_backup(
             capability=capability, archive_root=archive, reason="active semantic graph", recovery_key=_DATA_KEY,
         )
-        archived_plan = backup_owner.plan_restore(
-            capability=capability, archive_root=archive, data_loss_acknowledged=False,
-        )
-        offline_view = tmp_path / "offline-verification-source"
-        backup_owner.apply_restore(
-            capability=capability, plan=archived_plan, staging_root=offline_view, recovery_key=_DATA_KEY,
-        )
-        attestation = backup_owner.verify_staged_restore(
-            capability=capability, plan=archived_plan, staging_root=offline_view,
-        )
-        assert attestation.archive_manifest_digest == archived_plan.archive_manifest_digest
-        with PartitionDataRepository(
-            offline_view / "partition.sqlite3",
-            protected_storage_root=source.partition().protected_storage_root,
-            require_existing=True,
-        ) as verified_archive:
-            archived_plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(verified_archive))
-            archival_provider = build(archived_plane)
-            before = archived_plane.read_write_snapshot()
-            archival_provider.verify_retained_observation_ledger()
-            assert archival_provider._semantic_atomic_store.semantic_replay_authority() == original
-            assert archived_plane.read_write_snapshot() == before
-        assert not (offline_view / ".protected").exists()
-
         _set_mode(source, "active")
         _publish(source, "memory:after-semantic-archive")
         _set_mode(source, "read_only")
@@ -495,9 +475,44 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             custody_path, custody_id="graph-rehearsal", installation_id=source._control_state().installation_id,
             repository_id=source._repository_id(), trusted_public_keys={signer: public_key},
         )
+        receipt_signer = LocalSigningKeyOwner(tmp_path / "receipt-signer")
+        receipt_key_id = "historical-verifier"
+        receipt_signer.create_key(receipt_key_id)
+        issuer = HistoricalSemanticReceiptIssuer(
+            installation_id=source._control_state().installation_id,
+            repository_id=source._repository_id(), custody_id="graph-rehearsal",
+            enrollment_revision=1, signer_key_id=receipt_key_id,
+            public_key_hex=receipt_signer.public_key_bytes(receipt_key_id).hex(),
+        )
         anchor = ReadGrantRecoveryOwner(source, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY).register(
-            capability=mint_owner_capability(source, _OWNER),
+            capability=mint_owner_capability(source, _OWNER), receipt_issuer=issuer,
         ).payload.anchor
+        capability = mint_owner_capability(source, _OWNER)
+        archived_plan = backup_owner.plan_restore(
+            capability=capability, archive_root=archive, data_loss_acknowledged=True,
+        )
+        offline_view = tmp_path / "offline-verification-source"
+        backup_owner.apply_restore(
+            capability=capability, plan=archived_plan, staging_root=offline_view, recovery_key=_DATA_KEY,
+        )
+        runtime = provider._composed_semantic_runtime
+        assert runtime is not None
+        registry_history, activation_target = runtime.typed_value_registry_history, runtime.observation_activation_target
+        assert registry_history is not None and activation_target is not None
+        snapshot = (offline_view / "partition.sqlite3").read_bytes()
+        receipt = backup_owner.issue_historical_semantic_receipt(
+            capability=capability, plan=archived_plan, staging_root=offline_view,
+            registry_history=registry_history, activation_target=activation_target,
+            custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, signer=receipt_signer,
+        )
+        assert receipt.archive.archive_manifest_digest == archived_plan.archive_manifest_digest
+        assert receipt.archive.publication_digest != anchor.publication_digest
+        portable_receipt = decode_historical_semantic_receipt(receipt.model_dump_json().encode())
+        proof = authenticate_historical_semantic_receipt(portable_receipt, expected_archive=receipt.archive, issuer=issuer)
+        assert proof.graph_state_digest == original.graph_state.state_digest
+        assert proof.checkpoint_key_id == original.latest_checkpoint.checkpoint.signing_key_id
+        assert (offline_view / "partition.sqlite3").read_bytes() == snapshot
+        assert not (offline_view / ".protected").exists()
         isolation = PriorHostIsolationAttestation(
             installation_id=anchor.installation_id, repository_id=anchor.repository_id,
             method="verified_isolation", evidence_digest="f" * 64,
@@ -541,17 +556,28 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     preview = plan_replacement_restore(
         archive=archive, destination=destination, custody=custody, trust_key=public_key,
         isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
+        historical_receipt=portable_receipt,
     )
     assert preview.latest_publication_differs_from_archive
+    assert preview.plan.historical_receipt_digest == portable_receipt.digest()
+    with pytest.raises(RecoveryAuthorityError, match="receipt differs from reviewed replacement"):
+        stage_replacement_restore(
+            preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+            trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
+        )
+    assert not destination.exists()
     marker = stage_replacement_restore(
         preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
         trust_key=public_key, retained_signing_keys=media, data_recovery_key=_DATA_KEY, control_recovery_key=_CONTROL_KEY,
+        historical_receipt=portable_receipt,
     )
+    assert marker.historical_receipt == portable_receipt
     assert marker.semantic_writer_witness_digest == retained_writer.digest()
     assert marker.activation_journal.after_digest == canonical_json_digest({
         "state": marker.activation_state.model_dump(mode="json"),
         "writer_enrollment_digest": marker.writer_enrollment_digest,
         "semantic_writer_witness_digest": retained_writer.digest(),
+        "receipt_issuer_digest": issuer.digest(),
         **({"catalog_policy_digest": marker.catalog_policy_digest} if marker.catalog_policy_digest is not None else {}),
     })
     witness_file = destination / "control" / "retained-semantic-writer.json"
@@ -611,6 +637,11 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         custody._write(successor)
     activate_sealed_replacement(destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY)
     with StorageAdministrationService(destination) as replacement:
+        reopened_marker = replacement_restore.load_replacement_activation_for_authority(
+            replacement, installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+        )
+        assert reopened_marker is not None
+        assert reopened_marker.historical_receipt == portable_receipt
         recovered_plane = MemoryPlaneService(record_store=replacement.memory_plane_store())
         assert read_replacement_writer_witness(replacement, marker) == retained_writer
         assert recovered_plane.get_record(writer_admission_memory_id()) == archived_writer

@@ -333,7 +333,7 @@ def apply_suppression_with_recovery(
             if owner._maintenance_watermark(capability) != applied:
                 raise RecoveryAuthorityError("needs_reconciliation: local suppression receipt did not materialize")
             pinned = owner._pin_control(stack)
-        anchor = owner._retain_bundle(workspace, pinned, applied, denials)
+        anchor = owner._retain_bundle(workspace, pinned, applied, denials, receipt_issuer=retained.receipt_issuer)
         successor = owner._sign(
             SealedRecoveryHead(
                 anchor=anchor,
@@ -559,7 +559,7 @@ def enforce_nonsemantic_suppression_with_recovery(
             ):
                 raise RecoveryAuthorityError("needs_reconciliation: committed suppression effect differs from its exact plan")
             pinned = owner._pin_control(pins)
-        anchor = owner._retain_bundle(workspace, pinned, applied, denials)
+        anchor = owner._retain_bundle(workspace, pinned, applied, denials, receipt_issuer=retained.receipt_issuer)
         successor = owner._sign(SealedRecoveryHead(
             anchor=anchor, outcome="applied", predecessor=plan.predecessor,
             pending_digest=pending.digest(), operation_digest=plan.digest(),

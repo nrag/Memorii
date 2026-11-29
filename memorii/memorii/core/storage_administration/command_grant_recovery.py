@@ -142,7 +142,7 @@ def revoke_command_grant_with_recovery(
                 if plan.active_transition is not None:
                     plan.active_transition.after.require_current(service, watermark.publication)
                 pinned = owner._pin_control(pins, include_active=plan.active_transition is not None)
-            anchor = owner._retain_bundle(workspace, pinned, applied, read_denials)
+            anchor = owner._retain_bundle(workspace, pinned, applied, read_denials, receipt_issuer=retained.receipt_issuer)
             successor = owner._sign(SealedRecoveryHead(
                 anchor=anchor, outcome="applied", predecessor=plan.predecessor,
                 pending_digest=pending.digest(), operation_digest=plan.digest(),

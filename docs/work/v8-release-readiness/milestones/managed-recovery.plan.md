@@ -403,6 +403,40 @@ The native release checks reread bounded authority metadata on each socket
 write. Representative live custody latency and unattended listener restart
 after a seal change remain open.
 
+## Signed historical receipt
+
+The Level 3 recovery batch starts from `b98c3009`. Backup owner issuance
+checks the stage attestation, rehashes the exact SQLite copy, replays the
+activated observation ledger and graph, verifies the aggregate checkpoint
+with the original retained verifier, and signs while the independent seal
+still selects the enrolled issuer. Plaintext scratch lives in the partition
+tree under the backup lifetime guard. Receipt issuance takes an independently
+verified registry history and activation target. Issuer enrollment and
+issuance currently use the owner API. The replacement CLI consumes the
+receipt when planning and staging. Existing plans and markers without an
+issuer or receipt retain their signed payloads.
+
+Replacement staging checks the receipt against the archived publication and
+canonical writer. The signed inert marker retains the proof, and the
+independently sealed successor retains the issuer. In the older active-graph
+fixture the original installation is unavailable after issuance. Reopening
+retains the portable proof and the archive's writer; installed serving still
+requires the original verifier or a registered authenticated successor
+capable of historical replay.
+
+Independent specification review recomputed 6,516 existing Profile 3
+source manifest checks with zero mismatches. The accepted receipt
+implementation covers archived graphs with a retained checkpoint. Receipt
+issuer rotation, existing-custody issuer enrollment, and an installed
+issuance command still need operator coverage. The ledger model trial did not
+establish a production append or an activated writer transition.
+
+Next action is to implement the registered successor and its custody-guarded
+publication once the [mixed replay format](../../provider-custody/design.plan.md)
+can reconstruct the historical prefix without the original key. The same
+publication must install the fresh writer and suppression receipt, and pass
+the combined installed rehearsal before enabling provider serving.
+
 Use the [authority table](../validation.md#authority-mutations-and-durable-contracts)
 and existing signed backup, restore and generation owners. Persist independent
 pending and sealed authority, verify the archive history prefix and stage the

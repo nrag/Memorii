@@ -216,7 +216,7 @@ def revoke_source_release_with_recovery(
                 if applied.publication != plan.publication or applied.source_release_denials.digest() != plan.effect.after_inventory_digest:
                     raise RecoveryAuthorityError("needs_reconciliation: committed source release denial does not match its plan")
                 pinned = owner._pin_control(pins)
-            anchor = owner._retain_bundle(workspace, pinned, applied, read_denials)
+            anchor = owner._retain_bundle(workspace, pinned, applied, read_denials, receipt_issuer=retained.receipt_issuer)
             successor = owner._sign(SealedRecoveryHead(
                 anchor=anchor, outcome="applied", predecessor=plan.predecessor,
                 pending_digest=pending.digest(), operation_digest=plan.digest(),
@@ -369,7 +369,7 @@ def issue_native_source_release_with_recovery(
                 if applied.publication != plan.publication or applied.source_release_denials.digest() != plan.effect.after_inventory_digest:
                     raise RecoveryAuthorityError("needs_reconciliation: committed source issuance differs from its plan")
                 pinned = owner._pin_control(pins)
-            anchor = owner._retain_bundle(workspace, pinned, applied, read_denials)
+            anchor = owner._retain_bundle(workspace, pinned, applied, read_denials, receipt_issuer=retained.receipt_issuer)
             successor = owner._sign(SealedRecoveryHead(
                 anchor=anchor, outcome="applied", predecessor=plan.predecessor,
                 pending_digest=pending.digest(), operation_digest=plan.digest(),

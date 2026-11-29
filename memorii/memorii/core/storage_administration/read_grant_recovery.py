@@ -45,9 +45,12 @@ from memorii.core.storage_administration.control_recovery_export import (
     PROVIDER_AUTHORITY_MEMBER,
     SOURCE_RELEASE_DENIAL_MEMBER,
     export_control_recovery,
+    read_historical_receipt_issuer,
     read_recovery_suppressions,
     recovery_suppression_digests,
+    require_historical_receipt_issuer_scope,
 )
+from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticReceiptIssuer
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import (
     backup_lifetime_guard,
@@ -125,6 +128,7 @@ class RetainedReadGrantProof(NamedTuple):
     spool_binding: InstalledManagedSpoolBinding | None
     active_authority: ActiveAuthorityCommitments | None
     writer_witness: SemanticWriterRecoveryWitness | None
+    receipt_issuer: HistoricalSemanticReceiptIssuer | None
 
 
 class _PinnedControl(NamedTuple):
@@ -298,7 +302,7 @@ class ReadGrantRecoveryOwner:
 
     def _retain_bundle(
         self, workspace: Path, pinned: _PinnedControl, watermark: RecoveryWatermark, denials: GrantDenialSnapshot,
-        *, activation: InstallationControlJournalEntry | None = None,
+        *, receipt_issuer: HistoricalSemanticReceiptIssuer | None, activation: InstallationControlJournalEntry | None = None,
     ) -> InstallationRecoveryAnchor:
         snapshot = workspace / "control.sqlite3"
         copy_sqlite_backup(pinned.connection, snapshot)
@@ -316,6 +320,7 @@ class ReadGrantRecoveryOwner:
             active_authority=pinned.active_authority,
             catalog_policy=pinned.catalog_policy,
             writer_witness=pinned.writer_witness,
+            receipt_issuer=receipt_issuer,
         )
         anchor = manifest.anchor()
         destination = self._custody.bundle_path(anchor)
@@ -328,12 +333,16 @@ class ReadGrantRecoveryOwner:
             seal_recovery_bundle(manifest, sources=paths, destination=destination, public_key=self._public_key, recovery_key=self._key)
         return anchor
 
-    def register(self, *, capability: OwnerCapability) -> InstallationRecoveryHead:
+    def register(
+        self, *, capability: OwnerCapability, receipt_issuer: HistoricalSemanticReceiptIssuer | None = None,
+    ) -> InstallationRecoveryHead:
         """Retain the initial read-grant/suppression snapshot in external custody."""
         from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
 
         custody, registry, service = self._custody, self._registry, self._service
         require_owner_capability(service, capability)
+        if receipt_issuer is not None:
+            receipt_issuer = HistoricalSemanticReceiptIssuer.model_validate(receipt_issuer)
         with (
             provider_lifetime_lease(service.installation_root, exclusive=True),
             backup_lifetime_guard(service, exclusive=False),
@@ -346,6 +355,8 @@ class ReadGrantRecoveryOwner:
                 if not isinstance(existing.payload, SealedRecoveryHead):
                     raise RecoveryAuthorityError("needs_reconciliation: independent authority is pending")
                 retained = self._retained_grant_proof(workspace, existing)
+                if receipt_issuer is not None and receipt_issuer != retained.receipt_issuer:
+                    raise RecoveryAuthorityError("conflict: historical receipt issuer enrollment differs from custody")
                 with service._publication_fence(), registry.recovery_lease():
                     registry.require_recovery_custody(custody._identity[0])
                     self._require_retained_watermark(retained, self._maintenance_watermark(capability))
@@ -354,12 +365,18 @@ class ReadGrantRecoveryOwner:
                 return existing
             with service.verified_operation_context(), registry.recovery_lease():
                 watermark = self._maintenance_watermark(capability)
+                if receipt_issuer is not None:
+                    require_historical_receipt_issuer_scope(
+                        receipt_issuer, installation_id=watermark.publication.installation_id,
+                        repository_id=watermark.publication.repository_id, custody_id=custody._identity[0],
+                        signer_fingerprint=hashlib.sha256(self._public_key).hexdigest(),
+                    )
                 denials = registry.recovery_snapshot()
                 registry.register_recovery_custody(custody._identity[0])
                 self._register_mode_owner(watermark)
                 watermark = self._maintenance_watermark(capability)
                 pinned = self._pin_control(stack)
-            anchor = self._retain_bundle(workspace, pinned, watermark, denials)
+            anchor = self._retain_bundle(workspace, pinned, watermark, denials, receipt_issuer=receipt_issuer)
             head = self._sign(SealedRecoveryHead(anchor=anchor, outcome="registered"))
             with service._publication_fence(), registry.recovery_lease():
                 if self._maintenance_watermark(capability) != watermark or registry.recovery_snapshot() != denials:
@@ -481,6 +498,7 @@ class ReadGrantRecoveryOwner:
             source_release_digest, provider_digest, publication, spool_binding,
             read_active_authority_member(manifest, workspace / "previous"),
             read_writer_witness_member(manifest, workspace / "previous", provider_inventory),
+            read_historical_receipt_issuer(manifest, workspace / "previous"),
         )
 
     def _require_unchanged_authority(
@@ -674,7 +692,7 @@ class ReadGrantRecoveryOwner:
                 if denials.digest() != plan.effect_digest:
                     raise RecoveryAuthorityError("needs_reconciliation: read-grant denial does not match its planned effect")
                 pinned = self._pin_control(stack)
-            anchor = self._retain_bundle(workspace, pinned, watermark, denials)
+            anchor = self._retain_bundle(workspace, pinned, watermark, denials, receipt_issuer=retained.receipt_issuer)
             successor = self._sign(SealedRecoveryHead(
                 anchor=anchor, outcome="applied", predecessor=plan.predecessor,
                 pending_digest=pending.digest(), operation_digest=plan.digest(),

@@ -282,7 +282,7 @@ def revoke_structured_grant_with_recovery(
             if plan.effect.revoked not in observed.records:
                 raise RecoveryAuthorityError("needs_reconciliation: exact terminal structured row is unavailable")
             pinned = owner._pin_control(pins)
-        anchor = owner._retain_bundle(workspace, pinned, applied, denials)
+        anchor = owner._retain_bundle(workspace, pinned, applied, denials, receipt_issuer=retained.receipt_issuer)
         successor = owner._sign(SealedRecoveryHead(
             anchor=anchor, predecessor=plan.predecessor, pending_digest=pending.digest(),
             operation_digest=plan.digest(), outcome="applied",

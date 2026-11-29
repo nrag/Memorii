@@ -149,8 +149,16 @@ copying a key into the staged archive. The projection-backed governance
 fixture still refuses the legacy write without changing its publication or
 projection authority.
 
-Next action is to freeze the receipt signer enrollment, successor admission
-and mixed-ledger registry and decoder contracts together, with independent
-review and exact historical activation vectors. Archives with missing proof
-remain eligible for existing maintenance paths. Provider activation remains
-gated.
+The receipt implementation uses a distinct Ed25519 purpose and the issuer
+enrolled in the current independent seal. The replacement plan binds its
+exact digest. Staging joins it to the restored archive and writer, and the
+signed activation marker retains it for reopening. The receipt attests to
+replay results. A replacement still needs authenticated historical state and
+checkpoint membership to replay the prefix without the original HMAC key.
+The historical owner issues the receipt through its Python operator API.
+The replacement CLI accepts the receipt as private recovery media.
+
+Next action is to specify the registered successor activation and mixed
+replay format, including the portable historical state and checkpoint
+membership it consumes. The format needs exact Profile 3 activation
+vectors and leaves Profile 3 source, group and head bytes immutable.

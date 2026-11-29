@@ -24,6 +24,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 
@@ -105,7 +106,13 @@ _Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 if TYPE_CHECKING:
     from memorii.core.harness_state.managed_spool_store import ManagedSpoolSnapshot
+    from memorii.core.memory_evolution.observation_activation_configuration import (
+        VerifiedObservationActivationTargetVariant,
+    )
+    from memorii.core.memory_evolution.typed_value_registry_history import ProtectedTypedValueRegistryHistory
     from memorii.core.storage_administration.catalog_policy_recovery import CatalogPolicyRecoverySnapshot
+    from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticVerificationReceipt
+    from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
 
 
 class BackupParticipant(BaseModel):
@@ -1016,6 +1023,120 @@ class BackupRestoreOperator:
         except (OSError, ValidationError) as exc:
             raise OperatorError("integrity_error: restore staging evidence could not be verified") from exc
         return attestation
+
+    def issue_historical_semantic_receipt(
+        self,
+        *,
+        capability: OwnerCapability,
+        plan: RestorePlan,
+        staging_root: Path,
+        registry_history: ProtectedTypedValueRegistryHistory,
+        activation_target: VerifiedObservationActivationTargetVariant,
+        custody: IndependentRecoveryCustody,
+        trust_key: bytes,
+        control_recovery_key: bytes,
+        signer: LocalSigningKeyOwner,
+    ) -> HistoricalSemanticVerificationReceipt:
+        """Sign verified staged history using the original checkpoint key owner."""
+        from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+        from memorii.core.memory_evolution.writer_admission import (
+            SemanticWriterAdmissionStore,
+            bounded_preplanning_ownership_manifest,
+        )
+        from memorii.core.memory_plane.service import MemoryPlaneService
+        from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
+        from memorii.core.memory_plane.store import record_digest
+        from memorii.core.semantic_ingestion.contracts import contract_digest
+        from memorii.core.storage_administration.control_recovery_export import read_historical_receipt_issuer
+        from memorii.core.storage_administration.historical_semantic_receipt import (
+            HistoricalSemanticArchiveBinding,
+            HistoricalSemanticReplayBinding,
+            issue_historical_semantic_receipt,
+        )
+        from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError, SealedRecoveryHead
+        from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle
+
+        service = self._operator._administration
+        attestation = self.verify_staged_restore(capability=capability, plan=plan, staging_root=staging_root)
+        publication = attestation.source_publication
+        archive = HistoricalSemanticArchiveBinding(
+            installation_id=publication.installation_id,
+            repository_id=publication.repository_id,
+            archive_manifest_digest=attestation.archive_manifest_digest,
+            publication_digest=publication.payload_digest(),
+            publication_signer_fingerprint=service._signing.public_key_fingerprint(attestation.signer_key_id),
+            generation_id=publication.data_generation_id,
+            materialization_digest=publication.manifest_digest,
+        )
+        seal = custody.current_sealed()
+        if not isinstance(seal.payload, SealedRecoveryHead):
+            raise RecoveryAuthorityError("unavailable: historical receipt issuance requires sealed custody")
+        with (
+            backup_lifetime_guard(service, exclusive=False),
+            tempfile.TemporaryDirectory(
+                prefix=".semantic-receipt-plaintext-", dir=service.installation_root / "partition",
+            ) as scratch,
+        ):
+            working = Path(scratch)
+            evidence = working / "receipt-issuer"
+            anchor = seal.payload.anchor
+            manifest = open_recovery_bundle(
+                custody.bundle_path(anchor), anchor=anchor, public_key=trust_key,
+                recovery_key=control_recovery_key, destination=evidence,
+            )
+            issuer = read_historical_receipt_issuer(manifest, evidence)
+            if issuer is None:
+                raise RecoveryAuthorityError("denied: historical receipt issuer is not enrolled")
+            issuer.require_archive_scope(archive)
+            verified_path = working / "partition.sqlite3"
+            _copy_attested_partition(staging_root / "partition.sqlite3", verified_path, attestation.partition_snapshot_digest)
+            with PartitionDataRepository(
+                verified_path, protected_storage_root=service.partition().protected_storage_root, require_existing=True,
+            ) as partition:
+                plane = MemoryPlaneService(record_store=SqliteMemoryPlaneStore(partition))
+                writers = SemanticWriterAdmissionStore(
+                    plane, bounded_preplanning_ownership_manifest(),
+                    typed_value_registry_history=registry_history, observation_activation_target=activation_target,
+                )
+                store = SemanticIngestionAtomicStore(
+                    plane, writers,
+                    typed_value_registry_history=registry_history, observation_activation_target=activation_target,
+                )
+                writer = writers.current()
+                store.verify_retained_observation_ledger(writer_binding=writers.commit_binding(writer))
+                revision, records = plane.read_write_snapshot()
+                detached = store.read_detached_observation_authority(
+                    write_revision=revision, records=records, snapshot_created_at=datetime.now(UTC),
+                )
+                aggregate = store.semantic_replay_authority()
+                checkpoint = aggregate.latest_checkpoint
+                if (
+                    checkpoint is None or writer.activation_digest != detached.observation.activation_digest
+                    or revision != publication.vector.memory_write_revision
+                    or aggregate.graph_state != detached.semantic_state
+                    or plane.read_write_snapshot() != (revision, records)
+                ):
+                    raise OperatorError("integrity_error: historical semantic replay is incomplete or changed")
+                verified_checkpoint = store.verify_historical_checkpoint_identity(checkpoint)
+                replay = HistoricalSemanticReplayBinding(
+                    writer_admission_digest=writer.admission_digest,
+                    activation_digest=detached.observation.activation_digest,
+                    observation_head_digest=detached.observation.head.head_digest,
+                    checkpoint_lifecycle_digest=verified_checkpoint.lifecycle_digest,
+                    checkpoint_key_id=checkpoint.checkpoint.signing_key_id,
+                    checkpoint_key_fingerprint=verified_checkpoint.key_fingerprint,
+                    registry_history_digest=contract_digest(
+                        b"memorii.historical-semantic-receipt.registry-history.v1",
+                        tuple(item.publication_manifest.publication_digest for item in registry_history.publications),
+                    ),
+                    graph_state_digest=detached.semantic_state.state_digest,
+                    replay_inventory_digest=contract_digest(b"memorii.historical-semantic-receipt.inventory.v1", (
+                        detached.observation.state_digest, detached.references.ledger_digest, aggregate.aggregate_digest,
+                        tuple(sorted((record.memory_id, record_digest(record)) for record in records)),
+                    )),
+                )
+        with custody.guard_current_seal(seal):
+            return issue_historical_semantic_receipt(archive=archive, replay=replay, issuer=issuer, signer=signer)
 
     def preview_staged_restore(
         self, *, capability: OwnerCapability, plan: RestorePlan, staging_root: Path, raw_payloads: bool = False,

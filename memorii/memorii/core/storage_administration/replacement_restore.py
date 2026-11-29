@@ -6,6 +6,7 @@ import base64
 import hashlib
 import os
 import shutil
+import sqlite3
 import stat
 import tempfile
 from contextlib import ExitStack
@@ -22,6 +23,7 @@ from memorii.core.harness_state.write_authority import (
     HostCommandAuthorityError,
     ManagedHostCommandAuthority,
 )
+from memorii.core.memory_evolution.writer_admission import writer_admission_from_record
 from memorii.core.memory_plane.file_lock import locked_file
 from memorii.core.persistence.contracts import (
     InstallationControlJournalEntry,
@@ -53,11 +55,20 @@ from memorii.core.storage_administration.catalog_policy_recovery import (
 )
 from memorii.core.storage_administration.control_recovery_export import (
     COMMAND_GRANT_DENIAL_MEMBER,
+    HISTORICAL_RECEIPT_ISSUER_MEMBER,
     MAX_RECOVERY_METADATA_BYTES,
     PROVIDER_AUTHORITY_MEMBER,
     SOURCE_RELEASE_DENIAL_MEMBER,
     export_control_recovery,
+    read_historical_receipt_issuer,
     read_recovery_suppressions,
+    require_historical_receipt_issuer_scope,
+)
+from memorii.core.storage_administration.historical_semantic_receipt import (
+    HistoricalSemanticArchiveBinding,
+    HistoricalSemanticReceiptIssuer,
+    HistoricalSemanticVerificationReceipt,
+    authenticate_historical_semantic_receipt,
 )
 from memorii.core.storage_administration.operator import StorageAdministrationOperator
 from memorii.core.storage_administration.operator_backup import (
@@ -151,6 +162,14 @@ class ReplacementRestorePlan(BaseModel):
     signer_fingerprint: _Digest
     isolation_attestation: PriorHostIsolationAttestation
     data_loss_acknowledged: Literal[True]
+    historical_receipt_digest: _Digest | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, serialize: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data = serialize(self)
+        if self.historical_receipt_digest is None:
+            data.pop("historical_receipt_digest", None)
+        return data
 
     def digest(self) -> str:
         return canonical_json_digest(self.model_dump(mode="json"))
@@ -200,6 +219,7 @@ def plan_replacement_restore(
     *, archive: Path, destination: Path, custody: IndependentRecoveryCustody, trust_key: bytes,
     isolation_attestation: PriorHostIsolationAttestation, data_loss_acknowledged: Literal[True],
     control_recovery_key: bytes,
+    historical_receipt: HistoricalSemanticVerificationReceipt | None = None,
 ) -> ReplacementRestorePreview:
     """Bind the reviewed source and isolated destination to independent authority."""
     require_private_directory(destination.parent)
@@ -221,10 +241,21 @@ def plan_replacement_restore(
         or manifest.eligibility_epoch > anchor.eligibility_epoch
     ):
         raise RecoveryAuthorityError("denied: archive is outside the selected recovery authority")
+    if historical_receipt is not None:
+        historical_receipt = HistoricalSemanticVerificationReceipt.model_validate(historical_receipt)
+        if (
+            historical_receipt.archive.installation_id != anchor.installation_id
+            or historical_receipt.archive.repository_id != anchor.repository_id
+            or historical_receipt.archive.archive_manifest_digest != manifest.manifest_digest
+            or historical_receipt.archive.publication_digest != manifest.publication_digest
+            or historical_receipt.archive.publication_signer_fingerprint != anchor.signer_fingerprint
+        ):
+            raise RecoveryAuthorityError("integrity_error: historical semantic receipt names another archive")
     plan = ReplacementRestorePlan(
         archive_digest=manifest.manifest_digest, predecessor=predecessor.digest(),
         custody_id=anchor.custody_id, destination=str(destination), signer_fingerprint=anchor.signer_fingerprint,
         isolation_attestation=isolation_attestation, data_loss_acknowledged=data_loss_acknowledged,
+        historical_receipt_digest=None if historical_receipt is None else historical_receipt.digest(),
     )
     with tempfile.TemporaryDirectory(prefix=".replacement-preview-", dir=destination.parent) as scratch:
         verified = Path(scratch) / "authority"
@@ -232,6 +263,13 @@ def plan_replacement_restore(
             custody.bundle_path(anchor), anchor=anchor, public_key=trust_key, recovery_key=control_recovery_key,
             destination=verified,
         )
+        if historical_receipt is not None:
+            issuer = read_historical_receipt_issuer(bundle, verified)
+            if issuer is None:
+                raise RecoveryAuthorityError("denied: historical semantic receipt issuer is not enrolled")
+            authenticate_historical_semantic_receipt(
+                historical_receipt, expected_archive=historical_receipt.archive, issuer=issuer,
+            )
         for index, member in enumerate(bundle.members):
             if (member.owner_id, member.kind) == ("storage-owner", "finalized_publications"):
                 publications = _PUBLICATION_RECORDS.validate_python(
@@ -280,6 +318,8 @@ class InstallationRecoveryActivation(BaseModel):
     writer_enrollment_digest: _Digest | None = None
     catalog_policy_digest: _Digest | None = None
     semantic_writer_witness_digest: _Digest | None = None
+    receipt_issuer: HistoricalSemanticReceiptIssuer | None = None
+    historical_receipt: HistoricalSemanticVerificationReceipt | None = None
     activation_state: InstallationControlState
     activation_journal: InstallationControlJournalEntry
     signer_key_id: str = Field(min_length=1)
@@ -290,6 +330,10 @@ class InstallationRecoveryActivation(BaseModel):
         data = serialize(self)
         if self.semantic_writer_witness_digest is None:
             data.pop("semantic_writer_witness_digest", None)
+        if self.receipt_issuer is None:
+            data.pop("receipt_issuer", None)
+        if self.historical_receipt is None:
+            data.pop("historical_receipt", None)
         return data
 
     def unsigned_digest(self) -> str:
@@ -413,11 +457,32 @@ def _read_activation(root: Path, trust_key: bytes) -> InstallationRecoveryActiva
         or marker.activation_journal.after_digest
         != _activation_effect_digest(
             marker.activation_state, marker.writer_enrollment_digest,
-            marker.catalog_policy_digest, marker.semantic_writer_witness_digest,
+            marker.catalog_policy_digest, marker.semantic_writer_witness_digest, marker.receipt_issuer,
         )
     ):
         raise RecoveryAuthorityError("integrity_error: signed replacement activation differs from its state")
     marker.plan.isolation_attestation.require_authority(pending.prior_anchor)
+    if marker.receipt_issuer is not None:
+        require_historical_receipt_issuer_scope(
+            marker.receipt_issuer, installation_id=marker.publication.installation_id,
+            repository_id=marker.publication.repository_id, custody_id=marker.plan.custody_id,
+            signer_fingerprint=marker.plan.signer_fingerprint,
+        )
+    receipt = marker.historical_receipt
+    if (None if receipt is None else receipt.digest()) != marker.plan.historical_receipt_digest:
+        raise RecoveryAuthorityError("integrity_error: retained historical semantic receipt differs from the reviewed plan")
+    if receipt is not None:
+        if marker.receipt_issuer is None:
+            raise RecoveryAuthorityError("denied: historical semantic receipt issuer is not enrolled")
+        authenticate_historical_semantic_receipt(
+            receipt, issuer=marker.receipt_issuer,
+            expected_archive=receipt.archive.model_copy(update={
+                "installation_id": pending.prior_anchor.installation_id,
+                "repository_id": pending.prior_anchor.repository_id,
+                "archive_manifest_digest": marker.plan.archive_digest,
+                "publication_signer_fingerprint": marker.plan.signer_fingerprint,
+            }),
+        )
     return marker
 
 
@@ -461,15 +526,18 @@ def expected_replacement_source_release_denials(
 def _activation_effect_digest(
     state: InstallationControlState, writer_enrollment_digest: str | None, catalog_policy_digest: str | None = None,
     semantic_writer_witness_digest: str | None = None,
+    receipt_issuer: HistoricalSemanticReceiptIssuer | None = None,
 ) -> str:
     state_payload = state.model_dump(mode="json")
-    if writer_enrollment_digest is None and catalog_policy_digest is None and semantic_writer_witness_digest is None:
+    if all(value is None for value in (writer_enrollment_digest, catalog_policy_digest, semantic_writer_witness_digest, receipt_issuer)):
         return canonical_json_digest(state_payload)
     effect = {"state": state_payload, "writer_enrollment_digest": writer_enrollment_digest}
     if catalog_policy_digest is not None:
         effect["catalog_policy_digest"] = catalog_policy_digest
     if semantic_writer_witness_digest is not None:
         effect["semantic_writer_witness_digest"] = semantic_writer_witness_digest
+    if receipt_issuer is not None:
+        effect["receipt_issuer_digest"] = receipt_issuer.digest()
     return canonical_json_digest(effect)
 
 
@@ -516,7 +584,8 @@ def _require_inert_root(
         or marker.activation_journal.before_digest != canonical_json_digest(state.model_dump(mode="json"))
         or marker.activation_journal.after_digest
         != _activation_effect_digest(
-            expected, marker.writer_enrollment_digest, marker.catalog_policy_digest, marker.semantic_writer_witness_digest,
+            expected, marker.writer_enrollment_digest, marker.catalog_policy_digest,
+            marker.semantic_writer_witness_digest, marker.receipt_issuer,
         )
     ):
         raise RecoveryAuthorityError("integrity_error: inert replacement control changed since staging")
@@ -573,10 +642,10 @@ def _require_replacement_data(
         provider = read_replacement_provider_authority(service, marker)
         require_retained_provider_coverage(provider, read_provider_authority_inventory(connection, partition))
         writer = read_replacement_writer_witness(service, marker)
-        if writer is not None:
-            writer.require_historical_coverage(
-                read_observed_writer_record(connection, partition), repository_id=publication.repository_id,
-            )
+        _require_archived_writer(
+            connection, partition, repository_id=publication.repository_id,
+            witness=writer, receipt=marker.historical_receipt,
+        )
         if marker.catalog_policy_digest is None:
             return None
         catalog_policy = read_catalog_policy_snapshot(connection, partition, repository_id=publication.repository_id)
@@ -584,6 +653,26 @@ def _require_replacement_data(
             raise RecoveryAuthorityError("integrity_error: replacement catalog policy differs from custody")
         catalog_policy.require_inventory(provider)
         return catalog_policy
+
+
+def _require_archived_writer(
+    connection: sqlite3.Connection, partition: PartitionDataRepository, *,
+    repository_id: str, witness: SemanticWriterRecoveryWitness | None,
+    receipt: HistoricalSemanticVerificationReceipt | None,
+) -> None:
+    if witness is None and receipt is None:
+        return
+    archived_writer = read_observed_writer_record(connection, partition)
+    if witness is not None:
+        witness.require_historical_coverage(archived_writer, repository_id=repository_id)
+    if receipt is not None:
+        if archived_writer is None:
+            raise RecoveryAuthorityError("integrity_error: historical semantic receipt lacks its archived writer")
+        admission, _ = writer_admission_from_record(archived_writer)
+        if (admission.admission_digest, admission.activation_digest) != (
+            receipt.replay.writer_admission_digest, receipt.replay.activation_digest,
+        ):
+            raise RecoveryAuthorityError("integrity_error: historical semantic receipt differs from the archived writer")
 
 
 def _provider_authority_path(root: Path) -> Path:
@@ -701,12 +790,17 @@ def stage_replacement_restore(
     plan: ReplacementRestorePlan, *, custody: IndependentRecoveryCustody,
     archive: Path, bundle: Path, destination: Path, trust_key: bytes,
     retained_signing_keys: Path, data_recovery_key: bytes, control_recovery_key: bytes,
+    historical_receipt: HistoricalSemanticVerificationReceipt | None = None,
 ) -> InstallationRecoveryActivation:
     """Publish an inert root. A separate verified independent seal gates activation."""
     require_private_directory(destination.parent)
     require_private_directory(retained_signing_keys)
     _require_separate_replacement_locations(destination, custody, archive, retained_signing_keys)
     custody.require_replacement_cleanup_complete()
+    if historical_receipt is not None:
+        historical_receipt = HistoricalSemanticVerificationReceipt.model_validate(historical_receipt)
+    if (None if historical_receipt is None else historical_receipt.digest()) != plan.historical_receipt_digest:
+        raise RecoveryAuthorityError("conflict: historical semantic receipt differs from reviewed replacement")
     if str(destination.absolute()) != plan.destination:
         raise RecoveryAuthorityError("conflict: replacement differs from the reviewed destination")
     if destination.exists() or destination.is_symlink():
@@ -769,7 +863,7 @@ def stage_replacement_restore(
             read_denial_key = ("read-grants", "deny_state")
             optional_members = {
                 read_denial_key, COMMAND_GRANT_DENIAL_MEMBER, SOURCE_RELEASE_DENIAL_MEMBER, PROVIDER_AUTHORITY_MEMBER,
-                ACTIVE_AUTHORITY_MEMBER, CATALOG_POLICY_MEMBER, SEMANTIC_WRITER_MEMBER,
+                ACTIVE_AUTHORITY_MEMBER, CATALOG_POLICY_MEMBER, SEMANTIC_WRITER_MEMBER, HISTORICAL_RECEIPT_ISSUER_MEMBER,
             }
             if set(sources) - optional_members != recognized or any(
                 member.schema_version != 1 for member in authority.members
@@ -814,6 +908,7 @@ def stage_replacement_restore(
                     raise RecoveryAuthorityError("integrity_error: anchored source release denials do not match their coordinate")
             provider_authority = _read_provider_authority_member(authority, authority_root)
             writer_witness = read_writer_witness_member(authority, authority_root, provider_authority)
+            receipt_issuer = read_historical_receipt_issuer(authority, authority_root)
             catalog_policy = None
             if CATALOG_POLICY_MEMBER in sources:
                 catalog_policy = CatalogPolicyRecoverySnapshot.model_validate(_bounded_record(sources[CATALOG_POLICY_MEMBER]))
@@ -865,6 +960,21 @@ def stage_replacement_restore(
                     or all(item.entry_digest != source.control_tip_digest for item in journal)
                 ):
                     raise RecoveryAuthorityError("integrity_error: archive control is not an ancestor of the anchored root")
+                if historical_receipt is not None:
+                    if receipt_issuer is None:
+                        raise RecoveryAuthorityError("denied: historical semantic receipt issuer is not enrolled")
+                    authenticate_historical_semantic_receipt(
+                        historical_receipt, issuer=receipt_issuer,
+                        expected_archive=HistoricalSemanticArchiveBinding(
+                            installation_id=source.publication.installation_id,
+                            repository_id=source.publication.repository_id,
+                            archive_manifest_digest=source_manifest.manifest_digest,
+                            publication_digest=source.publication.payload_digest(),
+                            publication_signer_fingerprint=anchor.signer_fingerprint,
+                            generation_id=source.publication.data_generation_id,
+                            materialization_digest=source.publication.manifest_digest,
+                        ),
+                    )
                 partition_root = working / "partition"
                 ensure_private_directory(partition_root)
                 target = partition_root / "partition.sqlite3"
@@ -887,10 +997,10 @@ def stage_replacement_restore(
                     require_retained_provider_coverage(
                         provider_authority, read_provider_authority_inventory(connection, data),
                     )
-                    if writer_witness is not None:
-                        writer_witness.require_historical_coverage(
-                            read_observed_writer_record(connection, data), repository_id=publication.repository_id,
-                        )
+                    _require_archived_writer(
+                        connection, data, repository_id=publication.repository_id,
+                        witness=writer_witness, receipt=historical_receipt,
+                    )
                     if catalog_policy is not None and read_catalog_policy_snapshot(
                         connection, data, repository_id=publication.repository_id,
                     ) != catalog_policy:
@@ -930,7 +1040,9 @@ def stage_replacement_restore(
                 writer_witness_digest = None if writer_witness is None else writer_witness.digest()
                 entry = service._journal_entry(
                     operation="replacement_activated", before_digest=canonical_json_digest(candidate.model_dump(mode="json")),
-                    after_digest=_activation_effect_digest(ready, writer_enrollment_digest, catalog_policy_digest, writer_witness_digest),
+                    after_digest=_activation_effect_digest(
+                        ready, writer_enrollment_digest, catalog_policy_digest, writer_witness_digest, receipt_issuer,
+                    ),
                 )
                 pending = sign_recovery_head(
                     PendingRecoveryHead(
@@ -955,6 +1067,8 @@ def stage_replacement_restore(
                     writer_enrollment_digest=writer_enrollment_digest,
                     catalog_policy_digest=catalog_policy_digest,
                     semantic_writer_witness_digest=writer_witness_digest,
+                    receipt_issuer=receipt_issuer,
+                    historical_receipt=historical_receipt,
                     activation_journal=entry, signer_key_id=authority.signer_key_id, signature="0" * 128,
                 )
                 activation = activation.model_copy(update={"signature": service._signing.sign(
@@ -1156,7 +1270,8 @@ def _require_activation_seal(
         or anchor.eligibility_epoch != expected.eligibility_epoch
         or marker.activation_journal.after_digest
         != _activation_effect_digest(
-            expected, marker.writer_enrollment_digest, marker.catalog_policy_digest, marker.semantic_writer_witness_digest,
+            expected, marker.writer_enrollment_digest, marker.catalog_policy_digest,
+            marker.semantic_writer_witness_digest, marker.receipt_issuer,
         )
         or (anchor.journal_ordinal, anchor.journal_tip)
         != (marker.activation_journal.revision, marker.activation_journal.entry_digest)
@@ -1191,6 +1306,7 @@ def _snapshot_successor(
         provider_authority=read_replacement_provider_authority(service, marker),
         catalog_policy=catalog_policy,
         writer_witness=read_replacement_writer_witness(service, marker),
+        receipt_issuer=marker.receipt_issuer,
         active_authority=ActiveAuthorityCommitments.capture_inert_replacement(service, marker.publication),
         suppressions=(
             read_recovery_suppressions(root / "suppressions"),
@@ -1202,7 +1318,7 @@ def _snapshot_successor(
 def _verify_successor_authority(
     *, custody: IndependentRecoveryCustody, anchor: InstallationRecoveryAnchor,
     trust_key: bytes, control_recovery_key: bytes, destination: Path,
-    writer_digest: str | None,
+    marker: InstallationRecoveryActivation,
 ) -> ActiveAuthorityCommitments | None:
     manifest = open_recovery_bundle(
         custody.bundle_path(anchor), anchor=anchor, public_key=trust_key,
@@ -1210,8 +1326,10 @@ def _verify_successor_authority(
     )
     inventory = _read_provider_authority_member(manifest, destination)
     writer = read_writer_witness_member(manifest, destination, inventory)
-    if (writer.digest() if writer is not None else None) != writer_digest:
+    if (writer.digest() if writer is not None else None) != marker.semantic_writer_witness_digest:
         raise RecoveryAuthorityError("integrity_error: sealed successor writer witness differs from the replacement proof")
+    if read_historical_receipt_issuer(manifest, destination) != marker.receipt_issuer:
+        raise RecoveryAuthorityError("integrity_error: sealed successor historical receipt issuer differs from the replacement proof")
     return read_active_authority_member(manifest, destination)
 
 
@@ -1237,7 +1355,7 @@ def seal_staged_replacement(
             read_replacement_writer_witness(service, marker)
             _verify_successor_authority(
                 custody=custody, anchor=anchor, trust_key=trust_key, control_recovery_key=control_recovery_key,
-                destination=verified, writer_digest=marker.semantic_writer_witness_digest,
+                destination=verified, marker=marker,
             )
             return current
         catalog_policy = _require_inert_root(service, marker)
@@ -1251,7 +1369,7 @@ def seal_staged_replacement(
             )
         _verify_successor_authority(
             custody=custody, anchor=anchor, trust_key=trust_key, control_recovery_key=control_recovery_key,
-            destination=verified, writer_digest=marker.semantic_writer_witness_digest,
+            destination=verified, marker=marker,
         )
         successor = sign_recovery_head(
             SealedRecoveryHead(
@@ -1277,7 +1395,7 @@ def activate_sealed_replacement(
     with tempfile.TemporaryDirectory(prefix=".replacement-verify-", dir=destination.parent) as scratch:
         active = _verify_successor_authority(
             custody=custody, anchor=anchor, trust_key=trust_key, control_recovery_key=control_recovery_key,
-            destination=Path(scratch) / "verified", writer_digest=marker.semantic_writer_witness_digest,
+            destination=Path(scratch) / "verified", marker=marker,
         )
     expected = marker.activation_state
     with (

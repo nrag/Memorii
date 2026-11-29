@@ -282,7 +282,9 @@ def change_mode_with_recovery(
                 raise RecoveryAuthorityError("needs_reconciliation: local mode effect differs from its pending proof")
             applied = _mode_watermark(owner, capability)
             pinned = owner._pin_control(stack)
-        anchor = owner._retain_bundle(workspace, pinned, _ready(applied, plan), denials, activation=plan.activation)
+        anchor = owner._retain_bundle(
+            workspace, pinned, _ready(applied, plan), denials, activation=plan.activation, receipt_issuer=retained.receipt_issuer,
+        )
         successor = owner._sign(SealedRecoveryHead(
             anchor=anchor, outcome="applied", predecessor=plan.predecessor,
             pending_digest=pending.digest(), operation_digest=plan.digest(),

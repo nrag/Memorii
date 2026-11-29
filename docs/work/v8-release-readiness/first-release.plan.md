@@ -40,6 +40,11 @@ revision and artifacts that produced it.
 | **CI, security and live component** · release engineering, security and certification owners | [PR #126](https://github.com/nrag/Memorii/pull/126) is a draft. [PR Gates for `30bf19f8`](https://github.com/nrag/Memorii/actions/runs/46212049463) was in progress at planning time. | Required CI and PR gates pass, including static, unit, storage/runtime, package, host, Benchmark Contracts and CodeQL. Scan exact supported dependency, SDK, host and model asset closures. Every unresolved High or Critical finding needs a specific disposition and owner. Verify private storage, secret handling and logging regressions. Run the required live component workflow and retain the provider/prompt manifest and validated `LiveGateSummary` on the exact reviewed SHA. |
 | **Artifact and operator approval** · release signer and independent reviewers | Earlier archives and reports are supporting evidence. Final signing, clean-consumer verification and whole-branch approval are open. | Bind the wheel, host assets, SDK tarball, retained model assets and validation images by digest. Supply the support matrix, runbook, release notes, SBOM, provenance and signed manifest. A clean consumer verifies signatures and installs those bytes. Reconcile independent spec, correctness and test review across the whole candidate. The release owner accepts the assembled evidence and authorizes publication. |
 
+The [managed recovery packet](milestones/managed-recovery.plan.md#signed-historical-receipt)
+records the signed archived replay proof. The registered fresh writer,
+semantic governance append and provider release under the resulting seal
+remain open on the same recovery gate.
+
 The recovery gate covers live authority changes as well as replacement.
 Exercise each [registered authority participant](validation.md#authority-mutations-and-durable-contracts)
 through its installed pending/effect/seal path, including partial writes and

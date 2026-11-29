@@ -18,9 +18,11 @@ from memorii.core.storage_administration.catalog_policy_recovery import (
     CATALOG_POLICY_MEMBER,
     CatalogPolicyRecoverySnapshot,
 )
+from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticReceiptIssuer
 from memorii.core.storage_administration.provider_authority_recovery import ProviderAuthorityInventory
 from memorii.core.storage_administration.recovery_authority import (
     InstallationControlRecoveryBundle,
+    RecoveryAuthorityError,
     RecoveryBundleMember,
     decode_recovery_json,
 )
@@ -43,6 +45,44 @@ MAX_RECOVERY_METADATA_BYTES = 16 * 1024 * 1024
 COMMAND_GRANT_DENIAL_MEMBER = (COMMAND_GRANT_OWNER_ID, "deny_state")
 SOURCE_RELEASE_DENIAL_MEMBER = ("runtime-source-release", "deny_state")
 PROVIDER_AUTHORITY_MEMBER = ("provider-authority", "deny_state")
+HISTORICAL_RECEIPT_ISSUER_MEMBER = ("semantic-receipt-issuer", "authority_commitment")
+_MAX_RECEIPT_ISSUER_BYTES = 8192
+
+
+def require_historical_receipt_issuer_scope(
+    issuer: HistoricalSemanticReceiptIssuer, *,
+    installation_id: str, repository_id: str, custody_id: str, signer_fingerprint: str,
+) -> None:
+    if (issuer.installation_id, issuer.repository_id, issuer.custody_id) != (
+        installation_id, repository_id, custody_id,
+    ):
+        raise RecoveryAuthorityError("denied: historical receipt issuer belongs to another custody scope")
+    if hashlib.sha256(issuer.public_key).hexdigest() == signer_fingerprint:
+        raise RecoveryAuthorityError("denied: historical receipt issuer must be separate from the custody signer")
+
+
+def read_historical_receipt_issuer(
+    manifest: InstallationControlRecoveryBundle, verified_directory: Path,
+) -> HistoricalSemanticReceiptIssuer | None:
+    """Read an enrollment from an already authenticated bundle extraction."""
+    for position, member in enumerate(manifest.members):
+        if (member.owner_id, member.kind) == HISTORICAL_RECEIPT_ISSUER_MEMBER:
+            if member.schema_version != 1 or member.size_bytes > _MAX_RECEIPT_ISSUER_BYTES:
+                raise RecoveryAuthorityError("unsupported_configuration: historical receipt issuer codec is unsupported")
+            payload = read_private_file(
+                verified_directory / f"member-{position:03d}.snapshot", limit=member.size_bytes + 1,
+            )
+            if len(payload) != member.size_bytes or hashlib.sha256(payload).hexdigest() != member.digest:
+                raise RecoveryAuthorityError("integrity_error: historical receipt issuer member differs from custody")
+            issuer = HistoricalSemanticReceiptIssuer.model_validate(decode_recovery_json(payload))
+            if issuer.digest() != member.source_coordinate:
+                raise RecoveryAuthorityError("integrity_error: historical receipt issuer coordinate differs")
+            require_historical_receipt_issuer_scope(
+                issuer, installation_id=manifest.installation_id, repository_id=manifest.repository_id,
+                custody_id=manifest.custody_id, signer_fingerprint=manifest.signer_fingerprint,
+            )
+            return issuer
+    return None
 
 
 def read_recovery_suppressions(directory: Path) -> tuple[SuppressionRecord, ...]:
@@ -90,6 +130,7 @@ def export_control_recovery(
     active_authority: ActiveAuthorityCommitments | None = None,
     catalog_policy: CatalogPolicyRecoverySnapshot | None = None,
     writer_witness: SemanticWriterRecoveryWitness | None = None,
+    receipt_issuer: HistoricalSemanticReceiptIssuer | None = None,
 ) -> tuple[InstallationControlRecoveryBundle, tuple[Path, ...]]:
     """Build the signed manifest after the verified live views are pinned."""
     with ControlDatabase(snapshot, journal_verifier=service._verify_journal_signature) as control:
@@ -127,6 +168,13 @@ def export_control_recovery(
         if active_authority.generation_id != publication.data_generation_id:
             raise ValueError("active authority commitment belongs to another generation")
         payloads[ACTIVE_AUTHORITY_MEMBER] = active_authority.model_dump(mode="json")
+    if receipt_issuer is not None:
+        receipt_issuer = HistoricalSemanticReceiptIssuer.model_validate(receipt_issuer)
+        require_historical_receipt_issuer_scope(
+            receipt_issuer, installation_id=publication.installation_id, repository_id=publication.repository_id,
+            custody_id=custody_id, signer_fingerprint=service._signing.public_key_fingerprint(service._signer_key_id),
+        )
+        payloads[HISTORICAL_RECEIPT_ISSUER_MEMBER] = receipt_issuer.model_dump(mode="json")
     sources = {("storage-owner", "control_snapshot"): snapshot}
     for (owner, kind), payload in payloads.items():
         path = output / f"{owner}-{kind}.json"
@@ -165,6 +213,8 @@ def export_control_recovery(
             coordinate = active_authority.digest()
         if (owner, kind) == SEMANTIC_WRITER_MEMBER and writer_witness is not None:
             coordinate = writer_witness.digest()
+        if (owner, kind) == HISTORICAL_RECEIPT_ISSUER_MEMBER and receipt_issuer is not None:
+            coordinate = receipt_issuer.digest()
         members.append(RecoveryBundleMember.model_validate({
             "owner_id": owner, "kind": kind, "schema_version": 1, "size_bytes": path.stat().st_size, "digest": digest.hexdigest(),
             "source_coordinate": coordinate,
