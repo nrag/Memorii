@@ -370,12 +370,12 @@ class _VerifiedBackup:
     control_tip_digest: str
 
 
-def backup_lifetime_guard(service: StorageAdministrationService, *, exclusive: bool):
+def backup_lifetime_guard(service: StorageAdministrationService, *, exclusive: bool, blocking: bool = True):
     # Erasure takes this before the publication fence, so it cannot finish
     # while a backup still retains readers or plaintext outside that fence.
     return locked_file(
         service.installation_root / "control" / ".backup-lifetime.lock",
-        exclusive=exclusive, private=True,
+        exclusive=exclusive, private=True, blocking=blocking,
     )
 
 
@@ -1374,6 +1374,7 @@ class BackupRestoreOperator:
         require_upgrade: bool,
         raw_payloads: bool,
         catalog_policy: CatalogPolicyRecoverySnapshot | None = None,
+        settled_suppression_epochs: int = 0,
     ) -> RuntimePublicationState:
         from memorii.core.storage_administration.catalog_policy_recovery import stage_catalog_policy_in_transaction
 
@@ -1432,7 +1433,7 @@ class BackupRestoreOperator:
                 installation_id=live.installation_id, repository_id=live.repository_id,
                 data_generation_id=generation_id, position=BatchPosition(sequence=ordinal, digest=manifest.digest()),
                 manifest_digest=manifest.digest(), trust_registry_digest=live.trust_registry_digest,
-                eligibility_epoch=live.eligibility_epoch,
+                eligibility_epoch=live.eligibility_epoch + settled_suppression_epochs,
                 vector=source.vector.model_copy(update={
                     "partition_ordinal": ordinal, "runtime_position": head,
                     "memory_write_revision": write_revision, "memory_data_revision": data_revision,

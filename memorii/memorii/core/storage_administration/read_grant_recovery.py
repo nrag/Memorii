@@ -70,8 +70,10 @@ from memorii.core.storage_administration.recovery_authority import (
     PendingRecoveryHead,
     RecoveryAuthorityError,
     RecoveryParticipantExpectation,
+    RetainedRecoveryTrust,
     SealedRecoveryHead,
     decode_recovery_json,
+    require_separate_recovery_media,
     sign_recovery_head,
 )
 from memorii.core.storage_administration.recovery_bundle import open_recovery_bundle, seal_recovery_bundle
@@ -89,6 +91,24 @@ _READ_GRANTS = "read-grants"
 RecoveryDigest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 RecoveryIdentity = Annotated[str, Field(min_length=1, max_length=512)]
 _Suppressions = tuple[tuple[SuppressionRecord, ...], tuple[SuppressionRecord, ...]]
+
+
+def open_live_recovery_owner(
+    administration: StorageAdministrationService, *, custody_path: Path, trust_path: Path, key_file: Path,
+) -> ReadGrantRecoveryOwner:
+    """Open an installed owner using the independently retained, private media."""
+    require_separate_recovery_media(administration.installation_root, custody_path, trust_path, key_file)
+    trust_bytes = read_private_file(trust_path, limit=8193)
+    if not 0 < len(trust_bytes) <= 8192:
+        raise RecoveryAuthorityError("invalid_request: recovery trust input is empty or oversized")
+    trust = RetainedRecoveryTrust.model_validate(decode_recovery_json(trust_bytes))
+    recovery_key = read_private_file(key_file, limit=33)
+    if len(recovery_key) != 32:
+        raise RecoveryAuthorityError("invalid_request: control recovery key has an invalid length")
+    return ReadGrantRecoveryOwner(
+        administration, custody=trust.open_custody(custody_path), public_key=trust.public_key,
+        recovery_key=recovery_key,
+    )
 
 
 class RecoveryWatermark(NamedTuple):
@@ -129,6 +149,7 @@ class RetainedReadGrantProof(NamedTuple):
     active_authority: ActiveAuthorityCommitments | None
     writer_witness: SemanticWriterRecoveryWitness | None
     receipt_issuer: HistoricalSemanticReceiptIssuer | None
+    replacement_activation: InstallationControlJournalEntry | None
 
 
 class _PinnedControl(NamedTuple):
@@ -441,11 +462,12 @@ class ReadGrantRecoveryOwner:
             raise RecoveryAuthorityError("unsupported_configuration: retained authority lacks read-grant denial state")
         position = manifest.members.index(snapshot)
         with ControlDatabase(
-            workspace / "previous" / f"member-{position:03d}.snapshot", journal_verifier=self._service._verify_journal_signature,
+            workspace / "previous" / f"member-{position:03d}.snapshot", journal_verifier=self._verify_pinned_journal_signature,
         ) as control:
             state = control.read_control_state()
             publication = control.read_publication_state(anchor.repository_id)
             spool_binding = control.read_managed_spool_binding()
+            replacement_activation = control.read_latest_replacement_activation()
             if (
                 state is None or state.installation_id != anchor.installation_id
                 or state.quarantined_reason is not None or state.eligibility_epoch != anchor.eligibility_epoch
@@ -499,6 +521,7 @@ class ReadGrantRecoveryOwner:
             read_active_authority_member(manifest, workspace / "previous"),
             read_writer_witness_member(manifest, workspace / "previous", provider_inventory),
             read_historical_receipt_issuer(manifest, workspace / "previous"),
+            replacement_activation,
         )
 
     def _require_unchanged_authority(

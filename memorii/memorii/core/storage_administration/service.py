@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn
@@ -62,6 +62,10 @@ from memorii.core.storage_administration.generation_selection import (
     read_partition_generation_selector,
     selected_partition_path,
 )
+from memorii.core.storage_administration.provider_authority_recovery import (
+    PROVIDER_AUTHORITY_SOURCE_KINDS,
+    read_provider_authority_inventory,
+)
 from memorii.stores.sqlite.control import ControlDatabase, ControlJournalChainError
 from memorii.stores.sqlite.partition import PartitionDataRepository, VerificationCookie
 from memorii.stores.sqlite.private_storage import (
@@ -76,6 +80,7 @@ if TYPE_CHECKING:
     from memorii.core.memory_evolution.atomic_store import PreparedStructuredGrantRevocation
     from memorii.core.memory_evolution.semantic_index import SemanticIndexProjection
     from memorii.core.semantic_ingestion.ontology_index import OntologyIndexProjection
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
     from memorii.core.storage_administration.structured_grant_recovery import StructuredGrantRecoveryPlan
     from memorii.core.storage_administration.suppression_journal import SuppressionRecord
@@ -92,6 +97,7 @@ _ORDINARY_SOURCE_ADMISSION_KINDS = frozenset({
     "semantic_ingestion_profile_verification", "semantic_ingestion_profile_outcome",
 })
 _SOURCE_RETENTION_ATTESTATION_KIND = "semantic_ingestion_source_retention_attestation"
+_LEARNED_CATALOG_ID_PREFIXES = ("learned-catalog-pointer:", "learned-catalog-version:", "oca_", "ocp_", "ontology-replay:")
 _UNINITIALIZED = "uninitialized"
 _KNOWN_LAYOUT = frozenset(
     {"control", "partition", ".init.lock", ".publication.lock"}
@@ -875,6 +881,7 @@ class StorageAdministrationService:
         operation_binding: str = "memory_plane_batch",
         derived_semantic_index: SemanticIndexProjection | None = None,
         derived_ontology_index: OntologyIndexProjection | None = None,
+        semantic_custody: LiveRecoveryAuthority | None = None,
     ) -> PublicationOutcome:
         """Commit one memory-plane batch and its signed publication atomically.
 
@@ -888,7 +895,9 @@ class StorageAdministrationService:
 
         `validate_authority` runs after verification under the publication
         fence, before the write transaction, so it may read the partition.
-        The fence stays held through publication.
+        The fence stays held through publication. A recovered semantic
+        writer also holds `semantic_custody` from before the fence through
+        the local commit, and must provide its source-authority recheck.
         """
         if isinstance(authorization, NonsemanticSuppressionWriteAuthorization):
             raise StorageAdministrationError("denied: suppression publication requires its independent custody owner")
@@ -902,13 +911,26 @@ class StorageAdministrationService:
             # any active service, never as best-effort consistency.
             self._writer_enrollment.require_enrolled(operation_binding)
         memory_store = store if store is not None else self.memory_plane_store()
-        with self._publication_fence():
+        lease: AbstractContextManager[object] = nullcontext()
+        if semantic_custody is not None:
+            from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+
+            if (
+                type(semantic_custody) is not LiveRecoveryAuthority
+                or semantic_custody.administration is not self
+                or validate_authority is None
+                or operation_binding != "memory_plane_batch"
+            ):
+                raise StorageAdministrationError("denied: semantic publication lacks current custody and source authority")
+            lease = semantic_custody.semantic_write_lease()
+        with lease, self._publication_fence():
             return self._publish_memory_plane_batch_in_fence(
                 records, memory_store=memory_store, expected_revision=expected_revision,
                 expected_write_revision=expected_write_revision, preconditions=preconditions,
                 authorization=authorization, transaction_precondition=transaction_precondition,
                 validate_authority=validate_authority, operation_binding=operation_binding,
                 derived_semantic_index=derived_semantic_index, derived_ontology_index=derived_ontology_index,
+                semantic_custody=semantic_custody,
             )
 
     def _publish_nonsemantic_suppression_in_fence(
@@ -1006,6 +1028,7 @@ class StorageAdministrationService:
         derived_ontology_index: OntologyIndexProjection | None = None,
         authorize_suppression: Callable[[RuntimePublicationState], str] | None = None,
         authorize_structured_revocation: Callable[[RuntimePublicationState], str] | None = None,
+        semantic_custody: LiveRecoveryAuthority | None = None,
     ) -> PublicationOutcome:
         # Mode re-checked under the fence: a writer that passed the
         # entry check before an owner flipped read_only cannot commit
@@ -1031,15 +1054,38 @@ class StorageAdministrationService:
         # last signed tuple, never unverified rows (anti-laundering rule).
         self._verified_snapshot_locked()
         state = self._require_operational()
+        ordinary = registered and authorize_recovery is None
+        semantic_revocations = None
+        if semantic_custody is not None:
+            from memorii.core.storage_administration.semantic_publication import require_recovered_semantic_writer
+
+            if not ordinary or validate_authority is None:
+                raise StorageAdministrationError("denied: semantic publication requires registered active custody")
+            semantic_revocations = semantic_custody.require_active_semantic_in_fence(state, finalized)
+            require_recovered_semantic_writer(
+                semantic_custody, memory_store, records, authorization,
+            )
         if validate_authority is not None:
             validate_authority()
-        ordinary = registered and authorize_recovery is None
-        source_admission = ordinary and authorization is not None and validate_authority is not None and _is_ordinary_source_admission(
-            memory_store, records, preconditions, authorization,
+        source_admission = (
+            ordinary and semantic_custody is None and authorization is not None and validate_authority is not None
+            and _is_ordinary_source_admission(memory_store, records, preconditions, authorization)
         )
+        if source_admission:
+            from memorii.core.storage_administration.replacement_restore import (
+                load_replacement_activation_for_authority,
+            )
+
+            marker = load_replacement_activation_for_authority(
+                self, installation_id=finalized.installation_id, repository_id=finalized.repository_id,
+            )
+            if marker is not None and marker.semantic_proof is not None:
+                raise StorageAdministrationError("denied: recovered source admission requires its live semantic custody")
         if ordinary and (
             state.pending_epoch_increments or state.mode != "active" or type(memory_store) is not SqliteMemoryPlaneStore
-            or (authorization is not None and not source_admission) or transaction_precondition is not None
+            or (semantic_custody is None and (
+                (authorization is not None and not source_admission) or transaction_precondition is not None
+            ))
             or derived_semantic_index is not None or derived_ontology_index is not None
         ):
             raise StorageAdministrationError("denied: memory publication does not prove ordinary writes")
@@ -1049,15 +1095,18 @@ class StorageAdministrationService:
             self._require_materialization_base(connection, finalized)
             if ordinary and not partition.uses_raw_memory_payloads(connection):
                 raise StorageAdministrationError("denied: ordinary publication proof requires v8 verified materialization")
+            inventory_before = None
+            if semantic_custody is not None:
+                from memorii.core.storage_administration.semantic_publication import require_semantic_data_members
+
+                inventory_before = read_provider_authority_inventory(connection, partition)
+                semantic_custody.require_provider_authority_inventory(inventory_before.digest())
+                require_semantic_data_members(connection, partition, records, revoked=semantic_revocations)
             if registered and authorize_recovery is None:
                 from memorii.core.memory_plane.semantic_control import (
                     SEMANTIC_CONTROL_SOURCE_KINDS,
                     is_semantic_control_record,
                 )
-                from memorii.core.storage_administration.provider_authority_recovery import (
-                    PROVIDER_AUTHORITY_SOURCE_KINDS,
-                )
-
                 protected = PROVIDER_AUTHORITY_SOURCE_KINDS | {"semantic_ingestion_revocation_directive"}
                 for record in records:
                     previous = connection.execute(
@@ -1065,12 +1114,20 @@ class StorageAdministrationService:
                         (record.memory_id,),
                     ).fetchone()
                     prior_kind = None if previous is None else previous["source_kind"]
-                    protected_id = record.memory_id.startswith(("catalog-management:", "user-preference-delegation:"))
+                    protected_id = record.memory_id.startswith((
+                        "catalog-management:", "user-preference-delegation:", *_LEARNED_CATALOG_ID_PREFIXES,
+                    ))
                     semantic_prior = prior_kind is not None and (
                         prior_kind in SEMANTIC_CONTROL_SOURCE_KINDS or prior_kind.startswith(("semantic_ingestion_", "semantic_projection_"))
                     )
+                    ontology_control = record.source_kind.startswith("learned_ontology_") or (
+                        prior_kind is not None and prior_kind.startswith("learned_ontology_")
+                    )
                     if (protected_id or record.source_kind in protected or prior_kind in protected
-                            or (not source_admission and (semantic_prior or is_semantic_control_record(record)))):
+                            or (semantic_custody is None and ontology_control)
+                            or (semantic_custody is not None and prior_kind is not None and prior_kind != record.source_kind)
+                            or (semantic_custody is None and not source_admission
+                                and (semantic_prior or is_semantic_control_record(record)))):
                         raise StorageAdministrationError("unsupported_configuration: mutation requires independent recovery custody")
             with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
                 memory_store.apply_batch_in_transaction(
@@ -1098,6 +1155,8 @@ class StorageAdministrationService:
                     partition.replace_derived_ontology_index(
                         connection, derived_ontology_index
                     )
+                if inventory_before is not None and inventory_before != read_provider_authority_inventory(connection, partition):
+                    raise StorageAdministrationError("denied: ordinary semantic publication changed provider authority")
             forest = None if capture is None else capture.result
             epoch = finalized.eligibility_epoch if authorize_structured_revocation is not None else self._effective_epoch(state)
             candidate = self._candidate_from_transaction(
@@ -1407,9 +1466,11 @@ class StorageAdministrationService:
             raise InstallationIntegrityError("installation recovery registration is invalid") from exc
 
     @contextmanager
-    def publication_release_context(self) -> Iterator[tuple[InstallationControlState, RuntimePublicationState]]:
+    def publication_release_context(
+        self, *, blocking: bool = False,
+    ) -> Iterator[tuple[InstallationControlState, RuntimePublicationState]]:
         """Pin current authority for one nonblocking release of already verified bytes."""
-        with self._publication_fence(blocking=False):
+        with self._publication_fence(blocking=blocking):
             state, finalized = self.current_publication_in_fence()
             change = self._control.read_generation_change(finalized.repository_id)
             if (

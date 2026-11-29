@@ -13,7 +13,7 @@ import os
 import tempfile
 import time
 import unicodedata
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -141,6 +141,7 @@ from memorii.integrations.hermes_local_authority import (
     load_local_structured_tool_authority,
     local_operator_id,
 )
+from memorii.integrations.hermes_recovery import open_hermes_recovery
 from memorii.integrations.hermes_runtime_binding import (
     HermesAuthenticatedForwardingReceipt,
     HermesAuthenticatedOriginReceipt,
@@ -603,7 +604,12 @@ def build_local_level2_runtime_binding(
     context: object, *, enable_ontology_observer: bool = True,
 ) -> HermesProviderRuntimeBinding:
     """Construct the standard verified first-party Hermes runtime binding."""
-    return _build_local_level2_runtime_binding(context, _enable_ontology_observer=enable_ontology_observer)
+    with ExitStack() as startup:
+        binding = _build_local_level2_runtime_binding(
+            context, _enable_ontology_observer=enable_ontology_observer, _recovered_startup=startup,
+        )
+        startup.pop_all()
+        return binding
 
 
 def build_local_level2_authenticated_source_runtime(
@@ -690,6 +696,7 @@ def _build_local_level2_runtime_binding(
     _enable_ontology_observer: bool = True,
     _enable_owner_authoring: bool = True,
     _recover_pending_semantic_work: bool = True,
+    _recovered_startup: ExitStack | None = None,
 ) -> HermesProviderRuntimeBinding:
     """Construct one verified, first-party Hermes binding without model I/O.
 
@@ -717,19 +724,42 @@ def _build_local_level2_runtime_binding(
     authorization = local_level2_bootstrap_authorization_from_sidecar(sidecar, now=now)
     operator_id = local_operator_id(authorization.installation_id)
     agent_id = _canonical_agent_id(getattr(context, "agent_identity", None))
+    project_task_id = _project_task_id(authorization.installation_id, bundle.profile_digests["semantic_contract_digest"])
     stock_read = getattr(context, "stock_catalog_read", False) is True and getattr(context, "catalog_read_opt_in", None) is None
     stock_identity_preexisting = (
         getattr(context, "user_id", None) is not None
         or (storage_root / "local-operator-context.json").is_file()
     )
+    def host_authority_is_current() -> bool:
+        try:
+            current_bundle = load_project_assertions_bundle()
+            current = load_local_level2_authority(hermes_home=hermes_home)
+            current_authorization = local_level2_bootstrap_authorization_from_sidecar(current, now=datetime.now(UTC))
+            return current_authorization == authorization and dict(current_bundle.profile_digests) == dict(bundle.profile_digests)
+        except (OSError, TypeError, ValueError):
+            return False
+
+    def require_current_host_authority() -> None:
+        if not host_authority_is_current():
+            raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+
     managed_selection = None
+    recovered = None
     with ExitStack() as host_startup:
         # On a managed root, hold the provider lease before creating any
         # local host authority. Legacy bootstrap keeps its identity check first.
-        if (storage_root / "control" / "control.sqlite3").exists():
-            managed_selection = select_persistent_memory_plane(storage_root, allow_legacy_bootstrap=True)
+        recovered = open_hermes_recovery(storage_root, validate_authority=require_current_host_authority)
+        if recovered is not None or (storage_root / "control" / "control.sqlite3").exists():
+            managed_selection = (
+                select_persistent_memory_plane(storage_root, allow_legacy_bootstrap=True)
+                if recovered is None else recovered[0]
+            )
             if managed_selection.administration is not None:
                 host_startup.callback(managed_selection.administration.close)
+            if recovered is not None and context_kind != "primary":
+                raise LocalLevel2AuthorityError("recovered Hermes requires a primary host")
+            if recovered is not None and _recovered_startup is None:
+                raise LocalLevel2AuthorityError("recovered Hermes requires the installed provider lifecycle")
         primary_agent_id = _bind_single_local_operator_context(
             storage_root=storage_root,
             installation_id=authorization.installation_id,
@@ -738,7 +768,9 @@ def _build_local_level2_runtime_binding(
             context_kind=context_kind,
             allow_existing_operator_binding=_allow_existing_operator_binding,
         )
-        host_startup.pop_all()
+        lifetime = host_startup.pop_all()
+        if recovered is not None and _recovered_startup is not None:
+            _recovered_startup.enter_context(lifetime)
     ingress_resolver = _LocalLevel2IngressResolver(
         installation_id=authorization.installation_id,
         operator_id=operator_id,
@@ -746,12 +778,7 @@ def _build_local_level2_runtime_binding(
 
     def authority_is_current() -> bool:
         try:
-            current_bundle = load_project_assertions_bundle()
-            current = load_local_level2_authority(hermes_home=hermes_home)
-            current_authorization = local_level2_bootstrap_authorization_from_sidecar(current, now=datetime.now(UTC))
-            current = current_authorization == authorization and dict(current_bundle.profile_digests) == dict(
-                bundle.profile_digests
-            )
+            current = host_authority_is_current()
             if not current or context_kind != "delegated":
                 return current
             current_plane = select_persistent_memory_plane(
@@ -765,6 +792,25 @@ def _build_local_level2_runtime_binding(
         storage_root, allow_legacy_bootstrap=True
     )
     memory_plane = memory_selection.memory_plane
+
+    @contextmanager
+    def protected_release():
+        if recovered is None:
+            yield
+            return
+        _, recovery, _ = recovered
+
+        def require_current() -> None:
+            with recovery.administration.publication_release_context(blocking=True) as (state, publication):
+                revoked = recovery.require_active_semantic_in_fence(state, publication)
+                if revoked.is_revoked_task(project_task_id):
+                    raise LocalLevel2AuthorityError("local Level 2 scope is unavailable")
+                require_current_host_authority()
+
+        with recovery.semantic_write_lease():
+            require_current()
+            yield
+            require_current()
     learned_scope = AgentLocalCatalogAuthorityScope(principal_id=operator_id, agent_id=agent_id)
     catalog_management = CatalogManagementRepository(
         memory_plane, partition_id=f"local:{authorization.installation_id}", scope=learned_scope,
@@ -823,8 +869,11 @@ def _build_local_level2_runtime_binding(
     delegation_repository = PreferenceDelegationRepository(memory_plane)
     if context_kind == "delegated" and not delegation_repository.active(operator_id, agent_id):
         raise LocalLevel2AuthorityError("Hermes preference agent delegation is unavailable")
-    scoped_read_authority = InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
-    observer = LocalDirectRelationObserver() if _enable_ontology_observer else None
+    scoped_read_authority = (
+        InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
+        if recovered is None else recovered[1].recovered_scoped_read_authority
+    )
+    observer = LocalDirectRelationObserver() if _enable_ontology_observer and recovered is None else None
     service = build_provider_memory_service_from_env(
         memory_plane=memory_plane,
         host_bootstrap_capability=capability,
@@ -845,7 +894,9 @@ def _build_local_level2_runtime_binding(
         raise RuntimeError(
             "Hermes local Level 2 semantic runtime is unavailable: " + service._bootstrap_unavailable_reason
         )
-    if memory_selection.administration is not None:
+    if recovered is not None:
+        recovered[2].bind_active_semantic_runtime(service._semantic_atomic_store)
+    if memory_selection.administration is not None and recovered is None:
         # The mode-resume/boot enforcement drain is the production trigger
         # for the revocation publication; connect it to this runtime's
         # semantic store so an applied forget completes at barrier lift.
@@ -882,8 +933,9 @@ def _build_local_level2_runtime_binding(
     # Both the seed and generated default bundle are governed startup fences.
     # A captured turn therefore pins one persisted catalog version before the
     # tool schema is advertised.
-    service.ensure_catalog_seed_genesis()
-    service.ensure_default_catalog_release()
+    if recovered is None:
+        service.ensure_catalog_seed_genesis()
+        service.ensure_default_catalog_release()
     preference_service = PreferenceService(
         memory_plane=memory_plane,
         policy=PreferenceAccessPolicy(
@@ -900,7 +952,7 @@ def _build_local_level2_runtime_binding(
         delegation_repository=delegation_repository,
     )
     selected_learned_on_open = memory_plane.get_record(learned_catalog_pointer_memory_id(learned_scope)) is not None
-    if structured_resolver is not None and _provision_structured_authority and not selected_learned_on_open:
+    if recovered is None and structured_resolver is not None and _provision_structured_authority and not selected_learned_on_open:
         # The local tool cannot be advertised until its complete, factory-bound
         # authority tuple is durably active in the semantic writer's store.
         service.provision_structured_submission_authority(
@@ -964,8 +1016,9 @@ def _build_local_level2_runtime_binding(
         )
 
     def require_current_authority() -> None:
-        if not authority_is_current():
-            raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+        with protected_release():
+            if not authority_is_current():
+                raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
 
     def revoke_current_structured_grant(grant_kind: str) -> None:
         """Revoke only the current factory-issued grant for this signed-in binding."""
@@ -983,11 +1036,6 @@ def _build_local_level2_runtime_binding(
             grant_kind=grant_kind,
             grant=grant,
         )
-
-    project_task_id = _project_task_id(
-        authorization.installation_id,
-        bundle.profile_digests["semantic_contract_digest"],
-    )
 
     class _InstalledReplayWriter:
         """Bind catalog replay to the installed completed-turn writer root."""
@@ -1252,7 +1300,7 @@ def _build_local_level2_runtime_binding(
         authenticated_author_id=operator_id,
         structured_authority_request=(
             structured_resolver.issued_authority_request()
-            if structured_resolver is not None and not selected_learned_on_open else None
+            if structured_resolver is not None and (recovered is not None or not selected_learned_on_open) else None
         ),
         structured_tool_is_current=(
             (lambda: authority_is_current() and _structured_tool_is_current(hermes_home))
@@ -1262,7 +1310,9 @@ def _build_local_level2_runtime_binding(
             structured_resolver.issued_read_authority if structured_resolver is not None else None
         ),
         preference_service=preference_service,
-        recover_pending_on_start=_recover_pending_semantic_work and local_ordinary_extraction_is_configured(),
+        recover_pending_on_start=(
+            recovered is None and _recover_pending_semantic_work and local_ordinary_extraction_is_configured()
+        ),
         is_forwarded_origin=lambda receipt: isinstance(receipt, HermesAuthenticatedForwardingReceipt),
         ordinary_extraction_is_configured=local_ordinary_extraction_is_configured,
         paired_evaluation_relation_id=(
@@ -1272,6 +1322,8 @@ def _build_local_level2_runtime_binding(
             else None
         ),
     )
+    if recovered is not None and _recovered_startup is not None:
+        _recovered_startup.callback(completed_runtime.close)
     replay_writer.runtime = completed_runtime
     executor = IsolatedMentorsEvaluationExecutor(
         run_isolated_cases=lambda proposal, cases, binding_digest, corpus_digest, budget_digest: (
@@ -1280,7 +1332,7 @@ def _build_local_level2_runtime_binding(
             )
         ),
     )
-    if _paired_evaluation_authority is None and structured_resolver is not None and (_enable_owner_authoring or observer is not None):
+    if recovered is None and _paired_evaluation_authority is None and structured_resolver is not None and (_enable_owner_authoring or observer is not None):
         package_digest = local_level2_package_root_digest(Path(__file__).resolve().parents[1])
         for relation_id, evaluator in (("mentors", paired_evaluator), ("job_shadows", shadowing_evaluator)):
             evaluator.bind_executor(
@@ -1363,9 +1415,10 @@ def _build_local_level2_runtime_binding(
 
     # Startup owns the two selection crash windows. Recovery retries only
     # immutable retained evidence through the same installed writer root.
-    learned_runtime.recover(learned_scope)
+    if recovered is None:
+        learned_runtime.recover(learned_scope)
     if (
-        _provision_structured_authority and _paired_evaluation_authority is None
+        recovered is None and _provision_structured_authority and _paired_evaluation_authority is None
         and current_catalog_management_fence(learned_scope) is not None
     ):
         recovery_proposals = set()
@@ -1374,7 +1427,7 @@ def _build_local_level2_runtime_binding(
             service._provider_ingestion.recover_coverage_observations()
         finally:
             recovery_proposals = None
-    if _provision_structured_authority:
+    if recovered is None and _provision_structured_authority:
         refresh_learned_catalog()
 
     def activate_learned_candidate(proposal_id: str) -> OntologyActivation:
@@ -1533,26 +1586,32 @@ def _build_local_level2_runtime_binding(
         catalog_read=catalog_read,
         absent_author_id=operator_id,
         revoke_structured_submission_grant=(
-            revoke_current_structured_grant if structured_resolver is not None else None
+            revoke_current_structured_grant if structured_resolver is not None and recovered is None else None
         ),
-        activate_learned_candidate=activate_learned_candidate,
-        approve_learned_candidate=approve_learned_candidate,
-        select_prior_learned_version=select_prior_learned_version,
+        activate_learned_candidate=activate_learned_candidate if recovered is None else None,
+        approve_learned_candidate=approve_learned_candidate if recovered is None else None,
+        select_prior_learned_version=select_prior_learned_version if recovered is None else None,
         learned_ontology_runtime=learned_runtime,
         learned_ontology_status=learned_ontology_status,
         issue_origin_receipt=ingress_resolver.issue_origin_receipt,
         issue_forwarding_receipt=ingress_resolver.issue_forwarding_receipt,
-        review_learned_candidate=review_learned_candidate,
-        reject_learned_candidate=reject_learned_candidate,
-        prepare_learned_rebase=prepare_learned_rebase,
-        author_learned_relation=author_learned_relation if _enable_owner_authoring and _paired_evaluation_authority is None else None,
-        author_learned_entity_subtype=(
-            author_learned_entity_subtype if _enable_owner_authoring and _paired_evaluation_authority is None else None
+        review_learned_candidate=review_learned_candidate if recovered is None else None,
+        reject_learned_candidate=reject_learned_candidate if recovered is None else None,
+        prepare_learned_rebase=prepare_learned_rebase if recovered is None else None,
+        author_learned_relation=(
+            author_learned_relation
+            if recovered is None and _enable_owner_authoring and _paired_evaluation_authority is None else None
         ),
-        retry_learned_catalog_refresh=retry_learned_catalog_refresh,
+        author_learned_entity_subtype=(
+            author_learned_entity_subtype
+            if recovered is None and _enable_owner_authoring and _paired_evaluation_authority is None else None
+        ),
+        retry_learned_catalog_refresh=retry_learned_catalog_refresh if recovered is None else None,
         verify_source_only_startup=(
             service.verify_retained_observation_ledger if not local_ordinary_extraction_is_configured() else None
         ),
+        protected_release=protected_release if recovered is not None else None,
+        close_storage=(recovered[1].administration.close if recovered is not None else None),
     )
 
 

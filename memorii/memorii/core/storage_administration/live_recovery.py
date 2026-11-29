@@ -11,11 +11,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
-from threading import Event
+from threading import Event, get_ident
 from typing import TYPE_CHECKING
 
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
-from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
+from memorii.core.memory_plane.store import MemoryPlaneCorruptionError, MemoryPlaneRevisionConflictError
+from memorii.core.persistence.contracts import (
+    RUNTIME_PUBLICATION_SIGNATURE_PURPOSE,
+    InstallationControlState,
+    RuntimePublicationState,
+)
 from memorii.core.persistence.key_owner import verify_public_signature
 from memorii.core.scoped_context.authority import (
     InProcessScopedReadAuthority,
@@ -28,6 +33,7 @@ from memorii.core.storage_administration.control_recovery_export import (
 )
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import backup_lifetime_guard
+from memorii.core.storage_administration.provider_authority_recovery import pin_provider_authority_inventory
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner, RetainedReadGrantProof
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
@@ -62,6 +68,12 @@ class RecoveredProviderReleaseContext:
     revoked: RevokedIdentityView
 
 
+@dataclass
+class _Lease:
+    thread_id: int
+    active: bool = True
+
+
 class LiveRecoveryAuthority:
     """Pin one seal and revalidate it with custody held before publication."""
 
@@ -75,17 +87,21 @@ class LiveRecoveryAuthority:
         self._proof = proof
         self._public_key = public_key
         self._registry = GrantEpochRegistry(administration.installation_root / "control" / "grants")
-        self._lease_active: ContextVar[bool] = ContextVar("live_recovery_lease", default=False)
+        self._lease_state: ContextVar[_Lease | None] = ContextVar("live_recovery_lease", default=None)
         self._retired = Event()
         self._verified_position: tuple[tuple[int, str], str] | None = None
         self._recovered_marker: InstallationRecoveryActivation | None = None
         self._recovered_scoped_reads: InProcessScopedReadAuthority | None = None
         self._recovered_semantic_context: VerifiedReplacementSemanticProof | None = None
         self._recovered_historical_replay: HistoricalReplayConfiguration | None = None
+        self._active_provider_inventory_digest: str | None = None
 
     @classmethod
-    def acquire(cls, owner: ReadGrantRecoveryOwner, *, capability: OwnerCapability) -> LiveRecoveryAuthority:
-        """Authenticate the independent bundle before the native listener opens."""
+    def acquire(
+        cls, owner: ReadGrantRecoveryOwner, *, capability: OwnerCapability,
+        historical_replay: HistoricalReplayConfiguration | None = None,
+    ) -> LiveRecoveryAuthority:
+        """Authenticate current authority and any selected semantic recovery before opening."""
         service, custody = owner._service, owner._custody
         require_owner_capability(service, capability)
         with (
@@ -97,12 +113,22 @@ class LiveRecoveryAuthority:
             authority = cls(service, custody, head, proof, owner._public_key)
             with authority.lease(), service._publication_fence(), owner._registry.recovery_lease():
                 watermark = owner._settled_watermark(capability, read_only=False)
-                if service._control.read_latest_replacement_activation() is None:
+                if proof.replacement_activation is None:
                     raise RecoveryAuthorityError("unsupported_configuration: native serving requires a sealed replacement activation")
                 owner._registry.require_recovery_custody(custody._identity[0])
                 owner._require_ordinary_watermark(proof, watermark)
                 service._verified_snapshot_locked()
                 authority.validate_in_fence(watermark.state, watermark.publication)
+                marker = load_replacement_activation_for_authority(
+                    service, installation_id=watermark.publication.installation_id, repository_id=watermark.publication.repository_id,
+                )
+                if marker is not None and marker.semantic_proof is not None:
+                    authority._bind_recovered_semantics(
+                        marker, historical_replay, current_publication=watermark.publication,
+                    )
+                    authority._active_provider_inventory_digest = pin_provider_authority_inventory(
+                        service, watermark.publication,
+                    ).digest()
                 return authority
 
     @classmethod
@@ -124,14 +150,39 @@ class LiveRecoveryAuthority:
                 watermark = owner._maintenance_watermark(capability)
                 owner._require_ordinary_watermark(proof, watermark)
                 marker, _ = authority._require_recovered_provider_in_fence(watermark.state, watermark.publication)
-                semantics = verify_replacement_marker_semantics(service, marker, historical_replay, owner._public_key)
-                if semantics is None:
-                    raise StorageAdministrationError("unavailable: sealed provider semantics are missing")
-                authority._recovered_marker = marker
-                authority._recovered_semantic_context = semantics
-                authority._recovered_historical_replay = historical_replay
-                authority._recovered_scoped_reads = InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
+                authority._bind_recovered_semantics(marker, historical_replay)
         return authority
+
+    def _bind_recovered_semantics(
+        self, marker: InstallationRecoveryActivation, historical_replay: HistoricalReplayConfiguration | None,
+        *, current_publication: RuntimePublicationState | None = None,
+    ) -> None:
+        proof = self._proof
+        if (
+            historical_replay is None or marker.semantic_proof is None
+            or marker.activation_journal != proof.replacement_activation
+            or marker.plan.custody_id != proof.anchor.custody_id
+            or proof.receipt_issuer is None or proof.receipt_issuer != marker.receipt_issuer
+            or proof.writer_witness is None or proof.writer_witness.digest() != marker.semantic_writer_witness_digest
+        ):
+            raise StorageAdministrationError("unavailable: current custody does not authenticate the selected semantic activation")
+        try:
+            semantics = verify_replacement_marker_semantics(
+                self.administration, marker, historical_replay, self._public_key,
+                current_publication=current_publication,
+            )
+        except (OSError, ValueError, RecoveryAuthorityError, MemoryPlaneCorruptionError, MemoryPlaneRevisionConflictError) as exc:
+            raise StorageAdministrationError("unavailable: recovered semantic replay could not be verified") from exc
+        if semantics is None:
+            raise StorageAdministrationError("unavailable: sealed provider semantics are missing")
+        self._recovered_marker = marker
+        self._recovered_semantic_context = semantics
+        self._recovered_historical_replay = historical_replay
+        self._recovered_scoped_reads = InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
+
+    @property
+    def has_recovered_semantics(self) -> bool:
+        return self._recovered_semantic_context is not None
 
     @property
     def recovered_scoped_read_authority(self) -> InProcessScopedReadAuthority:
@@ -179,18 +230,20 @@ class LiveRecoveryAuthority:
         view to validate the candidate before making it externally visible.
         """
         reads = self.recovered_scoped_read_authority
-        if expected_publication_digest != self.recovered_publication.payload_digest():
-            raise StorageAdministrationError("unavailable: recovered scoped publication differs from its candidate")
         service = self.administration
         with (
-            backup_lifetime_guard(service, exclusive=False),
             self.lease(blocking=False) as seal,
             service.publication_release_context() as (state, publication),
             self._registry.recovery_lease(),
         ):
-            marker, revoked = self._require_recovered_provider_in_fence(state, publication)
-            if marker != self._recovered_marker:
-                raise StorageAdministrationError("unavailable: recovered provider activation changed")
+            if expected_publication_digest != publication.payload_digest():
+                raise StorageAdministrationError("unavailable: recovered scoped publication differs from its candidate")
+            if self._proof.control.mode == "active":
+                revoked = self.require_active_semantic_in_fence(state, publication)
+            else:
+                marker, revoked = self._require_recovered_provider_in_fence(state, publication)
+                if marker != self._recovered_marker:
+                    raise StorageAdministrationError("unavailable: recovered provider activation changed")
             if revoked.is_revoked_task(task_id):
                 raise StorageAdministrationError("denied: recovered scoped task is suppressed")
             with ExitStack() as scope:
@@ -205,7 +258,7 @@ class LiveRecoveryAuthority:
     ) -> tuple[InstallationRecoveryActivation, RevokedIdentityView]:
         service, proof = self.administration, self._proof
         if (
-            not self._lease_active.get() or state.mode != "read_only" or state != proof.control
+            not self._holds_current_lease() or state.mode != "read_only" or state != proof.control
             or publication != proof.publication
             or publication.payload_digest() != proof.anchor.publication_digest
         ):
@@ -218,6 +271,7 @@ class LiveRecoveryAuthority:
             if (
                 marker is None or marker.semantic_proof is None or marker.historical_receipt is None
                 or marker.publication != publication
+                or proof.replacement_activation != marker.activation_journal
                 or control.read_latest_replacement_activation() != marker.activation_journal
                 or proof.receipt_issuer is None or proof.receipt_issuer != marker.receipt_issuer
                 or proof.writer_witness is None or proof.writer_witness.digest() != marker.semantic_writer_witness_digest
@@ -249,12 +303,13 @@ class LiveRecoveryAuthority:
     @contextmanager
     def lease(self, *, blocking: bool = True) -> Iterator[str]:
         """Hold current custody across a native operation or one socket send."""
-        if self._lease_active.get():
+        if self._holds_current_lease():
             raise StorageAdministrationError("live recovery lease cannot be entered recursively")
         if self._retired.is_set():
             raise StorageAdministrationError("unavailable: live recovery listener is retired")
         with ExitStack() as stack:
             try:
+                stack.enter_context(backup_lifetime_guard(self.administration, exclusive=False, blocking=blocking))
                 stack.enter_context(self._custody.guard_current_seal(self._head, blocking=blocking))
                 self._custody.require_replacement_cleanup_complete()
             except BlockingIOError:
@@ -264,11 +319,28 @@ class LiveRecoveryAuthority:
                 raise StorageAdministrationError("unavailable: live recovery listener is retired") from exc
             except (OSError, RecoveryAuthorityError) as exc:
                 raise StorageAdministrationError("unavailable: live recovery seal is not current") from exc
-            token = self._lease_active.set(True)
+            state = _Lease(get_ident())
+            token = self._lease_state.set(state)
             try:
                 yield self._head.digest()
             finally:
-                self._lease_active.reset(token)
+                state.active = False
+                self._lease_state.reset(token)
+
+    def _holds_current_lease(self) -> bool:
+        state = self._lease_state.get()
+        return state is not None and state.active and state.thread_id == get_ident()
+
+    @contextmanager
+    def semantic_write_lease(self) -> Iterator[None]:
+        """Reuse a native request's custody lease or pin it before publication."""
+        if not self.has_recovered_semantics or self._proof.control.mode != "active":
+            raise StorageAdministrationError("denied: active semantic custody is not configured")
+        if self._holds_current_lease():
+            yield
+        else:
+            with self.lease():
+                yield
 
     def wait_until_retired(self) -> None:
         """Detect a successor even when the listener has no incoming requests."""
@@ -281,18 +353,44 @@ class LiveRecoveryAuthority:
 
     def validate_in_fence(self, state: InstallationControlState, publication: RuntimePublicationState) -> None:
         """Check control and authority before dispatch or a nonblocking response write."""
+        self._require_active_in_fence(state, publication)
+
+    def require_active_semantic_in_fence(
+        self, state: InstallationControlState, publication: RuntimePublicationState,
+    ) -> RevokedIdentityView:
+        """Check semantic custody and sample suppression at the current signed tuple."""
+        if not self.has_recovered_semantics:
+            raise StorageAdministrationError("denied: active semantic custody is not configured")
+        return self._require_active_in_fence(state, publication)
+
+    def require_provider_authority_inventory(self, digest: str) -> None:
+        """Require the exact provider rows pinned on this verified active lease."""
+        if (
+            not self._holds_current_lease() or self._active_provider_inventory_digest is None
+            or digest != self._active_provider_inventory_digest
+        ):
+            raise StorageAdministrationError("unavailable: current provider authority differs from its active seal")
+
+    def _require_active_in_fence(
+        self, state: InstallationControlState, publication: RuntimePublicationState,
+    ) -> RevokedIdentityView:
         service, proof = self.administration, self._proof
-        if not self._lease_active.get() or state.mode != "active" or state != proof.control:
+        if not self._holds_current_lease() or state.mode != "active" or state != proof.control:
             raise StorageAdministrationError("unavailable: live recovery requires sealed active mode")
         control = service._control
         try:
+            digest = publication.payload_digest()
+            if not verify_public_signature(self._public_key, RUNTIME_PUBLICATION_SIGNATURE_PURPOSE, digest, publication.signature):
+                raise RecoveryAuthorityError("integrity_error: current publication signature is invalid")
             marker = load_replacement_activation_for_authority(
                 service, installation_id=publication.installation_id, repository_id=publication.repository_id,
             )
             if (
                 proof.active_authority is None
                 or marker is None or marker.publication.data_generation_id != publication.data_generation_id
+                or proof.replacement_activation != marker.activation_journal
                 or control.read_latest_replacement_activation() != marker.activation_journal
+                or (self._recovered_marker is not None and marker != self._recovered_marker)
                 or publication.data_generation_id != proof.publication.data_generation_id
                 or publication.runtime_history_ancestry != proof.publication.runtime_history_ancestry
                 or publication.eligibility_epoch != proof.anchor.eligibility_epoch
@@ -312,14 +410,19 @@ class LiveRecoveryAuthority:
             if recovery_suppression_digests(suppressions) != proof.suppression_digests:
                 raise RecoveryAuthorityError("needs_reconciliation: live suppression authority changed")
             position = control.next_journal_position()
-            digest = publication.payload_digest()
             if (position, digest) != self._verified_position:
                 control.require_ordinary_publication_suffix(
                     prior_ordinal=proof.anchor.journal_ordinal, prior_tip=proof.anchor.journal_tip,
                     prior_publication_digest=proof.anchor.publication_digest, current_position=position,
                     current_publication_digest=digest, journal_verifier=self._verify_journal_signature,
                 )
+                if self.has_recovered_semantics:
+                    self.require_provider_authority_inventory(pin_provider_authority_inventory(service, publication).digest())
                 self._verified_position = (position, digest)
+            elif self.has_recovered_semantics:
+                with service._verified_recovery_view(publication):
+                    pass
+            return RevokedIdentityView(identities_from_suppression_records(chain.from_iterable(suppressions)))
         except (
             OSError, ValueError, RecoveryAuthorityError, GrantRegistryError,
             ControlJournalChainError, ControlStateError, sqlite3.DatabaseError,

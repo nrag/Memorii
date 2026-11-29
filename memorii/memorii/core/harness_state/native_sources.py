@@ -6,7 +6,7 @@ import re
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -58,6 +58,9 @@ from memorii.core.storage_administration.service import (
     StorageAdministrationService,
 )
 from memorii.stores.sqlite.native_receipts import has_native_receipt_indexes, native_recall_candidates
+
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 _OBSERVATION_PREFIX = "native-source:"
 _OPERATION_ID = re.compile(r"native-source:[0-9a-f]{64}\Z")
@@ -201,6 +204,7 @@ class NativeSourceService:
         self, administration: StorageAdministrationService, credentials: SidecarCredentialStore,
         spool: ManagedRuntimeSpool, read_grant: Callable[[str], RuntimeReadGrant] | None,
         *, enrollment: ManagedHostEnrollment | None = None,
+        live_recovery: LiveRecoveryAuthority | None = None,
     ) -> None:
         self._administration = administration
         self._credentials = credentials
@@ -208,6 +212,7 @@ class NativeSourceService:
         self._spool = spool
         self._read_grant = read_grant
         self._enrollment = enrollment
+        self._live_recovery = live_recovery
         self._control = administration.installation_root / "control"
         self._grant_epochs = GrantEpochRegistry(self._control / "grants")
         self._revoked = RefreshingRevokedIdentityView(self._control)
@@ -293,7 +298,10 @@ class NativeSourceService:
                 current_task_version()
 
             try:
-                record = retain_native_source(administration, event=event, ingress=ingress, check_current=check_current)
+                record = retain_native_source(
+                    administration, event=event, ingress=ingress, check_current=check_current,
+                    live_recovery=self._live_recovery,
+                )
             except NativeSourceDeliveryConflict as exc:
                 raise RuntimeCommandError("conflict: native delivery changed") from exc
             except PreplanningStoreError as exc:

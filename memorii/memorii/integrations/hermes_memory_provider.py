@@ -11,11 +11,12 @@ import hashlib
 import importlib.metadata
 import json
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from agent.memory_provider import MemoryProvider  # pyright: ignore[reportMissingImports]
 
@@ -30,6 +31,7 @@ from memorii.core.semantic_ingestion.structured_fact_read import (
     StructuredFactReadRequest,
     StructuredFactReadResponse,
 )
+from memorii.core.storage_administration.service import StorageAdministrationError
 from memorii.integrations.catalog_read_binding import (
     CATALOG_READ_TOOL_NAMES,
     CatalogReadBinding,
@@ -38,6 +40,7 @@ from memorii.integrations.catalog_read_binding import (
     dispatch_catalog_read,
     stock_hermes_catalog_read_enabled,
 )
+from memorii.integrations.hermes_local_authority import LocalLevel2AuthorityError
 from memorii.integrations.hermes_provider import HermesMemoryProvider, build_started_hermes_memory_provider
 from memorii.integrations.hermes_runtime_binding import (
     HermesAuthenticatedForwardingReceipt,
@@ -56,6 +59,7 @@ if TYPE_CHECKING:
 
 _SERVICE_FACTORY_ENTRY_POINT_GROUP = "memorii.hermes.provider_service"
 _FIRST_PARTY_FACTORY_VALUE = "memorii.integrations.hermes_factory:build_local_level2_runtime_binding"
+_ReadResult = TypeVar("_ReadResult")
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,8 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._agent_identity: object | None = None
         self._issue_ingress: Callable[[HermesIngressRequest], AuthenticatedHostIngress] | None = None
         self._completed_turn_runtime: object | None = None
+        self._protected_release: Callable[[], AbstractContextManager[None]] | None = None
+        self._close_storage: Callable[[], None] | None = None
         self._catalog_read: CatalogReadBinding | None = None
         self._stock_catalog_read = False
         self._absent_author_id = "memorii.hermes.author.absent.v1"
@@ -180,11 +186,21 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             raise TypeError("Memorii Hermes service factory must return HermesProviderRuntimeBinding")
         if not isinstance(binding.service, ProviderMemoryService) or not callable(binding.issue_ingress):
             raise TypeError("Memorii Hermes runtime binding is invalid")
-        if binding.verify_source_only_startup is None:
-            provider = build_started_hermes_memory_provider(service=binding.service)
-        else:
-            binding.verify_source_only_startup()
-            provider = HermesMemoryProvider(service=binding.service)
+        try:
+            if binding.verify_source_only_startup is None:
+                provider = build_started_hermes_memory_provider(service=binding.service)
+            else:
+                binding.verify_source_only_startup()
+                provider = HermesMemoryProvider(service=binding.service)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            if binding.close_storage is not None:
+                try:
+                    close = getattr(binding.completed_turn_runtime, "close", None)
+                    if callable(close):
+                        close()
+                finally:
+                    binding.close_storage()
+            raise
         self._provider = provider
         self._session_id = resolved_session_id
         self._default_user_id = user_id
@@ -192,6 +208,8 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._agent_identity = kwargs.get("agent_identity")
         self._issue_ingress = binding.issue_ingress
         self._completed_turn_runtime = binding.completed_turn_runtime
+        self._protected_release = binding.protected_release
+        self._close_storage = binding.close_storage
         self._catalog_read = binding.catalog_read
         self._stock_catalog_read = stock_read
         self._absent_author_id = binding.absent_author_id
@@ -229,7 +247,9 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         runtime = self._completed_turn_runtime
         handler = getattr(runtime, "handle_tool_call", None) if runtime is not None else None
         if callable(handler):
-            return handler(tool_name=tool_name, arguments=arguments)
+            return self._release_read(
+                lambda: handler(tool_name=tool_name, arguments=arguments), {"status": "unavailable"},
+            )
         raise ValueError(f"Memorii does not provide Hermes tool {tool_name!r}")
 
     def activate_learned_candidate(self, proposal_id: str) -> object:
@@ -294,42 +314,44 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
     def lookup_learned_ontology_status(self) -> object:
         """Return bounded learner control status from the installed root."""
         action = self._learned_ontology_status
-        return {"status": "unavailable"} if action is None else action()
+        unavailable = {"status": "unavailable"}
+        return unavailable if action is None else self._release_read(action, unavailable)
 
     def lookup_structured_fact_status(self, operation_id: str, *, session_id: str = "") -> object:
         runtime = self._completed_turn_runtime
         lookup = getattr(runtime, "lookup_structured_fact_status", None) if runtime is not None else None
         if not callable(lookup):
             return {"status": "unavailable"}
-        return lookup(
+        return self._release_read(lambda: lookup(
             operation_id=operation_id,
             session_id=self._effective_session_id(session_id),
             authenticated_author_id=self._absent_author_id,
             now=datetime.now(UTC),
-        )
+        ), {"status": "unavailable"})
 
     def get_read_tool_schemas(self) -> list[dict[str, object]]:
         return catalog_read_tool_schemas() if (self._catalog_read is not None and self._catalog_read.configured) or (self._catalog_read is None and stock_hermes_catalog_read_enabled()) else []
 
     def handle_read_tool_call(self, tool_name: str, arguments: object) -> dict[str, object]:
-        if self._catalog_read is None:
+        binding = self._catalog_read
+        if binding is None:
             return {"status": "unavailable"}
-        return dispatch_catalog_read(self._catalog_read, tool_name, arguments)
+        return self._release_read(lambda: dispatch_catalog_read(binding, tool_name, arguments), {"status": "unavailable"})
 
     def browse_catalog(self, request: object) -> CatalogBrowseResponse:
-        if self._catalog_read is None:
-            return CatalogBrowseResponse.model_validate({"status": "unavailable"})
-        return self._catalog_read.browse_catalog(request)
+        binding = self._catalog_read
+        unavailable = CatalogBrowseResponse.model_validate({"status": "unavailable"})
+        return unavailable if binding is None else self._release_read(lambda: binding.browse_catalog(request), unavailable)
 
     def inspect_catalog_relation(self, request: object) -> CatalogRelationInspectionResponse:
-        if self._catalog_read is None:
-            return CatalogRelationInspectionResponse.model_validate({"status": "unavailable"})
-        return self._catalog_read.inspect_catalog_relation(request)
+        binding = self._catalog_read
+        unavailable = CatalogRelationInspectionResponse.model_validate({"status": "unavailable"})
+        return unavailable if binding is None else self._release_read(lambda: binding.inspect_catalog_relation(request), unavailable)
 
     def diagnose_structured_recall(self, request: object) -> StructuredRecallDiagnosisResponse:
-        if self._catalog_read is None:
-            return StructuredRecallDiagnosisResponse.model_validate({"status": "unavailable"})
-        return self._catalog_read.diagnose_structured_recall(request)
+        binding = self._catalog_read
+        unavailable = StructuredRecallDiagnosisResponse.model_validate({"status": "unavailable"})
+        return unavailable if binding is None else self._release_read(lambda: binding.diagnose_structured_recall(request), unavailable)
 
     def read_structured_facts(
         self, request: StructuredFactReadRequest, *, session_id: str = "",
@@ -338,12 +360,12 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         reader = getattr(runtime, "read_structured_facts", None) if runtime is not None else None
         if not callable(reader):
             return StructuredFactReadResponse(status="unavailable")
-        result = reader(
+        result = self._release_read(lambda: reader(
             request=request,
             session_id=self._effective_session_id(session_id),
             authenticated_author_id=self._absent_author_id,
             now=datetime.now(UTC),
-        )
+        ), StructuredFactReadResponse(status="unavailable"))
         return result if isinstance(result, StructuredFactReadResponse) else StructuredFactReadResponse(
             status="unavailable"
         )
@@ -363,20 +385,29 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             self._wait_for_completed_runtime()
             if not callable(prefetch):
                 raise TypeError("Memorii completed-turn runtime is invalid")
-            result = prefetch(
+            result = self._release_read(lambda: prefetch(
                 query=query,
                 session_id=self._effective_session_id(session_id),
                 authenticated_author_id=self._absent_author_id,
                 now=datetime.now(UTC),
-            )
+            ), "")
             if not isinstance(result, str):
                 raise TypeError("Memorii completed-turn runtime returned an invalid prefetch result")
             return result
-        return self._require_provider().prefetch(
+        return self._release_read(lambda: self._require_provider().prefetch(
             query,
             session_id=self._effective_session_id(session_id),
             user_id=user_id,
-        )
+        ), "")
+
+    def _release_read(self, read: Callable[[], _ReadResult], unavailable: _ReadResult) -> _ReadResult:
+        if self._protected_release is None:
+            return read()
+        try:
+            with self._protected_release():
+                return read()
+        except (LocalLevel2AuthorityError, OSError, StorageAdministrationError):
+            return unavailable
 
     def on_turn_start(
         self,
@@ -611,6 +642,10 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             if close is not None:
                 close()
         finally:
+            if self._close_storage is not None:
+                self._close_storage()
+            self._close_storage = None
+            self._protected_release = None
             self._provider = None
             self._session_id = ""
             self._default_user_id = None

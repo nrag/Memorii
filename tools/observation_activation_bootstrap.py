@@ -24,14 +24,14 @@ import stat
 import sys
 import sysconfig
 import zipfile
-from dataclasses import dataclass
 from collections.abc import Sequence
+from dataclasses import dataclass
 from email.parser import BytesParser
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path, PurePosixPath
-from typing import Final, Literal, NoReturn
 from types import ModuleType
+from typing import Final, Literal, NoReturn
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _DIST_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -60,7 +60,7 @@ def _safe_relative(value: str, *, locator: bool = False) -> str:
     if type(value) is not str or not value or not value.isascii() or "\x00" in value or "\\" in value:
         _fail("bootstrap.path_invalid")
     if locator:
-        if not (value.startswith("site/") or value.startswith("scripts/")):
+        if not value.startswith(("site/", "scripts/")):
             _fail("bootstrap.locator_invalid")
         value = value.split("/", 1)[1]
     # Check the raw spelling before PurePosixPath can normalize aliases such
@@ -211,6 +211,11 @@ class DeploymentVerificationFacts:
             _fail("bootstrap.receipt_policy_invalid")
 
 
+@dataclass(frozen=True)
+class RetainedDeploymentVerificationFacts(DeploymentVerificationFacts):
+    """Measured archival files and their configured original deployment identity."""
+
+
 def deployment_configuration_identity(configuration: DeploymentConfiguration) -> str:
     """Return E, using the same length-prefixed recipe consumed by core."""
     if type(configuration) is not DeploymentConfiguration:
@@ -237,6 +242,28 @@ def verify_deployment(
     if type(configuration) is not DeploymentConfiguration:
         _fail("bootstrap.configuration_invalid")
     _verify_interpreter(configuration, private_pycache_prefix)
+    _verify_deployment_files(configuration)
+    _verify_initial_memorii_origin(configuration)
+    return DeploymentVerificationFacts(
+        deployment_configuration_identity(configuration), platform.python_implementation(), platform.python_version(),
+        sysconfig.get_platform(), configuration.distributions, configuration.installed_files,
+        configuration.install_policy, configuration.cache_policy, configuration.origin_policy,
+    )
+
+
+def verify_retained_deployment(configuration: DeploymentConfiguration) -> RetainedDeploymentVerificationFacts:
+    """Measure the retained closure without importing archived code."""
+    if type(configuration) is not DeploymentConfiguration:
+        _fail("bootstrap.configuration_invalid")
+    _verify_deployment_files(configuration)
+    return RetainedDeploymentVerificationFacts(
+        deployment_configuration_identity(configuration), configuration.python_implementation, configuration.python_version,
+        configuration.platform_tag, configuration.distributions, configuration.installed_files,
+        configuration.install_policy, configuration.cache_policy, configuration.origin_policy,
+    )
+
+
+def _verify_deployment_files(configuration: DeploymentConfiguration) -> None:
     site_fd = _open_anchor(configuration.installation_root)
     try:
         scripts_fd = _open_anchor(configuration.scripts_root)
@@ -247,18 +274,12 @@ def verify_deployment(
             records = _verify_distribution_records(configuration, site_fd, scripts_fd)
             _verify_anchor_closure(configuration, site_fd, scripts_fd, records)
             _verify_distribution_roots(configuration, site_fd)
-            _verify_initial_memorii_origin(configuration)
         except OSError as exc:
             raise BootstrapVerificationError("bootstrap.filesystem_verification_failed") from exc
         finally:
             os.close(scripts_fd)
     finally:
         os.close(site_fd)
-    return DeploymentVerificationFacts(
-        deployment_configuration_identity(configuration), platform.python_implementation(), platform.python_version(),
-        sysconfig.get_platform(), configuration.distributions, configuration.installed_files,
-        configuration.install_policy, configuration.cache_policy, configuration.origin_policy,
-    )
 
 
 class SelectedDistributionOriginGuard:

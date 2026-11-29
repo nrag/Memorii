@@ -527,10 +527,38 @@ with warnings as errors. The package verification matched 1,990 pins.
 Local checks also passed for the benchmark contract/source fingerprint
 selection (312), scoped context production binding (146), native socket
 release (8), and forget parity and source suppression (11). Ruff and
-scoped Pyright passed. The [hosted PR gates for the code revision](https://github.com/nrag/Memorii/actions/runs/46225006447)
-run separately from qualification.
+scoped Pyright passed. [Hosted PR gates for the code revision](https://github.com/nrag/Memorii/actions/runs/46225006447)
+passed Benchmark Contracts, Unit Test Shard 5 and CodeQL. Unit shards 1,
+3 and 4 used partially constructed atomic stores. Durable Storage
+Integration used wall time to evaluate a grant with a fixed five-minute
+expiry. `c6fd5481` corrects those fixtures. All six affected focused cases
+passed locally with warnings as errors.
 
-Next action is to complete the active harness composition for registered
+Active harness verification uses the same installation after cutover.
+The signed Pi and OpenClaw endpoints exercise each enrolled source, a retry,
+restart recall, exact-source isolation, suppression and a later revocation.
+The provider writer runs an ordinary extraction terminal between these
+steps so reopening checks both source-only appends and a native graph group.
+The first combined rehearsal reached mode activation and exposed the
+pending epoch left behind by an already committed suppression. The mode
+owner continues to require settled suppression before activation. The
+replacement prepares the exact settlement in the same sealed generation.
+The frozen native socket rehearsal passed through capture, retry,
+restart, scope denial, selective suppression and grant revocation for both
+harnesses. It exercised the installed Python custody boundary and synthetic
+Pi and OpenClaw source requests. The pinned upstream callback qualification
+is a separate release lane. The protected launcher also measured 1,967
+files from the real predecessor wheel and matched 6,516 historical decoder
+pins against the running package without importing the predecessor.
+Both combined present-claim and absent-claim rehearsals also appended a
+native semantic group and a source finalization to the live successor,
+reopened the ledger, and preserved the independent seal. Exercising the
+Hermes bridge revealed a different recovery coordinate for captured turns.
+The ordinary completion creates a derived operation on the retained source.
+The handoff now verifies the exact captured-turn coordination, completion,
+derived operation fence and original admitted source before resuming it.
+
+Next action is to pass the combined active-harness rehearsal for registered
 provider writes and release. The installed operator must carry the verified
 historical configuration through stage, seal and activate. The runtime must
 keep ordinary semantic publication bound to current independent custody and

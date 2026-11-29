@@ -41,6 +41,11 @@ from memorii.core.memory_evolution.writer_admission import (
 )
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
+from memorii.core.memory_plane.store import (
+    GovernedWritePolicy,
+    InMemoryMemoryPlaneStore,
+    ReadOnlyMemoryPlaneSnapshotStore,
+)
 from memorii.core.semantic_ingestion.contracts import SemanticArbitrationPolicyBundle, contract_digest
 from memorii.core.storage_administration.operator_governance import (
     build_semantic_forget_directive,
@@ -104,6 +109,14 @@ class VerifiedReplacementSemanticProof:
     prefix: VerifiedRecoveredObservationPrefix
     governance: GovernanceObservationEntry
     result: GovernanceObservationResult
+
+
+class _RecoveryCutoverSnapshot(ReadOnlyMemoryPlaneSnapshotStore):
+    """Retained cutover records for the canonical semantic replay verifier."""
+
+    def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
+        # The replay owner registers its usual policy. Writes still fail closed.
+        InMemoryMemoryPlaneStore.install_governed_write_policy(self, policy)
 
 
 def stage_replacement_semantic_transition(
@@ -265,8 +278,10 @@ def verify_replacement_semantic_proof(
     trust_key: bytes,
     suppression: SuppressionRecord,
     suppression_effect: InstallationControlJournalEntry,
+    activation_write_revision: int,
+    current_write_revision: int | None = None,
 ) -> VerifiedReplacementSemanticProof:
-    """Verify the retained prefix and first successor append before sealing or opening."""
+    """Verify the retained cutover and, for active recovery, its current native tail."""
     target_key = bytes.fromhex(proof.target_public_key_hex)
     if (
         receipt.digest() != plan.historical_receipt_digest
@@ -276,6 +291,8 @@ def verify_replacement_semantic_proof(
         or suppression.suppression_id != plan.semantic_suppression_id
         or suppression_effect.revision != suppression.control_journal_position
         or suppression_effect.operation != "logical_forget_applied"
+        or activation_write_revision <= proof.archive_write_revision
+        or (current_write_revision is not None and current_write_revision < activation_write_revision)
     ):
         raise RecoveryAuthorityError("integrity_error: retained semantic proof names another restore plan")
 
@@ -296,19 +313,27 @@ def verify_replacement_semantic_proof(
             plane, writers, typed_value_registry_history=historical.registry_history,
             observation_activation_target=historical.activation_target,
         )
-        write_revision, records = plane.read_write_snapshot()
-        selected = {record.memory_id: record for record in records}
+        write_revision, live_records = plane.read_write_snapshot()
+        if write_revision != (activation_write_revision if current_write_revision is None else current_write_revision):
+            raise RecoveryAuthorityError("integrity_error: selected semantic write revision differs from its publication")
         prefix = store.verify_recovered_observation_prefix(
             receipt=receipt, expected_archive=receipt.archive, issuer=issuer,
             expected_write_revision=proof.archive_write_revision,
         )
+        cutover_revision = proof.archive_write_revision + 1
+        records = (
+            live_records if cutover_revision == write_revision
+            else plane.read_retained_write_snapshot(write_revision=cutover_revision)
+        )
+        selected = {record.memory_id: record for record in records}
+        observed = {record.memory_id: record for record in live_records}
         legacy_kinds = {
             "semantic_ingestion_observation_ledger_activation",
             "semantic_ingestion_observation_ledger_head",
             "semantic_ingestion_observation_ledger_entry",
         }
         if (
-            {record.memory_id: record for record in records if record.source_kind in legacy_kinds}
+            {record.memory_id: record for record in live_records if record.source_kind in legacy_kinds}
             != {record.memory_id: record for record in prefix.records if record.source_kind in legacy_kinds}
         ):
             raise RecoveryAuthorityError("integrity_error: selected generation changed the archived observation prefix")
@@ -356,6 +381,7 @@ def verify_replacement_semantic_proof(
                 or boundary.archived_writer_admission_digest != archived_writer.admission_digest
                 or boundary.archived_writer_epoch != archived_writer.writer_epoch
                 or boundary.archived_runtime_mode != archived_writer.active_runtime_mode
+                or selected.get(writer_admission_memory_id()) != observed.get(writer_admission_memory_id())
                 or writers.commit_binding(writers.current()) != entry.writer
                 or {record.memory_id for record in records if record.source_kind in (
                     RECOVERY_ENTRY_SOURCE_KIND, RECOVERY_HEAD_SOURCE_KIND, RECOVERY_RESULT_SOURCE_KIND,
@@ -375,10 +401,24 @@ def verify_replacement_semantic_proof(
             minimum_checkpoint_sequence=position.sequence, recovery_id=plan.digest(),
             expected_lifecycle_digest=boundary.successor_checkpoint_lifecycle_digest,
         )
-        current = store.verify_recovered_semantic_replay(authority)
+        cutover = store
+        if cutover_revision != write_revision:
+            cutover_plane = MemoryPlaneService(record_store=_RecoveryCutoverSnapshot(
+                write_revision=cutover_revision, records=records,
+            ))
+            cutover_writers = SemanticWriterAdmissionStore(
+                cutover_plane, bounded_preplanning_ownership_manifest(),
+                typed_value_registry_history=historical.registry_history,
+                observation_activation_target=historical.activation_target,
+            )
+            cutover = SemanticIngestionAtomicStore(
+                cutover_plane, cutover_writers, typed_value_registry_history=historical.registry_history,
+                observation_activation_target=historical.activation_target,
+            )
+        committed = cutover.verify_recovered_semantic_replay(authority)
         before = store.recovery_governance_commitments(prefix.aggregate, prefix.detached.references.ledger_digest)
-        after = store.recovery_governance_commitments(current, store.reference_integrity_snapshot().ledger_digest)
-        batches = store.semantic_event_batches()
+        after = cutover.recovery_governance_commitments(committed, cutover.reference_integrity_snapshot().ledger_digest)
+        batches = cutover.semantic_event_batches()
         directive = build_semantic_forget_directive(suppression)
         index = selected.get(f"semantic_ingestion:revocation:{suppression.suppression_id}")
         expected_targets = {
@@ -393,8 +433,8 @@ def verify_replacement_semantic_proof(
             raise RecoveryAuthorityError("integrity_error: retained semantic suppression index is malformed") from exc
         if (
             directive is None or before != result.before or after != result.after
-            or plane.read_write_snapshot() != (write_revision, records)
             or index is None or index.source_kind != "semantic_ingestion_revocation_directive"
+            or any(observed.get(key) != selected[key] for key in (entry.record_id(), result.record_id(), index.memory_id))
             or index.domain is not MemoryDomain.SEMANTIC or index.status is not CommitStatus.COMMITTED
             or index.content.get("suppression_id") != suppression.suppression_id
             or index.content.get("plan_digest") != directive.scope_note_digest
@@ -403,7 +443,7 @@ def verify_replacement_semantic_proof(
         ):
             raise RecoveryAuthorityError("integrity_error: retained semantic successor replay differs from its effect")
         if isinstance(result.effect, GovernanceSuppressionAbsent):
-            checkpoint = current.latest_checkpoint
+            checkpoint = committed.latest_checkpoint
             prior_checkpoint = prefix.aggregate.latest_checkpoint
             if (
                 archived_suppression_coverage(
@@ -421,16 +461,24 @@ def verify_replacement_semantic_proof(
                 or result.before.checkpoint_digest == result.after.checkpoint_digest
             ):
                 raise RecoveryAuthorityError("integrity_error: retained suppression absence differs from its archive")
-            return VerifiedReplacementSemanticProof(prefix, entry, result)
-        tombstones, _ = build_suppression_tombstones(suppression, prefix.records)
-        if (
-            len(batches) != len(prefix.detached.event_batches) + 1
-            or batches[:-1] != prefix.detached.event_batches
-            or batches[-1].source_event_batch_digest != result.effect.event_batch_digest
-            or batches[-1].writer_epoch != entry.writer.expected_writer_epoch
-            or tuple(event.payload.entity.record for event in batches[-1].events) != (directive,)
-            or recovery_governance_tombstone_digest(tombstones) != result.effect.tombstone_set_digest
-            or any(selected.get(record.memory_id) != record for record in tombstones)
-        ):
-            raise RecoveryAuthorityError("integrity_error: retained semantic successor replay differs from its effect")
+        else:
+            tombstones, _ = build_suppression_tombstones(suppression, prefix.records)
+            if (
+                len(batches) != len(prefix.detached.event_batches) + 1
+                or batches[:-1] != prefix.detached.event_batches
+                or batches[-1].source_event_batch_digest != result.effect.event_batch_digest
+                or batches[-1].writer_epoch != entry.writer.expected_writer_epoch
+                or tuple(event.payload.entity.record for event in batches[-1].events) != (directive,)
+                or recovery_governance_tombstone_digest(tombstones) != result.effect.tombstone_set_digest
+                or any(selected.get(record.memory_id) != record or observed.get(record.memory_id) != record for record in tombstones)
+            ):
+                raise RecoveryAuthorityError("integrity_error: retained semantic successor replay differs from its effect")
+        if current_write_revision is not None:
+            if store.semantic_event_batches()[:len(batches)] != batches:
+                raise RecoveryAuthorityError("integrity_error: current semantic replay changed the sealed cutover history")
+            store.bind_recovered_observation_runtime(
+                prefix=prefix, governance=entry, recovery_id=plan.digest(), verification_only=True,
+            )
+        if plane.read_write_snapshot() != (write_revision, live_records):
+            raise RecoveryAuthorityError("integrity_error: selected semantic write snapshot changed during verification")
         return VerifiedReplacementSemanticProof(prefix, entry, result)

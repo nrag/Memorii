@@ -289,6 +289,35 @@ def test_completed_runtime_lifecycle_hooks_drain_before_read_or_return_without_l
     assert ordering == ["drain", "drain", "drain", "prefetch", "drain", "drain"]
 
 
+def test_protected_prefetch_checks_custody_through_the_hermes_callback(bridge_module) -> None:
+    from contextlib import contextmanager
+
+    from memorii.core.storage_administration.service import StorageAdministrationError
+
+    events = []
+    revoke = False
+
+    @contextmanager
+    def release():
+        events.append("verify")
+        yield
+        events.append("release")
+        if revoke:
+            raise StorageAdministrationError("test seal retired before release")
+
+    provider = bridge_module.MemoriiHermesMemoryProvider()
+    provider._provider = object()
+    provider._protected_release = release
+    provider._completed_turn_runtime = SimpleNamespace(
+        wait_for_idle=lambda: events.append("drain"),
+        prefetch=lambda **_: events.append("read") or "withheld when custody retires",
+    )
+    assert provider.prefetch("first query") == "withheld when custody retires"
+    revoke = True
+    assert provider.prefetch("second query") == ""
+    assert events == ["drain", "verify", "read", "release"] * 2
+
+
 def test_completed_runtime_delegation_refuses_ambiguous_parent_turns(bridge_module) -> None:
     from memorii.integrations.hermes_runtime_binding import (
         HermesAuthenticatedOriginReceipt,

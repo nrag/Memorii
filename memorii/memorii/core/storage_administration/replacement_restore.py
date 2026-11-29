@@ -26,6 +26,7 @@ from memorii.core.harness_state.write_authority import (
 )
 from memorii.core.memory_evolution.writer_admission import writer_admission_from_record
 from memorii.core.memory_plane.file_lock import locked_file
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.persistence.contracts import (
     InstallationControlJournalEntry,
     InstallationControlState,
@@ -902,6 +903,42 @@ class HistoricalReplayConfiguration:
             )
 
 
+def _replacement_suppressions_materialized(
+    connection: sqlite3.Connection, data: PartitionDataRepository, suppressions: tuple[SuppressionRecord, ...],
+) -> bool:
+    """Check that each independently retained closure has its exact directive."""
+    from memorii.core.storage_administration.operator_governance import build_semantic_forget_directive
+    from memorii.domain.enums import CommitStatus, MemoryDomain
+
+    for suppression in suppressions:
+        memory_id = f"semantic_ingestion:revocation:{suppression.suppression_id}"
+        row = data.read_current_record_row(connection, memory_id)
+        if row is None:
+            return False
+        record = CanonicalMemoryRecord.model_validate_json(row["record_json"])
+        semantic = build_semantic_forget_directive(suppression)
+        expected_targets = {
+            (target.coordinate_kind, target.coordinate_id)
+            for target in suppression.suppressed
+            if semantic is None or target.coordinate_kind in {"claim", "entity", "source"}
+        }
+        plan_digest = suppression.plan_digest if semantic is None else semantic.scope_note_digest
+        try:
+            targets = tuple((target["coordinate_kind"], target["coordinate_id"]) for target in record.content["revoked_targets"])
+            if len(targets) != len(expected_targets) or set(targets) != expected_targets:
+                return False
+        except (KeyError, TypeError):
+            return False
+        if (
+            record.memory_id != memory_id or record.source_kind != "semantic_ingestion_revocation_directive"
+            or record.domain is not MemoryDomain.SEMANTIC or record.status is not CommitStatus.COMMITTED
+            or record.content.get("suppression_id") != suppression.suppression_id
+            or record.content.get("plan_digest") != plan_digest
+        ):
+            return False
+    return True
+
+
 def stage_replacement_restore(
     plan: ReplacementRestorePlan, *, custody: IndependentRecoveryCustody,
     archive: Path, bundle: Path, destination: Path, trust_key: bytes,
@@ -1116,6 +1153,7 @@ def stage_replacement_restore(
                 target = partition_root / "partition.sqlite3"
                 copy_private_restore_media(staged_archive / "partition.sqlite3", target)
                 semantic_proof = None
+                settled_suppression_epochs = 0
                 if semantic_recovery is not None:
                     if (
                         receipt_issuer is None or historical_receipt is None or historical_replay is None
@@ -1130,10 +1168,12 @@ def stage_replacement_restore(
                             connection, data, repository_id=source.publication.repository_id,
                             witness=writer_witness, receipt=historical_receipt,
                         )
-                    suppressions = tuple(
+                    retained_suppressions = tuple(
                         item for directory in (control / "suppressions", control / "suppressions-archive")
                         for item in read_recovery_suppressions(directory)
-                        if item.suppression_id == plan.semantic_suppression_id
+                    )
+                    suppressions = tuple(
+                        item for item in retained_suppressions if item.suppression_id == plan.semantic_suppression_id
                     )
                     if len(suppressions) != 1:
                         raise RecoveryAuthorityError("denied: exactly one reviewed suppression must be in current custody")
@@ -1157,6 +1197,14 @@ def stage_replacement_restore(
                         data.transaction(write=False) as connection,
                     ):
                         successor_record = read_observed_writer_record(connection, data)
+                        # Pending increments count logical-forget effects. Only
+                        # settle them when this generation covers every retained
+                        # suppression, including effects outside the new append.
+                        if (
+                            0 < state.pending_epoch_increments <= len({item.suppression_id for item in retained_suppressions})
+                            and _replacement_suppressions_materialized(connection, data, retained_suppressions)
+                        ):
+                            settled_suppression_epochs = state.pending_epoch_increments
                     if successor_record is None:
                         raise RecoveryAuthorityError("integrity_error: semantic successor writer is absent")
                     writer_witness = SemanticWriterRecoveryWitness(repository_id=anchor.repository_id, record=successor_record)
@@ -1169,6 +1217,7 @@ def stage_replacement_restore(
                 publication = operator._prepare_restored_generation(
                     target, source=source.publication, live=current, preview_digest=plan.digest(),
                     require_upgrade=False, raw_payloads=False, catalog_policy=catalog_policy,
+                    settled_suppression_epochs=settled_suppression_epochs,
                 )
                 spool_digest = _restore_spool(binding, source_manifest, staged_archive, working, publication)
                 with (
@@ -1195,6 +1244,8 @@ def stage_replacement_restore(
                         raise RecoveryAuthorityError("integrity_error: restored catalog policy differs from custody")
                 candidate = state.model_copy(update={
                     "mode": "read_only", "control_revision": state.control_revision + 1,
+                    "eligibility_epoch": publication.eligibility_epoch,
+                    "pending_epoch_increments": state.pending_epoch_increments - settled_suppression_epochs,
                     "quarantined_reason": REPLACEMENT_RECOVERY_QUARANTINE,
                 })
                 service._control.write_finalized_publication(
@@ -1528,6 +1579,7 @@ def _verify_successor_authority(
 def verify_replacement_marker_semantics(
     service: StorageAdministrationService, marker: InstallationRecoveryActivation,
     historical: HistoricalReplayConfiguration | None, trust_key: bytes,
+    *, current_publication: RuntimePublicationState | None = None,
 ) -> VerifiedReplacementSemanticProof | None:
     """Reconstruct the semantic context selected by an authenticated replacement marker."""
     from memorii.core.storage_administration.replacement_semantics import verify_replacement_semantic_proof
@@ -1556,6 +1608,8 @@ def verify_replacement_marker_semantics(
     return verify_replacement_semantic_proof(
         service.installation_root / "partition" / "partition.sqlite3", proof=proof, plan=marker.plan, receipt=receipt, issuer=issuer,
         historical=historical, trust_key=trust_key, suppression=suppression, suppression_effect=effects[0],
+        activation_write_revision=marker.publication.vector.memory_write_revision,
+        current_write_revision=None if current_publication is None else current_publication.vector.memory_write_revision,
     )
 
 

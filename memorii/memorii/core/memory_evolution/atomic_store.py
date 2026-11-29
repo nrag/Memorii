@@ -75,6 +75,8 @@ from memorii.core.memory_evolution.ingestion_contracts import (
 from memorii.core.memory_evolution.observation_activation_configuration import (
     ObservationActivationTargetConfigurationError,
     VerifiedObservationActivationTargetVariant,
+    VerifiedRetainedObservationActivationTarget,
+    revalidate_retained_observation_activation_target,
     revalidate_verified_observation_activation_target,
 )
 from memorii.core.memory_evolution.source_admission import DeliveryAuthorizationRequest
@@ -1641,11 +1643,9 @@ class SemanticIngestionAtomicStore:
             return None
         target = self._observation_activation_target
         history = self._typed_value_registry_history
-        if target is None or history is None or (
-            revalidate_verified_observation_activation_target(target, history)
-            != target
-        ):
+        if target is None or history is None:
             raise PreplanningStoreError("observation ledger target authority is unavailable")
+        self._require_observation_append_target(target, history, writer_binding)
         emitted = emit_registered_observation_artifact(
             SourceObservationIntent(
                 kind="source_finalization",
@@ -3479,10 +3479,7 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("captured turn completion ledger is substituted")
         ordinary_accepted: RetainedSourceOperationAccepted | None = None
         if coordination.state == "captured":
-            envelope = encode_typed_value({
-                "schema_version": 1, "kind": "ordinary_completed_turn",
-                "capture_id": ledger.capture_id, "completion_digest": completion.completion_digest,
-            })
+            envelope = _captured_turn_ordinary_envelope(ledger.capture_id, completion.completion_digest)
             ordinary_accepted = GovernedSourceAdmissionService(self._memory_plane).allocate_retained_source_operation(
                 request=RetainedSourceOperationRequest(
                     source_id=ledger.source_id, source_digest=ledger.source_digest,
@@ -3542,14 +3539,9 @@ class SemanticIngestionAtomicStore:
             )
             publication = _publication(control)
             operation_link = _retained_source_operation_record(ordinary_accepted, now)
-            completion_link = CanonicalMemoryRecord(
-                memory_id="semantic_ingestion:captured-turn-ordinary-operation:" + fence.operation_fence_id,
-                domain=MemoryDomain.EXECUTION, text="", status=CommitStatus.COMMITTED,
-                source_kind="semantic_ingestion_captured_turn_ordinary_operation",
-                timestamp=now, visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
-                content={"capture_id": ledger.capture_id, "completion_digest": completion.completion_digest,
-                         "canonical_envelope_digest": ordinary_accepted.canonical_envelope_digest,
-                         "operation_fence_binding": fence.model_dump(mode="json")},
+            completion_link = _captured_turn_ordinary_operation_record(
+                ordinary_accepted, capture_id=ledger.capture_id, completion_digest=completion.completion_digest,
+                timestamp=now,
             )
             ordinary_records = (operation_link, completion_link, *_publication_records(publication, now))
         records = (*assistant_records, successor, *ordinary_records)
@@ -3572,6 +3564,62 @@ class SemanticIngestionAtomicStore:
                 authenticated_ingress=authenticated_ingress, writer_binding=writer_binding,
             )
         return ordinary_accepted
+
+    def recover_captured_turn_ordinary_operation(
+        self, *, fence: OperationFenceBinding, authenticated_ingress: AuthenticatedIngressContext,
+    ) -> RetainedSourceOperationAccepted | None:
+        """Reconstruct only the ordinary handoff selected by the captured turn."""
+        recovered = self._recover_captured_turn_ordinary_operation(fence=fence, authenticated_ingress=authenticated_ingress)
+        return None if recovered is None else recovered[0]
+
+    def _recover_captured_turn_ordinary_operation(
+        self, *, fence: OperationFenceBinding, authenticated_ingress: AuthenticatedIngressContext,
+    ) -> tuple[RetainedSourceOperationAccepted, tuple[CanonicalMemoryRecord, ...]] | None:
+        from memorii.core.memory_evolution.admission import (
+            GovernedSourceAdmissionService,
+            RetainedSourceOperationRequest,
+        )
+
+        completion_link = self._memory_plane.get_record(
+            "semantic_ingestion:captured-turn-ordinary-operation:" + fence.operation_fence_id
+        )
+        if completion_link is None:
+            return None
+        ledger, coordination_record, coordination = self._load_captured_turn_coordination(
+            source_id=fence.source_id, source_digest=fence.source_digest,
+        )
+        completion_digest = coordination.completion_digest
+        if (
+            coordination.state != "completed_ordinary" or completion_digest is None
+            or coordination.ordinary_operation_fence_id != fence.operation_fence_id
+            or ledger.principal_id != authenticated_ingress.delivery_principal_binding.principal_subject_id
+            or ledger.agent_id != authenticated_ingress.authenticated_agent_id
+        ):
+            raise PreplanningStoreError("captured ordinary recovery coordinate is substituted")
+        try:
+            accepted = GovernedSourceAdmissionService(self._memory_plane).allocate_retained_source_operation(
+                request=RetainedSourceOperationRequest(
+                    source_id=fence.source_id, source_digest=fence.source_digest,
+                    canonical_envelope=_captured_turn_ordinary_envelope(ledger.capture_id, completion_digest),
+                ),
+                authenticated_ingress=authenticated_ingress,
+            )
+        except ValueError as exc:
+            raise PreplanningStoreError("captured ordinary recovery source is unavailable") from exc
+        operation_link = self._memory_plane.get_record(
+            "semantic_ingestion:retained-source-operation:" + fence.operation_fence_id
+        )
+        if (
+            accepted.operation_fence_binding != fence
+            or operation_link is None
+            or operation_link != _retained_source_operation_record(accepted, operation_link.timestamp)
+            or completion_link != _captured_turn_ordinary_operation_record(
+                accepted, capture_id=ledger.capture_id, completion_digest=completion_digest,
+                timestamp=completion_link.timestamp,
+            )
+        ):
+            raise PreplanningStoreError("captured ordinary recovery evidence is substituted")
+        return accepted, (operation_link, completion_link, coordination_record)
 
     def classify_captured_turn_source(self, *, source_id: str, source_digest: str) -> bool:
         """Classify a source or reject any partial captured-turn evidence."""
@@ -5312,17 +5360,32 @@ class SemanticIngestionAtomicStore:
         from memorii.core.semantic_ingestion.contracts import BootstrapGraphGroupCommitRequestV3
         if not isinstance(request, BootstrapGraphGroupCommitRequestV3):
             raise PreplanningStoreError("structured commit fence request is invalid")
-        retained = self._memory_plane.get_record("semantic_ingestion:retained-structured-submission:" + request.operation_fence_binding.operation_fence_id)
+        fence = request.operation_fence_binding
+        retained_id = "semantic_ingestion:retained-structured-submission:" + fence.operation_fence_id
+        retained = self._memory_plane.get_record(retained_id)
         if retained is None:
             operation = self._memory_plane.get_record(
-                "semantic_ingestion:retained-source-operation:"
-                + request.operation_fence_binding.operation_fence_id
+                "semantic_ingestion:retained-source-operation:" + fence.operation_fence_id
             )
-            if operation is not None:
-                raise PreplanningStoreError(
-                    "retained structured submission is unavailable"
+            if operation is None:
+                return ()
+            source = self._memory_plane.get_record(fence.source_id)
+            try:
+                if source is None:
+                    raise ValueError("captured ordinary source is unavailable")
+                ingress = AuthenticatedIngressContext.model_validate(
+                    source.content["source_admission"]["retained_authenticated_ingress"]
                 )
-            return ()
+            except (KeyError, TypeError, ValueError) as exc:
+                raise PreplanningStoreError("retained operation authorization is unavailable") from exc
+            ordinary = self._recover_captured_turn_ordinary_operation(fence=fence, authenticated_ingress=ingress)
+            if ordinary is None:
+                raise PreplanningStoreError("retained structured submission is unavailable")
+            return (
+                RecordAbsentPrecondition(memory_id=retained_id),
+                *(RecordDigestPrecondition(memory_id=row.memory_id, expected_digest=record_digest(row))
+                  for row in (source, *ordinary[1])),
+            )
         if retained.source_kind != "semantic_ingestion_retained_structured_submission":
             raise PreplanningStoreError("structured submission retention record is invalid")
         try:
@@ -5337,7 +5400,9 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("structured submission authority envelope is substituted")
         states = (("source", authority.source_grant), ("fact", authority.fact_grant),
                   ("catalog_visibility", authority.catalog_visibility_grant))
-        preconditions: list[MemoryPlanePrecondition] = []
+        preconditions: list[MemoryPlanePrecondition] = [
+            RecordDigestPrecondition(memory_id=retained.memory_id, expected_digest=record_digest(retained))
+        ]
         for kind, grant in states:
             record = self._memory_plane.get_record(self._structured_grant_state_record_id(kind, grant.grant_id))
             try:
@@ -5478,14 +5543,7 @@ class SemanticIngestionAtomicStore:
             "semantic_ingestion:retained-structured-submission:" + request.operation_fence_binding.operation_fence_id
         )
         if retained is None:
-            operation = self._memory_plane.get_record(
-                "semantic_ingestion:retained-source-operation:"
-                + request.operation_fence_binding.operation_fence_id
-            )
-            if operation is not None:
-                raise PreplanningStoreError(
-                    "retained structured submission is unavailable"
-                )
+            # The group CAS has already selected the ordinary or structured fence.
             return ()
         try:
             decoded = decode_typed_value(base64.b64decode(retained.content["canonical_envelope"], validate=True))
@@ -9501,6 +9559,18 @@ class SemanticIngestionAtomicStore:
         if position is None:
             raise PreplanningStoreError("recovered observation prefix has no checkpoint watermark")
         governance.boundary.require_prior_head(encoded_head=prefix.encoded_head, decoded_head=prefix.observation.head)
+        target, history = self._observation_activation_target, self._typed_value_registry_history
+        if (
+            target is None or history is None
+            or target.publication.publication_manifest.publication_digest != governance.boundary.prior_registry_publication_digest
+        ):
+            raise PreplanningStoreError("recovered observation does not have its sealed registry")
+        if type(target) is VerifiedRetainedObservationActivationTarget and (
+            target.registry_history is not history
+            or target.identity.observation_schema_fingerprint != governance.boundary.prior_observation_schema_fingerprint
+            or target.identity.ledger_codec_fingerprint != governance.boundary.prior_ledger_codec_fingerprint
+        ):
+            raise PreplanningStoreError("detached observation target does not match the sealed predecessor")
         retained_authority = self.recovery_checkpoint_authority(
             historical_lifecycle=prefix.archived_lifecycle,
             minimum_checkpoint_sequence=position.sequence, recovery_id=recovery_id,
@@ -9520,6 +9590,7 @@ class SemanticIngestionAtomicStore:
             _, records = self._memory_plane.read_write_snapshot()
             self._replay_current_observation_ledger(snapshot_records={record.memory_id: record for record in records})
             self.verify_recovered_semantic_replay(retained_authority)
+            self._writers._bind_recovered_observation_writer(capability=self._write_capability, binding=governance.writer)
             verified = True
         finally:
             if not verified:
@@ -15704,8 +15775,7 @@ class SemanticIngestionAtomicStore:
         target, history = self._observation_activation_target, self._typed_value_registry_history
         if target is None or history is None or writer_binding.activation_digest is None:
             raise PreplanningStoreError("schema-3 source terminal requires activated ledger authority")
-        if revalidate_verified_observation_activation_target(target, history) != target:
-            raise PreplanningStoreError("observation ledger target authority is substituted")
+        self._require_observation_append_target(target, history, writer_binding)
         snapshot = self._memory_plane.read_write_snapshot()[1]
         if len({record.memory_id for record in snapshot}) != len(snapshot):
             raise PreplanningStoreError("observation ledger snapshot has duplicate identities")
@@ -16567,6 +16637,17 @@ class SemanticIngestionAtomicStore:
             ),
         )
 
+    def _require_observation_append_target(
+        self, target: VerifiedObservationActivationTargetVariant, history: ProtectedTypedValueRegistryHistory,
+        binding: SemanticWriterCommitBinding,
+    ) -> None:
+        if type(target) is VerifiedRetainedObservationActivationTarget:
+            recovered = self._observation_recovery_runtime
+            if recovered is None or recovered.governance.writer != binding or target.registry_history is not history:
+                raise PreplanningStoreError("detached observation target cannot authorize an old writer")
+        elif revalidate_verified_observation_activation_target(target, history) != target:
+            raise PreplanningStoreError("observation ledger target authority is substituted")
+
     def _replay_schema3_observation_ledger(
         self,
         *,
@@ -16595,7 +16676,11 @@ class SemanticIngestionAtomicStore:
             or not _activation_record_shape(head, "semantic_ingestion_observation_ledger_head")
         ):
             raise PreplanningStoreError("schema-3 observation replay authority is incomplete")
-        if revalidate_verified_observation_activation_target(target, history) != target:
+        if type(target) is VerifiedRetainedObservationActivationTarget:
+            if self._detached_checkpoint_authority.get() is None:
+                raise PreplanningStoreError("detached observation target requires authenticated historical replay")
+            revalidate_retained_observation_activation_target(target, history)
+        elif revalidate_verified_observation_activation_target(target, history) != target:
             raise PreplanningStoreError("observation replay target authority is substituted")
         if selected_artifact_proofs is not None and not isinstance(
             selected_artifact_proofs, ActivatedObservationArtifactProofContext
@@ -20544,6 +20629,30 @@ def _retained_source_operation_record(
         source_kind="semantic_ingestion_retained_source_operation",
         timestamp=timestamp,
         visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
+    )
+
+
+def _captured_turn_ordinary_envelope(capture_id: str, completion_digest: str) -> bytes:
+    return encode_typed_value({
+        "schema_version": 1, "kind": "ordinary_completed_turn",
+        "capture_id": capture_id, "completion_digest": completion_digest,
+    })
+
+
+def _captured_turn_ordinary_operation_record(
+    accepted: RetainedSourceOperationAccepted, *, capture_id: str, completion_digest: str, timestamp: datetime,
+) -> CanonicalMemoryRecord:
+    fence = accepted.operation_fence_binding
+    return CanonicalMemoryRecord(
+        memory_id="semantic_ingestion:captured-turn-ordinary-operation:" + fence.operation_fence_id,
+        domain=MemoryDomain.EXECUTION, text="", status=CommitStatus.COMMITTED,
+        source_kind="semantic_ingestion_captured_turn_ordinary_operation",
+        timestamp=timestamp, visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
+        content={
+            "capture_id": capture_id, "completion_digest": completion_digest,
+            "canonical_envelope_digest": accepted.canonical_envelope_digest,
+            "operation_fence_binding": fence.model_dump(mode="json"),
+        },
     )
 
 

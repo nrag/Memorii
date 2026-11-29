@@ -52,3 +52,49 @@ root.  The host may call `guard.remove()` only after it no longer needs this
 deployment boundary enforced.  This is a deployment check in the trusted-host
 TCB, not a defense against a process that has already modified Python's import
 or filesystem observations.
+
+## Replacement Operator
+
+Run semantic replacement through this protected launcher. Supply the prior
+deployment through `--retained-configuration` and
+`--retained-configuration-sha256`. The launcher measures the complete
+archived wheel installation without loading its code. The host receives
+`retained_configuration` and `retained_facts` by keyword. Place operator
+arguments after `--` to pass them to the host as `argv`.
+
+The pinned host module converts the retained configuration and facts through
+the bootstrap converters. It selects the independently signed historical
+manifest and registry and resolves them with
+`resolve_retained_observation_activation_target`. Pass the verified
+target and registry as `HistoricalReplayConfiguration` to
+`memorii.tools.runtime_operator.main(argv, historical_replay=...)`.
+For planning and staging a semantic suppression, also supply a
+`ReplacementSemanticConfiguration` with the release-approved signed
+successor target, an independent deployment public key, and the selected
+arbitration policy. The launcher selects these inputs from the reviewed
+deployment record.
+
+Run `backup replacement-plan` with `--historical-receipt-file` and
+`--semantic-suppression-id`. The operator binds the exact target, trusted key
+fingerprint, receipt and suppression to the reviewed plan digest.
+Use the same protected historical configuration for `replacement-stage`,
+`replacement-seal`, `replacement-activate` and `serve`. After read-only
+activation, use the ordinary recovery commands to enroll each fresh native
+source and seal the change to active mode. Pass the independent custody
+directory, trust file and control key to `serve`. Pi and OpenClaw use their
+usual capture and recall callbacks against that operator. Their native
+capture preserves source evidence under the selected writer and makes no
+model call.
+
+For Hermes, pass the installation root, independent recovery media, current
+owner capability and verified historical replay configuration to
+`HermesRecoveryDeployment`. The trusted host enters
+`configure_hermes_recovery(deployment)` while starting the standard Hermes
+provider. The provider opens the sealed active generation before binding local
+identity. The running provider uses the ordinary completed-turn and model
+configuration. Restart it when an operator advances custody. The existing
+local Level 2 host authorization is still required. Keep operator-owned
+copies of the Hermes installation identity, local Level 2 authorization and
+local operator context outside the data root. Restore these private files
+at the same logical Hermes home before starting the plugin. The SQLite
+backup and independent control bundle govern Memorii storage authority.

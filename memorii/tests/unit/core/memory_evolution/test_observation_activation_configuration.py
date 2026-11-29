@@ -7,6 +7,7 @@ import io
 import json
 import platform
 import sysconfig
+from collections.abc import Mapping
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -21,7 +22,10 @@ from memorii.core.memory_evolution.observation_activation_configuration import (
     RetainedObservationActivationTargetRecord,
     _select_record,
     _verify_receipt,
+    resolve_retained_observation_activation_target,
     resolve_verified_observation_activation_target,
+    revalidate_retained_observation_activation_target,
+    revalidate_verified_observation_activation_target,
 )
 from memorii.core.memory_evolution.observation_activation_target import (
     DeploymentConfiguration,
@@ -148,6 +152,8 @@ def _signed_package(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     history: ProtectedTypedValueRegistryHistory | None = None,
+    *,
+    package_members: Mapping[str, bytes] | None = None,
 ):
     """Isolate host import metadata; use real file, publication and crypto owners."""
     site = tmp_path / "site"
@@ -161,9 +167,12 @@ def _signed_package(
         "memorii/empty.py": b"",
         "memorii-0.1.0.dist-info/METADATA": b"Name: memorii\nVersion: 0.1.0\n",
     }
+    if package_members is not None:
+        contents.update(package_members)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     for path, raw in sorted(contents.items()):
+        (site / path).parent.mkdir(exist_ok=True, parents=True)
         (site / path).write_bytes(raw)
         digest = base64.urlsafe_b64encode(sha256(raw).digest()).decode().rstrip("=")
         writer.writerow((path, f"sha256={digest}", str(len(raw))))
@@ -262,6 +271,38 @@ def test_real_signature_publication_and_package_reach_verified_target(
     assert target.publication is history.publications[0]
     assert target.identity.writer_fingerprint == target.manifest.writer_fingerprint
     assert any(row.size == 0 for row in target.manifest.package_files)
+
+
+@pytest.mark.parametrize("matches_current_decoder", [True, False])
+def test_retained_signed_target_checks_current_decoder_without_activating_old_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matches_current_decoder: bool,
+) -> None:
+    source_name = "memorii/domain/enums.py"
+    source_bytes = (Path(package_verifier.__file__).parents[3] / source_name).read_bytes()
+    if not matches_current_decoder:
+        source_bytes += b"\n# archived decoder differs\n"
+    history = _publication(tmp_path / "decoder", schemas=("MemoryScope",), decoder_source=(source_name, source_bytes))
+    original_package_file = memorii.__file__
+    (tmp_path / "old").mkdir()
+    configuration, _, _ = _signed_package(
+        tmp_path / "old", monkeypatch, history, package_members={source_name: source_bytes},
+    )
+    with pytest.raises(ObservationActivationTargetConfigurationError, match="verification_failed"):
+        resolve_retained_observation_activation_target(configuration, history)
+    monkeypatch.setattr(memorii, "__file__", original_package_file)
+    with pytest.raises(ObservationActivationTargetConfigurationError, match="verification_failed"):
+        resolve_verified_observation_activation_target(configuration, history)
+    if not matches_current_decoder:
+        with pytest.raises(ObservationActivationTargetConfigurationError, match="retained_decoder_bytes_mismatch"):
+            resolve_retained_observation_activation_target(configuration, history)
+        return
+    target = resolve_retained_observation_activation_target(configuration, history)
+    revalidate_retained_observation_activation_target(target, history)
+    with pytest.raises(ObservationActivationTargetConfigurationError, match="target_variant_invalid"):
+        revalidate_verified_observation_activation_target(target, history)
+    (configuration.deployment_configuration.installation_root / source_name).write_bytes(b"tampered")
+    with pytest.raises(ObservationActivationTargetConfigurationError, match="verification_failed"):
+        revalidate_retained_observation_activation_target(target, history)
 
 
 @pytest.mark.parametrize(

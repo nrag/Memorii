@@ -1,7 +1,10 @@
 """Retain trusted native user messages through the provider's Step-1 owner."""
 
+from __future__ import annotations
+
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService, source_admission_source_digest
 from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, SemanticIngestionAtomicStore
@@ -30,6 +33,9 @@ from memorii.core.semantic_ingestion.source_authority_retention import retain_so
 from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationService
 
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+
 
 class NativeSourceDeliveryConflict(ValueError):
     """A native delivery ID already owns different retained evidence."""
@@ -41,6 +47,7 @@ def retain_native_source(
     event: ProviderEvent,
     ingress: AuthenticatedIngressContext,
     check_current: Callable[[], None],
+    live_recovery: LiveRecoveryAuthority | None = None,
 ) -> CanonicalMemoryRecord:
     """Retain one authorized delivery without starting extraction or graph work.
 
@@ -82,9 +89,12 @@ def retain_native_source(
         if revoked.is_revoked_task(task_id) or revoked.is_revoked_source(source_id) or revoked.is_revoked_record(source_id):
             raise ValueError("native source is suppressed")
 
-    plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(
+    semantic_custody = live_recovery if live_recovery is not None and live_recovery.has_recovered_semantics else None
+    store = PublishedMemoryPlaneStore(
         administration, administration.memory_plane_store(), validate_authority=verify_authority,
-    ))
+        semantic_custody=semantic_custody,
+    )
+    plane = MemoryPlaneService(record_store=store)
     admissions = GovernedSourceAdmissionService(plane)
 
     def build_source(retained_at: datetime) -> CanonicalMemoryRecord:
@@ -151,10 +161,21 @@ def retain_native_source(
         source=source, delivery_identity=identity, ingress=ingress, operation_id=event.event_id,
         outcome_kind="disabled", normalized_input=normalized.original_text.encode(), evidence_only=True,
     )
-    writers = SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest())
+    historical = None if semantic_custody is None else semantic_custody.recovered_historical_replay
+    history = None if historical is None else historical.registry_history
+    target = None if historical is None else historical.activation_target
+    writers = SemanticWriterAdmissionStore(
+        plane, bounded_preplanning_ownership_manifest(),
+        typed_value_registry_history=history, observation_activation_target=target,
+    )
+    atomic = SemanticIngestionAtomicStore(
+        plane, writers, typed_value_registry_history=history, observation_activation_target=target,
+    )
+    if semantic_custody is not None:
+        store.bind_active_semantic_runtime(atomic, verification_only=True)
     binding = writers.commit_binding(writers.current())
     try:
-        SemanticIngestionAtomicStore(plane, writers).publish_admitted_source(prepared=prepared, writer_binding=binding)
+        atomic.publish_admitted_source(prepared=prepared, writer_binding=binding)
     except PreplanningStoreError:
         # Another publication may have retained the same delivery at its own server time.
         retained = read_exact_source()

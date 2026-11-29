@@ -450,6 +450,7 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import _host_ingress
 
     source_root, archive, destination = (tmp_path / name for name in ("old", "archive", "replacement"))
+    native_task_id = None
     custody_path = tmp_path / "custody"
     custody_path.mkdir(mode=0o700)
     media = tmp_path / "retained-signers"
@@ -475,6 +476,9 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
     with StorageAdministrationService(source_root) as source:
         source.initialize()
         if semantic_succession:
+            from memorii.core.storage_administration.managed_spool_selection import register_managed_spool
+
+            register_managed_spool(source, capability=mint_owner_capability(source, _OWNER), initializing=True)
             _publish(source, "memory:surviving-archive")
         plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(source, source.memory_plane_store()))
         proposal = [graph_fact_proposal()]
@@ -514,6 +518,19 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         assert archived_writer is not None
         assert original.latest_checkpoint is not None
         assert original.projection_history_bindings
+
+        if semantic_succession:
+            from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
+            from memorii.core.harness_state.write_authority import NativeSourceScope
+
+            capability = mint_owner_capability(source, _OWNER)
+            native_task_id = ManagedHostEnrollment(source).enroll(
+                HostEnrollmentRequest(
+                    operation_id="native-before-archive", principal="native-owner",
+                    source=NativeSourceScope(kind="pi", session_id="before-archive"),
+                    expires_at=datetime.now(UTC) + timedelta(hours=1), goal="Native recovery",
+                ), capability=capability, credential_file=tmp_path / "before-archive-bearer",
+            ).task_id
 
         _set_mode(source, "read_only")
         capability = mint_owner_capability(source, _OWNER)
@@ -895,6 +912,51 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
             assert custody.current() == sealed
             with StorageAdministrationService(destination) as replacement:
                 assert not replacement.memory_plane_store().list_records(source_kind=RECOVERY_NATIVE_ENTRY_SOURCE_KIND)
+
+            def rehearse_active_provider() -> None:
+                def open_provider(replacement):
+                    active = LiveRecoveryAuthority.acquire(
+                        ReadGrantRecoveryOwner(replacement, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY),
+                        capability=mint_owner_capability(replacement, _OWNER), historical_replay=historical_replay,
+                    )
+                    published = PublishedMemoryPlaneStore(
+                        replacement, replacement.memory_plane_store(), semantic_custody=active,
+                        validate_authority=lambda: require_owner_capability(replacement, mint_owner_capability(replacement, _OWNER)),
+                    )
+                    active_plane = MemoryPlaneService(record_store=published, revoked_view=retained_view)
+                    active_provider = build(active_plane)
+                    published.bind_active_semantic_runtime(active_provider._semantic_atomic_store)
+                    return active_provider, active_plane
+
+                with StorageAdministrationService(destination) as replacement:
+                    active_provider, active_plane = open_provider(replacement)
+                    before = {row.memory_id for row in active_plane.list_records(source_kind=RECOVERY_NATIVE_ENTRY_SOURCE_KIND)}
+                    result = active_provider.sync_event(
+                        operation=ProviderOperation.CHAT_USER_TURN, content="Atlas owner is Bob.",
+                        operation_id="recovered-active-provider-source", task_id="task:one", user_id="user:alice",
+                        authenticated_host_ingress=_host_ingress().model_copy(update={"received_at": provider_clock[0]}),
+                    )
+                    records = tuple(row for row in active_plane.list_records(source_kind=RECOVERY_NATIVE_ENTRY_SOURCE_KIND) if row.memory_id not in before)
+                    entries = sorted(
+                        (decode_observation_recovery_record(row, artifact=NativeObservationRecoveryEntry) for row in records),
+                        key=lambda item: item.entry.sequence,
+                    )
+                    assert tuple(item.entry.delta.kind for item in entries) == ("terminal_group", "source_finalization"), result.blocked_reasons
+                    assert isinstance(group := entries[0].entry.delta, IngestionObservationDelta)
+                    assert group.terminal_status == "committed"
+                with StorageAdministrationService(destination) as replacement:
+                    active_provider, active_plane = open_provider(replacement)
+                    active_provider.verify_retained_observation_ledger()
+                    assert tuple(active_plane.get_record(row.memory_id) for row in records) == records
+
+            from tests.support.recovered_native_capture import rehearse_recovered_native_capture
+
+            assert native_task_id is not None
+            rehearse_recovered_native_capture(
+                destination, tmp_path=tmp_path, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY,
+                historical_replay=historical_replay, owner_principal=_OWNER, task_id=native_task_id,
+                before_revocation=rehearse_active_provider,
+            )
             return
     assert marker.historical_receipt == portable_receipt
     assert marker.semantic_writer_witness_digest == retained_writer.digest()

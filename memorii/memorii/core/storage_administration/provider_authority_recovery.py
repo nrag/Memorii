@@ -16,7 +16,12 @@ from memorii.stores.sqlite.partition import PartitionDataRepository
 if TYPE_CHECKING:
     from memorii.core.storage_administration.service import StorageAdministrationService
 
-PROVIDER_AUTHORITY_SOURCE_KINDS = frozenset({
+LEARNED_CATALOG_AUTHORITY_SOURCE_KINDS = frozenset({
+    "learned_ontology_activation_attempt_v1",
+    "learned_ontology_catalog_pointer_v1",
+    "learned_ontology_catalog_version_v1",
+})
+PROVIDER_AUTHORITY_SOURCE_KINDS = LEARNED_CATALOG_AUTHORITY_SOURCE_KINDS | {
     "catalog_management_policy_v1",
     "semantic_ingestion_capability_status",
     "semantic_ingestion_catalog_selection_pointer",
@@ -24,7 +29,7 @@ PROVIDER_AUTHORITY_SOURCE_KINDS = frozenset({
     "semantic_ingestion_structured_grant_state",
     "semantic_ingestion_writer_admission",
     "user_preference_delegation_v1",
-})
+}
 
 _MAX_ROWS = 16_384
 _MAX_ROW_BYTES = 64 << 10
@@ -130,11 +135,42 @@ def provider_authority_coordinate(record: CanonicalMemoryRecord) -> ProviderAuth
             raise RecoveryAuthorityError("integrity_error: structured grant has substituted identity")
         revoked = not state.active
         scope = canonical_json_digest(state.grant.model_dump(mode="json"))
+    elif record.source_kind in LEARNED_CATALOG_AUTHORITY_SOURCE_KINDS:
+        _require_learned_catalog_identity(record)
     return ProviderAuthorityCoordinate(
         source_kind=record.source_kind, record_id_digest=hashlib.sha256(record.memory_id.encode()).hexdigest(),
         record_digest=canonical_json_digest(record.model_dump(mode="json")),
         grant_scope_digest=scope, terminally_revoked=revoked,
     )
+
+
+def _require_learned_catalog_identity(record: CanonicalMemoryRecord) -> None:
+    from memorii.core.semantic_ingestion.learned_relation import (
+        CatalogPointer,
+        OntologyActivation,
+        OntologyCatalogVersion,
+        learned_catalog_pointer_memory_id,
+        learned_catalog_version_memory_id,
+    )
+    from memorii.core.semantic_ingestion.ontology_index import KIND_POINTER, KIND_VERSION
+    from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
+
+    try:
+        if record.source_kind == KIND_POINTER:
+            pointer = CatalogPointer.model_validate(record.content["pointer"])
+            identity = learned_catalog_pointer_memory_id(pointer.catalog_scope)
+        elif record.source_kind == KIND_VERSION:
+            version = OntologyCatalogVersion.model_validate(record.content["version"])
+            identity = learned_catalog_version_memory_id(version)
+        else:
+            identity = OntologyActivation.model_validate(record.content["activation"]).attempt_id
+    except (KeyError, ValueError) as exc:
+        raise RecoveryAuthorityError("integrity_error: learned catalog authority record is malformed") from exc
+    if (
+        record.memory_id != identity or record.domain is not MemoryDomain.EXECUTION
+        or record.status is not CommitStatus.COMMITTED or record.visibility is not MemoryRecordVisibility.INTERNAL_CONTROL
+    ):
+        raise RecoveryAuthorityError("integrity_error: learned catalog authority row has substituted identity")
 
 
 def pin_provider_authority_inventory(

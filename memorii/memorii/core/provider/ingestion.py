@@ -1329,6 +1329,10 @@ class ProviderIngestionCoordinator:
                                 authenticated_ingress=ingress,
                             )
                         )
+                        if admission is None and ingress is not None:
+                            admission = self._atomic_store.recover_captured_turn_ordinary_operation(
+                                fence=control.operation_fence, authenticated_ingress=ingress,
+                            )
                         handoff_with_lease = (
                             None
                             if admission is None or ingress is None

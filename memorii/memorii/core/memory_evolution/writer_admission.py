@@ -35,6 +35,7 @@ from memorii.core.memory_evolution.observation_activation_configuration import (
     VerifiedLocalLevel2ObservationActivationTarget,
     VerifiedObservationActivationTarget,
     VerifiedObservationActivationTargetVariant,
+    VerifiedRetainedObservationActivationTarget,
     revalidate_verified_observation_activation_target,
 )
 from memorii.core.memory_evolution.typed_value_artifact_reader import (
@@ -381,6 +382,7 @@ class SemanticWriterAdmissionStore:
             type(observation_activation_target) not in (
                 VerifiedObservationActivationTarget,
                 VerifiedLocalLevel2ObservationActivationTarget,
+                VerifiedRetainedObservationActivationTarget,
             )
             or typed_value_registry_history is None
             or not any(publication is observation_activation_target.publication for publication in typed_value_registry_history.publications)
@@ -395,6 +397,7 @@ class SemanticWriterAdmissionStore:
         self._observation_artifact_limits = DEFAULT_OBSERVATION_ARTIFACT_LIMITS
         self._observation_artifact_limits_configured = False
         self._atomic_owners: set[object] = set()
+        self._recovered_observation_writers: dict[object, SemanticWriterCommitBinding] = {}
         self._activated_observation_snapshot_validators: dict[
             object, ActivatedObservationSnapshotValidator
         ] = {}
@@ -1311,9 +1314,11 @@ class SemanticWriterAdmissionStore:
             if history is None:
                 raise SemanticWriterAdmissionError("observation ledger registry authority is not configured")
             try:
-                revalidate_verified_observation_activation_target(
-                    self._observation_activation_target, history
-                )
+                if type(self._observation_activation_target) is VerifiedRetainedObservationActivationTarget:
+                    if self._recovered_observation_writers.get(capability) != binding:
+                        raise ObservationActivationTargetConfigurationError("detached observation target has no writer authority")
+                else:
+                    revalidate_verified_observation_activation_target(self._observation_activation_target, history)
             except ObservationActivationTargetConfigurationError as exc:
                 raise SemanticWriterAdmissionError(
                     "observation ledger activation target authority is unavailable"
@@ -1327,6 +1332,13 @@ class SemanticWriterAdmissionStore:
             lease_expires_at=lease_expires_at,
             server_now=server_now,
         )
+
+    def _bind_recovered_observation_writer(self, *, capability: object, binding: SemanticWriterCommitBinding) -> None:
+        """A detached codec may support only the canonical recovered writer."""
+        if capability not in self._atomic_owners or capability in self._recovered_observation_writers:
+            raise SemanticWriterAdmissionError("recovered atomic writer ownership is invalid")
+        self.require_current(binding)
+        self._recovered_observation_writers[capability] = binding
 
     def _activate_observation_ledger(
         self,

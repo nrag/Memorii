@@ -40,6 +40,17 @@ class RecoverySealChangedError(RecoveryAuthorityError):
     """An authenticated custody head advanced beyond the pinned seal."""
 
 
+def require_separate_recovery_media(*paths: Path) -> None:
+    """Reject overlapping installation, custody and credential locations."""
+    resolved = [path.resolve() for path in paths]
+    if any(
+        left.is_relative_to(right) or right.is_relative_to(left)
+        for index, left in enumerate(resolved)
+        for right in resolved[index + 1:]
+    ):
+        raise RecoveryAuthorityError("denied: independent recovery media overlap")
+
+
 class _RecoveryRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 

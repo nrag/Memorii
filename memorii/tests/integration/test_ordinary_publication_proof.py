@@ -124,6 +124,27 @@ def test_real_memory_and_runtime_writes_prove_one_exact_suffix(active_custody: B
     assert _prove(active_custody) == ("ordinary_publication_prepared", "ordinary_publication_committed") * 2
 
 
+@pytest.mark.parametrize(
+    ("memory_id", "source_kind"),
+    (
+        ("learned-catalog-pointer:substituted", "ordinary_note"),
+        ("unrecognized", "learned_ontology_catalog_version_v1"),
+        ("coverage-observation:v1:substituted", "learned_ontology_coverage_observation_v1"),
+    ),
+)
+def test_ontology_authority_cannot_ride_ordinary_publication(
+    active_custody: Baseline, memory_id: str, source_kind: str,
+) -> None:
+    service = active_custody.service
+    with pytest.raises(StorageAdministrationError, match="requires independent recovery custody"):
+        service.publish_memory_plane_batch((CanonicalMemoryRecord(
+            memory_id=memory_id, domain=MemoryDomain.EXECUTION,
+            source_kind=source_kind, status=CommitStatus.COMMITTED, text="denied",
+        ),))
+    assert service.memory_plane_store().get_record(memory_id) is None
+    assert _prove(active_custody) == ()
+
+
 def test_native_source_retention_is_one_ordinary_compare_and_swap(active_custody: Baseline) -> None:
     service = active_custody.service
     tenant = service._control_state().installation_id

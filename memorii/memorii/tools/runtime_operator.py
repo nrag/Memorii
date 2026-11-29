@@ -8,6 +8,7 @@ are accepted. Machine JSON and readable output carry the same status.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -31,6 +32,8 @@ from memorii.tools.cli_diagnostics import SafeArgumentParser, diagnostic_code
 if TYPE_CHECKING:
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.operator import OwnerCapability, StorageAdministrationOperator
+    from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
+    from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
     from memorii.core.storage_administration.service import StorageAdministrationService
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,7 +68,13 @@ def _reviewed_replacement(parser: ArgumentParser) -> None:
     parser.add_argument("--plan-digest", required=True)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    historical_replay: HistoricalReplayConfiguration | None = None,
+    semantic_recovery: ReplacementSemanticConfiguration | None = None,
+) -> int:
+    """Run the operator with optional independently verified deployment material."""
     parser = SafeArgumentParser(
         prog="memorii-operator",
         description="Owner-only operator controls over one installation.",
@@ -111,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     replacement_plan.add_argument("--isolation-evidence-file", type=Path, required=True)
     replacement_plan.add_argument("--data-loss-acknowledged", action="store_true", required=True)
     replacement_plan.add_argument("--historical-receipt-file", type=Path)
+    replacement_plan.add_argument("--semantic-suppression-id", help="Exact independently sealed suppression ID")
     replacement_stage = backup_sub.add_parser("replacement-stage", help="Publish a reviewed inert replacement")
     _recovery_media(replacement_stage)
     _reviewed_replacement(replacement_stage)
@@ -337,7 +347,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if arguments.command == "backup" and arguments.backup_command.startswith("replacement-"):
         try:
-            return _run_replacement_operator(arguments)
+            return _run_replacement_operator(
+                arguments, historical_replay=historical_replay, semantic_recovery=semantic_recovery,
+            )
         except _CliError as error:
             _LOGGER.error("%s", error)
             return error.exit_status
@@ -379,7 +391,9 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command in {"init", "serve"} or (
             arguments.command == "runtime-grant" and arguments.grant_command == "enroll-native"
         ):
-            return _run_native_operator(arguments, administration, require_capability)
+            return _run_native_operator(
+                arguments, administration, require_capability, historical_replay=historical_replay,
+            )
         if arguments.command == "status":
             print(operator.status(backup_archive=arguments.backup_archive).model_dump_json())
             return 0
@@ -665,13 +679,6 @@ def _private_recovery_input(path: Path, *, limit: int) -> bytes:
     return contents
 
 
-def _require_separate_media(*paths: Path) -> None:
-    resolved = [path.resolve() for path in paths]
-    if any(left.is_relative_to(right) or right.is_relative_to(left)
-           for index, left in enumerate(resolved) for right in resolved[index + 1:]):
-        raise _CliError("denied: independent recovery media overlap")
-
-
 def _handoff_private_bytes(path: Path, contents: bytes) -> None:
     finish_private_handoff(path)
     try:
@@ -695,7 +702,11 @@ def _run_recovery_maintenance(
     from memorii.core.storage_administration.operator import require_owner_capability
     from memorii.core.storage_administration.operator_governance import ForgetPlan
     from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
-    from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust, decode_recovery_json
+    from memorii.core.storage_administration.recovery_authority import (
+        RetainedRecoveryTrust,
+        decode_recovery_json,
+        require_separate_recovery_media,
+    )
 
     require_owner_capability(administration, capability)
     registering = arguments.recovery_command == "register"
@@ -705,7 +716,7 @@ def _run_recovery_maintenance(
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
     if registering:
         media.append(arguments.retained_signing_keys)
-    _require_separate_media(*media)
+    require_separate_recovery_media(*media)
     key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     try:
         with managed_spool_lease(administration, selecting=not shares_spool):
@@ -819,7 +830,10 @@ def _run_recovery_maintenance(
     return 0
 
 
-def _run_replacement_operator(arguments: Namespace) -> int:
+def _run_replacement_operator(
+    arguments: Namespace, *, historical_replay: HistoricalReplayConfiguration | None,
+    semantic_recovery: ReplacementSemanticConfiguration | None,
+) -> int:
     from memorii.core.storage_administration.historical_semantic_receipt import (
         MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES,
         decode_historical_semantic_receipt,
@@ -829,6 +843,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
         PendingRecoveryHead,
         RetainedRecoveryTrust,
         decode_recovery_json,
+        require_separate_recovery_media,
     )
     from memorii.core.storage_administration.replacement_restore import (
         PriorHostIsolationAttestation,
@@ -852,7 +867,7 @@ def _run_replacement_operator(arguments: Namespace) -> int:
             media.append(historical_receipt_file)
     if command == "replacement-stage":
         media.extend((arguments.retained_signing_keys, arguments.data_recovery_key_file))
-    _require_separate_media(*media)
+    require_separate_recovery_media(*media)
     historical_receipt = (
         None if historical_receipt_file is None else decode_historical_semantic_receipt(
             _private_recovery_input(historical_receipt_file, limit=MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES),
@@ -870,10 +885,20 @@ def _run_replacement_operator(arguments: Namespace) -> int:
         )
     if command == "replacement-plan":
         assert isolation is not None
+        suppression = arguments.semantic_suppression_id
+        if suppression is not None and (historical_replay is None or semantic_recovery is None):
+            raise _CliError("denied: semantic recovery requires the protected deployment")
+        semantic = None if suppression is None else semantic_recovery
         preview = plan_replacement_restore(
             archive=arguments.archive_root, destination=destination, custody=custody, trust_key=trust.public_key,
             isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=control_key,
             historical_receipt=historical_receipt,
+            require_historical_replay=historical_replay is not None,
+            semantic_target_digest=None if semantic is None else semantic.target.digest(),
+            semantic_target_key_fingerprint=(
+                None if semantic is None else hashlib.sha256(semantic.target_public_key).hexdigest()
+            ),
+            semantic_suppression_id=suppression,
         )
         print(preview.model_dump_json())
         return 0
@@ -900,22 +925,31 @@ def _run_replacement_operator(arguments: Namespace) -> int:
             destination=destination, trust_key=trust.public_key, retained_signing_keys=arguments.retained_signing_keys,
             data_recovery_key=_read_secret(arguments.data_recovery_key_file, size=32, label="data recovery key"),
             control_recovery_key=control_key, historical_receipt=historical_receipt,
+            historical_replay=historical_replay, semantic_recovery=(
+                None if plan.semantic_suppression_id is None else semantic_recovery
+            ),
         )
         print(json.dumps({
             "status": "staged", "plan_digest": marker.plan.digest(), "generation_id": marker.publication.data_generation_id,
         }, sort_keys=True))
         return 0
     if command == "replacement-seal":
-        head = seal_staged_replacement(destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key)
+        head = seal_staged_replacement(
+            destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key,
+            historical_replay=historical_replay,
+        )
         print(head.model_dump_json())
         return 0
     output = arguments.capability_output
     if output is not None:
-        _require_separate_media(*media, output)
+        require_separate_recovery_media(*media, output)
         require_private_directory(output.parent)
         if not arguments.owner_principal or arguments.capability_file is not None:
             raise _CliError("invalid_request: a fresh handoff requires --owner-principal", exit_status=2)
-    activate_sealed_replacement(destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key)
+    activate_sealed_replacement(
+        destination, custody=custody, trust_key=trust.public_key, control_recovery_key=control_key,
+        historical_replay=historical_replay,
+    )
     if output is not None:
         with StorageAdministrationService(destination, signer_key_id=trust.signer_key_id) as administration:
             capability = mint_owner_capability(administration, arguments.owner_principal)
@@ -961,10 +995,10 @@ def _run_spool_operator(
 
 def _open_live_recovery(
     arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
+    *, historical_replay: HistoricalReplayConfiguration | None,
 ) -> LiveRecoveryAuthority | None:
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
-    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
-    from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust, decode_recovery_json
+    from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
 
     custody_path, trust_path, key_file = arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file
     if custody_path is None and trust_path is None and key_file is None:
@@ -972,18 +1006,15 @@ def _open_live_recovery(
         return None
     if custody_path is None or trust_path is None or key_file is None:
         raise _CliError("invalid_request: serving requires all three recovery media inputs", exit_status=2)
-    _require_separate_media(administration.installation_root, custody_path, trust_path, key_file)
-    trust = RetainedRecoveryTrust.model_validate(decode_recovery_json(_private_recovery_input(trust_path, limit=8192)))
-    owner = ReadGrantRecoveryOwner(
-        administration, custody=trust.open_custody(custody_path), public_key=trust.public_key,
-        recovery_key=_read_secret(key_file, size=32, label="control recovery key"),
+    owner = open_live_recovery_owner(
+        administration, custody_path=custody_path, trust_path=trust_path, key_file=key_file,
     )
-    return LiveRecoveryAuthority.acquire(owner, capability=capability)
+    return LiveRecoveryAuthority.acquire(owner, capability=capability, historical_replay=historical_replay)
 
 
 def _run_native_operator(
     arguments: Namespace, administration: StorageAdministrationService,
-    require_capability: Callable[[], OwnerCapability],
+    require_capability: Callable[[], OwnerCapability], *, historical_replay: HistoricalReplayConfiguration | None,
 ) -> int:
     import threading
     from dataclasses import asdict
@@ -1035,7 +1066,7 @@ def _run_native_operator(
             raise _CliError("invalid_request: sidecar port is invalid", exit_status=2)
         try:
             with managed_spool_lease(administration):
-                live = _open_live_recovery(arguments, administration, capability)
+                live = _open_live_recovery(arguments, administration, capability, historical_replay=historical_replay)
                 with (nullcontext() if live is None else live.lease()), administration.verified_operation_context() as (state, finalized):
                     if live is not None:
                         live.validate_in_fence(state, finalized)

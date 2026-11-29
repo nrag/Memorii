@@ -15,6 +15,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.query import DEFAULT_CURSOR_LIFETIME, MemoryPlanePage, MemoryPlaneQuery
@@ -36,6 +37,10 @@ from memorii.core.storage_administration.service import (
     StorageAdministrationService,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 _CONTROL_DATABASE = Path("control") / "control.sqlite3"
 _PARTITION_DATABASE = Path("partition") / "partition.sqlite3"
@@ -76,10 +81,12 @@ class PublishedMemoryPlaneStore:
         inner: SqliteMemoryPlaneStore,
         *,
         validate_authority: Callable[[], None] | None = None,
+        semantic_custody: LiveRecoveryAuthority | None = None,
     ) -> None:
         self._administration = administration
         self._inner = inner
         self._validate_authority = validate_authority
+        self._semantic_custody = semantic_custody
 
     @property
     def durable(self) -> bool:
@@ -99,6 +106,24 @@ class PublishedMemoryPlaneStore:
 
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
         self._inner.install_governed_write_policy(policy)
+
+    def bind_active_semantic_runtime(
+        self, atomic_store: SemanticIngestionAtomicStore, *, verification_only: bool = False,
+    ) -> None:
+        """Bind this store's canonical writer to the verified replacement."""
+        recovery = self._semantic_custody
+        if recovery is None or atomic_store._memory_plane._records is not self:
+            raise ManagedPartitionError("unsupported_configuration", "semantic recovery authority is unavailable")
+        context = recovery.recovered_semantic_context
+        with (
+            recovery.semantic_write_lease(),
+            self._administration.publication_release_context(blocking=True) as (state, publication),
+        ):
+            recovery.require_active_semantic_in_fence(state, publication)
+            atomic_store.bind_recovered_observation_runtime(
+                prefix=context.prefix, governance=context.governance, recovery_id=recovery.recovered_plan_digest,
+                verification_only=verification_only,
+            )
 
     def stage_record(
         self,
@@ -128,6 +153,7 @@ class PublishedMemoryPlaneStore:
             expected_revision=None,
             authorization=authorization,
             validate_authority=self._validate_authority,
+            semantic_custody=self._semantic_authority(authorization),
         ).data_revision
 
     def apply_batch(
@@ -149,7 +175,15 @@ class PublishedMemoryPlaneStore:
             authorization=authorization,
             transaction_precondition=transaction_precondition,
             validate_authority=self._validate_authority,
+            semantic_custody=self._semantic_authority(authorization),
         ).data_revision
+
+    def _semantic_authority(self, authorization: MemoryPlaneWriteAuthorization | None) -> LiveRecoveryAuthority | None:
+        if self._semantic_custody is None or authorization is None:
+            return None
+        from memorii.core.memory_evolution.writer_admission import SemanticWriterWriteAuthorization
+
+        return self._semantic_custody if type(authorization) is SemanticWriterWriteAuthorization else None
 
     def revision(self) -> int:
         return self._inner.revision()

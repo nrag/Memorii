@@ -29,15 +29,21 @@ test("one native hook deadline spans chained requests and response body", async 
   const home = await privateHome(context);
   const seen = [];
   const server = await listen(context, (request, response) => {
+    if (request.url === "/warmup") {
+      reply(response, { ready: true });
+      return;
+    }
     seen.push(request.url);
     if (request.url === "/first") {
-      setTimeout(() => reply(response, { ready: true }), 1_400);
+      setTimeout(() => reply(response, { ready: true }), 1_000);
     } else {
       response.writeHead(200, { "content-type": "application/json" });
       response.write('{"pending":"unfinished');
     }
   });
   const transport = createSidecarTransport(server, join(home, "credential"));
+  // Warm Node's fetch implementation before measuring the shared hook budget.
+  await transport((request) => request("/warmup", {}));
   const started = performance.now();
   await assert.rejects(transport(async (request) => {
     await request("/first", {});

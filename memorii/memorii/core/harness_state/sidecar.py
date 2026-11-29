@@ -252,6 +252,7 @@ class RuntimeSidecar:
                 or repository.partition is not administration.partition()
                 or native_sources is None or native_sources._administration is not administration
                 or native_sources._credentials is not credentials or native_sources._enrollment is not enrollment
+                or native_sources._live_recovery is not live_recovery
             ):
                 raise StorageAdministrationError("live recovery requires the exact installed native owners")
             with self._request_custody():
@@ -349,6 +350,7 @@ class RuntimeSidecar:
             administration=administration,
             native_sources=NativeSourceService(
                 administration, credentials, spool, grant_factory, enrollment=enrollment,
+                live_recovery=live_recovery,
             ),
             enrollment=enrollment,
             live_recovery=live_recovery,
