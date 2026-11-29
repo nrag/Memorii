@@ -13,6 +13,7 @@ import os
 import tempfile
 import time
 import unicodedata
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -721,14 +722,23 @@ def _build_local_level2_runtime_binding(
         getattr(context, "user_id", None) is not None
         or (storage_root / "local-operator-context.json").is_file()
     )
-    primary_agent_id = _bind_single_local_operator_context(
-        storage_root=storage_root,
-        installation_id=authorization.installation_id,
-        raw_user_id=getattr(context, "user_id", None),
-        agent_id=agent_id,
-        context_kind=context_kind,
-        allow_existing_operator_binding=_allow_existing_operator_binding,
-    )
+    managed_selection = None
+    with ExitStack() as host_startup:
+        # On a managed root, hold the provider lease before creating any
+        # local host authority. Legacy bootstrap keeps its identity check first.
+        if (storage_root / "control" / "control.sqlite3").exists():
+            managed_selection = select_persistent_memory_plane(storage_root, allow_legacy_bootstrap=True)
+            if managed_selection.administration is not None:
+                host_startup.callback(managed_selection.administration.close)
+        primary_agent_id = _bind_single_local_operator_context(
+            storage_root=storage_root,
+            installation_id=authorization.installation_id,
+            raw_user_id=getattr(context, "user_id", None),
+            agent_id=agent_id,
+            context_kind=context_kind,
+            allow_existing_operator_binding=_allow_existing_operator_binding,
+        )
+        host_startup.pop_all()
     ingress_resolver = _LocalLevel2IngressResolver(
         installation_id=authorization.installation_id,
         operator_id=operator_id,
@@ -751,7 +761,7 @@ def _build_local_level2_runtime_binding(
         except (OSError, TypeError, ValueError):
             return False
 
-    memory_selection = select_persistent_memory_plane(
+    memory_selection = managed_selection or select_persistent_memory_plane(
         storage_root, allow_legacy_bootstrap=True
     )
     memory_plane = memory_selection.memory_plane
