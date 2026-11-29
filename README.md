@@ -304,6 +304,48 @@ includes the registered spool and its exact admitted sequence.
 Use `memorii-operator status` to inspect readiness, effective mode, verified
 generation and queue counts. Add `--backup-archive PATH` to verify the selected
 archive and see its age. A root awaiting publication recovery reports offline.
+`custody_state: registered` authenticates local registration. Use the
+recovery commands with the independently retained media to verify custody.
+
+#### Rehearse Backup And Restore
+
+For a same-installation rehearsal before custody registration, stop the
+host, sidecar and drains. Enter `read_only` using the current control
+revision from `status`. Use a fresh archive path, an empty staging path,
+and an owner-only 32-byte data recovery key file retained separately from
+the archive.
+
+```bash
+umask 077
+operator=(memorii-operator --installation-root "$root/installation" \
+  --owner-principal owner:local --capability-file "$root/owner.cap")
+"${operator[@]}" backup create --archive-root "$root/backup" \
+  --reason "restore rehearsal" --recovery-key-file "$root/data-recovery.key"
+"${operator[@]}" backup verify --archive-root "$root/backup"
+"${operator[@]}" backup restore-plan --archive-root "$root/backup" > "$root/restore-plan.json"
+"${operator[@]}" backup restore-stage --plan-file "$root/restore-plan.json" \
+  --staging-root "$root/restore-stage" --recovery-key-file "$root/data-recovery.key"
+"${operator[@]}" backup restore-verify-stage --plan-file "$root/restore-plan.json" \
+  --staging-root "$root/restore-stage"
+```
+
+Review the plan and verify the staged copy before deciding whether to select
+it. For an unregistered installation and an exact-current backup, use
+`backup restore-activate-current` with the same plan and staging paths. Reopen
+the installation and check `status`. Verify recall through a freshly enrolled
+exact task/source credential where the installation requires re-enrollment.
+An older archive requires a separate reviewed preview and explicit data-loss
+acknowledgment. Keep prior-generation deliveries held until the owner
+reconciles them.
+
+For a lost host, use `backup replacement-plan`, `replacement-stage`,
+`replacement-seal` and `replacement-activate` with the independent custody
+media and documented original-host isolation. The stage is inert. Use
+`replacement-abort` only before publication, and complete recovery forward
+once publication is visible. Activation opens the replacement read-only.
+Native serving requires fresh authority. Provider serving on a
+custody-registered replacement remains unavailable while writer and
+semantic suppression verification are pending.
 
 If a development v8 installation predates the bounded native and catalog
 selectors, take an exact-current backup in `read_only` mode. Stage it and use

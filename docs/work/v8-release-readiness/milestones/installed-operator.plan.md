@@ -47,6 +47,16 @@ authenticated local recovery registration and gives pending local recovery
 precedence. An absent indexed record reports unknown. A record that fails
 authentication reports unknown with offline readiness. Local registration
 status does not establish that independent custody is reachable or current.
+
+The [backup and restore runbook](../../../../README.md#rehearse-backup-and-restore)
+was exercised through the installed `memorii-operator` console from the
+`dbd3199d` wheel (SHA-256
+`03f7c32e0e04ab733461445580dd27ce19b67991f42f89206aa2244c53760175`).
+On macOS a clean private v8 installation created, verified, staged, verified
+again and selected its exact-current backup. A fresh invocation reported
+ready v8 storage and a verified archive. The same wheel passed 13 installed
+tests for recovery, status, governed replay and the architecture boundary.
+These are local proofs. Exact release candidate qualification remains open.
 The native host rehearsal
 still starts its instrumented sidecar in-process. Host acceptance requires
 the foreground operator path from the same final artifact as the native
