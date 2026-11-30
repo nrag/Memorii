@@ -11,7 +11,9 @@ import memorii.integrations.hermes_local_authority as local_authority
 import pytest
 from memorii.core.memory_evolution.atomic_store import StructuredSubmissionGrantRevokedError
 from memorii.core.memory_evolution.models import EntityType
-from memorii.core.memory_evolution.observation_activation_configuration import VerifiedLocalLevel2ObservationActivationTarget
+from memorii.core.memory_evolution.observation_activation_configuration import (
+    VerifiedLocalLevel2ObservationActivationTarget,
+)
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.store import MemoryPlaneRevisionConflictError
 from memorii.core.semantic_ingestion.default_catalog_corpus import load_default_catalog_acceptance_corpus

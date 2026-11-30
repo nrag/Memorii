@@ -97,8 +97,18 @@ usual capture and recall callbacks against that operator. Their native
 capture preserves source evidence under the selected writer and makes no
 model call.
 
-For Hermes, pass the installation root, independent recovery media, current
-owner capability and verified historical replay configuration to
+To resume an interrupted native delivery on a semantic replacement, run
+`memorii-consume --managed --drain` with the same independent custody, current
+owner capability, and private historical native deployment file used by the
+operator. Select it with `--historical-native-deployment-file`. For a Hermes
+semantic replacement with pending native deliveries, use
+`--historical-hermes-profile-file` with the original retained authorization
+instead. The drain authenticates the replacement and historical writer before
+opening its spool. A registered primary uses the current custody inputs alone.
+
+For an embedded Hermes host restoring semantic memory, pass the installation
+root, independent recovery media, current owner capability and verified
+historical replay configuration to
 `HermesRecoveryDeployment`. The trusted host enters
 `configure_hermes_recovery(deployment)` while starting the standard Hermes
 provider. The provider opens the sealed active generation before binding local
@@ -109,3 +119,10 @@ copies of the Hermes installation identity, local Level 2 authorization and
 local operator context outside the data root. Restore these private files
 at the same logical Hermes home before starting the plugin. The SQLite
 backup and independent control bundle govern Memorii storage authority.
+
+Stock Hermes in v8 supports the local memory provider, including authorized
+recall after restart. Managed task enrollment, managed launch of a registered
+root, and checkpoint-backed task resume in stock Hermes are deferred. Do not
+point stock Hermes at a registered managed root for task recovery. For an
+installed managed task workflow, use Pi or OpenClaw with an owner-issued grant
+for the exact task and native session.

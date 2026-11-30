@@ -28,7 +28,7 @@ from memorii.core.harness_state.sidecar import RuntimeSidecar
 from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority, NativeSourceScope
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.store import SEMANTIC_CHECKPOINT_SECRET_PURPOSE
-from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService
+from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService, operation_origin_namespace
 from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandReceipt, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.provider.runtime_source_release import RuntimeSourceReleaseGrant
@@ -608,6 +608,36 @@ def test_registered_primary_serves_restarts_and_backs_up(
         )
         assert code == 200, body
         assert invoke("status")["ordinary_publication_budget"] == used_budget
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/state", fresh_bearer, json.dumps({
+            "task_id": task_id, "view": "summary", "include_task_version": True,
+        }))
+        assert code == 200, body
+        resume = RuntimeCommandRequest(
+            kind="resume_task", task_id=task_id, operation_id="drain-registered-primary",
+            expected_revision=json.loads(body)["task_version"],
+        )
+        code, signed_resume = _recovery_socket_post(
+            endpoint, "/v1/operations/prepare", fresh_bearer, resume.model_dump_json(),
+        )
+        assert code == 200, signed_resume
+        origin = OperationOrigin.model_validate_json(signed_resume)
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/intake", fresh_bearer, json.dumps({
+            "command": resume.model_dump(mode="json"),
+        }), proof=signed_resume)
+        assert code == 200 and json.loads(body)["state"] == "pending", body
+    drained = subprocess.run(
+        [str(Path(sys.executable).with_name("memorii-consume")), *args, *media, "--managed", "--drain"],
+        capture_output=True, timeout=30, check=True,
+    )
+    assert json.loads(drained.stdout) == {"committed": 1, "refused": 0}
+    with StorageAdministrationService(root, use_registered_writers=True) as administration:
+        entry = open_managed_spool(administration).find(origin.coordinate)
+        assert entry is not None and entry.state == "committed"
+        receipt = RuntimeStateRepository(administration.partition()).get_command_receipt(
+            operation_origin_namespace(origin.coordinate), resume.operation_id,
+        )
+        assert receipt is not None and receipt.status == "committed"
+        assert receipt.operation_origin == origin.coordinate and receipt.origin_proof_digest == origin.proof_digest()
 
 
 @pytest.mark.parametrize("expires_while_pending,source_kind", [(False, "pi"), (False, "openclaw"), (True, "pi")])

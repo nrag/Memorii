@@ -205,6 +205,12 @@ ID so replay remains idempotent.
 
 ### Hermes External Memory Provider
 
+The v8 Hermes support scope covers completed-turn memory, authorized semantic
+and catalog recall, and recall after restarting the same local profile.
+Managed task enrollment, checkpoints, and task resume in stock
+Hermes are deferred. Use an enrolled Pi or OpenClaw session for managed task
+continuity. [V8 support scope](docs/design/v8_release_readiness.md#scope-and-sequence)
+
 Use the first-party Docker image with a persistent Hermes home:
 
 ```bash

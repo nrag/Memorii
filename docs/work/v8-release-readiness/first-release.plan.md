@@ -10,17 +10,22 @@ revision and artifacts that produced it.
 ## Release scope
 
 - Ship the default-v8 Python wheel and separately versioned, digest-bound Pi
-  and OpenClaw host assets. Qualify the governed installed Hermes profiles,
+  and OpenClaw host assets. Qualify the governed installed Hermes memory profiles,
   exact SDK tarball, retained model assets and validation images by digest.
   Docker is a validation environment. Before building, list the advertised
   platforms, host pins, profiles, and publication membership in the release
   manifest.
-- The first-run journey starts from a verified download and a clean home.
+- The Pi and OpenClaw first-run journey starts from a verified download and a clean home.
   The operator initializes v8, enrolls one credential for an exact task and
   source, captures a turn, restarts, recalls it, backs up, restores, and can
   revoke the enrollment. The runbook covers readiness, diagnostics, holds,
   credential rotation, forget, replacement-host recovery and rollback. Use
   the installed operator and host entrypoints throughout.
+- On 2026-11-30 the release owner deferred stock managed Hermes task continuity
+  from v8. Record that limit in the final support manifest and release notes.
+  Keep the pinned local Hermes provider for completed-turn memory, authorized
+  semantic and catalog recall, and recall after restart. Pi and OpenClaw are
+  the v8 hosts for managed task enrollment and signed resume.
 - Retain exact integrity checks, the 11-second startup p95 budget, and full
   verification for exact ontology recall. Defer its approved speedup and
   the comparative agent-benefit benchmark. Keep the existing required
@@ -35,9 +40,10 @@ revision and artifacts that produced it.
 | Gate and owner | Current evidence | Required result on the release candidate |
 | --- | --- | --- |
 | **Recovery and authority** · storage, semantic writer and governance owners | On `4e8bebc7`, installed tests restored catalog consent and reconstructed the archived graph exactly. The original verifier validated the historical checkpoint and absence of that verifier denied verification. Native replacement paths have local proof. Registered provider serving stays gated. | Restore on an isolated clean host using an older archive and current independent custody. Verify historical checkpoint signatures and ledger closure, bind a new serving writer to the latest sealed authority and restored graph, and seal semantic suppression with graph, reference, projection, checkpoint and ledger effects together. Use the installed serving paths to prove recall of unaffected data, denial of revoked or suppressed data, and fresh credentials. Prove refusal on missing proof or stale credentials, recovery across interruption, and rollback before cutover or forward reconciliation after it. |
-| **Installed operator and host journeys** · operator and adapter owners | `4e8bebc7` passed 216 durable and 104 focused macOS wheel tests, including native recovery and installed ontology. Earlier real Pi/OpenClaw callbacks ran in Linux ARM64 validation containers on `ac10d5a1`. | From the same wheel and pinned assets, run the clean-install journey on each advertised host/OS pair using real callbacks. Pi/OpenClaw use the installed foreground operator, signed intake and drain, task/solver resume and socket revocation at response release. Hermes uses its installed callbacks for task mapping, checkpoint and next step, protected catalog recall, no-key and advertised model bindings, and restart. Verify exact source denial and content-free status and diagnostics across the supported roots. A passing fixture or a Docker-only run cannot substitute for a required native host result. |
+| **Installed operator and host journeys** · operator and adapter owners | `4e8bebc7` passed 216 durable and 104 focused macOS wheel tests, including native recovery and installed ontology. Earlier real Pi/OpenClaw callbacks ran in Linux ARM64 validation containers on `ac10d5a1`. The two Hermes hosted gates passed at `facc83c4`. | From the same wheel and pinned assets, run the clean-install journey on each advertised host/OS pair using real callbacks. Pi/OpenClaw use the installed foreground operator, signed intake and drain, task/solver resume and socket revocation at response release. Qualify Hermes completed-turn capture, protected memory and catalog recall, no-key and advertised model bindings, and authorized recall after restart. Verify exact source denial and content-free diagnostics across supported roots. Collect the applicable native host results. |
 | **Bounded runtime and native capacity** · storage and adapter performance owners | Earlier balanced and concentrated native runs used `f2b1e25a`. Exact-recall acceleration is deferred. Final host hook and catalog browse/inspection bound evidence is open. | Run both workloads on dedicated native Linux and macOS SSD against the same wheel. The governing p95 limits are 11 s verified acquisition, 250 ms warm state, 500 ms durable no-model commit, 5 s validated checkpoint resume and 5 s exclusive backup pause. Run the governing host hook and catalog browse/inspection grids with fixed authorized scope, unrelated history and contention. Retain raw samples and failure accounting. Keep staged-upgrade and exact-recall results distinct. |
-| **CI, security and live component** · release engineering, security and certification owners | [PR #126](https://github.com/nrag/Memorii/pull/126) is a draft. [PR Gates for `30bf19f8`](https://github.com/nrag/Memorii/actions/runs/46212049463) was in progress at planning time. | Required CI and PR gates pass, including static, unit, storage/runtime, package, host, Benchmark Contracts and CodeQL. Scan exact supported dependency, SDK, host and model asset closures. Every unresolved High or Critical finding needs a specific disposition and owner. Verify private storage, secret handling and logging regressions. Run the required live component workflow and retain the provider/prompt manifest and validated `LiveGateSummary` on the exact reviewed SHA. |
+| **CI, security and live component** · release engineering, security and certification owners | [PR #126](https://github.com/nrag/Memorii/pull/126) is a draft. [PR Gates for `facc83c4`](https://github.com/nrag/Memorii/actions/runs/46478510844) failed. Static Analysis reported one Ruff import-sort error. Durable Storage Integration was cancelled at the 30-minute job limit. The Unit Tests aggregate failed and Benchmark Contracts passed. The local import correction still needs hosted verification. | Required CI and PR gates pass, including static, unit, storage/runtime, package, host, Benchmark Contracts and CodeQL. Investigate the cancelled storage run and verify the complete suite, including the replacement case interrupted during cancellation. Scan exact supported dependency, SDK, host and model asset closures. Every unresolved High or Critical finding needs a specific disposition and owner. Verify private storage, secret handling and logging regressions. Run the required live component workflow and retain the provider/prompt manifest and validated `LiveGateSummary` on the exact reviewed SHA. |
+| **Long-running release evaluation** · evaluation and host owners | Exact-candidate evidence for the approved personas and continuity matrix is open. | Qualify semantic memory use on the supported Hermes profiles and the required same-chat and fresh authorized chat continuity variants on Pi and OpenClaw. Preserve the exact-candidate evidence and P1/P2 release rule in the [evaluation design](../../design/long_running_release_evaluation.md). |
 | **Artifact and operator approval** · release signer and independent reviewers | Earlier archives and reports are supporting evidence. Final signing, clean-consumer verification and whole-branch approval are open. | Bind the wheel, host assets, SDK tarball, retained model assets and validation images by digest. Supply the support matrix, runbook, release notes, SBOM, provenance and signed manifest. A clean consumer verifies signatures and installs those bytes. Reconcile independent spec, correctness and test review across the whole candidate. The release owner accepts the assembled evidence and authorizes publication. |
 
 The [managed recovery packet](milestones/managed-recovery.plan.md#sealed-writer-and-semantic-suppression)
@@ -96,10 +102,16 @@ restart after seal advancement, and live custody latency is measured.
 **Hold.** The [native continuity WorkPlan](../native-host-memory-continuity/implementation.plan.md#frozen-native-journey-results)
 records a pass for all eight local journeys on the frozen `27d22858`
 product bytes, with the failed attempts and test driver changes retained.
-Finish the stock managed Hermes and sustained custody work before the
-integrated release freeze. The native SSD, installed runtime, hosted,
-live component, long-running evaluation and signature-verified consumer
-lanes still need evidence bound to the final artifacts.
+The stock managed Hermes P2 remains valid for the deferred workflow. The
+approved v8 scope can proceed through qualification. Resolve the baseline
+Ruff and storage-suite issues, freeze a candidate with the revised support
+manifest, and obtain green hosted Static Analysis, Durable Storage and Unit
+Tests aggregate results on that revision. Run sustained custody and
+replacement recovery, native SSD and installed host qualification, security
+and provenance, live component and
+long-running evaluation, and independent review against that candidate. Bring
+the signer in after the pre-signing gates pass, then verify the signed bytes
+in a clean consumer before publication.
 
 The release owner selected `gpt-5.4-nano` for the live component gate.
 The GitHub Actions repository variable was set and verified. The existing

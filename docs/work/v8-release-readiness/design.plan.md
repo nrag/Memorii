@@ -33,7 +33,7 @@ rules in .agents/PLANS.md, with release readiness later proved independently.
 
 | ID | Requirement | Source | Importance | Acceptance criteria | State |
 | --- | --- | --- | --- | --- | --- |
-| REL-01 | Runnable operator provisioning and oversight | Durable runtime operator and host binding, prior release review | First release | Fresh installed Pi and OpenClaw using CLI and bundled artifacts alone, two scopes, restart, rotation and revocation, required Hermes callbacks, status and rollback runbook | specified |
+| REL-01 | Runnable operator provisioning and oversight | Durable runtime operator and host binding, prior release review | First release | Fresh installed Pi and OpenClaw using CLI and bundled artifacts alone, two scopes, restart, rotation and revocation, retained Hermes memory provider callbacks, status and rollback runbook | specified |
 | REL-02 | Independent recovery and current authority | Durable runtime backup and independent control recovery | First release | Older archive plus latest independent authority on a host without original files. Current deny state, fresh grants, held unknown effects and restart after all cuts | specified |
 | REL-03 | Safe supported distribution | Dependency review and installed host roots | First release | Clean install matrices and exact supported artifacts with scans, explicit disposition of optional local NLP and artifact provenance | specified |
 | REL-04 | Bounded native spool, admission, recall and host deadlines | Durable runtime capacity, native turn audit | First release | Indexed query/candidate bounds with unrelated history, semantic parity/proof on crashes, real host timeouts and release recheck | specified |
@@ -140,6 +140,13 @@ On 2026-11-27 the owner approved updating the host pins and recertifying their
 resolved closures. The owner also approved deferring the speedup for exact
 recall. Full exact-recall integrity checks remain required. Browse and
 inspection retain the 4,096-row and 16 MiB budgets.
+
+On 2026-11-30 the release owner deferred stock managed Hermes enrollment,
+launch and checkpoint-backed task continuity from v8. The local Hermes
+memory paths retain their release gates. Pi and OpenClaw remain the v8
+managed task hosts. The [managed Hermes WorkPlan](../managed-hermes-launch/design.plan.md)
+preserves the future contract and the verified host behavior that informed
+the scope decision.
 
 ## Next action
 

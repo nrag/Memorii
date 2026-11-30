@@ -26,6 +26,7 @@ from memorii.core.storage_administration.managed_spool_selection import managed_
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.stores.sqlite.private_storage import read_private_file
 from memorii.tools.cli_diagnostics import SafeArgumentParser, diagnostic_code
+from memorii.tools.historical_replay_cli import add_historical_replay_options, load_selected_historical_replay
 
 if TYPE_CHECKING:
     from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
@@ -78,12 +79,16 @@ def main(argv: list[str] | None = None, *, historical_replay: HistoricalReplayCo
     parser.add_argument("--control-recovery-key-file", type=Path, help="Private control recovery key for a registered drain")
     parser.add_argument("--owner-principal", help="Installation owner for a registered managed drain")
     parser.add_argument("--capability-file", type=Path, help="Private owner capability for a registered managed drain")
+    add_historical_replay_options(parser, allow_hermes=True)
     arguments = parser.parse_args(argv)
     media = (
         arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file,
         arguments.owner_principal, arguments.capability_file,
     )
-    if any(value is not None for value in media) and not (
+    historical_file = arguments.historical_native_deployment_file or arguments.historical_hermes_profile_file
+    if historical_file is not None and historical_replay is not None:
+        parser.error("select one historical replay configuration")
+    if (any(value is not None for value in media) or historical_file is not None or historical_replay is not None) and not (
         arguments.managed and arguments.drain and all(value is not None for value in media)
     ):
         parser.error("recovery inputs require --managed --drain and all five owner and custody inputs")
@@ -278,7 +283,7 @@ def _run_managed_with_store(
     from memorii.core.harness_state.credentials import CredentialError, SidecarCredentialStore
     from memorii.core.harness_state.managed_ingress import authenticated_host_commands, spooled_host_commands
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
-    from memorii.core.storage_administration.operator import OwnerCapability
+    from memorii.core.storage_administration.operator import OperatorError, OwnerCapability, require_owner_capability
     from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
     from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
 
@@ -296,6 +301,13 @@ def _run_managed_with_store(
                 owner_principal=arguments.owner_principal,
                 capability_digest=read_private_file(arguments.capability_file, limit=65).decode("ascii"),
             )
+            if arguments.historical_native_deployment_file is not None or arguments.historical_hermes_profile_file is not None:
+                require_owner_capability(administration, capability)
+                historical_replay = load_selected_historical_replay(
+                    administration, custody_root=arguments.custody_root, public_key=owner._public_key,
+                    native_deployment_file=arguments.historical_native_deployment_file,
+                    hermes_profile_file=arguments.historical_hermes_profile_file,
+                )
             live = LiveRecoveryAuthority.acquire(owner, capability=capability, historical_replay=historical_replay)
         spool = open_managed_spool(administration, directory=arguments.spool_directory)
         if arguments.drain:
@@ -375,7 +387,7 @@ def _run_managed_with_store(
     except ValueError:
         _LOGGER.error("invalid_request: managed body does not match the closed schema")
         return 2
-    except (RuntimeCommandError, ConsumerDeliveryError, RecoveryAuthorityError) as exc:
+    except (RuntimeCommandError, ConsumerDeliveryError, OperatorError, RecoveryAuthorityError) as exc:
         _LOGGER.error("%s", diagnostic_code(exc))
         return 3
     except (OSError, sqlite3.DatabaseError, CredentialError, RuntimeStateError, StorageAdministrationError):

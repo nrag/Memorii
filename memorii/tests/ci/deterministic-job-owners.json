@@ -37,10 +37,10 @@
       "timing_exemption_reason": "Dedicated durable runtime, sidecar and consumer integration journeys with their own timeout budget."
     },
     "durable-storage-integration": {
-      "runtime_budget_seconds": 1320,
-      "timeout_headroom_seconds": 480,
-      "timeout_minutes": 30,
-      "timing_exemption_reason": "Dedicated shared-SQLite storage and migration journeys include full historical semantic replay and writer succession. Three recovery cases alone took 17.5 minutes on a hosted runner."
+      "runtime_budget_seconds": 2880,
+      "timeout_headroom_seconds": 720,
+      "timeout_minutes": 60,
+      "timing_exemption_reason": "The dedicated storage and migration journeys run full historical semantic replay, writer succession, and installed native recovery. The hosted 30-minute run was cancelled in the native replacement cases after the historical cases completed."
     },
     "equal-version-replay-decision": {
       "runtime_budget_seconds": 60,

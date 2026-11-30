@@ -52,7 +52,8 @@ from memorii.core.harness_state.write_authority import (
 )
 from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, SemanticIngestionAtomicStore
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
-from memorii.core.persistence.runtime_contracts import RuntimeCommandReceipt
+from memorii.core.persistence.runtime_api import operation_origin_namespace
+from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandReceipt, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.semantic_ingestion.catalog_authority import (
     SourceScopeGrant,
@@ -60,6 +61,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     ThreePredicateSeedCatalogAuthorityRepository,
     structured_grant_state_record_id,
 )
+from memorii.core.storage_administration.active_authority import NATIVE_MEMORY_AUTHORITY_DIRECTORY
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
@@ -123,18 +125,77 @@ class _RecoveredProcessingOwner:
     pending: Callable[[], tuple[tuple[ManagedSpoolItem, NativeProcessingAuthorization], ...]]
 
 
-def _post(url: str, route: str, secret: str, payload: str) -> tuple[int, bytes]:
+def _post(url: str, route: str, secret: str, payload: str, *, proof: bytes | None = None) -> tuple[int, bytes]:
     endpoint = urlsplit(url)
     assert endpoint.hostname == "127.0.0.1" and endpoint.port is not None
     connection = HTTPConnection(endpoint.hostname, endpoint.port, timeout=20)
     try:
-        connection.request("POST", route, body=payload.encode(), headers={
+        headers = {
             "Authorization": f"Bearer {secret}", "Content-Type": "application/json",
-        })
+        }
+        if proof is not None:
+            headers["Memorii-Operation-Origin"] = proof.decode("ascii")
+        connection.request("POST", route, body=payload.encode(), headers=headers)
         response = connection.getresponse()
         return response.status, response.read(1 << 20)
     finally:
         connection.close()
+
+
+def _verify_installed_replacement_drain(
+    destination: Path, *, url: str, task_id: str, secret: str, command: list[str],
+    historical_deployment: Path, wrong_deployment: Path,
+) -> None:
+    status, body = _post(url, "/v1/runtime/state", secret, json.dumps({
+        "task_id": task_id, "view": "summary", "include_task_version": True,
+    }))
+    assert status == 200, body
+    resume = RuntimeCommandRequest(
+        kind="resume_task", task_id=task_id, operation_id="resume-after-semantic-replacement",
+        expected_revision=json.loads(body)["task_version"],
+    )
+    status, signed_resume = _post(url, "/v1/operations/prepare", secret, resume.model_dump_json())
+    assert status == 200, signed_resume
+    origin = OperationOrigin.model_validate_json(signed_resume)
+    status, admitted = _post(url, "/v1/runtime/intake", secret, json.dumps({
+        "command": resume.model_dump(mode="json"),
+    }), proof=signed_resume)
+    assert status == 200 and json.loads(admitted)["state"] == "pending", admitted
+
+    def durable_state() -> tuple[str, RuntimeCommandReceipt | None]:
+        with StorageAdministrationService(destination, use_registered_writers=True) as administration:
+            entry = open_managed_spool(administration).find(origin.coordinate)
+            assert entry is not None and entry.operation_origin == origin
+            receipt = RuntimeStateRepository(administration.partition()).get_command_receipt(
+                operation_origin_namespace(origin.coordinate), resume.operation_id,
+            )
+        return entry.state, receipt
+
+    assert durable_state() == ("pending", None)
+    option = "--historical-native-deployment-file"
+    verified = [*command, option, str(historical_deployment)]
+    for invalid in (
+        [command[0], "--installation-root", str(destination), "--managed", "--drain", option, str(historical_deployment)],
+        [*verified, "--historical-hermes-profile-file", str(wrong_deployment)],
+    ):
+        rejected = subprocess.run(invalid, capture_output=True, timeout=30, check=False)
+        assert rejected.returncode == 2 and not rejected.stdout, rejected.stderr
+        assert b"invalid arguments" in rejected.stderr and str(historical_deployment).encode() not in rejected.stderr
+        assert durable_state() == ("pending", None)
+    for replay_args, diagnostic in (([], b"unavailable"), ([option, str(wrong_deployment)], b"denied")):
+        refused = subprocess.run([*command, *replay_args], capture_output=True, timeout=30, check=False)
+        assert refused.returncode == 3 and not refused.stdout, refused.stderr
+        assert refused.stderr.startswith(diagnostic), refused.stderr
+        assert durable_state() == ("pending", None)
+
+    drained = subprocess.run(verified, capture_output=True, timeout=30, check=True)
+    assert json.loads(drained.stdout) == {"committed": 1, "refused": 0}
+    state, receipt = durable_state()
+    assert state == "committed" and receipt is not None and receipt.status == "committed"
+    assert receipt.operation_origin == origin.coordinate and receipt.origin_proof_digest == origin.proof_digest()
+    retried = subprocess.run(verified, capture_output=True, timeout=30, check=True)
+    assert json.loads(retried.stdout) == {"committed": 0, "refused": 0}
+    assert durable_state() == (state, receipt)
 
 
 def rehearse_recovered_native_capture(
@@ -437,6 +498,21 @@ def rehearse_recovered_native_capture(
         assert producer_source_grant is not None and historical_native_deployment_file is not None
         producer_receipt, _, producer_secret = producer_enrollment
         reader_secret = enrollments[1][2]
+        wrong_deployment = tmp_path / "current-deployment-for-historical-replay.json"
+        current_deployment = destination / "control" / NATIVE_MEMORY_AUTHORITY_DIRECTORY / "deployment.json"
+        write_private_file(wrong_deployment, read_private_file(current_deployment, limit=16 << 10), exclusive=True)
+        with listener() as url:
+            _verify_installed_replacement_drain(
+                destination, url=url, task_id=task_id, secret=producer_secret,
+                command=[
+                    str(Path(sys.executable).with_name("memorii-consume")),
+                    "--installation-root", str(destination), "--owner-principal", owner_principal,
+                    "--capability-file", str(capability_file), "--custody-root", str(custody.directory),
+                    "--trust-file", str(trust_file), "--control-recovery-key-file", str(key_file),
+                    "--managed", "--drain",
+                ],
+                historical_deployment=historical_native_deployment_file, wrong_deployment=wrong_deployment,
+            )
         project = "Hedgehog 31"
         prior = f"{project} project owner is Maeve."
         correction = prior + f" Correction: {project} project owner is Camille."

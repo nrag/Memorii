@@ -149,8 +149,10 @@ wheel, 49 focused checks passed for the registered primary backup and stopped
 rollover journey, operator status, ordinary publication proof, socket release,
 signed checkpoint tail and typed state/tool contracts. Source overlay, wheel
 and package proof logs are in `/private/tmp/memorii-v8-integrated-checkpoint-1r26ckc8`.
-This is a locally verified integration checkpoint. It precedes the stock
-managed Hermes implementation and the final clean candidate freeze.
+This is a locally verified integration checkpoint before the final clean
+candidate freeze. The release owner later deferred stock managed Hermes task
+continuity. The retained Hermes memory provider still requires exact-candidate
+qualification.
 
 After the claim-lease validation ownership repair, both Benchmark Contracts
 job selections passed locally, 303 contract and architecture checks plus 9

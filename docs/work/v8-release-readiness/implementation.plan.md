@@ -34,8 +34,11 @@ and existing untracked material.
 Original approved design SHA-256 89a80f5af956fa2bf9025ca9f47742b3a98b15f0e73b0a28c73e4cb0c3310671.
 Original verification SHA-256 6b1b61e338eac57a23de7ece64fb1341470b8192663aa9450e75df8127cf4ce2.
 The 2026-11-27 owner-approved scope amendment was pushed as b1571306.
-Current approved design SHA-256 247e39e570712ec0f6021dd46f3158dfe39aaee9b92ce8069df0a0cfb731ba8c.
-Current verification SHA-256 bd2026ac48f671fb1ee07996c45c59956e23a5eeb9cfc9e5accc31b941d66eee.
+November 27 design SHA-256 247e39e570712ec0f6021dd46f3158dfe39aaee9b92ce8069df0a0cfb731ba8c.
+November 27 verification SHA-256 bd2026ac48f671fb1ee07996c45c59956e23a5eeb9cfc9e5accc31b941d66eee.
+The 2026-11-30 owner-approved scope amendment defers stock managed Hermes.
+Current design SHA-256 bfcc0a749a941584f6a27eb0c45cf3dd50c381ab1a3cb95901bfbcacf223bf97.
+Current verification SHA-256 4baaef92fd2e2f7d9933f0181ce92246b8460d6e74669c2214ede0fb0483baad.
 The verified storage and secret handling regression baseline is c0fa889a.
 Keep v8 as default and the 11-second verified acquisition budget.
 
@@ -51,7 +54,7 @@ freeze. No prompt or catalog wire grammar change is planned.
 | Milestone | Requirement | Scope and dependencies | State |
 | --- | --- | --- | --- |
 | [Installed operator](milestones/installed-operator.plan.md) | REL-01 | Typed owner enrollment and credential-bound read authority through installed CLI and sidecar | active |
-| [Managed Hermes launch design](../managed-hermes-launch/design.plan.md) | REL-01, REL-02, REL-03 | Public launch and exact task binding on registered primary and replacement | proposed, pinned callback feasibility in progress |
+| [Managed Hermes launch design](../managed-hermes-launch/design.plan.md) | REL-01, REL-02, REL-03 | Public launch and exact task binding on registered primary and replacement | deferred from v8 by the release owner on 2026-11-30 |
 | [Supported distribution](milestones/supported-distribution.plan.md) | REL-03 | Wheel metadata, pinned host images and safe supported dependencies. Can proceed independently until host acceptance. | active |
 | [Managed recovery](milestones/managed-recovery.plan.md) | REL-02 | Independent custody, offline cutover, suppression, downgrade refusal and rollback | partial, offline proof passed |
 | [Custody renewal](milestones/custody-renewal.plan.md) | REL-01, REL-02, REL-04 | Operator visibility into ordinary-publication headroom and installed stopped renewal before exhaustion | active |
@@ -112,6 +115,7 @@ source-admission tests locally and was pushed as a8dd72b9.
 
 ## Next action
 
-Resolve the pinned Hermes callback and managed binding feasibility in the
-[managed Hermes design](../managed-hermes-launch/design.plan.md), before
-freezing the integrated release candidate.
+Resolve the baseline Ruff and storage-suite issues, then freeze the revised v8
+candidate and obtain green Static Analysis, Durable Storage and Unit Tests
+aggregate checks on that revision under the
+[first-release acceptance gates](first-release.plan.md#gate-ledger).

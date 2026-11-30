@@ -22,7 +22,19 @@ unbounded multiwriter operation are outside this design.
 | --- | --- |
 | Pi, version pinned by the host asset | Exact session/branch binding, user capture and recall, signed resume, bounded task/solver state and explicit paging, fork/settle and restart behavior. |
 | OpenClaw, version pinned by the host asset | Exact local gateway session, user capture and recall, signed resume, bounded task/solver state and explicit paging. Real CLI tests deny forwarded/system or unbound sources. |
-| Hermes | Use the pinned installed profile from its release recipe. Prove managed task mapping, typed state and checkpoint/next-step through real callbacks, protected memory/catalog reads, no-key and advertised model bindings, and restart. |
+| Hermes | Qualify the pinned local memory provider. Prove completed-turn capture, protected memory and catalog reads, no-key and advertised model bindings, and authorized recall after a real restart. |
+
+The release owner deferred stock managed Hermes task continuity on 2026-11-30.
+This includes owner enrollment of a Hermes session for a registered task,
+managed launch and task-state tools, and signed task checkpoint, next step and
+resume after compaction, restart or replacement. Customers who need managed
+task continuity use Pi or OpenClaw. The stock host treats the memory provider
+as optional at startup, and its checkpoint callback lacks a current session
+coordinate and a durable operation ID shared by retries. Keep the existing
+Hermes pin and provider authorization. Preserve the verified semantic recovery
+contract wherever an embedded host explicitly supplies that authority. See the
+[follow-up design](../work/managed-hermes-launch/design.plan.md) for the full
+managed Hermes contract and acceptance criteria.
 
 Each release root preserves candidate versus committed state, signed delivery
 holds and explicit action reconciliation. Any unsupported production root

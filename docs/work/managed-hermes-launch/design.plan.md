@@ -3,7 +3,7 @@
 - Work ID: managed-hermes-launch
 - Work type: design
 - Delivery fidelity: Level 3, first production release
-- Status: proposed
+- Status: proposed for a later release; deferred from v8 by the owner on 2026-11-30
 - Coordinator: Codex
 - Created: 2026-11-29
 - Last updated: 2026-11-30
@@ -346,5 +346,8 @@ No candidate digest or independent review exists. Design status is proposed.
 
 ## Next action
 
-Converge on the private launcher reservation and publication contract for
-registered stock enrollment and durable task checkpoint continuation.
+Resume design when a supported host can establish authorization before
+handling managed work and supply the exact session and durable retry identity
+at the checkpoint boundary. Qualify those hooks before selecting the private
+launcher reservation and publication contract. The full requirements above
+apply to future managed Hermes support.

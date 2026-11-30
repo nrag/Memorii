@@ -100,8 +100,11 @@ verification continues through the existing stack.
   numerals, actual version/value fields and typed evidence coordinates pass.
 - Installed rehearsal uses a clean HOME, no checkout imports, actual wheel
   and native assets, pinned real Pi/OpenClaw, and a deterministic model stub.
-  Include affected Hermes provider/ontology tests. Run a full host outage
-  rehearsal without old root and an independent custody failure exercise.
+  Include pinned Hermes provider and ontology tests for completed-turn
+  capture, protected reads, supported model bindings and recall after
+  restart. The deferred stock Hermes task path remains a future host gate.
+  Run a full host outage rehearsal without the old root and an independent
+  custody failure exercise for the supported recovery paths.
 - Native depth uses balanced and concentrated reference workloads on Linux and
   macOS local SSD with existing hardware profile and sample rules. Require
   default-v8 proof. Preserve staged upgrade evidence where the supported

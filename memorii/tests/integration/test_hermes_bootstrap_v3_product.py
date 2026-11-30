@@ -300,6 +300,26 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
     deployment = HermesRecoveryDeployment(restored, custody_root, trust_file, control_key_file, capability, historical)
     sealed = custody.current_sealed()
 
+    drain_owner_file = tmp_path / "drain-owner"
+    write_private_file(drain_owner_file, capability.capability_digest.encode("ascii"), exclusive=True)
+    drain_arguments = [
+        str(Path(sys.executable).with_name("memorii-consume")), "--installation-root", str(restored),
+        "--managed", "--drain", "--owner-principal", _OWNER, "--capability-file", str(drain_owner_file),
+        *map(str, media),
+    ]
+    environment = {name: value for name, value in os.environ.items() if name != "OPENAI_API_KEY"}
+    for replay, succeeds in (((), False), ((replay_option, str(wrong_profile_file)), False),
+                             ((replay_option, str(profile_file)), True)):
+        result = subprocess.run(
+            [*drain_arguments, *replay], capture_output=True, text=True, check=False, timeout=180, env=environment,
+        )
+        if succeeds:
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout) == {"committed": 0, "refused": 0}
+        else:
+            assert result.returncode == 3 and not result.stdout.strip(), result.stderr
+        assert custody.current_sealed() == sealed
+
     def open_bridge():
         bridge = bridge_module.MemoriiHermesMemoryProvider()
         bridge.initialize(
