@@ -350,6 +350,45 @@ def test_native_memory_reply_cannot_release_across_ordinary_publication(
         assert status == 403 and payload["code"] == "denied" and "facts" not in payload
 
 
+def test_native_capture_receipt_can_retry_after_ordinary_publication(
+    enrolled: _EnrolledSocket, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sidecar, secret = enrolled.sidecar, enrolled.secret
+    scope = {"task_id": enrolled.task_id, "source": enrolled.source.model_dump(mode="json")}
+    capture = json.dumps({**scope, "delivery_id": "native-turn", "text": "Synthetic native message."}).encode()
+
+    def send(port: int) -> tuple[int, bytes]:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            connection.request("POST", "/v1/runtime/source/capture", capture, {"Authorization": f"Bearer {secret}"})
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+
+    prepare = sidecar.prepare_socket_response
+
+    def advance_before_first_byte(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        assert result[0] == 200 and result[2] is not None
+        status, _ = sidecar.handle_native_source_request(
+            capture=True, bearer_token=secret, origin=None, host=None,
+            body=json.dumps({**scope, "delivery_id": "another-turn", "text": "Intervening native message."}).encode(),
+        )
+        assert status == 200
+        return result
+
+    with _server(sidecar) as port:
+        status, receipt = send(port)
+        assert status == 200
+        with monkeypatch.context() as patch:
+            patch.setattr(sidecar, "prepare_socket_response", advance_before_first_byte)
+            status, payload = send(port)
+            assert status == 503 and json.loads(payload)["code"] == "unavailable"
+            assert enrolled.task_id.encode() not in payload
+        assert send(port) == (200, receipt)
+
+
 def test_rotation_after_assembly_denies_before_first_response_byte(
     enrolled: _EnrolledSocket, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

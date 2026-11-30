@@ -27,6 +27,8 @@ from memorii.core.semantic_ingestion.contracts import (
     ProviderMention,
     ProviderSemanticProposal,
 )
+from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
+from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.stores.sqlite.private_storage import write_private_file
 
 CAPTURE_PROFILE = '{"agent_id":"agent:local","language":"en"}'
@@ -525,20 +527,25 @@ def main():
         journey.observations.clear()
         actual.run(prompt)
         receipt = journey.prove_turn(prompt)
-        assert receipt.operation_origin is not None
+        origin = receipt.operation_origin
+        assert origin is not None
         if options.automatic:
             deadline = time.monotonic() + 360
-            while time.monotonic() < deadline:
-                try:
-                    status, current = recall(journey.secret, journey.source)
-                except (TimeoutError, http.client.RemoteDisconnected, urllib.error.URLError):
-                    status, current = 503, {}
-                if status == 200 and [fact["object"] for fact in current["facts"]] == [expected_owner]:
-                    print("Installed automatic processing published the current owner", tag, flush=True)
-                    return
-                assert status in (200, 503), status
-                time.sleep(2)
-            raise AssertionError("installed automatic processing did not publish the exact current owner")
+            generation = (origin.installation_id, origin.repository_id, origin.generation_id)
+            with StorageAdministrationService(journey.installation) as administration:
+                spool = open_managed_spool(administration)
+                while time.monotonic() < deadline:
+                    if not spool.pending_native_processing(after_sequence=0, generation=generation, limit=1):
+                        try:
+                            status, current = recall(journey.secret, journey.source)
+                        except (TimeoutError, http.client.RemoteDisconnected, urllib.error.URLError):
+                            status, current = 503, {}
+                        if status == 200 and [fact["object"] for fact in current["facts"]] == [expected_owner]:
+                            print("Installed automatic processing published the current owner", tag, flush=True)
+                            return
+                        assert status in (200, 503), status
+                    time.sleep(2)
+            raise AssertionError("installed automatic processing did not settle with the exact current owner")
         coordinate, entry, evidence, proposal_file = [
             root / f"{tag}-{name}" for name in ("coordinate", "entry", "evidence", "proposal")
         ]

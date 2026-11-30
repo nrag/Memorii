@@ -181,7 +181,7 @@ class _ReleaseAuthority:
         )
 
 
-class _StaleNativeMemoryResponse(StorageAdministrationError):
+class _StaleNativeResponse(StorageAdministrationError):
     """The signed data head advanced before an authorized reply could leave."""
 
 
@@ -743,10 +743,10 @@ class RuntimeSidecar:
     def socket_release(self, permit: _SocketReleasePermit, secret: str) -> Iterator[None]:
         with self._socket_authority(permit.request, secret) as authority:
             if (
-                isinstance(permit.request, NativeMemoryRecallRequest)
+                isinstance(permit.request, (NativeMemoryRecallRequest, NativeSourceCaptureRequest))
                 and authority.advanced_publication_only(permit.authority)
             ):
-                raise _StaleNativeMemoryResponse("protected response data must be sampled again")
+                raise _StaleNativeResponse("protected response data must be sampled again")
             if authority != permit.authority or monotonic() >= permit.deadline:
                 raise HostEnrollmentError("protected response release is no longer authorized")
             yield
@@ -1211,7 +1211,7 @@ def build_sidecar_handler(sidecar: RuntimeSidecar) -> type[BaseHTTPRequestHandle
             except StorageAdministrationError as exc:
                 if offset == 0 and (
                     sidecar._live_recovery is not None or isinstance(permit.request, NativePreferenceReadRequest)
-                    or isinstance(exc, _StaleNativeMemoryResponse)
+                    or isinstance(exc, _StaleNativeResponse)
                 ):
                     self._respond_unwritten(permit.deadline, *_error(503, "unavailable", None))
             except (OSError, ValueError, sqlite3.DatabaseError):
