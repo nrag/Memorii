@@ -387,14 +387,19 @@ class LocalLevel2CurrentBootstrapReleaseVerifier:
         self, *, authorization: _LocalBootstrapAuthorization,
         now_provider: Callable[[], datetime] = lambda: datetime.now(UTC),
         native_authority_is_current: Callable[[], bool] | None = None,
+        registered_native_source: tuple[str, str] | None = None,
     ) -> None:
         self._authorization = authorization
         self._now = now_provider
         self._native_authority_is_current = native_authority_is_current
+        self._registered_native_source = registered_native_source
 
     @property
     def authorizes_native_preparation(self) -> bool:
         return isinstance(self._authorization, NativeLocalBootstrapV3Authorization)
+
+    def permits_registered_native_lease_recovery(self, source_id: str, source_digest: str) -> bool:
+        return self.authorizes_native_preparation and self._registered_native_source == (source_id, source_digest)
 
     def require_retained_native_release(
         self, *, current: HostVerifiedBootstrapReleaseEvidence, retained: HostVerifiedBootstrapReleaseEvidence,
@@ -708,6 +713,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
     def build(
         cls, *, authorization: _LocalBootstrapAuthorization, now: datetime,
         native_authority_is_current: Callable[[], bool] | None = None,
+        _registered_native_source: tuple[str, str] | None = None,
     ) -> BootstrapV3HostInputEnvelope:
         if not _is_live(authorization, now) or not _native_authority_current(authorization, native_authority_is_current):
             raise CurrentBootstrapV3AuthorityError("local Bootstrap V3 authorization is unavailable")
@@ -737,6 +743,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
             ),
             current_release_verifier=LocalLevel2CurrentBootstrapReleaseVerifier(
                 authorization=authorization, native_authority_is_current=native_authority_is_current,
+                registered_native_source=_registered_native_source,
             ),
             execution_class="local_level2",
             envelope_digest=contract_digest(b"memorii.semantic-ingestion.bootstrap-v3-host-input-envelope.v1", body),
@@ -777,6 +784,9 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
                 raise CurrentBootstrapV3AuthorityError("native writer requires the sealed local submission lane")
         envelope = cls.build(
             authorization=authorization, now=now, native_authority_is_current=authorization_is_current,
+            _registered_native_source=(
+                native_writer_custody._primary_native_source.get() if native_writer_custody is not None else None
+            ),
         )
         release = BootstrapProfileReleaseBuilder.build(enabled=True)
         profile = BootstrapProfileReleaseVerifier.verify(payloads=release.payloads, enabled=True)

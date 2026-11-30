@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from time import sleep
 from unittest.mock import patch
 
 import pytest
@@ -22,7 +23,8 @@ from memorii.core.harness_state.write_authority import (
     NativeLocalProjectProducerProfile,
     NativeSourceScope,
 )
-from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+from memorii.core.memory_evolution.atomic_store import PreplanningOperationControl, SemanticIngestionAtomicStore
+from memorii.core.provider.ingestion import ProviderIngestionCoordinator
 from memorii.core.semantic_ingestion.catalog_authority import ThreePredicateSeedCatalogAuthorityRepository
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
@@ -43,7 +45,8 @@ from memorii.core.storage_administration.service import StorageAdministrationErr
 from memorii.core.storage_administration.structured_grant_recovery import revoke_structured_grant_with_recovery
 
 
-def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Path) -> None:
+@pytest.mark.parametrize("interruption", ["prepared", "normalized"])
+def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Path, interruption: str) -> None:
     installation = tmp_path / "installation"
     custody_root = tmp_path / "custody"
     custody_root.mkdir(mode=0o700)
@@ -161,19 +164,55 @@ def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Pat
         assert len(pending()) == 1
         with service.verified_operation_context() as (_, publication):
             worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
-        with patch.object(
-            SemanticIngestionAtomicStore, "bootstrap_writer_handoff", side_effect=OSError("interrupted after prepared-source commit"),
-        ):
+        lease_expires_at = None
+        if interruption == "prepared":
+            with patch.object(
+                SemanticIngestionAtomicStore, "bootstrap_writer_handoff", side_effect=OSError("interrupted after prepared-source commit"),
+            ):
+                worker.process_page()
+        else:
+            original_probe = SemanticIngestionAtomicStore.probe_bootstrap_v3_recovery
+
+            def probe(store, **kwargs):
+                store._bootstrap_recovery_operation_lease_duration = timedelta(seconds=15)
+                return original_probe(store, **kwargs)
+
+            def stop_after_normalization(*, initial_control: PreplanningOperationControl, **_):
+                nonlocal lease_expires_at
+                assert initial_control.lease is not None
+                assert initial_control.lease.owner_id == "bootstrap-v3-recovery"
+                lease_expires_at = initial_control.lease.expires_at
+                raise OSError("interrupted after the normalization commit")
+
+            with (
+                patch.object(SemanticIngestionAtomicStore, "probe_bootstrap_v3_recovery", probe),
+                patch.object(ProviderIngestionCoordinator, "_execute_bootstrap_graph_with_expired_lease_retry", side_effect=stop_after_normalization),
+            ):
+                worker.process_page()
+            assert lease_expires_at is not None
+            before = tuple(service.memory_plane_store().list_records())
+            live, listener = open_listener()
+            with service.verified_operation_context() as (_, publication):
+                worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
+            assert datetime.now(UTC) < lease_expires_at
             worker.process_page()
+            assert datetime.now(UTC) < lease_expires_at and len(pending()) == 1
+            assert tuple(service.memory_plane_store().list_records()) == before
+            sleep(max(0, (lease_expires_at - datetime.now(UTC)).total_seconds()) + 0.01)
         assert len(pending()) == 1 and recall(listener) == ()
         prepared = tuple(service.memory_plane_store().list_records(source_kind="semantic_ingestion_prepared_source"))
         assert prepared
+        normalization = tuple(service.memory_plane_store().list_records(
+            source_kind="semantic_ingestion_bootstrap_v3_recovery_index",
+        ))
+        assert bool(normalization) == (interruption == "normalized")
         live, listener = open_listener()
         with service.verified_operation_context() as (_, publication):
             worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
         worker.process_page()
         assert pending() == () and recall(listener) == ("Maeve",)
         assert all(service.memory_plane_store().get_record(row.memory_id) == row for row in prepared)
+        assert all(service.memory_plane_store().get_record(row.memory_id) == row for row in normalization)
 
         live, listener = open_listener()
         capture(listener, "correction", line + " Correction: Hedgehog 31 project owner is Camille.")

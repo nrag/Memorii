@@ -1710,9 +1710,8 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("observation ledger writer snapshot is corrupt") from exc
         return admission, manifest, records[0]
 
-    @staticmethod
     def _is_deferred_activated_control(
-        control: PreplanningOperationControl, records: dict[str, CanonicalMemoryRecord],
+        self, control: PreplanningOperationControl, records: dict[str, CanonicalMemoryRecord],
     ) -> bool:
         fence = control.operation_fence
         source = records.get(fence.source_id)
@@ -1725,10 +1724,88 @@ class SemanticIngestionAtomicStore:
         ):
             return False
         submission = records.get(f"semantic_ingestion:retained-structured-submission:{fence.operation_fence_id}")
-        return submission is None or (
-            control.lease is None and not control.group_result_digests
-            and SemanticIngestionAtomicStore._is_deferred_native_submission(fence, source, submission, records)
+        if submission is None:
+            return True
+        return (
+            not control.group_result_digests and self._is_deferred_native_submission(fence, source, submission, records)
+            and (control.lease is None or self._is_recoverable_native_normalization(control, records))
         )
+
+    def _permits_registered_native_lease_recovery(self, fence: OperationFenceBinding) -> bool:
+        from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+            LocalLevel2CurrentBootstrapReleaseVerifier,
+        )
+
+        verifier = self._current_bootstrap_release_verifier
+        return type(verifier) is LocalLevel2CurrentBootstrapReleaseVerifier and (
+            verifier.permits_registered_native_lease_recovery(fence.source_id, fence.source_digest)
+        )
+
+    def _is_recoverable_native_normalization(
+        self, control: PreplanningOperationControl, records: dict[str, CanonicalMemoryRecord],
+    ) -> bool:
+        """Verify the exact expired native lease and its pre-graph publication."""
+        fence = control.operation_fence
+        lease = control.lease
+        if (
+            lease is None or lease.owner_id != "bootstrap-v3-recovery"
+            or not lease.acquired_at < lease.expires_at <= self._now()
+            or lease.renewal_interval <= timedelta(0)
+            or not self._permits_registered_native_lease_recovery(fence)
+        ):
+            return False
+        try:
+            matching_markers = []
+            for row in records.values():
+                if row.source_kind != "semantic_ingestion_bootstrap_handoff_marker":
+                    continue
+                marker = BootstrapWriterHandoffMarkerV3.model_validate(row.content["marker"])
+                if marker.operation_fence_binding != fence:
+                    continue
+                expected_id = "semantic_ingestion:bootstrap-handoff:" + sha256(
+                    fence.source_id.encode("utf-8") + marker.handoff_request_digest.encode("ascii")
+                ).hexdigest()
+                if row.memory_id != expected_id:
+                    return False
+                matching_markers.append(marker)
+            if len(matching_markers) != 1:
+                return False
+            marker = matching_markers[0]
+            prepared_record = records[self._prepared_source_record_id(fence.source_id, fence)]
+            prepared = self._load_prepared_source_record(prepared_record, fence.source_id, fence.source_digest)
+            index = records[_bootstrap_v3_recovery_id(marker.recovery_key_digest)]
+            pin = BootstrapAdmissionPin.model_validate(prepared_record.content["bootstrap_authority_pin"])
+            if (
+                marker.source_id != fence.source_id or marker.source_digest != fence.source_digest
+                or marker.writer_commit_binding != control.writer_binding
+                or marker.pending_operation_id != fence.operation_fence_id
+                or pin.pin_digest != marker.authority_pin_digest
+                or pin.operation_fence_binding_digest != fence.binding_digest
+                or pin.release_evidence_digest != marker.release_evidence_digest
+                or prepared_record.content.get("prepared_generation") != marker.prepared_generation
+                or sha256(base64.b64decode(prepared_record.content["prepared_source_wire"], validate=True)).hexdigest()
+                != marker.prepared_source_digest
+                or index.content.get("namespace_id") != _control_namespace(control)
+                or index.content.get("atomic_request_digest") != control.last_request_digest
+                or index.content.get("publication_operation_generation") != control.generation
+                or index.content.get("publication_artifact_generation") != control.generation
+                or _bootstrap_graph_v3_manifest_id(_control_namespace(control), control.generation) in records
+            ):
+                return False
+            replay = self.reload_bootstrap_recovery_replay_v3(
+                recovery_key_digest=marker.recovery_key_digest, snapshot_records=records,
+            )
+            return (
+                replay is not None
+                and replay.found_response.predecessor_operation_generation == marker.expected_predecessor_operation_generation
+                and replay.found_response.predecessor_artifact_generation == marker.expected_predecessor_artifact_generation
+                and (
+                    replay.source_normalization_request.source_id, replay.source_normalization_request.source_digest,
+                    replay.source_normalization_request.preparation_fingerprint,
+                ) == (fence.source_id, fence.source_digest, prepared.preparation_fingerprint)
+            )
+        except (KeyError, TypeError, ValueError, PreplanningStoreError):
+            return False
 
     @staticmethod
     def _is_deferred_native_submission(
@@ -6786,12 +6863,12 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("source normalization recovery index is corrupt") from exc
 
     def recover_bootstrap_v3_source_normalization(
-        self, *, recovery_key_digest: str
+        self, *, recovery_key_digest: str,
+        snapshot_records: dict[str, CanonicalMemoryRecord] | None = None,
     ) -> tuple[int, str, str, tuple[AtomicGenerationMember, ...]] | None:
         """Reload the one V3 Found entry without re-running derivation work."""
-        record = self._memory_plane.get_record(
-            "semantic_ingestion:bootstrap-v3-recovery:" + recovery_key_digest
-        )
+        get_record = self._memory_plane.get_record if snapshot_records is None else snapshot_records.get
+        record = get_record(_bootstrap_v3_recovery_id(recovery_key_digest))
         if record is None:
             return None
         try:
@@ -6803,9 +6880,18 @@ class SemanticIngestionAtomicStore:
                 or content["kind"] != "found"
             ):
                 raise ValueError
-            control = self._control_by_operation_fence_id(str(content["namespace_id"]))
+            namespace = str(content["namespace_id"])
+            if snapshot_records is None:
+                control = self._control_by_operation_fence_id(namespace)
+            else:
+                control_record = get_record(_control_id_for_namespace(namespace))
+                if control_record is None:
+                    raise ValueError("retained normalization operation is absent")
+                control = _control_from_record(control_record)
+                if _control_namespace(control) != namespace:
+                    raise ValueError("retained normalization operation is substituted")
             generation = int(content["publication_artifact_generation"])
-            members = self._read_generation_members(control, generation)
+            members = self._read_generation_members(control, generation, snapshot_records=snapshot_records)
             # A Found lookup has no caller-owned request to repair or fill in
             # missing analysis.  Decode the retained V3 closure directly from
             # this generation before exposing its result to recovery.
@@ -8981,6 +9067,7 @@ class SemanticIngestionAtomicStore:
         canonical_evidence_lease: CanonicalEvidenceLease | None = None,
         handoff_marker: BootstrapWriterHandoffMarkerV3 | None = None,
         tenant_partition_id: str | None = None,
+        snapshot_records: dict[str, CanonicalMemoryRecord] | None = None,
     ) -> BootstrapRecoveryReplayRecordV3 | None:
         """Reload one exact found normalization closure; never scan generations."""
         from memorii.core.semantic_ingestion.contracts import (
@@ -9001,7 +9088,8 @@ class SemanticIngestionAtomicStore:
                 tenant_partition_id=tenant_partition_id,
             ):
                 return None
-        record = self._memory_plane.get_record(_bootstrap_v3_recovery_id(recovery_key_digest))
+        get_record = self._memory_plane.get_record if snapshot_records is None else snapshot_records.get
+        record = get_record(_bootstrap_v3_recovery_id(recovery_key_digest))
         if record is None or record.source_kind != "semantic_ingestion_bootstrap_v3_recovery_index":
             return None
         content = record.content
@@ -9021,7 +9109,7 @@ class SemanticIngestionAtomicStore:
                 ),
             )
             recovered = self.recover_bootstrap_v3_source_normalization(
-                recovery_key_digest=recovery_key_digest
+                recovery_key_digest=recovery_key_digest, snapshot_records=snapshot_records,
             )
             if recovered is None:
                 return None
@@ -20664,15 +20752,19 @@ class SemanticIngestionAtomicStore:
         return control
 
     def _read_generation_members(
-        self, control: PreplanningOperationControl, generation: int
+        self, control: PreplanningOperationControl, generation: int,
+        *, snapshot_records: dict[str, CanonicalMemoryRecord] | None = None,
     ) -> tuple[AtomicGenerationMember, ...]:
-        manifest = self._memory_plane.get_record(_generation_manifest_id(_control_namespace(control), generation))
+        get_record = self._memory_plane.get_record if snapshot_records is None else snapshot_records.get
+        manifest = get_record(_generation_manifest_id(_control_namespace(control), generation))
         if (
             manifest is None
             or manifest.source_kind != "semantic_ingestion_generation_manifest"
             or manifest.content.get("semantic_ingestion_kind") != "generation_manifest"
             or manifest.content.get("generation") != generation
         ):
+            if snapshot_records is not None:
+                raise PreplanningStoreError("committed generation manifest is absent")
             if self._is_bootstrap_v3_ready_generation(control, generation):
                 return ()
             if control.group_result_digests:
@@ -20713,7 +20805,7 @@ class SemanticIngestionAtomicStore:
         for member in members:
             if sha256(member.canonical_payload).hexdigest() != member.payload_digest:
                 raise PreplanningStoreError("committed generation member digest is corrupt")
-            record = self._memory_plane.get_record(
+            record = get_record(
                 _generation_member_id(_control_namespace(control), generation, member.member_id)
             )
             if (
@@ -20922,7 +21014,11 @@ def _control_namespace(control: PreplanningOperationControl) -> str:
 
 
 def _control_id(operation_fence: OperationFenceBinding) -> str:
-    return f"semantic_ingestion:operation:{_operation_namespace(operation_fence)}"
+    return _control_id_for_namespace(_operation_namespace(operation_fence))
+
+
+def _control_id_for_namespace(namespace: str) -> str:
+    return f"semantic_ingestion:operation:{namespace}"
 
 
 def _retained_source_operation_record(

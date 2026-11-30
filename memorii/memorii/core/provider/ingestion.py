@@ -2065,6 +2065,7 @@ class ProviderIngestionCoordinator:
                         operation_fence=operation_fence,
                         initial_control=control,
                         replay=verified_replay,
+                        resume_expired_native=self._atomic_store._permits_registered_native_lease_recovery(operation_fence),
                         execute=lambda current: graph_bundle.execute(
                             request=BootstrapGraphAuthorityRequestV3(
                                 normalization_replay=verified_replay,
@@ -2341,6 +2342,7 @@ class ProviderIngestionCoordinator:
         execute: Callable[
             [PreplanningOperationControl], BootstrapGraphDependentCoordinatorResultV3 | None
         ],
+        resume_expired_native: bool = False,
     ) -> BootstrapGraphDependentCoordinatorResultV3 | None:
         """Retry one graph execution only from verified replay and reclaimed authority."""
         if replay is None:
@@ -2348,6 +2350,8 @@ class ProviderIngestionCoordinator:
         execution_control = self._validate_bootstrap_graph_lease_before_execution(
             control=initial_control,
         )
+        if execution_control is None and resume_expired_native:
+            execution_control = self._reclaim_expired_bootstrap_graph_lease(operation_fence=operation_fence)
         if execution_control is None:
             return None
         try:
