@@ -184,11 +184,20 @@ class ManagedHostJourney:
             with error:
                 return error.code, json.load(error)
 
-    def prove_turn(self, prompt: str) -> RuntimeCommandReceipt:
+    def observe_turn(self, prompt: str) -> tuple[NativeSourceCaptureRequest, RuntimeCommandReceipt]:
+        """Wait for the host-origin delivery already in flight through the observer."""
+        deadline = time.monotonic() + 15
+        while not self.observations and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert len(self.observations) == 1, f"expected one native capture, got {len(self.observations)}"
         [(captured, receipt)] = self.observations
         assert captured.text == prompt and captured.source == self.source
         assert receipt.status == "committed" and receipt.operation_origin and receipt.source_admission
         assert receipt.source_admission.task_id == self.task_id
+        return captured, receipt
+
+    def prove_turn(self, prompt: str) -> RuntimeCommandReceipt:
+        captured, receipt = self.observe_turn(prompt)
         with StorageAdministrationService(self.installation) as administration:
             spool = open_managed_spool(administration)
             entry = spool.find(receipt.operation_origin)

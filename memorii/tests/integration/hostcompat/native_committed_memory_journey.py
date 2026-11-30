@@ -48,6 +48,24 @@ class HostTurnError(AssertionError):
     """The installed host could not finish the requested turn."""
 
 
+def render_native_reply(host: str, answer: str) -> str:
+    """Apply the pinned OpenClaw renderer's routing directives to witnessed text."""
+    if host != "openclaw" or "[[" not in answer:
+        return answer.strip()
+    parser, = Path("/opt/memorii-openclaw/plugin/node_modules/openclaw/dist").glob("directive-tags-batch-*.mjs")
+    result = subprocess.run(
+        [
+            "node", "--input-type=module", "-e",
+            'import {readFileSync} from "node:fs"; const pinned = await import(process.argv[1]); '
+            'process.stdout.write(pinned.n(readFileSync(0, "utf8"), {stripAudioTag: false}).text);',
+            str(parser),
+        ],
+        input=answer, text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 0, "the pinned OpenClaw reply parser failed"
+    return result.stdout.strip()
+
+
 def _assert_owner_answer(answer: str, owner: str, project: str) -> None:
     normalized = answer.strip().rstrip(".").replace('"', "").casefold()
     if normalized not in {
@@ -395,7 +413,8 @@ def check_model(host, witnesses, expected, retired_owner, project, question):
         witness.response_sha256,
         flush=True,
     )
-    _assert_owner_answer(answer, expected, project)
+    rendered = render_native_reply(host.host, answer)
+    _assert_owner_answer(rendered, expected, project)
     if host.host == "pi":
         events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
         final_message = next(event["message"] for event in reversed(events) if event["type"] == "message_end")
@@ -405,7 +424,9 @@ def check_model(host, witnesses, expected, retired_owner, project, question):
         result = json.loads(output[output.index("{") :])["result"]
         visible = "".join(payload.get("text", "") for payload in result["payloads"])
     _assert_owner_answer(visible, expected, project)
+    assert " ".join(rendered.split()) == " ".join(visible.split()), "host reply differs from the witnessed model answer"
     print("Real model and host reply matched the older committed fact", host.source.session_id, flush=True)
+    return visible
 
 
 def main():
@@ -415,12 +436,15 @@ def main():
     parser.add_argument("--correction", action="store_true")
     parser.add_argument("--automatic", action="store_true")
     parser.add_argument("--registered-primary", action="store_true")
+    parser.add_argument("--registered-primary-before-capture", action="store_true")
     parser.add_argument("--model", default="qwen2.5:1.5b")
     parser.add_argument("--observation-port", type=int, default=8762)
     parser.add_argument("--model-port", type=int, default=11434)
     parser.add_argument("--model-timeout", type=int, default=120)
     parser.add_argument("--root", type=Path, required=True)
     options = parser.parse_args()
+    if options.registered_primary_before_capture and not options.automatic:
+        parser.error("--registered-primary-before-capture requires --automatic")
     root, host = options.root, options.host
     project = "MarsVenus 001" if options.automatic else "Mars Venus 001"
     question = f"{owner_question(project)} Reply with only the owner's name."
@@ -595,6 +619,15 @@ def main():
             "--permission",
             "recall",
         )
+        recovery_media = ()
+        if options.registered_primary_before_capture:
+            journey.stop()
+            recovery_media = register_primary()
+            command(
+                "recovery", "issue-native-processing", *recovery_media,
+                "--command-grant-id", journey.grant_id, "--operation-id", "grant-primary-processing",
+            )
+            journey.start(recovery_media=recovery_media)
         expected = options.owner
         retired_owner = None
         sentence = f"{project} project owner is {expected}."
@@ -662,17 +695,20 @@ def main():
         for number in range(1, 6):
             journey.observations.clear()
             filler = f"Neutral continuation number {number}."
-            if not options.automatic:
+            if options.automatic and host == "openclaw":
+                filler += " Reply with only the word Recorded. Omit all names and project facts."
+            elif not options.automatic:
                 filler += " Reply with only the word OK."
             actual.run(filler)
-            assert len(journey.observations) == 1 and journey.observations[0][0].text == filler
+            journey.observe_turn(filler)
         status, raw = journey.source_request("recall")
         assert status == 200 and len(raw["messages"]) == 4 and sentence not in json.dumps(raw)
         print("Native source committed and absent from the four-message view", host, flush=True)
         actual.compact()
         actual.stop()
         journey.stop()
-        recovery_media = register_primary() if options.registered_primary else ()
+        if options.registered_primary and not recovery_media:
+            recovery_media = register_primary()
         journey.start(recovery_media=recovery_media)
         actual.bind(journey.source, root / "host.credential")
         status, older = recall(journey.secret, journey.source)

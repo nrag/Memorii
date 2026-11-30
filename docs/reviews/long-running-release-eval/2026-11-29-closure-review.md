@@ -122,18 +122,26 @@ correction was committed before registering custody. OpenClaw subsequently
 passed both registered-primary recall checkpoints for an automatic
 Bob-to-Ada correction with five later native turns. The reverse arm needs
 a complete witness. Confirmed preferences have installed socket evidence
-and both paired Pi replies. OpenClaw needs isolated preference inputs and
-matching replies in both chat variants.
+and paired real replies on Pi and OpenClaw. The guided OpenClaw 7B run
+passed ten value-free controls and all four exact model-input and reply
+checks for reopened and fresh authorized recipients.
 
 On a populated older-archive replacement, Pi's real model received the
 surviving native fact and omitted the suppressed fact. The same installed
 journey denied an archived bearer, cross-chat raw access, and recall after
-revocation and listener restart. OpenClaw received the same isolated fact
-but returned a query-repair response during tool search. The controlled
-OpenClaw reply, the registered automatic writer and the stock installed
-recovery path still need full verification. Automatic claims on a
-registered primary installation require proof of the original writer and
-its ledger appends.
-Completion also requires the restored-authority rollback check and a
-single frozen candidate for the release-relevant evidence. Exact
-artifact and model witnesses are in the WorkPlan.
+revocation and listener restart. OpenClaw delivered the same isolated
+surviving fact. Its tool-free 7B run returned the correct content with a
+native routing directive. The full hosted reply and post-revocation
+controls are being repeated using the installed renderer.
+
+Installed primary tests exercised automatic correction through the
+original sealed writer and denial after either process or source
+revocation. The stock replacement operator passed automatic assertion
+and correction, replay after losing its acknowledgement, and source
+revocation with the prior history and suppression intact. A harder
+interrupt immediately after preparation reproduced a separate retry
+defect. The saved installed fixture committed after the retry reused its
+exact persisted release evidence. The rebuilt interruption test, rollback
+check and one frozen candidate for all release-relevant evidence remain
+required for closure. Exact artifact and model witnesses are in the
+WorkPlan.

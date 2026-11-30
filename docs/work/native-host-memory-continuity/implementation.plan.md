@@ -723,6 +723,26 @@ data is present. All 13 host transport checks passed on that change.
 | Peach reopened | Reply failed | `27937f7bd326117dfba3c5d571d076ac686f4f9a2537d8151ce019f6b0512c78` | `03451a8088813a7a22340d48a8bcb17bb7e4d69563cd816706475a02ad7d51fb` |
 | Peach fresh | Passed | `a2f980876451acc4d99f033dc4663da838095bc65bf54ebd1588bff0a2b81e2e` | `8e4b89ffef7dc69c0e61d2a59a85174c468bc6da252fe3cd813bd31f6d47a244` |
 
+The next guided OpenClaw run passed all four preference checkpoints and ten
+value-free native controls on `bf790d03`, wheel
+`aeed07b24e5ace1a88e0ddc5b6f333ad8d6074076655a13d88fb8d9c7acaf38d`
+and OpenClaw asset
+`ded5d598b846cdcb70cc73f64e575a562186dab2ff4c42ce56bf4dcfa9ad40bd`.
+The test used the same pinned 7B model, present-day responses from real
+native turns, a separate signed producer, and distinct authorized recipient
+chats. The exact same user selector produced mint and peach when paired
+with their respective confirmed evidence. Neither value appeared elsewhere
+in either model request. The test independently matched the model completion
+to the host-visible reply. The deterministic scorer was frozen before all
+four checkpoints.
+
+| Chat | Model request SHA-256 | Model response SHA-256 |
+| --- | --- | --- |
+| Mint reopened | `fee2e2c5fa3b8e350ea5f364f55ec3b0cf9966dca6155c366fb47af9e4d5e3e8` | `53be8e553d9392734a54022702982bdd8ab81359df6e5ad60a56a004218d0802` |
+| Mint fresh | `696cfaf90ad14b6deacd579f8ad7b0bcdb1226fe87dcd46ba75990f0e757761b` | `ff8ffe7076d1dafc49699a352ebeffaac0e985a400074e986d3efc299048f689` |
+| Peach reopened | `fd6b652e746e43c6cff2ff3eafc1739ef58254f2d198dde4d9655e0e0e3b2b9b` | `43b7469bbe87963024be321454185942e9fc8bdf7910585e0a1148af57db2223` |
+| Peach fresh | `6cc381666655383b2bf0700ff4dbba23187e35a4da24239f214a0b23c4417522` | `fa8deb3dc5004a1808e3a6740b950d5dc2b278f107df788aca4b13df2ca35d89` |
+
 ### Registered Primary And Replacement Evidence
 
 The primary path now binds the original canonical writer and its installed
@@ -740,12 +760,21 @@ Protected provider authority remained unchanged. This freeze preceded the
 later narrowing of provider inventory scans on the primary raw read path.
 
 The clean `b1bccca5` wheel started the stock replacement operator and
-drained a queued signed assertion to a committed terminal. A separate
+passed the full installed worker rehearsal in 594.08 s. It drained the
+signed assertion, committed the correction, recovered its lost
+acknowledgement with an identical publication, and held later queued work
+after canonical source revocation. Older-memory suppression, archived
+credential denial and the separate reader's current scope also passed.
+A separate
 interrupted exact installed fixture still reproduces a retry failure before
 terminal completion. The prepared source bytes match. Rebuilding the
 provider changes only the Bootstrap release evidence timestamp and its
 authority pin. The prepared publication owner correctly rejects the
 changed evidence instead of overwriting its immutable row.
+Reattaching the retained release evidence under a live deployment and the
+same full operation fence let the saved interrupted operation reach its
+canonical terminal. The deliberately interrupted rebuilt-wheel test
+remains in progress.
 
 ## Next Action
 
