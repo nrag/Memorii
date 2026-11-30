@@ -156,7 +156,8 @@ def _matches_seal(
     )
 
 
-def _record_receipt(path: Path, custody: IndependentRecoveryCustody, seal: InstallationRecoveryHead) -> None:
+def record_native_recovery_receipt(path: Path, custody: IndependentRecoveryCustody, seal: InstallationRecoveryHead) -> None:
+    """Durably record an exact signed native authority transition for retry."""
     try:
         observed = InstallationRecoveryHead.model_validate(decode_recovery_json(read_private_file(path, limit=_PLAN_LIMIT)))
     except FileNotFoundError:
@@ -266,7 +267,7 @@ def configure_recovered_native_memory(
                 owner._require_retained_watermark(retained, before)
                 if plan is not None and previous == plan.deployment:
                     if _matches_seal(current, plan):
-                        _record_receipt(receipt, custody, current)
+                        record_native_recovery_receipt(receipt, custody, current)
                         return plan.deployment
                     try:
                         issued_seal = InstallationRecoveryHead.model_validate(
@@ -389,7 +390,7 @@ def configure_recovered_native_memory(
                 raise RecoveryAuthorityError("conflict: native deployment authority advanced before its seal")
             pinned.require_current(service, plan.candidate)
             # A later maintenance seal may supersede this head before the caller retries.
-            _record_receipt(receipt, custody, successor)
+            record_native_recovery_receipt(receipt, custody, successor)
             custody._seal_locked(successor, effects={item.participant_id: item.effect_digest for item in plan.participants()})
         return plan.deployment
 
@@ -498,7 +499,7 @@ def _issue_native_grant_with_recovery(
                 if plan is not None and _matches_seal(current, plan):
                     if previous != plan.grant or grant != plan.grant:
                         raise RecoveryAuthorityError("needs_reconciliation: sealed native recall grant changed")
-                    _record_receipt(receipt_path, custody, current)
+                    record_native_recovery_receipt(receipt_path, custody, current)
                     return grant
                 if plan is not None and previous == grant == plan.grant:
                     try:
@@ -567,6 +568,6 @@ def _issue_native_grant_with_recovery(
             if owner._settled_watermark(capability, read_only=False) != watermark or registry.recovery_snapshot() != denials:
                 raise RecoveryAuthorityError("conflict: native recall grant authority advanced before its seal")
             pinned.require_current(service, watermark.publication)
-            _record_receipt(receipt_path, custody, successor)
+            record_native_recovery_receipt(receipt_path, custody, successor)
             custody._seal_locked(successor, effects={_OWNER: plan.participant().effect_digest})
         return grant

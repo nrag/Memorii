@@ -30,7 +30,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     ThreePredicateSeedCatalogAuthorityRepository,
     structured_grant_state_record_id,
 )
-from memorii.core.storage_administration.native_memory_recovery import _record_receipt
+from memorii.core.storage_administration.native_memory_recovery import record_native_recovery_receipt
 from memorii.core.storage_administration.operator import OwnerCapability, require_owner_capability
 from memorii.core.storage_administration.operator_backup import backup_lifetime_guard, fsync_directory
 from memorii.core.storage_administration.provider_authority_recovery import (
@@ -224,7 +224,7 @@ def issue_recovered_native_processing_source_grant(
                 before = owner._maintenance_watermark(capability)
                 owner._require_retained_watermark(retained, before)
                 if plan is not None and _matches_seal(current, plan):
-                    _record_receipt(receipt, custody, current)
+                    record_native_recovery_receipt(receipt, custody, current)
                     return plan.source
                 if plan is not None:
                     try:
@@ -360,7 +360,7 @@ def issue_recovered_native_processing_source_grant(
                 raise RecoveryAuthorityError("conflict: native processing source authority advanced before its seal")
             pinned.require_current(service, plan.candidate)
             commitments.require_current(service, plan.candidate)
-            _record_receipt(receipt, custody, successor)
+            record_native_recovery_receipt(receipt, custody, successor)
             participant = plan.participant()
             custody._seal_locked(successor, effects={participant.participant_id: participant.effect_digest})
         return plan.source
