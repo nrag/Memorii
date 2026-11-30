@@ -26,6 +26,7 @@ from memorii.core.harness_state.write_authority import (
 from memorii.core.memory_evolution.atomic_store import PreplanningOperationControl, SemanticIngestionAtomicStore
 from memorii.core.provider.ingestion import ProviderIngestionCoordinator
 from memorii.core.semantic_ingestion.catalog_authority import ThreePredicateSeedCatalogAuthorityRepository
+from memorii.core.semantic_ingestion.contracts import BootstrapRecoveryClaimedV3, BootstrapRecoveryClaimV3
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
@@ -45,7 +46,7 @@ from memorii.core.storage_administration.service import StorageAdministrationErr
 from memorii.core.storage_administration.structured_grant_recovery import revoke_structured_grant_with_recovery
 
 
-@pytest.mark.parametrize("interruption", ["prepared", "normalized"])
+@pytest.mark.parametrize("interruption", ["prepared", "claimed", "normalized"])
 def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Path, interruption: str) -> None:
     installation = tmp_path / "installation"
     custody_root = tmp_path / "custody"
@@ -165,6 +166,7 @@ def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Pat
         with service.verified_operation_context() as (_, publication):
             worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
         lease_expires_at = None
+        prior_claim = None
         if interruption == "prepared":
             with patch.object(
                 SemanticIngestionAtomicStore, "bootstrap_writer_handoff", side_effect=OSError("interrupted after prepared-source commit"),
@@ -174,6 +176,16 @@ def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Pat
             original_probe = SemanticIngestionAtomicStore.probe_bootstrap_v3_recovery
 
             def probe(store, **kwargs):
+                nonlocal prior_claim, lease_expires_at
+                if interruption == "claimed":
+                    store._bootstrap_recovery_operation_lease_duration = timedelta(seconds=60)
+                    kwargs["server_time"] -= timedelta(seconds=35)
+                    kwargs["monotonic_tick"] -= 35
+                    result = original_probe(store, **kwargs)
+                    assert isinstance(result, BootstrapRecoveryClaimedV3)
+                    prior_claim = result.claim
+                    lease_expires_at = prior_claim.control_snapshot.control_record.operation_lease_binding.lease_expires_at
+                    raise OSError("interrupted after acquiring the recovery claim")
                 store._bootstrap_recovery_operation_lease_duration = timedelta(seconds=15)
                 return original_probe(store, **kwargs)
 
@@ -205,14 +217,49 @@ def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Pat
         normalization = tuple(service.memory_plane_store().list_records(
             source_kind="semantic_ingestion_bootstrap_v3_recovery_index",
         ))
-        assert bool(normalization) == (interruption == "normalized")
+        if interruption == "prepared":
+            assert normalization == ()
+        else:
+            index, = normalization
+            assert index.content["state"] == ("claimed" if interruption == "claimed" else "found")
         live, listener = open_listener()
         with service.verified_operation_context() as (_, publication):
             worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
-        worker.process_page()
+        reclaimed_claims: list[BootstrapRecoveryClaimV3] = []
+
+        def record_reclaim(store, **kwargs):
+            from memorii.core.semantic_ingestion.contracts import BootstrapRecoveryAbortedV3
+
+            result = original_probe(store, **kwargs)
+            assert isinstance(result, BootstrapRecoveryClaimedV3) and prior_claim is not None
+            old_ready = prior_claim.control_snapshot.control_record
+            new_ready = result.claim.control_snapshot.control_record
+            assert result.claim.claim_nonce != prior_claim.claim_nonce
+            assert new_ready.operation_generation == old_ready.operation_generation
+            assert new_ready.operation_lease_binding.ownership_epoch == old_ready.operation_lease_binding.ownership_epoch + 1
+            assert new_ready.operation_lease_binding.execution_token != old_ready.operation_lease_binding.execution_token
+            aborted = store.renew_or_abort_bootstrap_v3_recovery(
+                claim=prior_claim, server_time=kwargs["server_time"], monotonic_tick=kwargs["monotonic_tick"],
+            )
+            assert isinstance(aborted, BootstrapRecoveryAbortedV3) and aborted.reason == "foreign"
+            reclaimed_claims.append(result.claim)
+            return result
+
+        if interruption == "claimed":
+            with patch.object(SemanticIngestionAtomicStore, "probe_bootstrap_v3_recovery", record_reclaim):
+                worker.process_page()
+            assert len(reclaimed_claims) == 1 and prior_claim is not None
+            found = service.memory_plane_store().get_record(
+                f"semantic_ingestion:bootstrap-v3-recovery:{prior_claim.recovery_key_digest}",
+            )
+            assert found is not None and found.content["state"] == "found"
+            assert found.content["consumed_claim_digest"] != prior_claim.claim_digest
+        else:
+            worker.process_page()
         assert pending() == () and recall(listener) == ("Maeve",)
         assert all(service.memory_plane_store().get_record(row.memory_id) == row for row in prepared)
-        assert all(service.memory_plane_store().get_record(row.memory_id) == row for row in normalization)
+        if interruption == "normalized":
+            assert all(service.memory_plane_store().get_record(row.memory_id) == row for row in normalization)
 
         live, listener = open_listener()
         capture(listener, "correction", line + " Correction: Hedgehog 31 project owner is Camille.")

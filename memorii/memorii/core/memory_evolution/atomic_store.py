@@ -250,8 +250,10 @@ if TYPE_CHECKING:
         BootstrapGraphTerminalPublicationRequestV3,
         BootstrapGraphTerminalReloadV3,
         BootstrapGraphTransactionAuthorityReloadV3,
+        BootstrapNormalizationReadyControlRecordV3,
         BootstrapRecoveryAbortedV3,
         BootstrapRecoveryClaimV3,
+        BootstrapRecoveryControlSnapshotV3,
         BootstrapRecoveryKeyV3,
         BootstrapRecoveryProbeResultV3,
         BootstrapRecoveryProbeV3,
@@ -1744,7 +1746,7 @@ class SemanticIngestionAtomicStore:
     def _is_recoverable_native_normalization(
         self, control: PreplanningOperationControl, records: dict[str, CanonicalMemoryRecord],
     ) -> bool:
-        """Verify the exact expired native lease and its pre-graph publication."""
+        """Verify the exact expired native lease and its retained normalization state."""
         fence = control.operation_fence
         lease = control.lease
         if (
@@ -1785,11 +1787,26 @@ class SemanticIngestionAtomicStore:
                 or prepared_record.content.get("prepared_generation") != marker.prepared_generation
                 or sha256(base64.b64decode(prepared_record.content["prepared_source_wire"], validate=True)).hexdigest()
                 != marker.prepared_source_digest
-                or index.content.get("namespace_id") != _control_namespace(control)
+                or _bootstrap_graph_v3_manifest_id(_control_namespace(control), control.generation) in records
+            ):
+                return False
+            if index.content.get("state") == "claimed":
+                claim = _bootstrap_v3_claim_for_control(index, control)
+                ready = claim.control_snapshot.control_record
+                return (
+                    claim.expires_server_time <= self._now()
+                    and ready.handoff_marker_digest == marker.marker_digest
+                    and ready.preparation_fingerprint == prepared.preparation_fingerprint
+                    and ready.predecessor_operation_generation == marker.expected_predecessor_operation_generation
+                    and ready.predecessor_artifact_generation == marker.expected_predecessor_artifact_generation
+                    and ready.predecessor_control_digest == marker.expected_predecessor_control_digest
+                    and _generation_manifest_id(_control_namespace(control), control.generation) not in records
+                )
+            if (
+                index.content.get("namespace_id") != _control_namespace(control)
                 or index.content.get("atomic_request_digest") != control.last_request_digest
                 or index.content.get("publication_operation_generation") != control.generation
                 or index.content.get("publication_artifact_generation") != control.generation
-                or _bootstrap_graph_v3_manifest_id(_control_namespace(control), control.generation) in records
             ):
                 return False
             replay = self.reload_bootstrap_recovery_replay_v3(
@@ -6520,29 +6537,7 @@ class SemanticIngestionAtomicStore:
         return next_control
 
     def lease_binding(self, control: PreplanningOperationControl) -> OperationLeaseBinding:
-        lease = control.lease
-        if lease is None:
-            raise PreplanningStoreError("operation has no active lease")
-        fence = control.operation_fence
-        values = {
-            "operation_id": fence.operation_id,
-            "operation_fence_binding": fence,
-            "delivery_principal_binding_digest": fence.delivery_principal_binding_digest,
-            "delivery_key_digest": fence.delivery_key_digest,
-            "allocation_namespace_id": fence.allocation_namespace_id,
-            "writer_namespace": "semantic_ingestion",
-            "admitted_writer_epoch": control.writer_binding.expected_writer_epoch,
-            "writer_admission_digest": control.writer_binding.admission_digest,
-            "writer_implementation_fingerprint": control.writer_binding.writer_implementation_fingerprint,
-            "state_revision": control.state_revision,
-            "owner_id": lease.owner_id,
-            "execution_token": lease.execution_token,
-            "ownership_epoch": lease.ownership_epoch,
-            "lease_expires_at": lease.expires_at,
-        }
-        digest_values = dict(values)
-        digest_values["operation_fence_binding"] = fence.model_dump(mode="python")
-        return OperationLeaseBinding(**values, binding_digest=sha256(encode_typed_value(digest_values)).hexdigest())
+        return _operation_lease_binding(control)
 
     def current_source_normalization_lease(
         self,
@@ -6992,11 +6987,19 @@ class SemanticIngestionAtomicStore:
                     or self.lease_binding(control) != snapshot.operation_lease_binding
                 ):
                     return _bootstrap_v3_unavailable(probe.recovery_key.recovery_key_digest, "stale_control_snapshot")
-                if snapshot.operation_lease_binding.lease_expires_at <= server_time:
-                    return _bootstrap_v3_unavailable(probe.recovery_key.recovery_key_digest, "lease_unavailable")
                 current = self._writers.current()
                 if self._writers.commit_binding(current) != snapshot.writer_commit_binding:
                     return _bootstrap_v3_unavailable(probe.recovery_key.recovery_key_digest, "writer_unavailable")
+                reclaimed_control = None
+                if snapshot.operation_lease_binding.lease_expires_at <= server_time:
+                    if not self._permits_registered_native_lease_recovery(fence):
+                        return _bootstrap_v3_unavailable(probe.recovery_key.recovery_key_digest, "lease_unavailable")
+                    prior_claim = _bootstrap_v3_claim_for_control(record, control)
+                    reclaimed_control = _reclaim_bootstrap_v3_claim_lease(
+                        control, prior_claim, reclaimed_at=server_time, execution_token=token_hex(24),
+                    )
+                    if reclaimed_control is None or control.lease.expires_at > self._now():
+                        return _bootstrap_v3_unavailable(probe.recovery_key.recovery_key_digest, "lease_unavailable")
                 claim_body = prior_claim.model_dump(
                     mode="python",
                     exclude={
@@ -7013,6 +7016,8 @@ class SemanticIngestionAtomicStore:
                     expires_monotonic_tick=monotonic_tick + 60,
                     renewal_count=0,
                 )
+                if reclaimed_control is not None:
+                    claim_body["control_snapshot"] = _bootstrap_v3_ready_snapshot(snapshot, reclaimed_control)
                 claim = BootstrapRecoveryClaimV3(
                     **claim_body,
                     claim_digest=contract_digest(
@@ -7022,11 +7027,18 @@ class SemanticIngestionAtomicStore:
                 next_record = record.model_copy(
                     update={"content": {**content, **claim.model_dump(mode="json")}}
                 )
+                writes = (next_record,)
+                preconditions: tuple[MemoryPlanePrecondition, ...] = (
+                    RecordDigestPrecondition(memory_id=memory_id, expected_digest=record_digest(record)),
+                )
+                if reclaimed_control is not None:
+                    writes = (_control_record(reclaimed_control, control_record.timestamp), next_record)
+                    preconditions += (
+                        RecordDigestPrecondition(memory_id=control_record.memory_id, expected_digest=record_digest(control_record)),
+                    )
                 self._memory_plane.conditionally_write_records(
-                    (next_record,),
-                    preconditions=(
-                        RecordDigestPrecondition(memory_id=memory_id, expected_digest=record_digest(record)),
-                    ),
+                    writes,
+                    preconditions=preconditions,
                     authorization=self._writers._authorize_atomic(
                         snapshot.writer_commit_binding, capability=self._write_capability
                     ),
@@ -7149,9 +7161,7 @@ class SemanticIngestionAtomicStore:
         self, *, claim: BootstrapRecoveryClaimV3, server_time: datetime, monotonic_tick: int
     ) -> BootstrapRecoveryRenewalResultV3:
         from memorii.core.semantic_ingestion.contracts import (
-            BootstrapNormalizationReadyControlRecordV3,
             BootstrapRecoveryClaimV3,
-            BootstrapRecoveryControlSnapshotV3,
             BootstrapRecoveryRenewedV3,
             contract_digest,
         )
@@ -7194,41 +7204,13 @@ class SemanticIngestionAtomicStore:
             update={
                 "lease": control.lease.model_copy(
                     update={
-                        "expires_at": server_time
-                        + self._bootstrap_recovery_operation_lease_duration,
-                        "renewal_interval": self._bootstrap_recovery_operation_lease_duration
-                        / 2,
+                        "expires_at": server_time + 2 * control.lease.renewal_interval,
                     }
                 ),
                 "state_revision": control.state_revision + 1,
             }
         )
-        next_lease_binding = self.lease_binding(next_control)
-        prior_ready = claim.control_snapshot.control_record
-        ready_body = prior_ready.model_dump(
-            mode="python", exclude={"control_record_digest"}
-        )
-        ready_body.update(
-            operation_lease_binding=next_lease_binding,
-            progress_digest=sha256(
-                encode_typed_value(next_control.model_dump(mode="python"))
-            ).hexdigest(),
-        )
-        ready = BootstrapNormalizationReadyControlRecordV3(
-            **ready_body,
-            control_record_digest=contract_digest(
-                b"memorii.semantic-ingestion.bootstrap-normalization-ready-control-record.v3",
-                ready_body,
-            ),
-        )
-        snapshot_body = {"control_record": ready}
-        snapshot = BootstrapRecoveryControlSnapshotV3(
-            **snapshot_body,
-            snapshot_digest=contract_digest(
-                b"memorii.semantic-ingestion.bootstrap-recovery-control-snapshot.v3",
-                snapshot_body,
-            ),
-        )
+        snapshot = _bootstrap_v3_ready_snapshot(claim.control_snapshot.control_record, next_control)
         body = claim.model_dump(
             mode="python",
             exclude={
@@ -22815,6 +22797,89 @@ def _bootstrap_v3_recovery_id(recovery_key_digest: str) -> str:
     return "semantic_ingestion:bootstrap-v3-recovery:" + recovery_key_digest
 
 
+def _bootstrap_v3_claim_for_control(
+    index: CanonicalMemoryRecord, control: PreplanningOperationControl,
+) -> BootstrapRecoveryClaimV3:
+    from memorii.core.semantic_ingestion.contracts import BootstrapRecoveryClaimV3
+
+    content = index.content
+    claim = BootstrapRecoveryClaimV3.model_validate_json(
+        json.dumps({name: content[name] for name in BootstrapRecoveryClaimV3.model_fields})
+    )
+    ready = claim.control_snapshot.control_record
+    fence = control.operation_fence
+    if (
+        index.source_kind != "semantic_ingestion_bootstrap_v3_recovery_index"
+        or index.memory_id != _bootstrap_v3_recovery_id(claim.recovery_key_digest)
+        or content.get("schema_version") != 3 or content.get("state") != "claimed"
+        or content.get("operation_fence") != fence.model_dump(mode="json")
+        or content.get("writer_commit_binding") != control.writer_binding.model_dump(mode="json")
+        or claim.recovery_key_digest != ready.recovery_key_digest
+        or claim.handoff_marker_digest != ready.handoff_marker_digest
+        or claim.operation_fence_digest != fence.binding_digest
+        or (ready.source_id, ready.source_digest, ready.operation_id) != (fence.source_id, fence.source_digest, fence.operation_id)
+        or content.get("preparation_fingerprint") != ready.preparation_fingerprint
+        or content.get("predecessor_operation_generation") != ready.predecessor_operation_generation
+        or content.get("predecessor_artifact_generation") != ready.predecessor_artifact_generation
+        or content.get("predecessor_control_digest") != ready.predecessor_control_digest
+        or ready.operation_generation != control.generation or ready.artifact_generation != control.generation
+        or ready.writer_commit_binding != control.writer_binding
+        or claim.control_snapshot != _bootstrap_v3_ready_snapshot(ready, control)
+    ):
+        raise ValueError("bootstrap recovery claim does not bind the retained control")
+    return claim
+
+
+def _reclaim_bootstrap_v3_claim_lease(
+    control: PreplanningOperationControl, claim: BootstrapRecoveryClaimV3,
+    *, reclaimed_at: datetime, execution_token: str,
+) -> PreplanningOperationControl | None:
+    lease = control.lease
+    if (
+        control.state != "preplanning" or control.graph_record_ids or control.event_ids or control.terminal_group_ids
+        or control.group_result_digests or control.last_completed_lease_binding_digest is not None
+        or lease is None or lease.owner_id != "bootstrap-v3-recovery"
+        or not lease.acquired_at < lease.expires_at <= reclaimed_at or lease.renewal_interval <= timedelta(0)
+        or claim.expires_server_time > reclaimed_at
+        or control.lease_recovery_count >= control.max_lease_recoveries or execution_token == lease.execution_token
+    ):
+        return None
+    return control.model_copy(update={
+        "lease": PreplanningLease(
+            owner_id=lease.owner_id, ownership_epoch=lease.ownership_epoch + 1, execution_token=execution_token,
+            acquired_at=reclaimed_at, expires_at=reclaimed_at + 2 * lease.renewal_interval, renewal_interval=lease.renewal_interval,
+        ),
+        "state_revision": control.state_revision + 1,
+        "lease_recovery_count": control.lease_recovery_count + 1,
+        "attempt_count": control.attempt_count + 1,
+    })
+
+
+def _bootstrap_v3_ready_snapshot(
+    ready: BootstrapNormalizationReadyControlRecordV3, control: PreplanningOperationControl,
+) -> BootstrapRecoveryControlSnapshotV3:
+    from memorii.core.semantic_ingestion.contracts import (
+        BootstrapNormalizationReadyControlRecordV3,
+        BootstrapRecoveryControlSnapshotV3,
+        contract_digest,
+    )
+
+    body = ready.model_dump(mode="python", exclude={"control_record_digest"})
+    body.update(
+        operation_lease_binding=_operation_lease_binding(control),
+        progress_digest=sha256(encode_typed_value(control.model_dump(mode="python"))).hexdigest(),
+    )
+    control_record = BootstrapNormalizationReadyControlRecordV3(
+        **body, control_record_digest=contract_digest(b"memorii.semantic-ingestion.bootstrap-normalization-ready-control-record.v3", body),
+    )
+    return BootstrapRecoveryControlSnapshotV3(
+        control_record=control_record,
+        snapshot_digest=contract_digest(
+            b"memorii.semantic-ingestion.bootstrap-recovery-control-snapshot.v3", {"control_record": control_record},
+        ),
+    )
+
+
 def _bootstrap_v3_unclaimed_recovery_record(
     *, recovery_key: BootstrapRecoveryKeyV3, operation_generation: int, artifact_generation: int,
     marker: BootstrapWriterHandoffMarkerV3, timestamp: datetime
@@ -22949,6 +23014,32 @@ def _control_record(control: PreplanningOperationControl, timestamp: datetime) -
         visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
         mutation_fence=fence,
     )
+
+
+def _operation_lease_binding(control: PreplanningOperationControl) -> OperationLeaseBinding:
+    lease = control.lease
+    if lease is None:
+        raise PreplanningStoreError("operation has no active lease")
+    fence = control.operation_fence
+    values = {
+        "operation_id": fence.operation_id,
+        "operation_fence_binding": fence,
+        "delivery_principal_binding_digest": fence.delivery_principal_binding_digest,
+        "delivery_key_digest": fence.delivery_key_digest,
+        "allocation_namespace_id": fence.allocation_namespace_id,
+        "writer_namespace": "semantic_ingestion",
+        "admitted_writer_epoch": control.writer_binding.expected_writer_epoch,
+        "writer_admission_digest": control.writer_binding.admission_digest,
+        "writer_implementation_fingerprint": control.writer_binding.writer_implementation_fingerprint,
+        "state_revision": control.state_revision,
+        "owner_id": lease.owner_id,
+        "execution_token": lease.execution_token,
+        "ownership_epoch": lease.ownership_epoch,
+        "lease_expires_at": lease.expires_at,
+    }
+    digest_values = dict(values)
+    digest_values["operation_fence_binding"] = fence.model_dump(mode="python")
+    return OperationLeaseBinding(**values, binding_digest=sha256(encode_typed_value(digest_values)).hexdigest())
 
 
 def _artifact_record(

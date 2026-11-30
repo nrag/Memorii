@@ -6903,11 +6903,64 @@ def _is_activated_preterminal_write(
         return (
             (len(governed) == 1 and controls[0].memory_id == control_id)
             or _is_bootstrap_v3_claim_lease_renewal_write(governed, current)
+            or _is_activated_native_bootstrap_claim_recovery(governed, current, prior_control)
             or _is_bootstrap_v3_ready_claim_write(governed, current)
             or _is_bootstrap_v3_publish_consume_write(governed, current)
             or _is_bootstrap_graph_v3_checkpoint_write(governed, current)
         )
     except (KeyError, StopIteration, TypeError, ValueError, SemanticWriterAdmissionError):
+        return False
+
+
+def _is_activated_native_bootstrap_claim_recovery(
+    records: list[CanonicalMemoryRecord], current: tuple[CanonicalMemoryRecord, ...], prior_record: CanonicalMemoryRecord,
+) -> bool:
+    """Recognize the coupled replacement of one expired claim and its lease."""
+    from memorii.core.memory_evolution.atomic_store import (
+        PreplanningStoreError,
+        SemanticIngestionAtomicStore,
+        _bootstrap_v3_claim_for_control,
+        _bootstrap_v3_ready_snapshot,
+        _control_from_record,
+        _control_record,
+        _reclaim_bootstrap_v3_claim_lease,
+    )
+
+    if len(records) != 2:
+        return False
+    current_by_id = {record.memory_id: record for record in current}
+    try:
+        control_row = next(record for record in records if record.memory_id == prior_record.memory_id)
+        next_index = next(record for record in records if record.source_kind == "semantic_ingestion_bootstrap_v3_recovery_index")
+        old_index = current_by_id[next_index.memory_id]
+        prior = _control_from_record(prior_record)
+        next_control = _control_from_record(control_row)
+        lease = next_control.lease
+        if lease is None:
+            return False
+        fence = prior.operation_fence
+        old = _bootstrap_v3_claim_for_control(old_index, prior)
+        new = _bootstrap_v3_claim_for_control(next_index, next_control)
+        expected = _reclaim_bootstrap_v3_claim_lease(
+            prior, old, reclaimed_at=new.issued_server_time, execution_token=lease.execution_token,
+        )
+        changed_claim_fields = {
+            "claim_digest", "claim_nonce", "control_snapshot", "issued_server_time", "expires_server_time",
+            "issued_monotonic_tick", "expires_monotonic_tick", "renewal_count",
+        }
+        return (
+            expected is not None and next_control == expected
+            and control_row == _control_record(expected, prior_record.timestamp)
+            and new.control_snapshot == _bootstrap_v3_ready_snapshot(old.control_snapshot.control_record, expected)
+            and new.claim_nonce != old.claim_nonce and new.renewal_count == 0
+            and new.model_dump(exclude=changed_claim_fields) == old.model_dump(exclude=changed_claim_fields)
+            and next_index == old_index.model_copy(update={"content": {**old_index.content, **new.model_dump(mode="json")}})
+            and SemanticIngestionAtomicStore._is_deferred_native_submission(
+                fence, current_by_id[fence.source_id],
+                current_by_id[f"semantic_ingestion:retained-structured-submission:{fence.operation_fence_id}"], current_by_id,
+            )
+        )
+    except (KeyError, StopIteration, TypeError, ValueError, PreplanningStoreError):
         return False
 
 
