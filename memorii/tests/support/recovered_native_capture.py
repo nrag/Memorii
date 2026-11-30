@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http.client import HTTPConnection, RemoteDisconnected
+from http.client import HTTPConnection
 from io import StringIO
 from pathlib import Path
 from time import monotonic, sleep
@@ -25,6 +25,7 @@ from memorii.core.harness_state.managed_enrollment import (
     HostEnrollmentRequest,
     ManagedHostEnrollment,
 )
+from memorii.core.harness_state.managed_spool_store import SqliteManagedSpool
 from memorii.core.harness_state.native_memory_authority import (
     NativeMemoryAuthorityError,
     NativeMemoryDeployment,
@@ -526,37 +527,12 @@ def rehearse_recovered_native_capture(
             assert receipt.status == "committed" and receipt.source_admission is not None
             return receipt
 
-        def query_project(
-            url: str, subject: str, *, retry_until: float | None = None,
-            operator_process: subprocess.Popen[bytes] | None = None,
-        ) -> tuple[NativeCommittedFact, ...]:
-            payload = NativeMemoryRecallRequest(
+        def query_project(url: str, subject: str) -> tuple[NativeCommittedFact, ...]:
+            status, body = _post(url, _MEMORY_RECALL, reader_secret, NativeMemoryRecallRequest(
                 task_id=task_id, source=claw, query=subject,
-            ).model_dump_json()
-            while True:
-                if retry_until is not None:
-                    assert monotonic() < retry_until, "registered native operator did not publish the signed assertion"
-                    assert operator_process is not None and operator_process.poll() is None, (
-                        "registered native operator exited during publication"
-                    )
-                try:
-                    status, body = _post(url, _MEMORY_RECALL, reader_secret, payload)
-                except RemoteDisconnected:
-                    # A protected read can close without a frame during concurrent publication.
-                    if (
-                        retry_until is None or monotonic() >= retry_until
-                        or operator_process is None or operator_process.poll() is not None
-                    ):
-                        raise
-                else:
-                    if status == 200:
-                        facts = NativeMemoryRecall.model_validate_json(body).facts
-                        if facts or retry_until is None:
-                            return facts
-                    else:
-                        assert retry_until is not None and status == 503, body
-                        assert SidecarError.model_validate_json(body) == SidecarError(code="unavailable", retryable=True)
-                sleep(0.2)
+            ).model_dump_json())
+            assert status == 200, body
+            return NativeMemoryRecall.model_validate_json(body).facts
 
         @contextmanager
         def processing_owner() -> Iterator[_RecoveredProcessingOwner]:
@@ -640,16 +616,37 @@ def rehearse_recovered_native_capture(
             ((item, authorization),) = processing.pending()
             assert item.entry.operation_origin.coordinate == asserted.operation_origin
             require_native_processing_signature(processing.administration, item.entry.operation_origin, authorization)
+            spool_binding = processing.administration._control.read_managed_spool_binding()
+            assert spool_binding is not None
 
         with operator_listener() as (url, operator_process):
             deadline = monotonic() + 90
-            first, = query_project(url, project, retry_until=deadline, operator_process=operator_process)
+            # Observe the acknowledgement without competing with the worker through recall.
+            while monotonic() < deadline:
+                with SqliteManagedSpool.pin_backlog(
+                    destination / "spool" / "managed", store_id=spool_binding.store_id,
+                ) as connection:
+                    row = connection.execute(
+                        """
+                        SELECT intake.state, due.outcome
+                        FROM native_processing AS due JOIN intake USING (sequence)
+                        WHERE due.sequence = ? AND due.binding = ? AND due.signature = ?
+                        """,
+                        (item.sequence, authorization.binding, authorization.signature),
+                    ).fetchone()
+                assert operator_process.poll() is None, "registered native operator exited before acknowledgement"
+                assert row is not None, "signed assertion disappeared from the managed spool"
+                intake_state, outcome = row
+                assert intake_state == "committed", intake_state
+                if outcome is not None:
+                    assert outcome == "committed", outcome
+                    assert monotonic() < deadline, "registered native operator did not acknowledge the signed assertion in time"
+                    break
+                sleep(0.2)
+            else:
+                pytest.fail("registered native operator did not acknowledge the signed assertion in time")
+            first, = query_project(url, project)
             assert (first.subject, first.object) == (project, "Maeve")
-            with processing_owner() as processing:
-                while processing.pending():
-                    assert monotonic() < deadline, "registered native operator did not acknowledge the signed assertion"
-                    assert operator_process.poll() is None, "registered native operator exited before acknowledgement"
-                    sleep(0.2)
 
         with listener() as url, processing_owner() as processing:
             corrected = capture_observation(url, "correction", correction)

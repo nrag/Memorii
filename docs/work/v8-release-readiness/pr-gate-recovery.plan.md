@@ -85,7 +85,71 @@ and six minutes of headroom. Per-test progress and slow-case durations make
 future interruption diagnosable. Preserve the complete selection, warning
 policy and required aggregate.
 
+The longer scoped-context job passed on [ff882ca8](https://github.com/nrag/Memorii/actions/runs/46516857521/job/142194677096).
+The preceding [bc5f3166 storage job](https://github.com/nrag/Memorii/actions/runs/46510159602/job/142171006634)
+finished its full test selection in 4,183 seconds. It passed 106 cases and
+failed the automatic replacement case at the end of the existing 90-second
+wait for the first signed assertion. The expected fact and the later spool
+acknowledgement were unverified. The worker's state before listener cleanup
+was absent from the logs. The job completed within its 75-minute budget.
+The exact frozen `ff882ca8` [storage job](https://github.com/nrag/Memorii/actions/runs/46516857521/job/142194676924)
+reproduced the same 90-second failure. Its full selection passed 106 cases
+and failed one in 3,311.57 seconds. The required Unit Tests aggregate failed.
+
+| Remaining hypothesis | Discriminating observation |
+| --- | --- |
+| Recovered writer initialization or replay takes the publication fence long enough to exhaust protected recall. | Trace recall assembly and release timing alongside the worker phase and exact queued outcome. |
+| Repeated recall acquires the publication fence often enough to delay the worker. | Compare worker progress under the existing polling sequence with one quiet interval on a renewed reproduction. |
+| The worker holds, abstains, retries, or exits before publication. | Capture worker stderr/phase and due-row outcome before listener cleanup. |
+| The worker commits and acknowledges, and recall cannot release the fact. | Correlate the exact committed outcome with the recall response and authority phases. |
+
+Reviewers independently traced the shared custody leases and the exclusive
+publication fence. The recovered writer can replay retained semantic state
+inside the fence. The socket has a two-second protected release deadline.
+Either path can explain a content-free close. The hosted traceback cannot
+distinguish the causal paths. An offline Linux ARM64 differential uses the
+exact frozen wheel and test source, the existing 90-second poll, and
+`MEMORII_RECALL_TIMING=1`. This is diagnostic evidence and uses a different
+architecture, Python version and installed dependencies from the hosted job.
+The ARM64 run stopped at an earlier drain check. Its installed child returned
+`denied` on the retained-media drain while the parent test loaded application
+modules from the checkout. That mixed-layout result does not reproduce the
+hosted publication failure. The x64 diagnostic sets the same frozen checkout
+on both process import paths, matching the hosted editable-install layout.
+The offline Linux x64 run used Python 3.11.18 and pytest 9.2.0. It reached the
+same first-assertion boundary and failed with a content-free close at the
+poll's deadline. Periodic installed-operator stacks showed the worker
+progressing from registry verification through semantic replay, projection
+evidence, and terminal ledger replay. Recall concurrently decoded historical
+bootstrap primaries, and multiple unsuccessful recall attempts took two to
+6.8 seconds. The stopped fixture's selected spool showed the intake committed
+and its sole due outcome still pending. No worker exit, hold, abstention, or
+stable authorized recall of the expected fact was observed. The runner and
+system dependencies differ from the hosted job.
+
+One controlled comparison used the same x64 image and fixture. It read
+the exact signed row through short read-only spool snapshots before requiring
+a strict socket recall. It retains the 90-second acknowledgement deadline and
+the prior authorization, correction, replay, and revocation assertions. The
+worker acknowledged the exact row in 67.89 seconds and the real protected
+socket returned the expected fact, with assembly in 1,356.4 ms. The fixture
+then reached the later, strict recall of the corrected assertion and failed
+with a retryable 503. Assembly took 2,062.1 ms, exhausting the production
+two-second bound. The correction read had no concurrent worker. Another
+local test began running during that later stage, and the emulator is not
+the dedicated capacity environment.
+
+The tracked fixture now waits for an explicit committed outcome on the same
+signed spool row and requires a strict real-socket read immediately afterward.
+It keeps the acknowledgement deadline, rejects invalid terminal outcomes and
+operator exit, and preserves the correction, replay, and revocation assertions.
+The four deterministic publication-change and partial socket-release cases
+passed on native macOS with loopback enabled. Scoped Ruff passed, and the
+single changed fixture pin was refreshed among all 2,127 committed smoke
+inputs. The later Linux recall remains a release qualification issue. Leave
+the socket deadline and the later strict test assertion in force.
+
 ## Next action
 
-Confirm the storage and scoped-context jobs and Unit Tests aggregate on the
-corrected candidate's tested merge.
+Verify the complete corrected fixture on native macOS and on the hosted
+Linux gate before determining whether the later recall needs a product fix.
