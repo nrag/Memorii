@@ -118,16 +118,22 @@ deadline. Reusing the original verified records resolved that failure.
 DREV-001 remains open. The newer installed Pi wheel automatically committed
 an assertion and correction and delivered the corrected evidence to the
 real model in both chat variants with registered primary recall. The
-correction was committed before registering custody. The matching OpenClaw
-run reached the model transport and hit its CLI watchdog. Confirmed
-preferences have installed socket evidence. Full closure requires the
-matching real-model OpenClaw run, actual preference input and answer
-witnesses, registered processing and preference custody, and fresh derived
-authority on an older-archive replacement. The final checks must share one
-frozen candidate. A later installed replacement rehearsal sealed the
-fresh canonical grant pair and deployment, replayed an interrupted
-operator request, and verified exact-chat denial after revocation over
-loopback. The fixture had no matching derived rows for the new native
-recipient, so populated older-memory recall through the actual installed
-harnesses remains open. The original review above records its own
-baseline and outcome.
+correction was committed before registering custody. OpenClaw subsequently
+passed both registered-primary recall checkpoints for an automatic
+Bob-to-Ada correction with five later native turns. The reverse arm needs
+a complete witness. Confirmed preferences have installed socket evidence
+and both paired Pi replies. OpenClaw needs isolated preference inputs and
+matching replies in both chat variants.
+
+On a populated older-archive replacement, Pi's real model received the
+surviving native fact and omitted the suppressed fact. The same installed
+journey denied an archived bearer, cross-chat raw access, and recall after
+revocation and listener restart. OpenClaw received the same isolated fact
+but returned a query-repair response during tool search. The controlled
+OpenClaw reply, the registered automatic writer and the stock installed
+recovery path still need full verification. Automatic claims on a
+registered primary installation require proof of the original writer and
+its ledger appends.
+Completion also requires the restored-authority rollback check and a
+single frozen candidate for the release-relevant evidence. Exact
+artifact and model witnesses are in the WorkPlan.

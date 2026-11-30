@@ -341,7 +341,7 @@ class NativeSourceService:
                 proof = commands.prepare(command)
                 processing_authorization = None
                 if (
-                    self._live_recovery is None
+                    (self._live_recovery is None or self._live_recovery.has_recovered_semantics)
                     and grant.native_capture_profile is not None
                     and grant.native_capture_profile.local_producer is not None
                 ):
@@ -352,6 +352,7 @@ class NativeSourceService:
                             raise _denied()
                         processing_authorization = authorize_native_processing(
                             administration, grant, request.task_id, state, publication, proof,
+                            live_recovery=self._live_recovery,
                         )
                 entry = self._spool.admit(
                     HostEventDelivery(

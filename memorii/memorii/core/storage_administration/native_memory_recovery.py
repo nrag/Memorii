@@ -22,6 +22,7 @@ from memorii.core.harness_state.native_preference_authority import (
     NativePreferenceGrant,
     NativePreferenceGrantRequest,
 )
+from memorii.core.harness_state.native_processing_authority import NativeProcessingAuthority, NativeProcessingGrant
 from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
 from memorii.core.memory_evolution.writer_admission import (
     SemanticWriterAdmissionStore,
@@ -30,6 +31,7 @@ from memorii.core.memory_evolution.writer_admission import (
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.persistence.contracts import RuntimePublicationState, canonical_json_digest
 from memorii.core.persistence.factory import PublishedMemoryPlaneStore
+from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.semantic_ingestion.catalog_authority import (
     ThreePredicateSeedCatalogAuthorityRepository,
     structured_grant_state_record_id,
@@ -62,6 +64,7 @@ from memorii.core.storage_administration.replacement_restore import (
     require_replacement_live_writer_enrollment,
     verify_replacement_marker_semantics,
 )
+from memorii.core.storage_administration.revoked_identity_view import identities_from_suppression_records
 from memorii.core.storage_administration.structured_grant_recovery import require_exact_recovery_publication_suffix
 from memorii.stores.sqlite.private_storage import ensure_private_directory, read_private_file, write_private_file
 
@@ -108,14 +111,14 @@ class RecoveredNativeRecallGrantPublication(BaseModel):
         )
 
 
-class _NativeRecallGrantPlan(BaseModel):
+class _NativeGrantPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     protocol_version: Literal[1] = 1
     operation_id: str = Field(min_length=1, max_length=512)
     predecessor: str = Field(pattern=r"^[0-9a-f]{64}$")
     watermark_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    grant: NativeMemoryGrant | NativePreferenceGrant
+    grant: NativeMemoryGrant | NativePreferenceGrant | NativeProcessingGrant
     active_transition: ActiveAuthorityTransition
 
     def digest(self) -> str:
@@ -148,7 +151,7 @@ def _require_catalog_read_grants(watermark: RecoveryWatermark, grant: NativeMemo
 
 
 def _matches_seal(
-    head: InstallationRecoveryHead, plan: _NativeRecallGrantPlan | RecoveredNativeRecallGrantPublication,
+    head: InstallationRecoveryHead, plan: _NativeGrantPlan | RecoveredNativeRecallGrantPublication,
 ) -> bool:
     return isinstance(head.payload, SealedRecoveryHead) and (
         head.payload.outcome == "applied" and head.payload.operation_digest == plan.digest()
@@ -434,10 +437,21 @@ def issue_native_preference_writer_with_recovery(
     return grant
 
 
+def issue_native_processing_with_recovery(
+    owner: ReadGrantRecoveryOwner, command_grant_id: str, *, operation_id: str, capability: OwnerCapability,
+) -> NativeProcessingGrant:
+    """Seal a separate local processing permission after its canonical source grant."""
+    grant = _issue_native_grant_with_recovery(
+        owner, command_grant_id, operation_id=operation_id, capability=capability, processing=True,
+    )
+    assert isinstance(grant, NativeProcessingGrant)
+    return grant
+
+
 def _issue_native_grant_with_recovery(
     owner: ReadGrantRecoveryOwner, command_grant_id: str, *, operation_id: str, capability: OwnerCapability,
-    preference: NativePreferenceGrantRequest | None = None,
-) -> NativeMemoryGrant | NativePreferenceGrant:
+    preference: NativePreferenceGrantRequest | None = None, processing: bool = False,
+) -> NativeMemoryGrant | NativePreferenceGrant | NativeProcessingGrant:
     if not command_grant_id or not 0 < len(operation_id) <= 512:
         raise ValueError("command grant and bounded native memory operation id are required")
     service, custody, registry = owner._service, owner._custody, owner._registry
@@ -469,15 +483,46 @@ def _issue_native_grant_with_recovery(
                 )
                 if marker is None or marker.semantic_proof is None or marker.activation_journal != retained.replacement_activation:
                     raise RecoveryAuthorityError("denied: native recall issuance requires its sealed semantic replacement")
+                if processing and (
+                    retained.writer_witness is None or retained.receipt_issuer is None
+                    or marker.plan.custody_id != retained.anchor.custody_id
+                    or marker.receipt_issuer != retained.receipt_issuer
+                    or marker.semantic_writer_witness_digest != retained.writer_witness.digest()
+                ):
+                    raise RecoveryAuthorityError("denied: native processing requires the sealed replacement writer")
+            elif processing:
+                raise RecoveryAuthorityError("denied: native processing requires a verified semantic replacement")
             service._verified_snapshot_locked()
+            if processing:
+                require_replacement_live_writer_enrollment(service, watermark.publication)
             registry.require_recovery_custody(custody._identity[0])
             try:
-                plan = _NativeRecallGrantPlan.model_validate(decode_recovery_json(read_private_file(plan_path, limit=_PLAN_LIMIT)))
+                plan = _NativeGrantPlan.model_validate(decode_recovery_json(read_private_file(plan_path, limit=_PLAN_LIMIT)))
             except FileNotFoundError:
                 plan = None
-            if plan is not None and (plan.operation_id != operation_id or plan.grant.command_grant_id != command_grant_id):
-                raise RecoveryAuthorityError("conflict: operation id identifies another native recall grant")
-            if preference is None:
+            if plan is not None and (
+                plan.operation_id != operation_id or plan.grant.command_grant_id != command_grant_id
+                or (isinstance(plan.grant, NativeProcessingGrant) != processing)
+                or (isinstance(plan.grant, NativePreferenceGrant) != (preference is not None))
+            ):
+                raise RecoveryAuthorityError("conflict: operation id identifies another native grant purpose or scope")
+            if processing:
+                processing_authority = NativeProcessingAuthority(service)
+                if isinstance(current.payload, PendingRecoveryHead) and plan is not None and isinstance(plan.grant, NativeProcessingGrant):
+                    # The pending signature and pinned watermark are checked before any effect.
+                    grant = plan.grant
+                else:
+                    grant = processing_authority._plan_grant(
+                        command_grant_id, state=watermark.state, publication=watermark.publication,
+                    )
+                    task = RuntimeStateRepository(service.partition()).get_task(grant.deployment.task_id)
+                    revoked = identities_from_suppression_records(record for group in watermark.suppressions for record in group)
+                    if task is None or task.lifecycle != "active" or task.principal != grant.deployment.principal or task.task_id in revoked.tasks:
+                        raise RecoveryAuthorityError("denied: native processing requires the exact active unsuppressed task")
+                name = processing_authority._grant_file(grant.grant_id)
+                previous = processing_authority._load(name)
+                signed = processing_authority._signed_payload(grant)
+            elif preference is None:
                 grant = authority._plan_grant(
                     command_grant_id, ("recall",), state=watermark.state, publication=watermark.publication,
                 )
@@ -515,7 +560,7 @@ def _issue_native_grant_with_recovery(
                         return grant
                 if previous is not None:
                     raise RecoveryAuthorityError("conflict: native recall grant was already issued")
-                expected = _NativeRecallGrantPlan(
+                expected = _NativeGrantPlan(
                     operation_id=operation_id, predecessor=current.digest(), watermark_digest=watermark.digest(),
                     grant=grant, active_transition=ActiveAuthorityTransition(
                         before=retained.active_authority,

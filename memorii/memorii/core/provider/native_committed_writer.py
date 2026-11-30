@@ -8,12 +8,19 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
+from memorii.core.harness_state.credentials import IssuedCredential
+from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority
+from memorii.core.harness_state.native_processing_authority import NativeProcessingAuthority, NativeProcessingGrant
+from memorii.core.harness_state.native_sources import native_source_ingress
 from memorii.core.memory_evolution.atomic_store import PreplanningStoreError
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
     AuthenticatedIngressResolutionError,
     encode_typed_value,
+)
+from memorii.core.memory_evolution.observation_activation_configuration import (
+    ObservationActivationTargetConfigurationError,
 )
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.persistence.factory import PublishedMemoryPlaneStore
@@ -35,15 +42,20 @@ from memorii.core.semantic_ingestion.contracts import (
     contract_digest,
 )
 from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+    CurrentBootstrapV3AuthorityError,
     CurrentReleaseBootstrapV3HostMaterialBuilder,
     native_local_bootstrap_authorization,
 )
-from memorii.core.semantic_ingestion.native_project_assertions import NATIVE_PROJECT_ASSERTION_PARSER
+from memorii.core.semantic_ingestion.native_project_assertions import (
+    NATIVE_PROJECT_ASSERTION_PARSER,
+    propose_native_project_assertion,
+)
 from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
 if TYPE_CHECKING:
     from memorii.core.harness_state.native_memory_authority import NativeMemoryDeployment
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.service import StorageAdministrationService
 
 
@@ -104,6 +116,7 @@ class _ExactNativeSubmissionAuthority:
 def _native_writer(
     *, plane: MemoryPlaneService, revoked: RefreshingRevokedIdentityView, deployment: NativeMemoryDeployment,
     ingress: AuthenticatedIngressContext, authority_is_current: Callable[[], bool],
+    live_recovery: LiveRecoveryAuthority | None = None,
 ) -> tuple[ProviderMemoryService, _ExactNativeSubmissionAuthority]:
     native_authorization = native_local_bootstrap_authorization(deployment)
     resolver = _ExactNativeSubmissionAuthority(
@@ -113,6 +126,7 @@ def _native_writer(
     capability, verifier = CurrentReleaseBootstrapV3HostMaterialBuilder.build_capability(
         authorization=native_authorization, now=datetime.now(UTC), authenticated_ingress_resolver=resolver,
         structured_submission_authority_resolver=resolver, authorization_is_current=authority_is_current,
+        recovered_native_custody=live_recovery,
     )
     return build_provider_memory_service_from_env(
         memory_plane=plane, host_bootstrap_capability=capability, host_bootstrap_material_verifier=verifier,
@@ -153,6 +167,7 @@ def submit_native_structured_fact(
     ingress: AuthenticatedIngressContext, source_id: str, source_digest: str,
     authority_is_current: Callable[[], bool], validate_write_authority: Callable[[], None],
     proposal: ProviderSemanticProposal, evidence_quote: str, automatic: bool = False,
+    live_recovery: LiveRecoveryAuthority | None = None, processing_grant: NativeProcessingGrant | None = None,
 ) -> NativeStructuredCommit:
     """Commit through the installed writer under the verified native owner boundary.
 
@@ -160,7 +175,16 @@ def submit_native_structured_fact(
     calling this function. Every publication rechecks both, under the existing
     publisher fence. The explicit typed proposal never uses a model transport.
     """
-    administration.require_unregistered_recovery()
+    if live_recovery is None:
+        administration.require_unregistered_recovery()
+        if processing_grant is not None:
+            raise NativeStructuredWriteError("registered native processing grant has no live custody")
+    elif (
+        not automatic or type(processing_grant) is not NativeProcessingGrant
+        or processing_grant.deployment != deployment or live_recovery.administration is not administration
+        or not live_recovery.has_recovered_semantics or not live_recovery._holds_current_lease()
+    ):
+        raise NativeStructuredWriteError("registered native processing requires its exact active execution grant")
     if not authority_is_current():
         raise NativeStructuredWriteError("native structured write authority is unavailable")
     if (
@@ -183,14 +207,32 @@ def submit_native_structured_fact(
     revoked = RefreshingRevokedIdentityView(administration.installation_root / "control")
 
     def require_current_source() -> None:
+        if live_recovery is None:
+            administration.require_unregistered_recovery()
+        else:
+            assert processing_grant is not None
+            state, publication = administration.current_publication_in_fence()
+            command = NativeMemoryAuthority(administration)._resolve_command(
+                IssuedCredential(principal=deployment.principal, credential_id=processing_grant.credential_id),
+                deployment.task_id, state, publication,
+            )
+            current = NativeProcessingAuthority(administration, live_recovery=live_recovery).resolve_in_fence(
+                command, deployment.task_id, state, publication,
+            )
+            if current != processing_grant or native_source_ingress(command, deployment.task_id) != ingress:
+                raise NativeStructuredWriteError("registered native processing source authority changed")
         validate_write_authority()
-        administration.require_unregistered_recovery()
         if revoked.is_revoked_task(deployment.task_id) or revoked.is_revoked_source(source_id) or revoked.is_revoked_record(source_id):
             raise NativeStructuredWriteError("native structured source is unavailable")
 
-    plane = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(
+    if live_recovery is not None:
+        with administration.publication_release_context(blocking=True):
+            require_current_source()
+    store = PublishedMemoryPlaneStore(
         administration, administration.memory_plane_store(), validate_authority=require_current_source,
-    ))
+        semantic_custody=live_recovery,
+    )
+    plane = MemoryPlaneService(record_store=store)
     source = plane.get_record(source_id)
     if (
         source is None or source.task_id != deployment.task_id or source.user_id != deployment.principal
@@ -200,16 +242,21 @@ def submit_native_structured_fact(
         ) != ingress
     ):
         raise NativeStructuredWriteError("native structured source does not match its sealed ingress")
+    if live_recovery is not None and propose_native_project_assertion(source.text) != (proposal, evidence_quote):
+        raise NativeStructuredWriteError("registered native proposal differs from the enrolled local producer")
 
-    service, resolver = _native_writer(
-        plane=plane, revoked=revoked, deployment=deployment, ingress=ingress, authority_is_current=authority_is_current,
-    )
     try:
+        service, resolver = _native_writer(
+            plane=plane, revoked=revoked, deployment=deployment, ingress=ingress, authority_is_current=authority_is_current,
+            live_recovery=live_recovery,
+        )
+        if live_recovery is not None:
+            store.bind_active_semantic_runtime(service._semantic_atomic_store)
         service.verify_retained_observation_ledger()
         prepared = service.load_retained_prepared_source(
             source_id=source_id, source_digest=source_digest, authenticated_host_ingress=resolver.host_ingress,
         )
-    except PreplanningStoreError as exc:
+    except (CurrentBootstrapV3AuthorityError, ObservationActivationTargetConfigurationError, PreplanningStoreError) as exc:
         raise NativeStructuredWriteError("native structured writer activation is unavailable") from exc
     if prepared is None:
         raise NativeStructuredWriteError("native structured source preparation is unavailable")

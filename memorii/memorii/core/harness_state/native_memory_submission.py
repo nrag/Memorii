@@ -11,6 +11,7 @@ from memorii.core.harness_state.native_memory_authority import (
     NativeMemoryAuthorityError,
     NativeMemoryGrant,
 )
+from memorii.core.harness_state.native_processing_authority import NativeProcessingGrant
 from memorii.core.harness_state.native_source_release import native_source_release_coordinates
 from memorii.core.harness_state.native_sources import native_source_ingress, resolve_enrolled_runtime_source
 from memorii.core.memory_evolution.ingestion_contracts import AuthenticatedIngressContext, OperationFenceBinding
@@ -24,7 +25,9 @@ from memorii.core.storage_administration.operator import OwnerCapability, requir
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 
 if TYPE_CHECKING:
+    from memorii.core.harness_state.consumer import NativeProcessingAuthorization
     from memorii.core.provider.native_committed_writer import NativeStructuredCommit
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 
 def activate_native_memory_processing(
@@ -82,8 +85,13 @@ def submit_native_observation_fact(
     entry: ManagedSpoolEntry,
     proposal: ProviderSemanticProposal,
     evidence_quote: str,
-    automatic_binding: str | None = None,
+    automatic_authorization: NativeProcessingAuthorization | None = None,
+    live_recovery: LiveRecoveryAuthority | None = None,
 ) -> NativeStructuredCommit:
+    from memorii.core.harness_state.native_processing import (
+        native_processing_binding,
+        require_native_processing_signature,
+    )
     from memorii.core.provider.native_committed_writer import submit_native_structured_fact
 
     require_owner_capability(administration, capability)
@@ -91,25 +99,34 @@ def submit_native_observation_fact(
     command = entry.delivery.command
     if command.task_id is None or entry.state != "committed":
         raise NativeMemoryAuthorityError("denied: signed committed native observation is required")
+    if live_recovery is not None and automatic_authorization is None:
+        raise NativeMemoryAuthorityError("denied: registered native processing requires signed automatic admission")
+    if automatic_authorization is not None:
+        require_native_processing_signature(administration, entry.operation_origin, automatic_authorization)
     spool = open_managed_spool(administration)
     if spool.find(origin) != entry:
         raise NativeMemoryAuthorityError("denied: native observation is absent from the selected spool")
     credential = IssuedCredential(principal=origin.principal, credential_id=origin.client_namespace)
-    authority = NativeMemoryAuthority(administration)
+    authority = NativeMemoryAuthority(administration, live_recovery=live_recovery)
     repository = RuntimeStateRepository(administration.partition())
 
     def resolve_scope(
         state: InstallationControlState, publication: RuntimePublicationState,
-    ) -> tuple[NativeMemoryGrant, AuthenticatedIngressContext, OperationFenceBinding]:
+        *, verify_provider_grants: bool = True,
+    ) -> tuple[NativeMemoryGrant | NativeProcessingGrant, AuthenticatedIngressContext, OperationFenceBinding]:
         require_owner_capability(administration, capability)
         try:
-            grant = authority.resolve_processing_in_fence(credential, origin_task, state, publication)
-            if automatic_binding is not None:
-                from memorii.core.harness_state.native_processing import native_processing_binding
-
+            if automatic_authorization is None:
+                grant = authority.resolve_processing_in_fence(credential, origin_task, state, publication)
+            else:
                 command_grant = authority._resolve_command(credential, origin_task, state, publication)
-                if native_processing_binding(administration, command_grant, origin_task, state, publication) != automatic_binding:
+                binding = native_processing_binding(
+                    administration, command_grant, origin_task, state, publication, live_recovery=live_recovery,
+                    verify_provider_grants=verify_provider_grants,
+                )
+                if binding is None or binding.digest != automatic_authorization.binding:
                     raise NativeMemoryAuthorityError("denied: native producer binding changed")
+                grant = binding.grant
             ingress, fence, _ = native_source_release_coordinates(administration, entry, state, publication)
             return grant, ingress, fence
         except (RuntimeSourceAuthorityError, RuntimeCommandError) as exc:
@@ -147,7 +164,9 @@ def submit_native_observation_fact(
         # Only sample control scopes here. The publisher independently checks
         # the retained source in require_current before opening that write.
         try:
-            return resolve_scope(*administration.current_publication_in_fence()) == admitted
+            return resolve_scope(
+                *administration.current_publication_in_fence(), verify_provider_grants=False,
+            ) == admitted
         except (NativeMemoryAuthorityError, StorageAdministrationError):
             return False
 
@@ -155,5 +174,7 @@ def submit_native_observation_fact(
         administration=administration, deployment=grant.deployment, ingress=ingress,
         source_id=fence.source_id, source_digest=fence.source_digest,
         authority_is_current=is_current, validate_write_authority=require_current,
-        proposal=proposal, evidence_quote=evidence_quote, automatic=automatic_binding is not None,
+        proposal=proposal, evidence_quote=evidence_quote, automatic=automatic_authorization is not None,
+        live_recovery=live_recovery,
+        processing_grant=grant if isinstance(grant, NativeProcessingGrant) else None,
     )

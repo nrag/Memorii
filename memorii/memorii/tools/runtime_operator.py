@@ -64,6 +64,13 @@ def _recovery_media(parser: ArgumentParser, *, required: bool = True) -> None:
     parser.add_argument("--control-recovery-key-file", type=Path, required=required)
 
 
+def _historical_native_deployment_option(parser: ArgumentParser) -> None:
+    parser.add_argument(
+        "--historical-native-deployment-file", type=Path,
+        help="Private copy of the original installation's signed native deployment envelope",
+    )
+
+
 def _reviewed_replacement(parser: ArgumentParser) -> None:
     parser.add_argument("--plan-file", type=Path, required=True)
     parser.add_argument("--plan-digest", required=True)
@@ -94,6 +101,7 @@ def main(
     serve.add_argument("--port", type=int, default=8762)
     serve.add_argument("--native-preference-topic-file", type=Path, help="Private canonical holder-scoped topic selection")
     _recovery_media(serve, required=False)
+    _historical_native_deployment_option(serve)
 
     mode = commands.add_parser("mode", help="Change the installation mode")
     mode.add_argument("--target", choices=("active", "read_only", "bypass"), required=True)
@@ -304,6 +312,7 @@ def main(
         preference_write.add_argument("--request-file", type=Path, required=True)
         preference_write.add_argument("--native-preference-topic-file", type=Path, required=True)
         _recovery_media(preference_write, required=False)
+        _historical_native_deployment_option(preference_write)
 
     recovery = commands.add_parser("recovery", help="Maintain physically independent offline authority")
     maintenance = recovery.add_subparsers(dest="recovery_command", required=True)
@@ -348,14 +357,22 @@ def main(
         "configure-recovered-native-memory", help="Seal a native recall deployment on a stopped semantic replacement",
     )
     _recovery_media(recover_native_memory)
+    _historical_native_deployment_option(recover_native_memory)
     recover_native_memory.add_argument("--deployment-file", type=Path, required=True)
     recover_native_memory.add_argument("--operation-id", required=True)
     issue_processing_source = maintenance.add_parser(
         "issue-native-processing-source", help="Seal one canonical processing source on a stopped semantic replacement",
     )
     _recovery_media(issue_processing_source)
+    _historical_native_deployment_option(issue_processing_source)
     issue_processing_source.add_argument("--command-grant-id", required=True)
     issue_processing_source.add_argument("--operation-id", required=True)
+    issue_processing = maintenance.add_parser(
+        "issue-native-processing", help="Seal local processing permission for one enrolled replacement chat",
+    )
+    _recovery_media(issue_processing)
+    issue_processing.add_argument("--command-grant-id", required=True)
+    issue_processing.add_argument("--operation-id", required=True)
     revoke_command = maintenance.add_parser("revoke-command-grant", help="Seal one exact command-grant revocation")
     _recovery_media(revoke_command)
     revoke_command.add_argument("--grant-id", required=True)
@@ -923,7 +940,10 @@ def _run_recovery_maintenance(
     *, historical_replay: HistoricalReplayConfiguration | None,
 ) -> int:
     from memorii.core.harness_state.consumer import ConsumerDeliveryError
+    from memorii.core.harness_state.grant_registry import GrantRegistryError
     from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest
+    from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthorityError
+    from memorii.core.harness_state.native_preference_authority import NativePreferenceAuthorityError
     from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
     from memorii.core.storage_administration.command_grant_recovery import revoke_command_grant_with_recovery
     from memorii.core.storage_administration.managed_spool_selection import managed_spool_lease
@@ -945,7 +965,7 @@ def _run_recovery_maintenance(
     verifying = arguments.recovery_command == "verify-ordinary"
     shares_spool = verifying or arguments.recovery_command in (
         "revoke-read-grant", "issue-native-memory-recall", "issue-native-preference-recall",
-        "issue-native-preference-writer", "enroll-native-primary",
+        "issue-native-preference-writer", "issue-native-processing", "enroll-native-primary",
     )
     trust_path = arguments.trust_output if registering else arguments.trust_file
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
@@ -1034,14 +1054,15 @@ def _run_recovery_maintenance(
                 from memorii.core.harness_state.native_memory_authority import NativeMemoryDeploymentRequest
                 from memorii.core.storage_administration.native_memory_recovery import configure_recovered_native_memory
 
-                if historical_replay is None:
+                replay = _open_historical_native_replay(arguments, administration, trust.public_key, historical_replay)
+                if replay is None:
                     raise _CliError("unsupported_configuration: recovered native memory requires the retained semantic verifier")
                 deployment_request = NativeMemoryDeploymentRequest.model_validate_json(
                     _private_recovery_input(arguments.deployment_file, limit=16 << 10),
                 )
                 deployment = configure_recovered_native_memory(
                     owner, deployment_request, operation_id=arguments.operation_id,
-                    capability=capability, historical_replay=historical_replay,
+                    capability=capability, historical_replay=replay,
                 )
                 print(deployment.model_dump_json())
                 return 0
@@ -1050,13 +1071,24 @@ def _run_recovery_maintenance(
                     issue_recovered_native_processing_source_grant,
                 )
 
-                if historical_replay is None:
+                replay = _open_historical_native_replay(arguments, administration, trust.public_key, historical_replay)
+                if replay is None:
                     raise _CliError("unsupported_configuration: native processing source requires the retained semantic verifier")
                 source_grant = issue_recovered_native_processing_source_grant(
                     owner, arguments.command_grant_id, operation_id=arguments.operation_id,
-                    capability=capability, historical_replay=historical_replay,
+                    capability=capability, historical_replay=replay,
                 )
                 print(source_grant.model_dump_json())
+                return 0
+            elif arguments.recovery_command == "issue-native-processing":
+                from memorii.core.storage_administration.native_memory_recovery import (
+                    issue_native_processing_with_recovery,
+                )
+
+                processing_grant = issue_native_processing_with_recovery(
+                    owner, arguments.command_grant_id, operation_id=arguments.operation_id, capability=capability,
+                )
+                print(processing_grant.model_dump_json())
                 return 0
             elif arguments.recovery_command == "change-mode":
                 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
@@ -1138,6 +1170,8 @@ def _run_recovery_maintenance(
                 head = apply_suppression_with_recovery(owner, plan, operation_id=arguments.operation_id, capability=capability)
     except ConsumerDeliveryError as exc:
         raise _CliError("conflict: stop the installed sidecar and drain before changing recovery authority") from exc
+    except (GrantRegistryError, NativeMemoryAuthorityError, NativePreferenceAuthorityError) as exc:
+        raise _CliError(f"{diagnostic_code(exc)}: native recovery authority could not be verified") from exc
     print(head.model_dump_json())
     return 0
 
@@ -1305,6 +1339,55 @@ def _run_spool_operator(
         raise _CliError(f"{diagnostic_code(exc)}: managed intake store is unavailable") from exc
 
 
+def _open_historical_native_replay(
+    arguments: Namespace, administration: StorageAdministrationService, public_key: bytes,
+    historical_replay: HistoricalReplayConfiguration | None,
+) -> HistoricalReplayConfiguration | None:
+    from hashlib import sha256
+
+    from memorii.core.harness_state.native_memory_authority import (
+        NativeMemoryAuthorityError,
+        verify_signed_native_deployment,
+    )
+    from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+        verify_native_historical_observation_configuration,
+    )
+    from memorii.core.storage_administration.recovery_authority import (
+        RecoveryAuthorityError,
+        require_separate_recovery_media,
+    )
+    from memorii.core.storage_administration.replacement_restore import (
+        HistoricalReplayConfiguration,
+        load_replacement_activation_for_authority,
+    )
+
+    path = arguments.historical_native_deployment_file
+    if path is None:
+        return historical_replay
+    if historical_replay is not None:
+        raise _CliError("invalid_request: select one historical replay configuration", exit_status=2)
+    require_separate_recovery_media(administration.installation_root, arguments.custody_root, path)
+    with administration.verified_operation_context() as (_, publication):
+        marker = load_replacement_activation_for_authority(
+            administration, installation_id=publication.installation_id, repository_id=publication.repository_id,
+        )
+        if marker is None or marker.semantic_proof is None or marker.historical_receipt is None:
+            raise RecoveryAuthorityError("denied: no selected semantic replacement can authenticate historical replay")
+        archive = marker.historical_receipt.archive
+        if sha256(public_key).hexdigest() != archive.publication_signer_fingerprint:
+            raise RecoveryAuthorityError("denied: historical native deployment trust differs from the archive signer")
+    try:
+        deployment = verify_signed_native_deployment(_private_recovery_input(path, limit=16 << 10), public_key=public_key)
+    except NativeMemoryAuthorityError as error:
+        raise RecoveryAuthorityError("denied: historical native deployment could not be authenticated") from error
+    if (deployment.installation_id, deployment.repository_id, deployment.generation_id) != (
+        archive.installation_id, archive.repository_id, archive.generation_id,
+    ):
+        raise RecoveryAuthorityError("denied: historical native deployment belongs to a different archive")
+    history, target = verify_native_historical_observation_configuration(deployment)
+    return HistoricalReplayConfiguration(history, target)
+
+
 def _open_live_recovery(
     arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
     *, historical_replay: HistoricalReplayConfiguration | None,
@@ -1314,6 +1397,8 @@ def _open_live_recovery(
 
     custody_path, trust_path, key_file = arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file
     if custody_path is None and trust_path is None and key_file is None:
+        if arguments.historical_native_deployment_file is not None:
+            raise _CliError("invalid_request: a historical deployment requires recovery media", exit_status=2)
         administration.require_unregistered_recovery()
         return None
     if custody_path is None or trust_path is None or key_file is None:
@@ -1321,7 +1406,8 @@ def _open_live_recovery(
     owner = open_live_recovery_owner(
         administration, custody_path=custody_path, trust_path=trust_path, key_file=key_file,
     )
-    return LiveRecoveryAuthority.acquire(owner, capability=capability, historical_replay=historical_replay)
+    replay = _open_historical_native_replay(arguments, administration, owner._public_key, historical_replay)
+    return LiveRecoveryAuthority.acquire(owner, capability=capability, historical_replay=replay)
 
 
 def _run_native_operator(
@@ -1405,8 +1491,11 @@ def _run_native_operator(
                     live_recovery=live,
                     preference_topics=preference_topic,
                 )
-                processing = nullcontext() if live is not None else run_native_processing(
-                    administration, capability=capability, spool=spool, publication=finalized,
+                processing = (
+                    run_native_processing(
+                        administration, capability=capability, spool=spool, publication=finalized, live_recovery=live,
+                    )
+                    if live is None or live.has_recovered_semantics else nullcontext()
                 )
                 with processing:
                     url, server = serve_loopback(sidecar, port=arguments.port)

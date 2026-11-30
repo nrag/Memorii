@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass
 from threading import Event, Thread
 from typing import TYPE_CHECKING
 
@@ -14,8 +15,13 @@ from memorii.core.harness_state.consumer import (
 )
 from memorii.core.harness_state.credentials import IssuedCredential
 from memorii.core.harness_state.managed_ingress import spooled_host_commands
-from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryAuthorityError
+from memorii.core.harness_state.native_memory_authority import (
+    NativeMemoryAuthority,
+    NativeMemoryAuthorityError,
+    NativeMemoryGrant,
+)
 from memorii.core.harness_state.native_memory_submission import submit_native_observation_fact
+from memorii.core.harness_state.native_processing_authority import NativeProcessingAuthority, NativeProcessingGrant
 from memorii.core.harness_state.native_source_release import native_source_release_coordinates
 from memorii.core.harness_state.native_sources import resolve_enrolled_runtime_source
 from memorii.core.memory_plane.file_lock import locked_file
@@ -41,6 +47,7 @@ if TYPE_CHECKING:
     from memorii.core.harness_state.write_authority import ResolvedHostCommandAuthority
     from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
     from memorii.core.persistence.runtime_contracts import OperationOrigin
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.operator import OwnerCapability
 
 logger = logging.getLogger(__name__)
@@ -51,6 +58,22 @@ def _authorization_digest(binding: str, proof: OperationOrigin) -> str:
     return canonical_runtime_digest(("native-derived-processing", binding, proof.proof_digest()))
 
 
+@dataclass(frozen=True)
+class NativeProcessingBinding:
+    digest: str
+    grant: NativeMemoryGrant | NativeProcessingGrant
+
+
+def require_native_processing_signature(
+    administration: StorageAdministrationService, proof: OperationOrigin, authorization: NativeProcessingAuthorization,
+) -> None:
+    if not administration._signing.verify(
+        administration._signer_key_id, NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE,
+        _authorization_digest(authorization.binding, proof), authorization.signature,
+    ):
+        raise NativeMemoryAuthorityError("denied: native processing signature is invalid")
+
+
 def authorize_native_processing(
     administration: StorageAdministrationService,
     command: ResolvedHostCommandAuthority,
@@ -58,6 +81,8 @@ def authorize_native_processing(
     state: InstallationControlState,
     publication: RuntimePublicationState,
     proof: OperationOrigin,
+    *,
+    live_recovery: LiveRecoveryAuthority | None = None,
 ) -> NativeProcessingAuthorization | None:
     """Sign the eligible producer and exact admitted command together."""
     origin = proof.coordinate
@@ -71,14 +96,16 @@ def authorize_native_processing(
         or not administration.verify_operation_origin(proof)
     ):
         raise NativeMemoryAuthorityError("denied: native processing origin differs from its command grant")
-    binding = native_processing_binding(administration, command, task_id, state, publication)
+    binding = native_processing_binding(
+        administration, command, task_id, state, publication, live_recovery=live_recovery,
+    )
     if binding is None:
         return None
     signature = administration._signing.sign(
         administration._signer_key_id, NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE,
-        _authorization_digest(binding, proof),
+        _authorization_digest(binding.digest, proof),
     )
-    return NativeProcessingAuthorization(binding=binding, signature=signature)
+    return NativeProcessingAuthorization(binding=binding.digest, signature=signature)
 
 
 def native_processing_binding(
@@ -87,25 +114,35 @@ def native_processing_binding(
     task_id: str,
     state: InstallationControlState,
     publication: RuntimePublicationState,
-) -> str | None:
+    *,
+    live_recovery: LiveRecoveryAuthority | None = None,
+    verify_provider_grants: bool = True,
+) -> NativeProcessingBinding | None:
     """Resolve current processing separately from the owner-attested capture profile."""
     profile = command.native_capture_profile
     if profile is None or profile.local_producer is None or command.native_source is None:
         return None
-    credential = IssuedCredential(principal=command.principal, credential_id=command.client_namespace)
     try:
-        processing = NativeMemoryAuthority(administration).resolve_in_fence(
-            credential, task_id, command.native_source, state, publication, permission="process",
-        )
+        if live_recovery is None:
+            administration.require_unregistered_recovery()
+            credential = IssuedCredential(principal=command.principal, credential_id=command.client_namespace)
+            processing = NativeMemoryAuthority(administration).resolve_in_fence(
+                credential, task_id, command.native_source, state, publication, permission="process",
+            )
+        else:
+            authority = NativeProcessingAuthority(administration, live_recovery=live_recovery)
+            resolve = authority.resolve_in_fence if verify_provider_grants else authority.resolve_sealed_scope
+            processing = resolve(command, task_id, state, publication)
     except NativeMemoryAuthorityError:
         return None
     deployment = processing.deployment
     if profile.local_producer.catalog_digest != deployment.catalog_digest:
         return None
-    return canonical_runtime_digest((
+    digest = canonical_runtime_digest((
         NATIVE_PROJECT_ASSERTION_PARSER, deployment.deployment_id, processing.grant_id,
         command.grant_id, command.grant_epoch, profile.model_dump(mode="json"),
     ))
+    return NativeProcessingBinding(digest, processing)
 
 
 class NativeProcessingWorker:
@@ -114,11 +151,15 @@ class NativeProcessingWorker:
     def __init__(
         self, administration: StorageAdministrationService, *, capability: OwnerCapability,
         spool: ManagedRuntimeSpool, publication: RuntimePublicationState,
+        live_recovery: LiveRecoveryAuthority | None = None,
     ) -> None:
         require_owner_capability(administration, capability)
+        if live_recovery is not None and live_recovery.administration is not administration:
+            raise NativeMemoryAuthorityError("denied: native processing custody belongs to another installation owner")
         self._administration = administration
         self._spool = spool
         self._capability = capability
+        self._live_recovery = live_recovery
         self._generation = (publication.installation_id, publication.repository_id, publication.data_generation_id)
         self._control = administration.installation_root / "control"
 
@@ -131,7 +172,8 @@ class NativeProcessingWorker:
             for item, authorization in page:
                 if stop is not None and stop.is_set():
                     return 0
-                self._process_one(item, authorization)
+                with nullcontext() if self._live_recovery is None else self._live_recovery.lease(blocking=False):
+                    self._process_one(item, authorization)
             return page[-1][0].sequence if len(page) == _PAGE_SIZE else 0
 
     def _process_one(self, item: ManagedSpoolItem, authorization: NativeProcessingAuthorization) -> None:
@@ -154,18 +196,18 @@ class NativeProcessingWorker:
         task_id = command.task_id
         if task_id is None:
             raise NativeMemoryAuthorityError("denied: native processing task is missing")
-        if not administration._signing.verify(
-            administration._signer_key_id, NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE,
-            _authorization_digest(authorization.binding, proof), authorization.signature,
-        ):
-            raise NativeMemoryAuthorityError("denied: native processing signature is invalid")
+        require_native_processing_signature(administration, proof, authorization)
         credential = IssuedCredential(principal=origin.principal, credential_id=origin.client_namespace)
 
-        def require_binding(state: InstallationControlState, publication: RuntimePublicationState) -> None:
+        def require_binding(state: InstallationControlState, publication: RuntimePublicationState) -> NativeProcessingBinding:
             require_owner_capability(administration, self._capability)
             current = NativeMemoryAuthority(administration)._resolve_command(credential, task_id, state, publication)
-            if native_processing_binding(administration, current, task_id, state, publication) != authorization.binding:
+            binding = native_processing_binding(
+                administration, current, task_id, state, publication, live_recovery=self._live_recovery,
+            )
+            if binding is None or binding.digest != authorization.binding:
                 raise NativeMemoryAuthorityError("denied: native processing binding changed")
+            return binding
 
         if entry.state == "pending":
             # A stopped capture can leave a signed spool row on either side
@@ -183,8 +225,7 @@ class NativeProcessingWorker:
         repository = RuntimeStateRepository(administration.partition())
         package_digest = native_bootstrap_package_digest()
         with administration.verified_operation_context() as (state, publication):
-            require_binding(state, publication)
-            deployment = NativeMemoryAuthority(administration).deployment_in_fence(state, publication)
+            deployment = require_binding(state, publication).grant.deployment
             if deployment.package_digest != package_digest:
                 raise NativeMemoryAuthorityError("denied: installed native producer package changed")
             _, fence, _ = native_source_release_coordinates(administration, entry, state, publication)
@@ -215,7 +256,7 @@ class NativeProcessingWorker:
         proposal, evidence_quote = produced
         commit = submit_native_observation_fact(
             administration, capability=self._capability, entry=entry, proposal=proposal,
-            evidence_quote=evidence_quote, automatic_binding=authorization.binding,
+            evidence_quote=evidence_quote, automatic_authorization=authorization, live_recovery=self._live_recovery,
         )
         match commit.response.status:
             case "committed":
@@ -232,8 +273,9 @@ class NativeProcessingWorker:
 def run_native_processing(
     administration: StorageAdministrationService, *, capability: OwnerCapability,
     spool: ManagedRuntimeSpool, publication: RuntimePublicationState,
+    live_recovery: LiveRecoveryAuthority | None = None,
 ) -> Iterator[None]:
-    """Supervise processing for the installed unregistered native listener."""
+    """Supervise processing for the selected native listener and custody seal."""
     stop = Event()
     generation = (publication.installation_id, publication.repository_id, publication.data_generation_id)
 
@@ -247,12 +289,15 @@ def run_native_processing(
                         if worker is None and spool.pending_native_processing(
                             after_sequence=0, generation=generation, limit=1,
                         ):
-                            worker_administration = lifetime.enter_context(StorageAdministrationService(
-                                administration.installation_root, signer_key_id=administration._signer_key_id,
-                                use_registered_writers=True,
-                            ))
+                            worker_administration = administration
+                            if live_recovery is None:
+                                worker_administration = lifetime.enter_context(StorageAdministrationService(
+                                    administration.installation_root, signer_key_id=administration._signer_key_id,
+                                    use_registered_writers=True,
+                                ))
                             worker = NativeProcessingWorker(
                                 worker_administration, capability=capability, spool=spool, publication=publication,
+                                live_recovery=live_recovery,
                             )
                         if worker is not None:
                             cursor = worker.process_page(cursor, stop=stop)

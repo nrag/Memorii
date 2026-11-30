@@ -579,9 +579,9 @@ closure requires the paths below on a single frozen candidate.
 
 | Required path | Current stop | Evidence required to close |
 | --- | --- | --- |
-| Automatic native processing | Installed Pi automatic assertion and correction passed. OpenClaw timed out in the real model turn after its hooks completed. Registered processing remains disabled. | Complete OpenClaw on a stable real-model runner, bind the paired matrix to the final artifacts, and independently seal registered source, producer and writer authority. |
-| Confirmed preferences | The local owner supports separate holder assertions and confirmation, and the adapters route the exact selector. The interim topic proof holds after semantic graph or suppression changes. | Prove both installed callback cells with a real model, bounded topic currentness, expired/revoked/suppressed denial, and registered custody. |
-| Registered custody | Active original native enrollment and recall are sealed. The stopped replacement now seals a fresh canonical read pair and deployment before active serving. The installed rehearsal passed after older-archive restoration, including fresh grants and revocation on a task without matching semantic rows. | Prove an older native fact reaches the actual model from both installed harnesses on the replacement, then repeat recovery and rollback with archived and revoked authority denied. |
+| Automatic native processing | Installed Pi passed. OpenClaw passed Bob-to-Ada in both chat variants and Ada-to-Bob in the fresh chat. The reopened Ada-to-Bob input contains competing native assistant text. The registered replacement worker committed in the retained-fixture diagnostic. | Complete the isolated OpenClaw reverse arm, verify the stock installed replacement worker, and bind registered primary processing to the original writer. |
+| Confirmed preferences | Pi has paired real replies. The controlled OpenClaw run passed request isolation in all four cells. Qwen 3B affirmed mint and produced an incorrect peach denial in the reopened chat. | Require four factual model replies and exact current topic verification, including revoked and suppressed cases and registered custody. |
+| Registered custody | Active primary enrollment and recall are sealed. The stopped replacement seals its canonical read pair and deployment. On a populated older archive, Pi passed actual model recall and revocation after restart. OpenClaw delivered the surviving fact, but the model's reply failed. | Complete the controlled OpenClaw model reply and stock operator rehearsal, then repeat recovery and rollback with archived and revoked authority denied. |
 | Installed package smoke | Registry parity, 2,097 manifest pins and installed rejection proof agree on the rebuilt local wheel. | Bind clean hosted and signed consumer evidence to the final source and artifact identities. |
 
 ## Reproducing The Model Checks
@@ -602,8 +602,112 @@ compaction or OpenClaw session compaction, and a loopback observer of
 the real model. A completed cell reports the actual request and response
 hashes.
 
+## Replacement Model And Contract Evidence
+
+The frozen `fc618192f226bd8fd25ee7b27f52c62316cefe0a` wheel
+`0bd4fbf0452b2ac24d62408a22eb7133e6a9a959f7f2275521bb660d5a979356`
+passes installed package smoke with 27 focused tests. The same source
+snapshot passed the installed replacement socket rehearsal, including
+interrupted canonical source-grant issuance and sealing, replay, revocation,
+denied reissue, and raw scope boundaries. The separate sealed processing
+permission and active writer are still required.
+
+On that wheel and Pi 1.7.0 asset
+`67fc8658b8ab32c34980d4755cc916122d199c8c72394844aa8e7cb9cec05615`,
+the older archive's unsuppressed fact reached the real model in a separately
+enrolled chat. The observer matched the visible reply to the completion.
+The suppressed fact was absent from the model input. The installed test also
+denied recall without the recipient's grant, denied cross-chat raw reads,
+and denied recall after revocation and listener restart (182.27 s).
+
+| Model | Request SHA-256 | Response SHA-256 |
+| --- | --- | --- |
+| Pi Qwen 2.5 1.5B | `628291bbe0a5c0838b9696ffb521d5c75b35afa07b9726c89f25d649d2c756e8` | `ece281500b6cab1d22728c50a183c4b0521831b1ae24c212afefa9febfa9dcc8` |
+
+OpenClaw 2026.11.10 used the same wheel and asset
+`2faeb7e9069ee24bec98c5d7e8f74a9f92c0e99b9bdf4a9f186d02f59c0cc851`.
+The model received the authorized fact without the suppressed claim
+(request `062f13d31d4359c750181e70e2025ee55179c96b0a65551c133fe335811cf0c9`,
+response `58d10ee1307e534f00f5b21de261ef9ac7aafda9482e85aabfd6e5d577d7b736`).
+The model entered a tool-search interaction and returned a query-repair
+response. This failed the confirmed-answer gate. A controlled rerun will
+disable optional tools and preserve the same question and provenance checks.
+
+The clean `5f0990f6` checkout passed all 312 benchmark contract and
+fingerprint tests in 52.71 s. This fixed the cross-module private import
+flagged on `fc618192`. No hosted PR gate result is inferred from this run.
+
+### Controlled OpenClaw Automatic Correction
+
+The same `fc618192` wheel and OpenClaw archive were used with the tool-free
+automatic fixture. The Bob-to-Ada arm committed its signed assertion and
+automatic correction, retained five later native turns, and verified the
+current fact as the unique decisive evidence in each actual model input.
+The two host replies matched the corrected owner. Direct checks denied
+missing and revoked grants and cross-chat raw transcript access. The
+correction was written before primary custody registration.
+
+| Chat | Request SHA-256 | Response SHA-256 |
+| --- | --- | --- |
+| Reopened | `e0c6e757e9406198fd1d80196439275b5c97c301cdee267a8d53cd1651550482` | `888346440a738bf23e58225940c7b786fa0471d7888d98b52c5dfc20ebfadd2b` |
+| Fresh | `041ed77af2db8456b90f23fcc0850d0db830febcee38043721c890a886b53e94` | `c2b6002a1e441679a45563ce8e28eb25557002ef527b18c838761e24e8c706ad` |
+
+The first Ada-to-Bob arm stopped waiting for a later native capture while
+concurrent tests were running. The observer now waits briefly for the
+in-flight host delivery before asserting one exact signed receipt. On
+retry, all five turns passed and the fresh model received isolated
+protected evidence and returned Bob. The reopened request also contained
+the authorized fact. Three ordinary assistant replies echoed Bob, so
+the reopened path failed the causal isolation check. A follow-up gives
+the native neutral turns an explicit value-free response request while
+retaining the original five turns, direct grants and strict model check.
+
+Ada-to-Bob fresh request
+`8a2330dcda38b6d92312adc8348b016a954cfe7d31e6a15ed8fde83b39d39f9e`
+and response
+`e784f7445ccd7f9d9a25f969fac68b668632958bc65b1ede066c162f1a9ffe0d`
+are recorded for the retry on the same installed wheel and asset.
+
+On the clean `5f0990f6` checkout, Unit Test Shard 5 passed 1,106 tests
+and the sandbox denied the one test's loopback socket bind. That same
+registered Pi preference test passed in 25.12 s when rerun with local
+socket access. The full test inventory passed across those two executions.
+
+### Installed Semantic Replacement Startup
+
+The stock console entry point previously had no way to construct the
+historical target for a semantic replacement. The new operator option reads
+the original signed deployment from separate private media, authenticates it
+against the archive signer and exact archive coordinates, and resolves only
+the installed historical verifier. The live seal, original receipt, graph
+prefix and independent successor writer remain mandatory. The recovered
+writer builds its own current execution authority. A focused test verifies
+that historical replay accepts the correct expired original deployment and
+denies a wrong signer, a grant envelope and substituted package.
+
+The first isolated installed worker rehearsal reached readiness and
+authenticated the signed due-queue entry. Its canonical provider
+construction then failed before writing with
+`capability initial freshness authority is unavailable`. Directly
+invoking the worker against the exact saved installed fixture reproduced
+the failure. It attempts to initialize a live capability monitor for the
+replacement deployment against historical protected state. The remaining
+fix reused the authenticated successor writer. It omitted two unrelated
+initialization actions in the active recovered deterministic composition.
+The direct replay on a clone of the same installed fixture committed
+the queued assertion. A rebuilt stock-operator rehearsal still needs
+to pass the assertion, correction, interruption and revocation together.
+
+With separate producer, reopened recipient and fresh recipient chats,
+OpenClaw delivered the same exact preference selector and one protected
+value in all four Qwen 3B checkpoints. Ordinary model context lacked
+both values. The paired model response is still unqualified. Both mint
+responses affirmed the correct value, while the peach reopened model
+wrongly denied the value in the protected block. The request and response
+bodies and distinct visible reply witnesses are retained in the test run.
+
 ## Next Action
 
-Qualify populated native recall from an older-archive replacement through
-the actual Pi and OpenClaw model inputs and repeat the revoked-authority
-checks after rollback or a second recovery.
+Fix replacement writer composition without changing protected provider
+authority, then run the same signed queued assertion and correction through
+the stock installed operator with revocation and replay checks.
