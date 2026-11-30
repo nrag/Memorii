@@ -26,6 +26,10 @@ rotation before the first byte and revocation after a partial protected reply
 under backpressure. Current socket sends recheck the release permit.
 
 Managed browsing and inspection now use a verified scoped metadata path.
+The [cross-publication investigation](../debug-catalog-cross-publication.plan.md)
+reproduced the outer verification owner's unrelated raw-body reads after a
+separate writer advances the verified publication. The scoped counters omit
+that work, so the end-to-end bound remains open.
 Exact fact recall still uses the established full verification path. The
 existing signed checkpoint embeds the full semantic state, so an exact-ID
 lookup can exceed the browse and inspection decode cap for one item. The

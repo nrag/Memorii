@@ -15,6 +15,7 @@ from memorii.core.harness_state.credentials import SidecarCredentialStore
 from memorii.core.harness_state.paging import cursor_codec_for
 from memorii.core.harness_state.service import HarnessStateError, RuntimeReadGrant
 from memorii.core.harness_state.sidecar import RuntimeSidecar
+from memorii.core.harness_state.tools import RuntimeModelTools, ToolCall
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.persistence import runtime_journal
 from memorii.core.persistence.runtime_api import RuntimeCommandService
@@ -150,6 +151,14 @@ def test_selected_checkpoint_skips_its_prefix_and_releases_the_same_tail_state(
             principal="host", cursor=resumed.continuation_cursor,
         ).frontier] == ["hypothesis:16"]
         assert replayed == [3, 4, 1, 2, 3, 4, 3, 4]
+        replayed_before_tool = len(replayed)
+        resumed_tool = RuntimeModelTools(ports).dispatch(
+            ToolCall(name="memorii_resume_task", principal="host")
+        )
+        assert resumed_tool.status == "ok"
+        assert resumed_tool.payload["task_id"] == task_id
+        assert resumed_tool.payload["goal"] == "Tail goal"
+        assert replayed[replayed_before_tool:] == [3, 4]
         assert reopened.acquire_verified_snapshot() == expected
 
         credentials = SidecarCredentialStore(root / "control" / "credentials")

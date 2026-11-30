@@ -93,14 +93,13 @@ restart after seal advancement, and live custody latency is measured.
 
 ## Current decision and next action
 
-**Hold.** The [native continuity WorkPlan](../native-host-memory-continuity/implementation.plan.md)
-records exact local model evidence and the remaining DREV-001 gates.
-The registered primary, replacement and socket integration selection,
-Benchmark Contract selection, unit shard 5 and refreshed package smoke
-passed locally. Complete the installed native continuity paths and their
-registered recovery rehearsal before freezing the candidate. The final
-native SSD, hosted, live component, and signature-verified consumer lanes
-must all bind to the frozen artifacts.
+**Hold.** The [native continuity WorkPlan](../native-host-memory-continuity/implementation.plan.md#frozen-native-journey-results)
+records a pass for all eight local journeys on the frozen `27d22858`
+product bytes, with the failed attempts and test driver changes retained.
+Finish the stock managed Hermes and sustained custody work before the
+integrated release freeze. The native SSD, installed runtime, hosted,
+live component, long-running evaluation and signature-verified consumer
+lanes still need evidence bound to the final artifacts.
 
 The release owner selected `gpt-5.4-nano` for the live component gate.
 The GitHub Actions repository variable was set and verified. The existing

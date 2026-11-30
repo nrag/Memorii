@@ -13,4 +13,4 @@ This Level 3 implementation WorkPlan follows the [release design](../../design/v
 
 Use the same branch and preserve unrelated work. Fresh format remains v8. Measure the tested merge and the wheel separately. Previous measurements are evidence for their recorded artifact only. `MEMORII_LLM_MODEL` is set to the approved `gpt-5.4-nano`. The owner will create the signer after reviewing the other gates.
 
-The next action is to complete DREV-001 through the linked native continuity WorkPlan before freezing the release candidate.
+The [native continuity WorkPlan](../native-host-memory-continuity/implementation.plan.md#frozen-native-journey-results) records the passing local matrix and the artifact-bound follow-up. The next action is to close the stock managed Hermes contract and the current installed runtime bounds before freezing the release candidate.

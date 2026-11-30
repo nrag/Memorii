@@ -26,6 +26,7 @@ from memorii.core.harness_state.native_sources import (
 )
 from memorii.core.harness_state.sidecar import RuntimeSidecar
 from memorii.core.harness_state.write_authority import ManagedHostCommandAuthority, NativeSourceScope
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.store import SEMANTIC_CHECKPOINT_SECRET_PURPOSE
 from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService
 from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandReceipt, RuntimeCommandRequest
@@ -41,6 +42,8 @@ from memorii.core.storage_administration.operator_backup import BackupRestoreOpe
 from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.core.storage_administration.suppression_journal import read_suppression_records
+from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite import control
 from memorii.stores.sqlite.private_storage import finish_private_handoff, read_private_file, write_private_file
 from memorii.tools.runtime_operator import main
 
@@ -427,8 +430,12 @@ def test_registered_primary_serves_restarts_and_backs_up(
         "--expires-at", (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
         "--goal", "Remember a primary session", "--credential-output", str(bearer),
     )
-    revision = invoke("status")["control_revision"]
-    invoke("mode", "--target", "read_only", "--expected-revision", str(revision), "--reason", "register custody")
+    initial = invoke("status")
+    assert initial["ordinary_publication_budget"] is None
+    invoke(
+        "mode", "--target", "read_only", "--expected-revision", str(initial["control_revision"]),
+        "--reason", "register custody",
+    )
     invoke(
         "recovery", "register", "--custody-root", str(custody), "--custody-id", "primary",
         "--trust-output", str(trust), "--retained-signing-keys", str(signing),
@@ -440,6 +447,8 @@ def test_registered_primary_serves_restarts_and_backs_up(
         "recovery", "change-mode", *media, "--operation-id", "activate-primary", "--target-mode", "active",
         "--expected-control-revision", str(revision), "--reason", "activate registered primary",
     )
+    full_budget = {"journal_entries_used": 0, "journal_entry_limit": 4096, "publication_attempts_remaining": 2048}
+    assert invoke("status")["ordinary_publication_budget"] == full_budget
     assert main([*args, "serve", "--port", "0"]) == 3
     capsys.readouterr()
     serve = [*args, "serve", *media, "--port", "0"]
@@ -529,16 +538,76 @@ def test_registered_primary_serves_restarts_and_backs_up(
         "recovery", "change-mode", *media, "--operation-id", "resume-after-backup", "--target-mode", "active",
         "--expected-control-revision", str(revision), "--reason", "test revocation after a fresh backup",
     )
-    with _running_recovery_sidecar(serve) as (_, process):
+    assert invoke("status")["ordinary_publication_budget"] == full_budget
+    fresh_capture = NativeSourceCaptureRequest(
+        task_id=task_id, source=fresh_source, delivery_id="fresh-turn", text="unaffected scope message",
+    )
+    with _running_recovery_sidecar(serve) as (endpoint, process):
+        code, body = _recovery_socket_post(
+            endpoint, "/v1/runtime/source/capture", fresh_bearer, fresh_capture.model_dump_json(),
+        )
+        assert code == 200, body
+        used_budget = {"journal_entries_used": 4, "journal_entry_limit": 4096, "publication_attempts_remaining": 2046}
+        assert invoke("status")["ordinary_publication_budget"] == used_budget
         invoke(
             "recovery", "revoke-read-grant", *media, "--grant-id", str(enrollment["read_grant_id"]),
             "--operation-id", "retire-primary-read",
         )
         process.wait(timeout=15)
+    assert invoke("status")["ordinary_publication_budget"] == used_budget
     with _running_recovery_sidecar(serve) as (endpoint, _):
         code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", bearer, recall.model_dump_json())
         assert code == 403, body
         assert b"durable primary message" not in body
+
+    with monkeypatch.context() as patch:
+        patch.setattr(control, "_MAX_ORDINARY_SUFFIX_ENTRIES", 4)
+        exhausted = invoke("status")
+        assert exhausted["readiness"] == "ready"
+        assert exhausted["ordinary_publication_budget"] == {
+            "journal_entries_used": 4,
+            "journal_entry_limit": 4,
+            "publication_attempts_remaining": 0,
+        }
+        with StorageAdministrationService(root) as administration:
+            position = administration._control.next_journal_position()
+            record = CanonicalMemoryRecord(
+                memory_id="memory:outside-publication-budget", domain=MemoryDomain.TRANSCRIPT,
+                status=CommitStatus.COMMITTED, text="blocked ordinary write",
+            )
+            with pytest.raises(StorageAdministrationError, match="ordinary publication requires a new maintenance seal"):
+                administration.publish_memory_plane_batch((record,))
+            assert administration._control.next_journal_position() == position
+            assert administration.memory_plane_store().get_record(record.memory_id) is None
+        invoke(
+            "recovery", "change-mode", *media, "--operation-id", "pause-for-renewal", "--target-mode", "read_only",
+            "--expected-control-revision", str(exhausted["control_revision"]),
+            "--reason", "renew ordinary publication budget",
+        )
+        maintenance = invoke("status")
+        assert maintenance["ordinary_publication_budget"] is None
+        invoke(
+            "recovery", "change-mode", *media, "--operation-id", "activate-renewed", "--target-mode", "active",
+            "--expected-control-revision", str(maintenance["control_revision"]), "--reason", "activate renewed budget",
+        )
+        assert invoke("status")["ordinary_publication_budget"] == {
+            "journal_entries_used": 0,
+            "journal_entry_limit": 4,
+            "publication_attempts_remaining": 2,
+        }
+    assert invoke("status")["ordinary_publication_budget"] == full_budget
+    with _running_recovery_sidecar(serve) as (endpoint, _):
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", bearer, recall.model_dump_json())
+        assert code == 403, body
+        assert b"durable primary message" not in body
+        code, body = _recovery_socket_post(endpoint, "/v1/runtime/source/recall", fresh_bearer, fresh_recall.model_dump_json())
+        assert code == 200 and b"unaffected scope message" in body, body
+        next_turn = fresh_capture.model_copy(update={"delivery_id": "fresh-next"})
+        code, body = _recovery_socket_post(
+            endpoint, "/v1/runtime/source/capture", fresh_bearer, next_turn.model_dump_json(),
+        )
+        assert code == 200, body
+        assert invoke("status")["ordinary_publication_budget"] == used_budget
 
 
 @pytest.mark.parametrize("expires_while_pending,source_kind", [(False, "pi"), (False, "openclaw"), (True, "pi")])

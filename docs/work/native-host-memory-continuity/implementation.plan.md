@@ -8,7 +8,7 @@
 - Created: 2026-11-29
 - Last updated: 2026-11-29
 - Parent WorkPlan: [Native continuity design](design.plan.md)
-- Related WorkPlans: [Closure review](../long-running-release-evals-closure-review/design-review.plan.md), [v8 remediation](../v8-release-readiness/remediation.plan.md)
+- Related WorkPlans: [Closure review](../long-running-release-evals-closure-review/design-review.plan.md), [v8 remediation](../v8-release-readiness/remediation.plan.md), [Native capture replay investigation](debug-native-capture-replay.plan.md)
 - Baseline: `543a2dc2e2ff7287cda314fab01ad98d93c559fd` plus the in-progress v8 recovery edits that the release owner explicitly directed us to build on. Final certification needs an exact wheel and asset revision.
 
 ## Objective And Completion Contract
@@ -810,7 +810,130 @@ The exact failpoint is between the first raw publication and the signed
 spool admission. The original pre-grant source must retain its earlier
 eligibility decision through that interruption.
 
+## Release Closure Continuation
+
+The continuation started at `15781dd49eee9c2db4d4c4cd74a46d137b2ac91a`
+on `codex/durable-delivery-implementation`. PostgreSQL design commit
+`166bf525` remains in its ancestry. The benchmark design edit and the
+untracked review and PostgreSQL artifacts are outside this operation.
+The v8 defaults remain unchanged. The broader golden set, production
+signing, cloud provisioning and publication are outside this closure.
+
+| Slice | Scoped commit | Evidence |
+| --- | --- | --- |
+| Pre-spool eligibility | `270b3d73` | The original handoff reported 16 focused source cases and a separate registered-primary crash rehearsal. The resumed working snapshot based on `15781dd4` passed 9 focused source cases in 247.82 s across automatic processing, registered primary processing and retained processing prospects. A pre-grant delivery keeps its original eligibility through retry. The positive arm resumes an eligible delivery without rewriting the retained source. |
+| Post-normalization lease | `16bd399e` | The prior installed rehearsal used wheel SHA-256 `e8f16da54ad643127b31aac362bfc8a8ee714fdb0a0049879e3fef6d9e39e26e`. The resumed source check also passed the normalized interruption case. Recovery waits through the live lease and reuses the retained normalization after expiry. |
+| Populated rollback | `93714e41` | Installed rollback passed in 239.22 s on wheel SHA-256 `a791385bb1e743d500ead520fae42e2ad9e0ab5800e081500f89844618a386f8` built from a `15781dd4` snapshot. The fixture and socket-helper hashes match this commit. The interrupted destination remained unpublished, abort preserved the old independent anchor, and the retried replacement kept the later revocation and suppression. Log: `/private/tmp/memorii-native-rollback-installed.2kMwEi5E/rollback.log`. |
+
+The earlier Benchmark Contract result remains 312 passes at `b1bccca5`.
+The Unit Test Shard 5 result remains 1,106 sandboxed passes plus its
+separately rerun loopback case at `5f0990f6`. The earlier model and
+recovery witnesses retain their original wheel and asset identities.
+
+Stock semantic cutover commit `4a2236af` passed the installed
+`test_stock_operator_issues_receipt_and_activates_semantic_replacement`
+rehearsal in 176.02 s on Python 3.12.16. The wheel SHA-256 was
+`39409901d39f9ff83d142ac6cac204efc13c5fc736e454d9205b7185658ed18f`.
+It was built from `93714e41` with the source and fixture patch
+`0a48e29eae97a3a16e29f9080b04de9b510d46137d3fcdba6f50ac319bf6b5c8`
+committed in `4a2236af`, which also includes the operator documentation.
+The original run reached seal and exposed an incorrect test assertion about
+the anchor fields. The corrected command-only positive path issued the
+receipt, planned, staged, sealed and activated the exact read-only successor.
+The signed publication matched the independently retained seal. The corrected
+sandboxed run reached the recovered listener and its loopback bind returned
+`PermissionError: [Errno 1] Operation not permitted`. The same installed
+test passed with local socket access, including both native receivers,
+archived credential denial and suppression. Log:
+`/private/tmp/memorii-drev-stock-semantic.cPB7ErBH/stock-loopback.log`.
+
+The pre-normalization cutoff has two owners. Active writer reopen rejects a
+retained structured control with a lease unless it can join an eligible
+pre-graph recovery state. The Bootstrap probe also denies an expired
+operation lease even when its exact claim is expired and remains coupled to
+that control. The recovery candidate validates the retained ready snapshot,
+source and handoff and replaces the old claim and lease in one conditional
+publication. It keeps the original operation and ready generation. The
+lease recovery count, ownership epoch and control revision advance once.
+Commit `379c9843` passed all ten focused source checks in 254.24 s,
+including interruptions before handoff, after claim and after
+normalization. The claim test observes the same signed store snapshot
+before expiry, one new nonce and lease token after expiry, rejection of
+the former claimant, and one committed fact and correction. The first
+experiment exposed a renewal failure if the rebuilding process has a
+different default duration. Renewal now preserves the retained lease
+interval. The targeted independent correctness review found no P1/P2 in
+the coupled write. It identified separate concurrent-reclaimer and
+charged provider-attempt evidence gaps. The registered local producer
+uses its direct proposal and does not charge a remote provider attempt.
+
+The clean `379c984375afd1d41f4030641d318857bfdbb61f` archive produced
+wheel SHA-256 `2aaef6ba211e5fac87fa23ffda62127268997fab63fb7c623a5d7bc7a00ab400`.
+The ten checks also passed against installed imports in 260.11 s.
+The evidence log is
+`/private/tmp/memorii-drev-candidate.ahw2qDn2/claim-installed.log`
+with SHA-256 `b1ace8cd785bfc1f53d312e6be0be2550e88f6c7017a43fd5869a370cc4b0f39`.
+The matching manifest SHA-256 is
+`6e80b7dede0d2f538a9a42b055475439596b73a6e06e414ed4b3da88589d72e4`.
+Pi 1.7.0 asset SHA-256 is
+`67fc8658b8ab32c34980d4755cc916122d199c8c72394844aa8e7cb9cec05615`.
+OpenClaw 2026.11.10 asset SHA-256 is
+`ded5d598b846cdcb70cc73f64e575a562186dab2ff4c42ce56bf4dcfa9ad40bd`.
+
+The [capture replay investigation](debug-native-capture-replay.plan.md)
+reproduced a false 403 around the release of an exact duplicate receipt.
+`27d22858` classifies ordinary publication advancement with identical
+authority as retryable and leaves the prior authority checks in place.
+All 11 socket checks passed. The real host driver now waits for the
+automatic worker's exact-generation queue to settle before it treats an
+assertion or correction as complete.
+
+### Frozen Native Journey Candidate
+
+The single frozen source archive is
+`27d22858ccfcb5d6adc88a0431d2cd9904912fdc`. Its wheel SHA-256 is
+`60049e0985dcb2f890a29e56ca2827316382541b5706f0949482edaf77768256`.
+The asset manifest SHA-256 is
+`b0162319c4118aa400722aec859aea647f3ead42be68f04496f2c177d32a7a23`.
+The Pi and OpenClaw archives match the prior hashes recorded above.
+The candidate, drivers, hashes and serial model runs are staged at
+`/private/tmp/memorii-drev-frozen.agFGSeFI`. The planned matrix runs both
+corrected ownership arms on each host, paired confirmed preferences on
+each host, and the older-archive suppression and revocation journey on
+each host. The pinned prior Pi 1.5B and OpenClaw 7B model digests are
+checked against the local inference endpoint before each run.
+
+## Frozen Native Journey Results
+
+All eight journeys have a pass on the exact `27d22858` product bytes.
+Five passed in the original serial matrix. The reverse OpenClaw
+correction passed with the bounded test-only replay change. Both
+paired preference reruns passed with the same pinned models and scoring.
+The [capture replay](debug-native-capture-replay.plan.md) and [paired
+preferences](debug-native-preference-outcomes.plan.md) packets retain the
+artifact, test driver, failed attempt and pass identities. These local
+rehearsals do not establish qualification of a later candidate.
+
+The current Benchmark Contracts selection on Python 3.12.16 passed 302
+checks and failed the existing private-import architecture assertion. The
+focused rerun reported five private helpers imported by the registered
+claim-lease proof in `writer_admission.py` from `atomic_store.py`. This is
+a determinate module-ownership correction introduced after prior passing
+Benchmark Contract evidence. Use one typed canonical validation entry point
+while retaining exact prepared bytes and authority checks. The original
+architecture assertion and registered primary claim/replay cases must pass
+on the corrected revision.
+
+The coupled proof now has one typed validation entry point in `atomic_store.py`.
+The body matches the baseline AST. The independent local checkout verification
+passed 35 architecture checks, all 303 contract checks and the 9 source
+fingerprint checks, plus 17 registered claim-lease and replay regressions.
+Scoped Ruff and Pyright passed. The package proof records the new wheel
+separately from the original `27d22858` native model run artifacts.
+The [integrated local checkpoint](../v8-release-readiness/milestones/release-qualification.plan.md#integrated-local-checkpoint)
+also records a passing installed claim-reclamation replay on the rebuilt wheel.
+
 ## Next Action
 
-Bind prospective processing eligibility to the first raw publication and
-verify both sides of the pre-spool interruption on installed artifacts.
+After the stock Hermes and runtime bounds are ready, select the integrated
+release candidate and verify the native continuity matrix on its exact artifacts.

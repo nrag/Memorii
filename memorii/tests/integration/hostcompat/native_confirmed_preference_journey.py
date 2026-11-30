@@ -511,13 +511,19 @@ def _exercise_arm(
     def run_control(prompt: str, label: str, *, neutral: bool = False) -> None:
         assert actual is not None
         start = len(witnesses)
-        output = actual.run(prompt)
+        first_accepted = len(accepted_requests)
+        try:
+            output = actual.run(prompt)
+        finally:
+            if actual.host == "openclaw":
+                for index, (body, _) in enumerate(accepted_requests[first_accepted:], start=1):
+                    _save_evidence(journey, f"{label}-control-accepted-{index}-request", body)
+                for index, control in enumerate(witnesses[start:], start=1):
+                    _save_evidence(journey, f"{label}-control-{index}-request", control.request_body)
+                    _save_evidence(journey, f"{label}-control-{index}-response", control.response_body)
         if actual.host != "openclaw":
             return
         finished = witnesses[start:]
-        for index, control in enumerate(finished):
-            _save_evidence(journey, f"{label}-control-{index + 1}-request", control.request_body)
-            _save_evidence(journey, f"{label}-control-{index + 1}-response", control.response_body)
         if not neutral:
             return
         try:

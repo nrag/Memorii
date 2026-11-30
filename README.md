@@ -307,6 +307,26 @@ archive and see its age. A root awaiting publication recovery reports offline.
 `custody_state: registered` authenticates local registration. Use the
 recovery commands with the independently retained media to verify custody.
 
+#### Renew The Ordinary Publication Budget
+
+On an active registered installation, `status` reports
+`ordinary_publication_budget` with entries used, the entry limit and the
+number of ordinary publication attempts remaining. A committed or aborted
+attempt uses two entries, and a native turn can use several attempts. The
+allowance starts at the latest signed mode activation. Use
+`recovery verify-ordinary` with the independent media to verify the suffix
+from the current custody seal separately.
+
+Schedule renewal while ordinary publication attempts remain. Stop the host,
+sidecar and managed drains. With the existing owner capability and independent
+media, run `recovery change-mode` with `--target-mode read_only`, the
+`--expected-control-revision` from `status`, a unique `--operation-id` and a
+`--reason`. After it succeeds, get the new revision from `status` and use a
+different operation ID to change back to `active`. If a transition is
+interrupted, retry its exact arguments. The new active mode restores the
+publication allowance and retains existing denials. Confirm the allowance in
+`status` before restarting the sidecar and host.
+
 #### Rehearse Backup And Restore
 
 For a same-installation rehearsal before custody registration, stop the

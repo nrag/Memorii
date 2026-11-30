@@ -197,6 +197,19 @@ class ManagedHostJourney:
         assert receipt.source_admission.task_id == self.task_id
         return captured, receipt
 
+    def _replay_capture(self, delivery_id: str, text: str) -> tuple[int, dict]:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                status, payload = self.source_request("capture", delivery_id=delivery_id, text=text)
+            except (http.client.RemoteDisconnected, TimeoutError):
+                if time.monotonic() >= deadline:
+                    raise
+            else:
+                if status != 503 or payload.get("code") != "unavailable" or time.monotonic() >= deadline:
+                    return status, payload
+            time.sleep(0.5)
+
     def prove_turn(self, prompt: str) -> RuntimeCommandReceipt:
         captured, receipt = self.observe_turn(prompt)
         with StorageAdministrationService(self.installation) as administration:
@@ -209,18 +222,13 @@ class ManagedHostJourney:
         if not self._registered_listener:
             retry = self.drain()
             assert retry.returncode == 0 and retry.stdout == "", retry.stderr
-        deadline = time.monotonic() + 30
-        while True:
-            status, payload = self.source_request("capture", delivery_id=captured.delivery_id, text=prompt)
-            if status != 503 or payload.get("code") != "unavailable" or time.monotonic() >= deadline:
-                break
-            time.sleep(0.5)
+        status, payload = self._replay_capture(captured.delivery_id, prompt)
         assert status == 200, (status, payload.get("code"))
         replayed = RuntimeCommandReceipt.model_validate(payload)
         assert replayed == receipt, tuple(
             field for field in RuntimeCommandReceipt.model_fields if getattr(replayed, field) != getattr(receipt, field)
         )
-        status, payload = self.source_request("capture", delivery_id=captured.delivery_id, text=prompt + " altered")
+        status, payload = self._replay_capture(captured.delivery_id, prompt + " altered")
         assert status == 409 and payload["code"] == "conflict"
         assert self.source_request("recall", task_id="task:other")[0] == 403
         assert self.source_request("recall", source={"kind": self.source.kind, "session_id": "unbound"})[0] == 403

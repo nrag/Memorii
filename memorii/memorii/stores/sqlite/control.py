@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from memorii.core.memory_plane.file_lock import locked_file
 from memorii.core.persistence.contracts import (
@@ -109,6 +109,16 @@ _SCHEMA_STATEMENTS = (
     _MODE_ACTIVATION_INDEX,
     _REPLACEMENT_ACTIVATION_INDEX,
 )
+
+
+class OrdinaryPublicationBudget(BaseModel):
+    """Local admission allowance since the last authenticated mode activation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    journal_entries_used: int = Field(ge=0)
+    journal_entry_limit: int = Field(ge=0)
+    publication_attempts_remaining: int = Field(ge=0)
 
 
 class ControlStateError(RuntimeError):
@@ -302,8 +312,8 @@ class ControlDatabase:
         if prepared is not None or publication != current_publication_digest:
             raise ControlJournalChainError("ordinary publication suffix does not settle at the exact current publication")
 
-    def require_ordinary_publication_room(self, *, next_revision: int) -> None:
-        """Keep the active-mode suffix within the verifier's maintenance budget."""
+    def ordinary_publication_budget(self, *, next_revision: int) -> OrdinaryPublicationBudget:
+        """Read local write headroom under the caller's publication fence."""
         with self.transaction(write=False) as connection:
             row = connection.execute(
                 "SELECT revision, CASE WHEN length(CAST(entry_json AS BLOB)) <= 8192 THEN entry_json END AS entry_json"
@@ -313,7 +323,19 @@ class ControlDatabase:
         if row is None:
             raise ControlJournalChainError("ordinary publication requires sealed active mode")
         active = self._authenticated_entry(row, row["revision"])
-        if next_revision <= active.revision or next_revision + 1 - active.revision > _MAX_ORDINARY_SUFFIX_ENTRIES:
+        used = next_revision - active.revision - 1
+        if not 0 <= used <= _MAX_ORDINARY_SUFFIX_ENTRIES:
+            raise ControlJournalChainError("ordinary publication budget has an invalid journal position")
+        # Prepare and its committed or aborted terminal entry both need room.
+        return OrdinaryPublicationBudget(
+            journal_entries_used=used,
+            journal_entry_limit=_MAX_ORDINARY_SUFFIX_ENTRIES,
+            publication_attempts_remaining=(_MAX_ORDINARY_SUFFIX_ENTRIES - used) // 2,
+        )
+
+    def require_ordinary_publication_room(self, *, next_revision: int) -> None:
+        """Keep the active-mode suffix within the verifier's maintenance budget."""
+        if self.ordinary_publication_budget(next_revision=next_revision).publication_attempts_remaining == 0:
             raise ControlJournalChainError("ordinary publication proof budget is full; enter read-only maintenance")
 
     def read_authenticated_journal_suffix(
@@ -834,4 +856,5 @@ __all__ = [
     "ControlJournalChainError",
     "ControlStateError",
     "JournalVerifier",
+    "OrdinaryPublicationBudget",
 ]

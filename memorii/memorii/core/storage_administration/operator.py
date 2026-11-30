@@ -38,7 +38,7 @@ from memorii.core.storage_administration.service import (
     InstallationQuarantinedError,
     StorageAdministrationService,
 )
-from memorii.stores.sqlite.control import ControlJournalChainError
+from memorii.stores.sqlite.control import ControlJournalChainError, ControlStateError, OrdinaryPublicationBudget
 from memorii.stores.sqlite.private_storage import ensure_private_directory, read_private_file
 
 InstallationMode = Literal["active", "read_only", "bypass"]
@@ -87,6 +87,10 @@ class InstallationStatus(BaseModel):
     custody_state: Literal["pending", "registered", "unknown"] = Field(
         default="unknown",
         description="Local recovery registration status. Registered does not verify the independent seal.",
+    )
+    ordinary_publication_budget: OrdinaryPublicationBudget | None = Field(
+        default=None,
+        description="Local write allowance since the signed mode activation. Independent custody is verified separately.",
     )
     backup_state: Literal["verified", "unavailable", "unknown"] = "unknown"
     verified_backup_age_seconds: int | None = Field(default=None, ge=0)
@@ -183,9 +187,21 @@ class StorageAdministrationOperator:
                 runtime_revision = partition.read_runtime_revision(connection)
                 schema_version = partition.read_schema_version(connection)
                 read_selectors_ready = not partition.needs_verified_read_selectors(connection)
+                budget = None
+                if registration is not None and state.mode == "active" and read_selectors_ready:
+                    next_revision, _ = service._control.next_journal_position()
+                    budget = service._control.ordinary_publication_budget(next_revision=next_revision)
             except InstallationQuarantinedError:
                 return initial.model_copy(update={"readiness": "quarantined", "quarantined": True})
-            except (InstallationIntegrityError, OperatorError, OSError, sqlite3.DatabaseError, ValueError):
+            except (
+                ControlJournalChainError,
+                ControlStateError,
+                InstallationIntegrityError,
+                OperatorError,
+                OSError,
+                sqlite3.DatabaseError,
+                ValueError,
+            ):
                 if service._control_state().quarantined_reason is not None:
                     return initial.model_copy(update={"readiness": "quarantined", "quarantined": True})
                 return initial
@@ -217,6 +233,7 @@ class StorageAdministrationOperator:
             "verified_publication_digest": snapshot.tuple_digest,
             "storage_schema_version": schema_version,
             "read_selectors_ready": read_selectors_ready,
+            "ordinary_publication_budget": budget if operational else None,
             "delivery_queue": deliveries,
             "intake_queue": intake,
         })

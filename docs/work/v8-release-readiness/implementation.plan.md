@@ -51,8 +51,10 @@ freeze. No prompt or catalog wire grammar change is planned.
 | Milestone | Requirement | Scope and dependencies | State |
 | --- | --- | --- | --- |
 | [Installed operator](milestones/installed-operator.plan.md) | REL-01 | Typed owner enrollment and credential-bound read authority through installed CLI and sidecar | active |
+| [Managed Hermes launch design](../managed-hermes-launch/design.plan.md) | REL-01, REL-02, REL-03 | Public launch and exact task binding on registered primary and replacement | proposed, pinned callback feasibility in progress |
 | [Supported distribution](milestones/supported-distribution.plan.md) | REL-03 | Wheel metadata, pinned host images and safe supported dependencies. Can proceed independently until host acceptance. | active |
 | [Managed recovery](milestones/managed-recovery.plan.md) | REL-02 | Independent custody, offline cutover, suppression, downgrade refusal and rollback | partial, offline proof passed |
+| [Custody renewal](milestones/custody-renewal.plan.md) | REL-01, REL-02, REL-04 | Operator visibility into ordinary-publication headroom and installed stopped renewal before exhaustion | active |
 | [Bounded runtime](milestones/bounded-runtime.plan.md) | REL-04, REL-05 | Hook deadlines, indexed durable intake, verified receipt and catalog reads, response release | partial, exact recall optimization deferred |
 | [Release qualification](milestones/release-qualification.plan.md) | REL-06 | Exact reviewed revision, artifacts, gates, native platforms and whole-branch review after preceding milestones | specified |
 
@@ -110,5 +112,6 @@ source-admission tests locally and was pushed as a8dd72b9.
 
 ## Next action
 
-Start the integrated recovery closure batch and qualification preflight in the
-[first-release acceptance plan](first-release.plan.md#current-decision-and-next-action).
+Resolve the pinned Hermes callback and managed binding feasibility in the
+[managed Hermes design](../managed-hermes-launch/design.plan.md), before
+freezing the integrated release candidate.

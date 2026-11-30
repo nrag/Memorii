@@ -323,6 +323,10 @@ def test_model_tools_serve_bound_views_and_state_plain_unavailable(tmp_path: Pat
     )
     assert execution.status == "ok"
     assert execution.payload["task_id"] == task_id
+    resume = tools.dispatch(
+        ToolCall(name="memorii_resume_task", principal="principal:a")
+    )
+    assert resume.status == "denied" and resume.payload == {}
     solver_call = ToolCall(name="memorii_get_solver_state", principal="principal:a")
     solver = tools.dispatch(solver_call)
     assert solver.status == "ok" and solver.payload["overlay"] == "overlay:harness"

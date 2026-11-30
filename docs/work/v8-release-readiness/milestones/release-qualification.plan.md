@@ -134,6 +134,51 @@ v8 materialization check under the publication fence, including unrelated
 fact payloads. The scoped catalog counters do not account for that outer
 work. These release conditions remain open.
 
-The next action is to verify removal of the Linux runner and billed IPv4
-after the owner authenticates to the portal. Release approval also
-requires a scope disposition, the approved live model and project signer.
+## Integrated local checkpoint
+
+Refreshed 20 changed source and test pins out of the 2,108 existing
+Package Smoke members. The manifest digest is
+`c16b0d216a371706fe421a6d24876e2d9132dfe8a47a83cbb48c6ccc456a492e`.
+A private archive of `27d22858` plus the recorded local code and fixture
+overlay produced wheel SHA-256
+`0ac33ac1b1453449d0b6706578398131bebddbf1f900fe35260ba36e9b5ec5a0`.
+Offline preparation, installed protected-process proof and the five
+activation rejections passed with the fixture signing material. Earlier
+deterministic package activation checks passed 26 tests. On the same installed
+wheel, 49 focused checks passed for the registered primary backup and stopped
+rollover journey, operator status, ordinary publication proof, socket release,
+signed checkpoint tail and typed state/tool contracts. Source overlay, wheel
+and package proof logs are in `/private/tmp/memorii-v8-integrated-checkpoint-1r26ckc8`.
+This is a locally verified integration checkpoint. It precedes the stock
+managed Hermes implementation and the final clean candidate freeze.
+
+After the claim-lease validation ownership repair, both Benchmark Contracts
+job selections passed locally, 303 contract and architecture checks plus 9
+source fingerprint checks. All 17 focused reclaim and replay tests passed.
+The refreshed manifest digests all 2,108 current source pins to
+`9f8687ca8a8e10f4483d1c9bd15c0fef370a9b7ea678cb1fc663ab756dfdfb30`.
+The archived source and explicit overlay in
+`/private/tmp/memorii-v8-claim-owner-checkpoint-k_145lr_` produced wheel
+SHA-256 `dc6fefe19841ccee30f8de5add14f61801f5001f25a7ddae8464463c5c9b787d`.
+Offline preparation, installed package proof, activation rejections, and
+the selected registered primary interruption and claim reclamation case
+passed against this installed wheel. All three registered primary interruption
+cases passed in the checkout selection. The published release candidate and
+hosted CI evidence are still separate gates.
+
+The disposable macOS source custody experiment ran real ordinary
+publications to 4,096 signed entries. The proof took 0.163 to 0.188 seconds
+at the cap. The two explicit mode transitions took 1.132 seconds total
+and restored all 2,048 publication attempts. The retained media held
+9,965,007 bytes at the end of that run. Raw measurements and the exact
+source hashes are in `/private/tmp/memorii-custody-full-suffix-d5mtio8x/measurements.jsonl`,
+SHA-256 `4a4eb8e20dff4a66befe5052a2964b08ec23b6a9632dc65e6193e75a83194ddf`.
+The independent correctness pass found no product defect in the status
+and renewal slice. The installed revocation regression and the nonempty
+suffix timing are separate witnesses. The final candidate still needs
+installed host timing and publication evidence under the required native load.
+
+## Next action
+
+Freeze the final clean candidate after product remediation and bind all
+required lanes to its reviewed artifacts and tested merge identity.
