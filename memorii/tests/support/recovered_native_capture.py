@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, redirect_stdout
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
 from io import StringIO
@@ -15,13 +16,17 @@ from urllib.parse import urlsplit
 import pytest
 from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
 from memorii.core.harness_state.native_memory_authority import NativeMemoryDeployment, NativeMemoryDeploymentRequest
-from memorii.core.harness_state.native_memory_recall import NativeMemoryRecall, NativeMemoryRecallRequest
+from memorii.core.harness_state.native_memory_recall import (
+    NativeCommittedFact,
+    NativeMemoryRecall,
+    NativeMemoryRecallRequest,
+)
 from memorii.core.harness_state.native_sources import (
     NativeSourceCaptureRequest,
     NativeSourceRecall,
     NativeSourceRecallRequest,
 )
-from memorii.core.harness_state.sidecar import RuntimeSidecar, serve_loopback
+from memorii.core.harness_state.sidecar import RuntimeSidecar, SidecarError, serve_loopback
 from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
 from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
@@ -46,6 +51,7 @@ from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     PendingRecoveryHead,
     RetainedRecoveryTrust,
+    SealedRecoveryHead,
 )
 from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
 from memorii.core.storage_administration.service import StorageAdministrationService
@@ -60,6 +66,14 @@ from memorii.tools.runtime_operator import main as operator_main
 _CAPTURE = "/v1/runtime/source/capture"
 _RECALL = "/v1/runtime/source/recall"
 _MEMORY_RECALL = "/v1/runtime/memory/recall"
+
+
+@dataclass(frozen=True)
+class RecoveredNativeRecallWitness:
+    query: str
+    facts: tuple[NativeCommittedFact, ...]
+    archived_source: NativeSourceScope
+    archived_bearer: Path
 
 
 def _post(url: str, route: str, secret: str, payload: str) -> tuple[int, bytes]:
@@ -80,8 +94,11 @@ def rehearse_recovered_native_capture(
     destination: Path, *, tmp_path: Path, custody: IndependentRecoveryCustody, public_key: bytes,
     recovery_key: bytes, historical_replay: HistoricalReplayConfiguration, owner_principal: str, task_id: str,
     before_revocation: Callable[[], None] | None = None, verify_derived_recall: bool = False,
+    derived_witness: RecoveredNativeRecallWitness | None = None,
 ) -> None:
     """Capture both enrolled sources, reopen, suppress one and revoke its reader."""
+
+    verify_derived_recall = verify_derived_recall or derived_witness is not None
 
     def owner(administration: StorageAdministrationService) -> ReadGrantRecoveryOwner:
         return ReadGrantRecoveryOwner(
@@ -179,8 +196,10 @@ def rehearse_recovered_native_capture(
         if profile is not None:
             assert custody.current_sealed() != deployment_seal
             deployment = provision()
+            current = custody.current_sealed().payload
+            assert isinstance(current, SealedRecoveryHead)
             trust = RetainedRecoveryTrust(
-                custody_id=custody.current_sealed().payload.anchor.custody_id,
+                custody_id=current.anchor.custody_id,
                 installation_id=deployment.installation_id, repository_id=deployment.repository_id,
                 signer_key_id=administration._signer_key_id, public_key_hex=public_key.hex(),
             )
@@ -206,8 +225,16 @@ def rehearse_recovered_native_capture(
 
     def derived_recall(url: str, scope: NativeSourceScope, secret: str) -> tuple[int, bytes]:
         return _post(url, _MEMORY_RECALL, secret, NativeMemoryRecallRequest(
-            task_id=task_id, source=scope, query="Who is the owner of the Atlas project?",
+            task_id=task_id, source=scope,
+            query=derived_witness.query if derived_witness is not None else "Who is the owner of the Atlas project?",
         ).model_dump_json())
+
+    def require_derived_recall(url: str, scope: NativeSourceScope, secret: str) -> None:
+        status, body = derived_recall(url, scope, secret)
+        assert status == 200, body
+        facts = NativeMemoryRecall.model_validate_json(body).facts
+        if derived_witness is not None:
+            assert facts == derived_witness.facts
 
     if verify_derived_recall:
         with listener() as url:
@@ -221,11 +248,22 @@ def rehearse_recovered_native_capture(
             ) for scope, enrolled, _ in enrollments]
         with listener() as url:
             for scope, _, secret in enrollments:
-                status, body = derived_recall(url, scope, secret)
-                assert status == 200, body
-                NativeMemoryRecall.model_validate_json(body)
+                require_derived_recall(url, scope, secret)
                 other_scope = claw if scope == pi else pi
                 assert derived_recall(url, other_scope, secret)[0] == 403
+            if derived_witness is not None:
+                archived_secret = read_private_file(derived_witness.archived_bearer, limit=256).decode("ascii")
+                archived_request = NativeSourceRecallRequest(
+                    task_id=task_id, source=derived_witness.archived_source,
+                ).model_dump_json()
+                for status, body in (
+                    derived_recall(url, derived_witness.archived_source, archived_secret),
+                    _post(url, _RECALL, archived_secret, archived_request),
+                ):
+                    assert status == 401
+                    assert SidecarError.model_validate_json(body) == SidecarError(code="unauthenticated", retryable=False)
+                for _, _, fresh_secret in enrollments:
+                    assert _post(url, _RECALL, fresh_secret, archived_request)[0] == 403
         with StorageAdministrationService(destination, use_registered_writers=True) as administration:
             owner(administration).revoke(
                 derived_grants[0].grant_id, operation_id="revoke-recovered-native-derived-pi",
@@ -233,7 +271,7 @@ def rehearse_recovered_native_capture(
             )
         with listener() as url:
             assert derived_recall(url, pi, enrollments[0][2])[0] == 403
-            assert derived_recall(url, claw, enrollments[1][2])[0] == 200
+            require_derived_recall(url, claw, enrollments[1][2])
 
     sealed = custody.current_sealed()
     captured = []
@@ -317,3 +355,6 @@ def rehearse_recovered_native_capture(
     with listener() as url:
         assert recall(url, pi, pi_secret)[0] == 403
         assert recall(url, claw, claw_secret)[0] == 200
+        if verify_derived_recall:
+            assert derived_recall(url, pi, pi_secret)[0] == 403
+            require_derived_recall(url, claw, claw_secret)

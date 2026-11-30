@@ -2086,7 +2086,7 @@
     "memorii/tests/integration/test_hermes_bootstrap_v3_product.py": "84b2b184e296e008c6a9f4f22100b96da64305f5b78efa0352abade80eb4e798",
     "memorii/tests/integration/test_observation_activation_bootstrap.py": "29a024f83dc9155089917522cee3e1a0828d563efd1096bd124087cc09ac40d1",
     "memorii/tests/integration/test_observation_activation_release_tools.py": "f7f2f540bf130cea2b147c454644409548fad6638aff338fbb2c19bd2ae4cd20",
-    "memorii/tests/support/recovered_native_capture.py": "a9d349bd4a01fb3838de383aaf0fced072321b7f67d49e8c5aff70993e49c371",
+    "memorii/tests/support/recovered_native_capture.py": "3a2f0f34cb404e2c744ef9274452b8f68b66f8902d82b56e07c9177ccc3fdf09",
     "memorii/tests/unit/core/memory_evolution/test_observation_activation_preparation.py": "eca902bc244fac7008acf68b54df3a05590c7549377391f9ecf766cacccd28e4",
     "memorii/tests/unit/core/memory_evolution/test_revocation_directive_record.py": "34a6cea5d56a615bdd879a9e60eccab33c29b660f34a8712c73c54a334364d94",
     "memorii/tests/unit/core/memory_evolution/test_revocation_tombstones.py": "4beca7e32a2e0ff20a43fa0250523a5ec6847f88bea9462c295b2bc816bd8897",

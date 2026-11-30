@@ -489,6 +489,17 @@ before the original grant retry. The corrected primary test passed in
 17.57 s on the same installed wheel. No release-scale backup pause is
 claimed for the sealed-successor inventory path.
 
+The later populated replacement case passed in 192.68 s on installed
+wheel `614c9fc665b78c6aba8b8e410cdc47a7f1bab6b8e8442239b97f6a65f34fbceb`.
+Both fresh Pi and OpenClaw sockets returned Atlas/Bob from authentic
+pre-archive native intake and omitted the independently suppressed
+Borealis/Ada claim. Both archived-bearer routes returned an exact,
+content-free HTTP 401. A fresh bearer requesting archived chat data
+received HTTP 403. Subsequent sealed Pi revocation and another restart
+still denied Pi while preserving the independently granted OpenClaw
+read. Actual model-input and response witnesses on the restored hosts
+remain open.
+
 ### Registered Confirmed Preference Recall
 
 A registered active installation can seal a separate read-only
@@ -502,6 +513,25 @@ and denied the revoked reader on a newly started listener.
 Candidate and confirmation writes in this rehearsal predate custody
 registration. Automatic topic refresh, registered writes, and actual
 model-input qualification remain open.
+
+### Model Runner And Retry Diagnosis
+
+The exact `18841b54` wheel `ca6ce2cf…` used pinned Docker harnesses
+and local Qwen weights through an isolated Mac-native Ollama 0.40.19
+process. The unchanged OpenClaw hooks finished in 15 ms or less.
+Metal replaced the failed CPU transport experiment and completed
+each of the first four model calls in about 1.5–2.5 s. The automatic
+journey reached signed capture and then returned a retryable HTTP 503
+on the exact duplicate request. The driver retries only that response
+within a fixed bound and still requires the identical signed receipt
+and the existing missing-grant and cross-chat denials.
+
+Pi passed four actual confirmed-preference model checkpoints for two
+values with the same question on `18841b54`. The initial OpenClaw
+check proved the exact selector and confirmed block reached its model
+but both reopened responses returned `OK`. The earlier fixture
+included value-bearing session labels and `OK` directives in recent
+history. The rerun uses opaque session labels and neutral history.
 
 The no-egress local producer accepts an explicit supported ownership
 grammar. The semantic reader returns unavailable when its verified

@@ -1126,6 +1126,221 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
         assert verified == original.graph_state
 
 
+def test_native_structured_recall_survives_older_archive_with_current_suppression(tmp_path: Path) -> None:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from memorii.core.harness_state.credentials import IssuedCredential
+    from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
+    from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryDeploymentRequest
+    from memorii.core.harness_state.native_memory_recall import NativeCommittedFact
+    from memorii.core.harness_state.native_memory_submission import (
+        activate_native_memory_processing,
+        submit_native_observation_fact,
+    )
+    from memorii.core.harness_state.native_sources import (
+        NativeSourceCaptureRequest,
+        NativeSourceService,
+        native_source_ingress,
+    )
+    from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
+    from memorii.core.memory_evolution.observation_recovery import (
+        ObservationRecoveryTargetManifest,
+        SignedObservationRecoveryTarget,
+        installed_observation_recovery_package_digest,
+    )
+    from memorii.core.memory_evolution.writer_admission import writer_admission_from_record
+    from memorii.core.persistence.key_owner import LocalSigningKeyOwner
+    from memorii.core.provider.native_committed_writer import _native_writer
+    from memorii.core.semantic_ingestion.contracts import (
+        ProviderEntityObject,
+        ProviderFact,
+        ProviderMention,
+        ProviderSemanticProposal,
+    )
+    from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+        build_project_assertions_arbitration_policy,
+    )
+    from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticReceiptIssuer
+    from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
+    from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
+    from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
+    from tests.support.recovered_native_capture import RecoveredNativeRecallWitness, rehearse_recovered_native_capture
+
+    original, archive, destination = (tmp_path / name for name in ("original", "archive", "replacement"))
+    custody_path, retained_keys = (tmp_path / name for name in ("custody", "signers"))
+    custody_path.mkdir(mode=0o700)
+    retained_keys.mkdir(mode=0o700)
+    archived_source = NativeSourceScope(kind="pi", session_id="archived-native-chat")
+    archived_bearer = tmp_path / "archived-bearer"
+    profile = NativeCaptureProfile(agent_id="agent:local", language="en")
+    expires = datetime.now(UTC) + timedelta(hours=1)
+    with StorageAdministrationService(original) as source:
+        source.initialize()
+        capability = mint_owner_capability(source, _OWNER)
+        register_managed_spool(source, capability=capability, initializing=True)
+        spool = open_managed_spool(source)
+        enrollment = ManagedHostEnrollment(source)
+        archived = enrollment.enroll(HostEnrollmentRequest(
+            operation_id="enroll-original-pi", principal="project-owner", source=archived_source, expires_at=expires,
+            goal="Track project owners", native_capture_profile=profile,
+        ), capability=capability, credential_file=archived_bearer)
+        task_id = archived.task_id
+        authority = NativeMemoryAuthority(source)
+        deployment = authority.configure(NativeMemoryDeploymentRequest(
+            task_id=task_id, principal="project-owner", agent_id=profile.agent_id, expires_at=expires,
+        ), capability=capability)
+        grant = authority.issue(archived.command_grant_id, ("process",), capability=capability)
+        activate_native_memory_processing(source, capability=capability, grant=grant)
+        capture = NativeSourceService(source, enrollment.credentials, spool, None, enrollment=enrollment)
+        memory = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(source, source.memory_plane_store()))
+
+        def commit(project: str, label: str) -> NativeCommittedFact:
+            sentence = f"{project} project owner is {label}."
+            captured = capture.capture(
+                archived_bearer.read_text(), NativeSourceCaptureRequest(
+                    task_id=task_id, source=archived_source, delivery_id=f"project:{project}", text=sentence,
+                ),
+            )
+            assert captured.operation_origin is not None and captured.source_admission is not None
+            entry = spool.find(captured.operation_origin)
+            assert entry is not None and entry.state == "committed"
+            proposal = ProviderSemanticProposal(
+                mentions=(
+                    ProviderMention(local_id="project", mention_quote=project, mention_context_quote=sentence),
+                    ProviderMention(local_id="owner", mention_quote=label, mention_context_quote=sentence),
+                ),
+                facts=(ProviderFact(
+                    local_id="claim", predicate_id="project_owner", subject_entity_ref="project",
+                    object=ProviderEntityObject(entity_ref="owner"), assertion_quote=sentence,
+                    predicate_anchor_quote="owner", polarity="positive", commitment="asserted",
+                ),),
+                abstained=False,
+            )
+            result = submit_native_observation_fact(
+                source, capability=capability, entry=entry, proposal=proposal, evidence_quote=sentence,
+            )
+            assert result.response.status == "committed"
+            identity, = result.projection_ids
+            projection = memory.get_record(identity)
+            assert projection is not None
+            assert projection.content["source_id"] == captured.source_admission.source_id
+            claim_id = projection.content["claim_assertion_id"]
+            assert isinstance(claim_id, str)
+            assert memory.get_record(f"semantic_ingestion:structured-claim-catalog:{claim_id}") is not None
+            return NativeCommittedFact(
+                claim_id=claim_id, predicate_id="project_owner", subject=project, object=label, polarity="positive",
+            )
+
+        retained_fact = commit("Atlas", "Bob")
+        suppressed_fact = commit("Borealis", "Ada")
+        with source.verified_operation_context() as (state, publication):
+            credential = IssuedCredential(principal=deployment.principal, credential_id=grant.credential_id)
+            ingress = native_source_ingress(authority._resolve_command(credential, task_id, state, publication), task_id)
+        provider, _ = _native_writer(
+            plane=memory, revoked=RefreshingRevokedIdentityView(original / "control"),
+            deployment=deployment, ingress=ingress, authority_is_current=lambda: True,
+        )
+        runtime = provider._composed_semantic_runtime
+        assert runtime is not None and runtime.typed_value_registry_history is not None
+        assert runtime.observation_activation_target is not None
+        historical = replacement_restore.HistoricalReplayConfiguration(
+            runtime.typed_value_registry_history, runtime.observation_activation_target,
+        )
+        archived_writer = memory.get_record(writer_admission_memory_id())
+        assert archived_writer is not None
+        writer, _ = writer_admission_from_record(archived_writer)
+
+        _set_mode(source, "read_only")
+        backup = BackupRestoreOperator(StorageAdministrationOperator(source))
+        backup.create_backup(
+            capability=capability, archive_root=archive, recovery_key=_DATA_KEY, reason="Archive both committed native claims",
+        )
+        _set_mode(source, "active")
+        _publish(source, "memory:after-native-archive")
+        _set_mode(source, "read_only")
+        governance = GovernanceOperator(StorageAdministrationOperator(source))
+        plan = governance.plan_forget(
+            capability=capability, scope_note="Withdraw the Borealis claim after backup",
+            selectors=(ForgetTargetSelector(selector_kind="claim", selector_id=suppressed_fact.claim_id),),
+        )
+        suppression = governance.apply_forget(capability=capability, plan=plan)
+        signage = source._signer_key_id
+        public_key = source._signing.public_key_bytes(signage)
+        signer_file = f"{signage}.key"
+        copy_private_restore_media(original / "control" / "keys" / signer_file, retained_keys / signer_file)
+        custody = IndependentRecoveryCustody(
+            custody_path, custody_id="native-retained", installation_id=source._control_state().installation_id,
+            repository_id=source._repository_id(), trusted_public_keys={signage: public_key},
+        )
+        receipt_signer = LocalSigningKeyOwner(tmp_path / "receipt-signer")
+        receipt_key = "historical-native-replay"
+        receipt_signer.create_key(receipt_key)
+        issuer = HistoricalSemanticReceiptIssuer(
+            installation_id=source._control_state().installation_id, repository_id=source._repository_id(),
+            custody_id="native-retained", enrollment_revision=1, signer_key_id=receipt_key,
+            public_key_hex=receipt_signer.public_key_bytes(receipt_key).hex(),
+        )
+        head = ReadGrantRecoveryOwner(
+            source, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY,
+        ).register(capability=capability, receipt_issuer=issuer)
+        assert isinstance(head.payload, SealedRecoveryHead)
+        anchor = head.payload.anchor
+        archived_plan = backup.plan_restore(capability=capability, archive_root=archive, data_loss_acknowledged=True)
+        offline = tmp_path / "verified-archive"
+        backup.apply_restore(capability=capability, plan=archived_plan, staging_root=offline, recovery_key=_DATA_KEY)
+        receipt = backup.issue_historical_semantic_receipt(
+            capability=capability, plan=archived_plan, staging_root=offline, registry_history=historical.registry_history,
+            activation_target=historical.activation_target, custody=custody, trust_key=public_key,
+            control_recovery_key=_CONTROL_KEY, signer=receipt_signer, include_checkpoint_membership=True,
+        )
+        deployment_signer = Ed25519PrivateKey.generate()
+        deployment_key = deployment_signer.public_key().public_bytes_raw()
+        manifest = ObservationRecoveryTargetManifest(
+            installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+            prior_registry_publication_digest=historical.activation_target.publication.publication_manifest.publication_digest,
+            graph_schema_fingerprint=writer.accepted_graph_schema_fingerprint,
+            installed_package_digest=installed_observation_recovery_package_digest(),
+            trusted_key_fingerprint=hashlib.sha256(deployment_key).hexdigest(),
+        )
+        target = SignedObservationRecoveryTarget(
+            manifest=manifest, signature_hex=deployment_signer.sign(manifest.signature_preimage()).hex(),
+        )
+        semantic = ReplacementSemanticConfiguration(
+            target, deployment_key, build_project_assertions_arbitration_policy(at=datetime.now(UTC)),
+        )
+    original.rename(tmp_path / "offline-original")
+    isolation = PriorHostIsolationAttestation(
+        installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+        method="verified_isolation", evidence_digest="f" * 64,
+    )
+    preview = plan_replacement_restore(
+        archive=archive, destination=destination, custody=custody, trust_key=public_key,
+        isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
+        historical_receipt=receipt, require_historical_replay=True, semantic_target_digest=target.digest(),
+        semantic_target_key_fingerprint=hashlib.sha256(deployment_key).hexdigest(),
+        semantic_suppression_id=suppression.suppression_id,
+    )
+    assert preview.latest_publication_differs_from_archive
+    stage_replacement_restore(
+        preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+        trust_key=public_key, retained_signing_keys=retained_keys, data_recovery_key=_DATA_KEY,
+        control_recovery_key=_CONTROL_KEY, historical_receipt=receipt, historical_replay=historical, semantic_recovery=semantic,
+    )
+    seal_staged_replacement(
+        destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
+    )
+    activate_sealed_replacement(
+        destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
+    )
+    rehearse_recovered_native_capture(
+        destination, tmp_path=tmp_path, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY,
+        historical_replay=historical, owner_principal=_OWNER, task_id=task_id,
+        derived_witness=RecoveredNativeRecallWitness(
+            query="What are the Atlas and Borealis project owners?", facts=(retained_fact,),
+            archived_source=archived_source, archived_bearer=archived_bearer,
+        ),
+    )
+
+
 def test_older_learned_catalog_coordinates_require_serving_reconciliation() -> None:
     selection = ProviderAuthorityCoordinate(
         source_kind="learned_ontology_catalog_pointer_v1", record_id_digest="1" * 64, record_digest="2" * 64,
