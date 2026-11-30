@@ -131,8 +131,8 @@ surviving native fact and omitted the suppressed fact. The same installed
 journey denied an archived bearer, cross-chat raw access, and recall after
 revocation and listener restart. OpenClaw delivered the same isolated
 surviving fact. Its tool-free 7B run returned the correct content with a
-native routing directive. The full hosted reply and post-revocation
-controls are being repeated using the installed renderer.
+native routing directive. Repeating with the installed renderer passed
+the actual visible reply and revoked and archived access controls.
 
 Installed primary tests exercised automatic correction through the
 original sealed writer and denial after either process or source
@@ -141,7 +141,10 @@ and correction, replay after losing its acknowledgement, and source
 revocation with the prior history and suppression intact. A harder
 interrupt immediately after preparation reproduced a separate retry
 defect. The saved installed fixture committed after the retry reused its
-exact persisted release evidence. The rebuilt interruption test, rollback
-check and one frozen candidate for all release-relevant evidence remain
-required for closure. Exact artifact and model witnesses are in the
-WorkPlan.
+exact persisted release evidence. A rebuilt primary worker also resumed
+interrupted preparation and kept the stored row byte-identical.
+Independent review then reproduced an earlier interruption in which a
+pre-grant raw capture became eligible when the host retried after a new
+grant. This remains a required correction. The rollback check and one
+frozen candidate for all release-relevant evidence are still required
+for closure. Exact artifact and model witnesses are in the WorkPlan.

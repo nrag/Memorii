@@ -369,7 +369,7 @@ def main(
     issue_processing_source.add_argument("--command-grant-id", required=True)
     issue_processing_source.add_argument("--operation-id", required=True)
     issue_processing = maintenance.add_parser(
-        "issue-native-processing", help="Seal local processing permission for one enrolled replacement chat",
+        "issue-native-processing", help="Seal local processing permission for one enrolled native chat under custody",
     )
     _recovery_media(issue_processing)
     issue_processing.add_argument("--command-grant-id", required=True)

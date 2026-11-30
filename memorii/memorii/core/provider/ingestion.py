@@ -1480,7 +1480,10 @@ class ProviderIngestionCoordinator:
         *,
         prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
         authenticated_ingress: AuthenticatedIngressContext,
-    ) -> tuple[PreparedSource, int, BootstrapAdmissionPin, BootstrapAuthenticatedLanguageEvidence, DeliveryAuthorizationRequest] | None:
+    ) -> tuple[
+        PreparedSource, int, BootstrapAdmissionPin, BootstrapAuthenticatedLanguageEvidence,
+        DeliveryAuthorizationRequest, HostVerifiedBootstrapReleaseEvidence,
+    ] | None:
         """Publish exact retained Step-1 evidence with the current release fence."""
         profile = self._bootstrap_profile
         release_evidence = self._bootstrap_release_evidence
@@ -1495,6 +1498,12 @@ class ProviderIngestionCoordinator:
         observation = self._load_admitted_observation(admission.operation_fence_binding)
         language_evidence = observation.bootstrap_language_evidence
         if language_evidence is None:
+            return None
+        try:
+            release_evidence = self._atomic_store.select_bootstrap_preparation_release(
+                operation_fence=admission.operation_fence_binding, current=release_evidence,
+            )
+        except PreplanningStoreError:
             return None
         authorization = DeliveryAuthorizationRequest(
             delivery_identity=admission.delivery_identity,
@@ -1541,7 +1550,7 @@ class ProviderIngestionCoordinator:
             return None
         if not isinstance(published_prepared, PreparedSource):
             return None
-        return published_prepared, prepared_generation, pin, language_evidence, authorization
+        return published_prepared, prepared_generation, pin, language_evidence, authorization, release_evidence
 
     def prepare_source_for_replay(
         self, *, source_id: str, source_digest: str, authenticated_ingress: AuthenticatedIngressContext,
@@ -1588,16 +1597,13 @@ class ProviderIngestionCoordinator:
 
         The caller owns the sealed lease for the semantic ingestion pass.
         """
-        release_evidence = self._bootstrap_release_evidence
-        if release_evidence is None:
-            return None
         admission = prepared_admission
         publication = self._publish_bootstrap_preparation(
             prepared_admission=admission, authenticated_ingress=authenticated_ingress,
         )
         if publication is None:
             return None
-        published_prepared, prepared_generation, pin, language_evidence, authorization = publication
+        published_prepared, prepared_generation, pin, language_evidence, authorization, release_evidence = publication
         retry_assertion = self._atomic_store.assert_current_bootstrap_release(
             authorization=authorization,
             release_evidence=release_evidence,

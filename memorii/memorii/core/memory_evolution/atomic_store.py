@@ -20,6 +20,7 @@ from memorii.core.memory_evolution.admission import (
     PreparedSourceAdmission,
     RetainedSourceOperationAccepted,
     SourceAdmissionAccepted,
+    retained_source_operation_id,
     source_admission_source_bytes,
     source_admission_source_digest,
 )
@@ -1710,18 +1711,89 @@ class SemanticIngestionAtomicStore:
         return admission, manifest, records[0]
 
     @staticmethod
-    def _is_deferred_ordinary_control(
+    def _is_deferred_activated_control(
         control: PreplanningOperationControl, records: dict[str, CanonicalMemoryRecord],
     ) -> bool:
         fence = control.operation_fence
         source = records.get(fence.source_id)
-        return (
+        if not (
             control.state == "preplanning" and not control.graph_record_ids and not control.terminal_group_ids
             and not control.event_ids and control.last_completed_lease_binding_digest is None
-            and f"semantic_ingestion:retained-structured-submission:{fence.operation_fence_id}" not in records
             and source is not None and source.source_kind == "semantic_ingestion_source"
             and source.domain is MemoryDomain.TRANSCRIPT and source.status is CommitStatus.COMMITTED
             and source_admission_source_digest(source) == fence.source_digest
+        ):
+            return False
+        submission = records.get(f"semantic_ingestion:retained-structured-submission:{fence.operation_fence_id}")
+        return submission is None or (
+            control.lease is None and not control.group_result_digests
+            and SemanticIngestionAtomicStore._is_deferred_native_submission(fence, source, submission, records)
+        )
+
+    @staticmethod
+    def _is_deferred_native_submission(
+        fence: OperationFenceBinding, source: CanonicalMemoryRecord, submission: CanonicalMemoryRecord,
+        records: dict[str, CanonicalMemoryRecord],
+    ) -> bool:
+        """Reopen a lease-free local native operation without admitting a ledger effect."""
+        from memorii.core.provider.ingestion import RetainedStructuredSubmission
+        from memorii.core.semantic_ingestion.native_project_assertions import NATIVE_PROJECT_ASSERTION_PARSER
+
+        link = records.get(f"semantic_ingestion:retained-source-operation:{fence.operation_fence_id}")
+        index = records.get(f"semantic_ingestion:admission:{fence.delivery_identity.delivery_key_digest}")
+        if link is None or index is None or index.source_kind != "semantic_ingestion_admission_index" or (
+            submission.source_kind, submission.status, submission.domain, submission.visibility, submission.text
+        ) != (
+            "semantic_ingestion_retained_structured_submission", CommitStatus.COMMITTED, MemoryDomain.EXECUTION,
+            MemoryRecordVisibility.INTERNAL_CONTROL, "",
+        ):
+            return False
+        try:
+            ingress = AuthenticatedIngressContext.model_validate(source.content["source_admission"]["retained_authenticated_ingress"])
+            envelope = base64.b64decode(submission.content["canonical_envelope"], validate=True)
+            proposal = base64.b64decode(submission.content["proposal_bytes"], validate=True)
+            raw = base64.b64decode(submission.content["raw_proposal_artifact"], validate=True)
+            wire = decode_typed_value(envelope)
+            if not isinstance(wire, dict):
+                return False
+            typed = RetainedStructuredSubmission.model_validate({
+                key: value for key, value in wire.items()
+                if key not in {"source_grant", "provider_model_prompt_provenance_digest"}
+            } | {
+                "raw_proposal_artifact": raw, "proposal_bytes": proposal, "proposal": decode_typed_value(proposal),
+            })
+            envelope_digest = sha256(b"memorii.semantic-ingestion.retained-source-envelope.v1\0" + envelope).hexdigest()
+            accepted = RetainedSourceOperationAccepted(
+                source_id=fence.source_id, source_digest=fence.source_digest, delivery_identity=fence.delivery_identity,
+                required_outcome_scopes=ingress.required_outcome_scopes,
+                source_admission_index_digest=sha256(encode_typed_value(index.content)).hexdigest(),
+                canonical_envelope_digest=envelope_digest, operation_fence_binding=fence,
+            )
+        except (KeyError, TypeError, ValueError):
+            return False
+        return (
+            ingress.delivery_principal_binding.provider_identity.startswith("memorii.native-source:")
+            and ingress.delivery_principal_binding.binding_digest == fence.delivery_principal_binding_digest
+            and ingress.language_declaration == "en" and ingress.language_evidence_trust == "trusted"
+            and ingress.semantic_egress_governance is not None
+            and (ingress.semantic_egress_governance.provider, ingress.semantic_egress_governance.model) == ("local", "none")
+            and (
+                typed.source_id, typed.source_digest, typed.protocol_version, typed.parser_version,
+                typed.authority.authenticated.principal_id, typed.authority.authenticated.agent_id,
+            ) == (
+                fence.source_id, fence.source_digest, "memorii.native.structured-submission.v1", NATIVE_PROJECT_ASSERTION_PARSER,
+                ingress.delivery_principal_binding.principal_subject_id, ingress.authenticated_agent_id,
+            )
+            and typed.canonical_envelope() == envelope and typed.captured_pin is None
+            and submission.content.get("canonical_envelope_digest") == envelope_digest
+            and submission.content.get("operation_fence_binding") == fence.model_dump(mode="json")
+            and submission.content.get("proposal_bytes_digest") == sha256(proposal).hexdigest()
+            and submission.content.get("raw_proposal_artifact_digest") == sha256(raw).hexdigest()
+            and fence.operation_id == retained_source_operation_id(
+                source_id=fence.source_id, source_digest=fence.source_digest, delivery_identity=fence.delivery_identity,
+                canonical_envelope_digest=envelope_digest,
+            )
+            and link == _retained_source_operation_record(accepted, link.timestamp)
         )
 
     def _activation_inventory_digest(
@@ -1779,7 +1851,7 @@ class SemanticIngestionAtomicStore:
                 if record.memory_id not in {_control_id(fence), _legacy_control_id(fence)} or fence.binding_digest in active_fences:
                     raise PreplanningStoreError("active observation control identity is mismatched")
                 if control.state not in {"terminal", "lease_recovery_exhausted"} or control.lease is not None:
-                    if not allow_deferred_ordinary_controls or not self._is_deferred_ordinary_control(control, records):
+                    if not allow_deferred_ordinary_controls or not self._is_deferred_activated_control(control, records):
                         raise PreplanningStoreError("activated observation control is not drained")
                     active_deferred_fences.add(fence.binding_digest)
                 active_fences.add(fence.binding_digest)
@@ -2033,6 +2105,40 @@ class SemanticIngestionAtomicStore:
         )
         record = self._memory_plane.get_record(record_id)
         return None if record is None else self._load_prepared_source_record(record, source_id, source_digest)
+
+    def select_bootstrap_preparation_release(
+        self, *, operation_fence: OperationFenceBinding, current: HostVerifiedBootstrapReleaseEvidence,
+    ) -> HostVerifiedBootstrapReleaseEvidence:
+        """Reuse a verified native preparation's immutable release evidence on retry."""
+        from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+            LocalLevel2CurrentBootstrapReleaseVerifier,
+        )
+
+        verifier = self._current_bootstrap_release_verifier
+        if type(verifier) is not LocalLevel2CurrentBootstrapReleaseVerifier or not verifier.authorizes_native_preparation:
+            return current
+        record_id = self._prepared_source_record_id(operation_fence.source_id, operation_fence)
+        record = self._memory_plane.get_record(record_id)
+        if record is None:
+            return current
+        if (
+            record.memory_id != record_id or record.source_kind != "semantic_ingestion_prepared_source"
+            or record.content.get("source_id") != operation_fence.source_id
+            or record.content.get("source_digest") != operation_fence.source_digest
+        ):
+            raise PreplanningStoreError("retained native preparation differs from its source fence")
+        try:
+            retained = HostVerifiedBootstrapReleaseEvidence.model_validate(record.content.get("bootstrap_release_evidence"))
+            pin = BootstrapAdmissionPin.model_validate(record.content.get("bootstrap_authority_pin"))
+            if (
+                pin.operation_fence_binding_digest != operation_fence.binding_digest
+                or pin.release_evidence_digest != retained.evidence_digest
+            ):
+                raise ValueError("retained native preparation has a substituted release pin")
+            verifier.require_retained_native_release(current=current, retained=retained)
+        except ValueError as exc:
+            raise PreplanningStoreError("retained native preparation release is unavailable") from exc
+        return retained
 
     def publish_bootstrap_prepared_source_if_absent(
         self,

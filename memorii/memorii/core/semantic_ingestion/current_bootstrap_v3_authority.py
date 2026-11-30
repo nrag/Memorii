@@ -392,6 +392,28 @@ class LocalLevel2CurrentBootstrapReleaseVerifier:
         self._now = now_provider
         self._native_authority_is_current = native_authority_is_current
 
+    @property
+    def authorizes_native_preparation(self) -> bool:
+        return isinstance(self._authorization, NativeLocalBootstrapV3Authorization)
+
+    def require_retained_native_release(
+        self, *, current: HostVerifiedBootstrapReleaseEvidence, retained: HostVerifiedBootstrapReleaseEvidence,
+    ) -> None:
+        """Accept the same native release witness already captured for this operation."""
+        now = self._now()
+        authorization = self._authorization
+        if (
+            not self.authorizes_native_preparation
+            or not _is_live(authorization, now)
+            or not _native_authority_current(authorization, self._native_authority_is_current)
+            or current.trust_domain != "local_level2"
+            or current.signed_release_digest != authorization.bootstrap_profile_verification_digest
+            or not authorization.issued_at <= retained.verified_at <= now
+            or retained.model_dump(exclude={"verified_at", "evidence_digest"})
+            != current.model_dump(exclude={"verified_at", "evidence_digest"})
+        ):
+            raise CurrentBootstrapV3AuthorityError("retained native preparation names another live release")
+
     def assert_current(self, *, authorization: object, release_evidence: object, assertion_phase: str) -> CurrentBootstrapReleaseAssertion:
         del authorization
         if assertion_phase not in {"prepared_publication", "pre_handoff_retry", "writer_handoff"}:

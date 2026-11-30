@@ -22,6 +22,7 @@ from memorii.core.harness_state.write_authority import (
     NativeLocalProjectProducerProfile,
     NativeSourceScope,
 )
+from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
 from memorii.core.semantic_ingestion.catalog_authority import ThreePredicateSeedCatalogAuthorityRepository
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
@@ -160,8 +161,19 @@ def test_registered_primary_processes_only_new_eligible_deliveries(tmp_path: Pat
         assert len(pending()) == 1
         with service.verified_operation_context() as (_, publication):
             worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
+        with patch.object(
+            SemanticIngestionAtomicStore, "bootstrap_writer_handoff", side_effect=OSError("interrupted after prepared-source commit"),
+        ):
+            worker.process_page()
+        assert len(pending()) == 1 and recall(listener) == ()
+        prepared = tuple(service.memory_plane_store().list_records(source_kind="semantic_ingestion_prepared_source"))
+        assert prepared
+        live, listener = open_listener()
+        with service.verified_operation_context() as (_, publication):
+            worker = NativeProcessingWorker(service, capability=capability, spool=spool, publication=publication, live_recovery=live)
         worker.process_page()
         assert pending() == () and recall(listener) == ("Maeve",)
+        assert all(service.memory_plane_store().get_record(row.memory_id) == row for row in prepared)
 
         live, listener = open_listener()
         capture(listener, "correction", line + " Correction: Hedgehog 31 project owner is Camille.")

@@ -773,11 +773,44 @@ authority pin. The prepared publication owner correctly rejects the
 changed evidence instead of overwriting its immutable row.
 Reattaching the retained release evidence under a live deployment and the
 same full operation fence let the saved interrupted operation reach its
-canonical terminal. The deliberately interrupted rebuilt-wheel test
-remains in progress.
+canonical terminal. Primary replay also needed to accept its own
+lease-free, effect-free retained native proposal when reopening. The
+existing drain checks for retiring writers remain in force. The rebuilt
+installed wheel
+`55fe089860b2777f19af3fade846d749790c2f66efe719135b825aa5a2a77c9e`
+passed six tests in 77.04 s. It reopened the exact interrupted operation,
+kept the prepared row byte-identical, and committed once under active
+custody. The same test passed correction and source and process
+revocation afterward.
+
+The later exact `d11e96a2` OpenClaw older-archive rehearsal passed in
+224.88 s on wheel
+`8cee4ccc8708b390142a3b88fe862c4fa1c0186ef1347c8b6c84a817f467bebc`.
+Qwen 7B received the single surviving fact, excluded the suppressed
+claim, and its rendered answer matched the actual host reply. The
+independently authorized socket then denied stale, archived and revoked
+access after reopening.
+
+| Protected request SHA-256 | Model response SHA-256 | Host-visible reply SHA-256 |
+| --- | --- | --- |
+| `9aa2428f01496d15210944190e4014aa2c7c18e4fc006b6618d394fb2a742d36` | `157584e364766d337d2825e046ad80fa7af629af1f115d1550b36e180cded598` | `3b0bfcd59755e40a653f8fdfd967481d8d85949bcb2fe7b55c83e19552b3a7ff` |
+
+Stock historical receipt issuance and subsequent use passed in 190.52 s
+on the installed issuer wheel
+`a598f03531f68b79862dd89fb2c6d93935785b463262bd18ba41ffefc16d4b31`.
+The original owner issued the signed receipt before retirement using the
+independent issuer. The receipt carried through stage, seal, activation
+and the native socket recovery checks.
+
+Independent review reproduced a distinct pre-spool crash window on
+`d11e96a2`. The raw publication survived without future processing
+permission. After an operator enrolled processing and the host retried
+the same original delivery, the worker committed a newly eligible fact.
+The exact failpoint is between the first raw publication and the signed
+spool admission. The original pre-grant source must retain its earlier
+eligibility decision through that interruption.
 
 ## Next Action
 
-Reattach the exact existing native release evidence on interrupted
-preparation, verify the saved failed retry and run the combined installed
-correction, replay and revocation checks.
+Bind prospective processing eligibility to the first raw publication and
+verify both sides of the pre-spool interruption on installed artifacts.
