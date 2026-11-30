@@ -77,6 +77,17 @@ deployment record.
 Run `backup replacement-plan` with `--historical-receipt-file` and
 `--semantic-suppression-id`. The operator binds the exact target, trusted key
 fingerprint, receipt and suppression to the reviewed plan digest.
+
+For the installed native deployment, pass
+`--historical-native-deployment-file`, `--semantic-target-file`, and
+`--semantic-target-public-key-file` to both `replacement-plan` and
+`replacement-stage`. Use the original signed native deployment and a
+separately retained successor target public key. Pass the reviewed plan
+and its digest to `replacement-stage`. The native operator selects the
+installed project assertions policy and binds its evaluation time to the
+retained suppression. Pass the same original signed deployment to
+`replacement-seal`, `replacement-activate` and `serve`.
+
 Use the same protected historical configuration for `replacement-stage`,
 `replacement-seal`, `replacement-activate` and `serve`. After read-only
 activation, use the ordinary recovery commands to enroll each fresh native

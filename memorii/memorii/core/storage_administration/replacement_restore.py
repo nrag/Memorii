@@ -570,6 +570,15 @@ def load_replacement_activation_for_authority(
     return marker
 
 
+def read_staged_replacement_archive(destination: Path, *, public_key: bytes) -> HistoricalSemanticArchiveBinding:
+    """Return the original archive from the authenticated inert replacement."""
+    require_private_directory(destination)
+    marker = _read_activation(destination, public_key)
+    if marker.historical_receipt is None:
+        raise RecoveryAuthorityError("denied: staged replacement has no verified historical receipt")
+    return marker.historical_receipt.archive
+
+
 def expected_replacement_command_denials(
     service: StorageAdministrationService, *, installation_id: str, repository_id: str,
 ) -> str | None:

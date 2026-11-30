@@ -71,6 +71,11 @@ def _historical_native_deployment_option(parser: ArgumentParser) -> None:
     )
 
 
+def _native_semantic_target_options(parser: ArgumentParser) -> None:
+    parser.add_argument("--semantic-target-file", type=Path, help="Signed native successor target")
+    parser.add_argument("--semantic-target-public-key-file", type=Path, help="Independently retained 32-byte target public key")
+
+
 def _reviewed_replacement(parser: ArgumentParser) -> None:
     parser.add_argument("--plan-file", type=Path, required=True)
     parser.add_argument("--plan-digest", required=True)
@@ -134,6 +139,8 @@ def main(
     restore.add_argument("--data-loss-acknowledged", action="store_true")
     replacement_plan = backup_sub.add_parser("replacement-plan", help="Review an exact offline replacement")
     _recovery_media(replacement_plan)
+    _historical_native_deployment_option(replacement_plan)
+    _native_semantic_target_options(replacement_plan)
     replacement_plan.add_argument("--archive-root", type=Path, required=True)
     replacement_plan.add_argument("--isolation-evidence-file", type=Path, required=True)
     replacement_plan.add_argument("--data-loss-acknowledged", action="store_true", required=True)
@@ -141,6 +148,8 @@ def main(
     replacement_plan.add_argument("--semantic-suppression-id", help="Exact independently sealed suppression ID")
     replacement_stage = backup_sub.add_parser("replacement-stage", help="Publish a reviewed inert replacement")
     _recovery_media(replacement_stage)
+    _historical_native_deployment_option(replacement_stage)
+    _native_semantic_target_options(replacement_stage)
     _reviewed_replacement(replacement_stage)
     replacement_stage.add_argument("--archive-root", type=Path, required=True)
     replacement_stage.add_argument("--isolation-evidence-file", type=Path, required=True)
@@ -149,8 +158,10 @@ def main(
     replacement_stage.add_argument("--historical-receipt-file", type=Path)
     replacement_seal = backup_sub.add_parser("replacement-seal", help="Retain the exact replacement authority")
     _recovery_media(replacement_seal)
+    _historical_native_deployment_option(replacement_seal)
     replacement_activate = backup_sub.add_parser("replacement-activate", help="Open a sealed replacement read-only")
     _recovery_media(replacement_activate)
+    _historical_native_deployment_option(replacement_activate)
     replacement_activate.add_argument("--capability-output", type=Path)
     replacement_abort = backup_sub.add_parser("replacement-abort", help="Abort an unpublished pending replacement")
     _recovery_media(replacement_abort)
@@ -1181,6 +1192,10 @@ def _run_replacement_operator(
     arguments: Namespace, *, historical_replay: HistoricalReplayConfiguration | None,
     semantic_recovery: ReplacementSemanticConfiguration | None,
 ) -> int:
+    from memorii.core.memory_evolution.observation_recovery import (
+        SignedObservationRecoveryTarget,
+        verify_observation_recovery_target,
+    )
     from memorii.core.storage_administration.historical_semantic_receipt import (
         MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES,
         decode_historical_semantic_receipt,
@@ -1193,19 +1208,26 @@ def _run_replacement_operator(
         require_separate_recovery_media,
     )
     from memorii.core.storage_administration.replacement_restore import (
+        HistoricalReplayConfiguration,
         PriorHostIsolationAttestation,
         ReplacementRestorePlan,
         abort_unpublished_replacement,
         activate_sealed_replacement,
         plan_replacement_restore,
+        read_staged_replacement_archive,
         seal_staged_replacement,
         stage_replacement_restore,
     )
+    from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
     from memorii.core.storage_administration.service import StorageAdministrationService
 
     command = arguments.backup_command
     destination = arguments.installation_root.parent.resolve() / arguments.installation_root.name
     media = [destination, arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file]
+    deployment_file = getattr(arguments, "historical_native_deployment_file", None)
+    target_file = getattr(arguments, "semantic_target_file", None)
+    target_key_file = getattr(arguments, "semantic_target_public_key_file", None)
+    media.extend(file for file in (deployment_file, target_file, target_key_file) if file is not None)
     historical_receipt_file = None
     if command in ("replacement-plan", "replacement-stage"):
         media.extend((arguments.archive_root, arguments.isolation_evidence_file))
@@ -1225,6 +1247,36 @@ def _run_replacement_operator(
     )
     custody = trust.open_custody(arguments.custody_root)
     control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
+    if deployment_file is not None:
+        if historical_replay is not None:
+            raise _CliError("invalid_request: select one historical replay configuration", exit_status=2)
+        if command in ("replacement-plan", "replacement-stage"):
+            if historical_receipt is None:
+                raise _CliError("invalid_request: native replacement requires its historical receipt", exit_status=2)
+            archive = historical_receipt.archive
+        else:
+            archive = read_staged_replacement_archive(destination, public_key=trust.public_key)
+        historical_replay = HistoricalReplayConfiguration.from_signed_native_deployment(
+            _private_recovery_input(deployment_file, limit=16 << 10), public_key=trust.public_key, archive=archive,
+        )
+    if target_file is not None or target_key_file is not None:
+        if (
+            semantic_recovery is not None or target_file is None or target_key_file is None
+            or deployment_file is None or historical_replay is None or historical_receipt is None
+        ):
+            raise _CliError("invalid_request: native successor requires its signed target, public key and verified history", exit_status=2)
+        target = SignedObservationRecoveryTarget.model_validate_json(_private_recovery_input(target_file, limit=64 << 10))
+        target_key = _read_secret(target_key_file, size=32, label="semantic target public key")
+        if command == "replacement-plan":
+            if arguments.semantic_suppression_id is None:
+                raise _CliError("invalid_request: native successor requires an exact suppression id", exit_status=2)
+            verify_observation_recovery_target(
+                target, trusted_public_key=target_key, expected_target_digest=target.digest(),
+                installation_id=historical_receipt.archive.installation_id, repository_id=historical_receipt.archive.repository_id,
+                prior_registry_publication_digest=historical_replay.activation_target.publication.publication_manifest.publication_digest,
+                graph_schema_fingerprint=target.manifest.graph_schema_fingerprint,
+            )
+        semantic_recovery = ReplacementSemanticConfiguration(target, target_key, policy=None)
     isolation = None
     if command in ("replacement-plan", "replacement-stage"):
         isolation = PriorHostIsolationAttestation.model_validate(
@@ -1262,6 +1314,8 @@ def _run_replacement_operator(
             )
             print(head.model_dump_json())
             return 0
+        if target_file is not None and plan.semantic_suppression_id is None:
+            raise _CliError("invalid_request: native successor is outside the reviewed replacement plan", exit_status=2)
         if isolation is None or plan.isolation_attestation != isolation:
             raise _CliError("conflict: prior-host isolation evidence differs from review")
         current = custody.current()

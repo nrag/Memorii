@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -99,7 +100,7 @@ class ReplacementSemanticProof(BaseModel):
 class ReplacementSemanticConfiguration:
     target: SignedObservationRecoveryTarget
     target_public_key: bytes
-    policy: SemanticArbitrationPolicyBundle
+    policy: SemanticArbitrationPolicyBundle | None
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,18 @@ def stage_replacement_semantic_transition(
     predecessor: InstallationRecoveryHead,
     trust_key: bytes,
 ) -> ReplacementSemanticProof:
+    policy = configuration.policy
+    if policy is None:
+        from memorii.core.memory_evolution.observation_activation_configuration import (
+            VerifiedLocalLevel2ObservationActivationTarget,
+        )
+        from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+            build_project_assertions_arbitration_policy,
+        )
+
+        if not isinstance(historical.activation_target, VerifiedLocalLevel2ObservationActivationTarget):
+            raise RecoveryAuthorityError("denied: the installed native policy requires its verified local replay target")
+        policy = build_project_assertions_arbitration_policy(at=datetime.fromtimestamp(suppression.applied_at_unix, UTC))
     directive = build_semantic_forget_directive(suppression)
     if directive is None:
         raise RecoveryAuthorityError("denied: reviewed suppression has no semantic targets")
@@ -222,7 +235,7 @@ def stage_replacement_semantic_transition(
             tombstones, conditions = build_suppression_tombstones(suppression, prefix.records)
             effects = store.prepare_recovered_governance(
                 directive=directive, tombstones=tombstones, tombstone_preconditions=conditions,
-                policy_bundle=configuration.policy, archived_writer=writer.archived_binding,
+                policy_bundle=policy, archived_writer=writer.archived_binding,
                 successor_writer=writer.successor_binding, checkpoint_authority=signer,
                 archived_authority=prefix.aggregate, closure_read_set_digest=suppression.closure_digest,
             )

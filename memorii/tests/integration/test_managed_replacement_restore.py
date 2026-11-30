@@ -1135,8 +1135,8 @@ def test_recovered_native_automatic_processing_uses_current_writer_and_source_gr
     _rehearse_populated_replacement(tmp_path, verify_automatic_processing=True)
 
 
-def test_stock_native_historical_receipt_issues_usable_older_archive_proof(tmp_path: Path) -> None:
-    _rehearse_populated_replacement(tmp_path, verify_automatic_processing=False, verify_stock_receipt=True)
+def test_stock_operator_issues_receipt_and_activates_semantic_replacement(tmp_path: Path) -> None:
+    _rehearse_populated_replacement(tmp_path, verify_automatic_processing=False, verify_stock_cutover=True)
 
 
 def test_native_replacement_abort_preserves_postbackup_revocation_and_suppression(
@@ -1146,7 +1146,7 @@ def test_native_replacement_abort_preserves_postbackup_revocation_and_suppressio
 
 
 def _rehearse_populated_replacement(
-    tmp_path: Path, *, verify_automatic_processing: bool, verify_stock_receipt: bool = False,
+    tmp_path: Path, *, verify_automatic_processing: bool, verify_stock_cutover: bool = False,
     rollback_cut: pytest.MonkeyPatch | None = None,
 ) -> None:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -1207,8 +1207,12 @@ def _rehearse_populated_replacement(
     archived_source = NativeSourceScope(kind="pi", session_id="archived-native-chat")
     archived_bearer = tmp_path / "archived-bearer"
     historical_native_deployment_file = (
-        tmp_path / "historical-native-deployment.json" if verify_automatic_processing or verify_stock_receipt else None
+        tmp_path / "historical-native-deployment.json" if verify_automatic_processing or verify_stock_cutover else None
     )
+    trust_file = tmp_path / "historical-receipt-trust.json"
+    key_file = tmp_path / "historical-receipt-custody.key"
+    receipt_file = tmp_path / "historical-receipt.json"
+    operator = str(Path(sys.executable).with_name("memorii-operator"))
     profile = NativeCaptureProfile(agent_id="agent:local", language="en")
     expires = datetime.now(UTC) + timedelta(hours=1)
     with StorageAdministrationService(original) as source:
@@ -1347,7 +1351,7 @@ def _rehearse_populated_replacement(
         archived_plan = backup.plan_restore(capability=capability, archive_root=archive, data_loss_acknowledged=True)
         offline = tmp_path / "verified-archive"
         backup.apply_restore(capability=capability, plan=archived_plan, staging_root=offline, recovery_key=_DATA_KEY)
-        if not verify_stock_receipt:
+        if not verify_stock_cutover:
             receipt = backup.issue_historical_semantic_receipt(
                 capability=capability, plan=archived_plan, staging_root=offline, registry_history=historical.registry_history,
                 activation_target=historical.activation_target, custody=custody, trust_key=public_key,
@@ -1356,10 +1360,7 @@ def _rehearse_populated_replacement(
         else:
             assert historical_native_deployment_file is not None
             plan_file = tmp_path / "historical-receipt-restore-plan.json"
-            trust_file = tmp_path / "historical-receipt-trust.json"
-            key_file = tmp_path / "historical-receipt-custody.key"
             capability_file = tmp_path / "historical-receipt-source.cap"
-            receipt_file = tmp_path / "historical-receipt.json"
             trust = RetainedRecoveryTrust(
                 custody_id=anchor.custody_id, installation_id=anchor.installation_id, repository_id=anchor.repository_id,
                 signer_key_id=signage, public_key_hex=public_key.hex(),
@@ -1372,7 +1373,7 @@ def _rehearse_populated_replacement(
             ):
                 write_private_file(path, payload, exclusive=True)
             result = subprocess.run([
-                str(Path(sys.executable).with_name("memorii-operator")),
+                operator,
                 "--installation-root", str(original), "--owner-principal", _OWNER,
                 "--capability-file", str(capability_file), "backup", "issue-historical-receipt",
                 "--historical-native-deployment-file", str(historical_native_deployment_file),
@@ -1406,6 +1407,7 @@ def _rehearse_populated_replacement(
         installation_id=anchor.installation_id, repository_id=anchor.repository_id,
         method="verified_isolation", evidence_digest="f" * 64,
     )
+
     def review() -> replacement_restore.ReplacementRestorePreview:
         return plan_replacement_restore(
             archive=archive, destination=destination, custody=custody, trust_key=public_key,
@@ -1422,9 +1424,8 @@ def _rehearse_populated_replacement(
             control_recovery_key=_CONTROL_KEY, historical_receipt=receipt, historical_replay=historical, semantic_recovery=semantic,
         )
 
-    preview = review()
-    assert preview.latest_publication_differs_from_archive
-    if rollback_cut is not None:
+    def abort_and_review(preview: replacement_restore.ReplacementRestorePreview) -> replacement_restore.ReplacementRestorePreview:
+        assert rollback_cut is not None
         rename = replacement_restore.os.rename
 
         def cut_before_destination(path: Path, target: Path) -> None:
@@ -1451,14 +1452,72 @@ def _rehearse_populated_replacement(
             stage(preview.plan)
         preview = review()
         assert preview.plan.predecessor == aborted.digest()
+        return preview
 
-    stage(preview.plan)
-    seal_staged_replacement(
-        destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
-    )
-    activate_sealed_replacement(
-        destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
-    )
+    if verify_stock_cutover:
+        assert historical_native_deployment_file is not None
+        target_file = tmp_path / "semantic-target.json"
+        target_key_file = tmp_path / "semantic-target.pub"
+        isolation_file = tmp_path / "isolation.json"
+        plan_file = tmp_path / "replacement-plan.json"
+        data_key_file = tmp_path / "data-recovery.key"
+        for path, payload in (
+            (target_file, target.model_dump_json().encode()),
+            (target_key_file, deployment_key),
+            (isolation_file, isolation.model_dump_json().encode()),
+            (data_key_file, _DATA_KEY),
+        ):
+            write_private_file(path, payload, exclusive=True)
+        media = [
+            "--custody-root", str(custody_path), "--trust-file", str(trust_file),
+            "--control-recovery-key-file", str(key_file),
+            "--historical-native-deployment-file", str(historical_native_deployment_file),
+        ]
+        reviewed_inputs = [
+            "--archive-root", str(archive), "--isolation-evidence-file", str(isolation_file),
+            "--historical-receipt-file", str(receipt_file), "--semantic-target-file", str(target_file),
+            "--semantic-target-public-key-file", str(target_key_file),
+        ]
+
+        def run_cutover(command: str, *arguments: str) -> bytes:
+            result = subprocess.run(
+                [operator, "--installation-root", str(destination), "backup", command, *media, *arguments],
+                capture_output=True, timeout=360,
+            )
+            assert result.returncode == 0, (command, result.stderr.decode())
+            return result.stdout
+
+        preview = replacement_restore.ReplacementRestorePreview.model_validate_json(run_cutover(
+            "replacement-plan", *reviewed_inputs, "--data-loss-acknowledged",
+            "--semantic-suppression-id", suppression.suppression_id,
+        ))
+        assert preview.latest_publication_differs_from_archive
+        assert preview.plan.semantic_target_digest == target.digest() and preview.plan_digest == preview.plan.digest()
+        write_private_file(plan_file, preview.plan.model_dump_json().encode(), exclusive=True)
+        staged = json.loads(run_cutover(
+            "replacement-stage", *reviewed_inputs, "--plan-file", str(plan_file), "--plan-digest", preview.plan_digest,
+            "--retained-signing-keys", str(retained_keys), "--data-recovery-key-file", str(data_key_file),
+        ))
+        assert staged["status"] == "staged" and staged["plan_digest"] == preview.plan_digest
+        sealed = InstallationRecoveryHead.model_validate_json(run_cutover("replacement-seal"))
+        assert sealed == custody.current() and isinstance(sealed.payload, SealedRecoveryHead)
+        assert json.loads(run_cutover("replacement-activate")) == {"status": "ready", "mode": "read_only"}
+        with StorageAdministrationService(destination) as replacement, replacement.verified_operation_context() as (state, publication):
+            assert state.mode == "read_only" and publication.data_generation_id == staged["generation_id"]
+            assert publication.payload_digest() == sealed.payload.anchor.publication_digest
+    else:
+        preview = review()
+        assert preview.latest_publication_differs_from_archive
+        if rollback_cut is not None:
+            preview = abort_and_review(preview)
+        stage(preview.plan)
+        seal_staged_replacement(
+            destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
+        )
+        activate_sealed_replacement(
+            destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
+        )
+
     if rollback_cut is not None:
         registry = GrantEpochRegistry(destination / "control" / "grants")
         assert registry.current_epoch(grant.grant_id) == 2
@@ -1467,7 +1526,7 @@ def _rehearse_populated_replacement(
         assert any(item.suppression_id == suppression.suppression_id for item in read_suppression_records(destination / "control"))
     model_witness = None
     model_host = (
-        None if verify_automatic_processing or verify_stock_receipt or rollback_cut is not None
+        None if verify_automatic_processing or verify_stock_cutover or rollback_cut is not None
         else os.environ.get("MEMORII_REPLACEMENT_MODEL_HOST")
     )
     if model_host is not None:
