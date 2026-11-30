@@ -395,9 +395,14 @@ def rehearse_recovered_native_capture(
                 archived_request = NativeSourceRecallRequest(
                     task_id=task_id, source=derived_witness.archived_source,
                 ).model_dump_json()
+                archived_capture = NativeSourceCaptureRequest(
+                    task_id=task_id, source=derived_witness.archived_source,
+                    delivery_id="obsolete-native-observation", text="Obsolete project owner is Quinn.",
+                ).model_dump_json()
                 for status, body in (
                     derived_recall(url, derived_witness.archived_source, archived_secret),
                     _post(url, _RECALL, archived_secret, archived_request),
+                    _post(url, _CAPTURE, archived_secret, archived_capture),
                 ):
                     assert status == 401
                     assert SidecarError.model_validate_json(body) == SidecarError(code="unauthenticated", retryable=False)

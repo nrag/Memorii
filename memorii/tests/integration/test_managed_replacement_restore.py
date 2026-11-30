@@ -1139,13 +1139,24 @@ def test_stock_native_historical_receipt_issues_usable_older_archive_proof(tmp_p
     _rehearse_populated_replacement(tmp_path, verify_automatic_processing=False, verify_stock_receipt=True)
 
 
+def test_native_replacement_abort_preserves_postbackup_revocation_and_suppression(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _rehearse_populated_replacement(tmp_path, verify_automatic_processing=False, rollback_cut=monkeypatch)
+
+
 def _rehearse_populated_replacement(
     tmp_path: Path, *, verify_automatic_processing: bool, verify_stock_receipt: bool = False,
+    rollback_cut: pytest.MonkeyPatch | None = None,
 ) -> None:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from memorii.core.harness_state.credentials import IssuedCredential
     from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
-    from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryDeploymentRequest
+    from memorii.core.harness_state.native_memory_authority import (
+        NativeMemoryAuthority,
+        NativeMemoryAuthorityError,
+        NativeMemoryDeploymentRequest,
+    )
     from memorii.core.harness_state.native_memory_recall import NativeCommittedFact
     from memorii.core.harness_state.native_memory_submission import (
         activate_native_memory_processing,
@@ -1215,7 +1226,8 @@ def _rehearse_populated_replacement(
         deployment = authority.configure(NativeMemoryDeploymentRequest(
             task_id=task_id, principal="project-owner", agent_id=profile.agent_id, expires_at=expires,
         ), capability=capability)
-        grant = authority.issue(archived.command_grant_id, ("process",), capability=capability)
+        permissions = ("process", "recall") if rollback_cut is not None else ("process",)
+        grant = authority.issue(archived.command_grant_id, permissions, capability=capability)
         activate_native_memory_processing(source, capability=capability, grant=grant)
         capture = NativeSourceService(source, enrollment.credentials, spool, None, enrollment=enrollment)
         memory = MemoryPlaneService(record_store=PublishedMemoryPlaneStore(source, source.memory_plane_store()))
@@ -1268,6 +1280,11 @@ def _rehearse_populated_replacement(
         with source.verified_operation_context() as (state, publication):
             credential = IssuedCredential(principal=deployment.principal, credential_id=grant.credential_id)
             ingress = native_source_ingress(authority._resolve_command(credential, task_id, state, publication), task_id)
+            if rollback_cut is not None:
+                for permission in permissions:
+                    assert authority.resolve_in_fence(
+                        credential, task_id, archived_source, state, publication, permission=permission,
+                    ) == grant
         provider, _ = _native_writer(
             plane=memory, revoked=RefreshingRevokedIdentityView(original / "control"),
             deployment=deployment, ingress=ingress, authority_is_current=lambda: True,
@@ -1289,6 +1306,16 @@ def _rehearse_populated_replacement(
         )
         _set_mode(source, "active")
         _publish(source, "memory:after-native-archive")
+        if rollback_cut is not None:
+            assert authority.revoke(grant.grant_id, capability=capability).revoked
+            registry = GrantEpochRegistry(original / "control" / "grants")
+            assert registry.current_epoch(grant.grant_id) == 2
+            with source.verified_operation_context() as (state, publication):
+                for permission in permissions:
+                    with pytest.raises(NativeMemoryAuthorityError, match="current native memory grant is unavailable"):
+                        authority.resolve_in_fence(
+                            credential, task_id, archived_source, state, publication, permission=permission,
+                        )
         _set_mode(source, "read_only")
         governance = GovernanceOperator(StorageAdministrationOperator(source))
         plan = governance.plan_forget(
@@ -1379,28 +1406,69 @@ def _rehearse_populated_replacement(
         installation_id=anchor.installation_id, repository_id=anchor.repository_id,
         method="verified_isolation", evidence_digest="f" * 64,
     )
-    preview = plan_replacement_restore(
-        archive=archive, destination=destination, custody=custody, trust_key=public_key,
-        isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
-        historical_receipt=receipt, require_historical_replay=True, semantic_target_digest=target.digest(),
-        semantic_target_key_fingerprint=hashlib.sha256(deployment_key).hexdigest(),
-        semantic_suppression_id=suppression.suppression_id,
-    )
+    def review() -> replacement_restore.ReplacementRestorePreview:
+        return plan_replacement_restore(
+            archive=archive, destination=destination, custody=custody, trust_key=public_key,
+            isolation_attestation=isolation, data_loss_acknowledged=True, control_recovery_key=_CONTROL_KEY,
+            historical_receipt=receipt, require_historical_replay=True, semantic_target_digest=target.digest(),
+            semantic_target_key_fingerprint=hashlib.sha256(deployment_key).hexdigest(),
+            semantic_suppression_id=suppression.suppression_id,
+        )
+
+    def stage(plan: ReplacementRestorePlan) -> replacement_restore.InstallationRecoveryActivation:
+        return stage_replacement_restore(
+            plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
+            trust_key=public_key, retained_signing_keys=retained_keys, data_recovery_key=_DATA_KEY,
+            control_recovery_key=_CONTROL_KEY, historical_receipt=receipt, historical_replay=historical, semantic_recovery=semantic,
+        )
+
+    preview = review()
     assert preview.latest_publication_differs_from_archive
-    stage_replacement_restore(
-        preview.plan, custody=custody, archive=archive, bundle=custody.bundle_path(anchor), destination=destination,
-        trust_key=public_key, retained_signing_keys=retained_keys, data_recovery_key=_DATA_KEY,
-        control_recovery_key=_CONTROL_KEY, historical_receipt=receipt, historical_replay=historical, semantic_recovery=semantic,
-    )
+    if rollback_cut is not None:
+        rename = replacement_restore.os.rename
+
+        def cut_before_destination(path: Path, target: Path) -> None:
+            if target == destination:
+                raise OSError("interrupted native replacement before destination publication")
+            rename(path, target)
+
+        with rollback_cut.context() as patch:
+            patch.setattr(replacement_restore.os, "rename", cut_before_destination)
+            with pytest.raises(RecoveryAuthorityError, match="could not be verified") as failure:
+                stage(preview.plan)
+            assert str(failure.value.__cause__) == "interrupted native replacement before destination publication"
+        assert not destination.exists()
+        pending = custody.current().payload
+        assert isinstance(pending, replacement_restore.PendingRecoveryHead)
+        assert pending.prior_anchor == anchor and pending.operation_digest == preview.plan_digest
+        aborted = abort_unpublished_replacement(
+            preview.plan, destination=destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY,
+        )
+        assert isinstance(aborted.payload, SealedRecoveryHead)
+        assert aborted.payload.outcome == "aborted" and aborted.payload.anchor == anchor
+        assert not destination.exists() and not custody.replacement_cleanup_path.exists()
+        with pytest.raises(RecoveryAuthorityError, match="independent authority changed since review"):
+            stage(preview.plan)
+        preview = review()
+        assert preview.plan.predecessor == aborted.digest()
+
+    stage(preview.plan)
     seal_staged_replacement(
         destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
     )
     activate_sealed_replacement(
         destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
     )
+    if rollback_cut is not None:
+        registry = GrantEpochRegistry(destination / "control" / "grants")
+        assert registry.current_epoch(grant.grant_id) == 2
+        with pytest.raises(GrantRegistryError, match="stale_grant"):
+            registry.require_current(grant.grant_id, 1)
+        assert any(item.suppression_id == suppression.suppression_id for item in read_suppression_records(destination / "control"))
     model_witness = None
     model_host = (
-        None if verify_automatic_processing or verify_stock_receipt else os.environ.get("MEMORII_REPLACEMENT_MODEL_HOST")
+        None if verify_automatic_processing or verify_stock_receipt or rollback_cut is not None
+        else os.environ.get("MEMORII_REPLACEMENT_MODEL_HOST")
     )
     if model_host is not None:
         assert model_host in ("pi", "openclaw")
