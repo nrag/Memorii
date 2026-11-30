@@ -7,7 +7,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
@@ -31,7 +31,7 @@ from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.store import ReadOnlyMemoryPlaneSnapshotStore
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
 from memorii.core.persistence.factory import PublishedMemoryPlaneStore
-from memorii.core.persistence.runtime_api import RuntimeCommandError
+from memorii.core.persistence.runtime_api import RuntimeCommandError, operation_origin_namespace
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.provider.ingestion import ProviderIngestionCoordinator
 from memorii.core.provider.runtime_source_authority import RuntimeSourceAuthorityError
@@ -57,6 +57,9 @@ from memorii.core.user_context import (
 )
 from memorii.core.user_context.preferences import PreferenceTopicType
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
+
+if TYPE_CHECKING:
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 NativePreferencePermission = Literal["preference_candidate", "preference_confirm", "preference_read"]
 
@@ -188,11 +191,15 @@ class NativePreferenceService:
         resolve_permission: NativePreferencePermissionResolver,
         resolve_topic: NativePreferenceTopicResolver,
         custody_lease: Callable[[], AbstractContextManager[object]] | None = None,
+        live_recovery: LiveRecoveryAuthority | None = None,
     ) -> None:
+        if live_recovery is not None and (live_recovery.administration is not administration or custody_lease is not None):
+            raise ValueError("native preference custody must match its installation")
         self._administration = administration
         self._resolve_permission = resolve_permission
         self._resolve_topic = resolve_topic
         self._custody_lease = custody_lease
+        self._live_recovery = live_recovery
         self._revoked = RefreshingRevokedIdentityView(administration.installation_root / "control")
 
     def read_in_fence(
@@ -253,7 +260,7 @@ class NativePreferenceService:
                 state: InstallationControlState,
                 publication: RuntimePublicationState,
             ) -> tuple[ResolvedNativePreferenceGrant, PreferenceWriteRequest]:
-                authority, source, digest = self._observe(
+                authority, source, digest, revoked = self._observe(
                     plane, credential, entry, request, "preference_candidate", state, publication
                 )
                 sentence = preference_candidate_sentence(
@@ -264,11 +271,10 @@ class NativePreferenceService:
                 )
                 end = self._require_quote(source.text, request.evidence_start, sentence)
                 holder = authority.holder_authority.holder_user_id
-                if self._revoked.is_revoked_entity(request.canonical_topic_id) or not self._topic_matches(
-                    holder,
-                    request.canonical_topic_id,
-                    request.topic_type,
-                    request.topic_quote,
+                if (
+                    (request.valid_until is not None and request.valid_until <= datetime.now(UTC))
+                    or revoked.is_revoked_entity(request.canonical_topic_id)
+                    or not self._topic_matches(holder, request.canonical_topic_id, request.topic_type, request.topic_quote)
                 ):
                     raise _denied()
                 return authority, PreferenceWriteRequest(
@@ -334,7 +340,7 @@ class NativePreferenceService:
                 state: InstallationControlState,
                 publication: RuntimePublicationState,
             ) -> tuple[ResolvedNativePreferenceGrant, PreferenceRecord, tuple[str, str, int, int]]:
-                authority, source, digest = self._observe(
+                authority, source, digest, revoked = self._observe(
                     plane, credential, entry, request, "preference_confirm", state, publication
                 )
                 owner = self._preference_owner(plane, authority, self._topic_matches)
@@ -343,11 +349,12 @@ class NativePreferenceService:
                     target is None
                     or target.holder_user_id != authority.holder_authority.holder_user_id
                     or target.state not in ("candidate", "confirmed")
+                    or (target.valid_until is not None and target.valid_until <= datetime.now(UTC))
                     or (target.preference_key, target.value, target.source_digest)
                     != (request.preference_key, request.value, request.assertion_source_digest)
                     or source.memory_id == target.source_id
                     or digest == target.source_digest
-                    or not self._verify_assertion(plane, target, request.task_id, publication, self._revoked)
+                    or not self._verify_assertion(plane, target, request.task_id, publication, revoked)
                 ):
                     raise _denied()
                 expected = preference_confirmation_sentence(
@@ -376,7 +383,7 @@ class NativePreferenceService:
                             selection,
                             request.task_id,
                             context[1],
-                            self._revoked,
+                            self._write_suppressions(),
                         ),
                         legacy_head_exists=self._legacy_head_exists,
                     )
@@ -413,7 +420,16 @@ class NativePreferenceService:
             )
 
     def _lease(self) -> AbstractContextManager[object]:
+        if self._live_recovery is not None:
+            return self._live_recovery.lease()
         return nullcontext() if self._custody_lease is None else self._custody_lease()
+
+    def _write_suppressions(self) -> RevokedIdentityServingGate:
+        if self._live_recovery is None:
+            return self._revoked
+        # The permission resolver checks the matching sealed suppression digests.
+        # Read both journals under the same lease and publication fence as that check.
+        return self._revoked.sample_snapshot(())
 
     def _permission(
         self,
@@ -423,7 +439,9 @@ class NativePreferenceService:
         state: InstallationControlState,
         publication: RuntimePublicationState,
     ) -> ResolvedNativePreferenceGrant:
-        if self._custody_lease is None:
+        if self._live_recovery is None and (
+            permission != "preference_read" or self._custody_lease is None
+        ):
             self._administration.require_unregistered_recovery()
         resolved = self._resolve_permission(credential, request.task_id, request.source, permission, state, publication)
         if (
@@ -498,7 +516,7 @@ class NativePreferenceService:
         permission: Literal["preference_candidate", "preference_confirm"],
         state: InstallationControlState,
         publication: RuntimePublicationState,
-    ) -> tuple[ResolvedNativePreferenceGrant, CanonicalMemoryRecord, str]:
+    ) -> tuple[ResolvedNativePreferenceGrant, CanonicalMemoryRecord, str, RevokedIdentityServingGate]:
         administration = self._administration
         authority = self._permission(credential, request, permission, state, publication)
         origin = entry.operation_origin.coordinate
@@ -510,7 +528,8 @@ class NativePreferenceService:
             or open_managed_spool(administration).find(origin) != entry
         ):
             raise _denied()
-        self._require_holder_access(plane, authority, self._revoked)
+        revoked = self._write_suppressions()
+        self._require_holder_access(plane, authority, revoked)
         try:
             command_grant = ManagedHostCommandAuthority(administration).resolve_persisted_namespace_in_verified_context(
                 principal=origin.principal,
@@ -531,6 +550,16 @@ class NativePreferenceService:
                 task = repository.get_task_in(connection, request.task_id)
                 if task is None or task.lifecycle != "active" or task.principal != authority.principal:
                     raise _denied()
+                committed = repository.get_command_receipt_in(
+                    connection, operation_origin_namespace(origin), origin.operation_id,
+                )
+                if (
+                    committed is None or committed.status != "committed"
+                    or committed.operation_origin != origin
+                    or committed.origin_proof_digest != entry.operation_origin.proof_digest()
+                    or committed.source_admission is None
+                ):
+                    raise _denied()
                 receipt = resolve_enrolled_runtime_source(
                     administration,
                     connection,
@@ -539,7 +568,10 @@ class NativePreferenceService:
                     origin,
                     publication,
                 )
-            if (receipt.source_id, receipt.provider_source_digest) != (fence.source_id, fence.source_digest):
+            if (
+                receipt != committed.source_admission
+                or (receipt.source_id, receipt.provider_source_digest) != (fence.source_id, fence.source_digest)
+            ):
                 raise _denied()
         except (HostCommandAuthorityError, RuntimeSourceAuthorityError) as exc:
             raise _denied() from exc
@@ -551,11 +583,11 @@ class NativePreferenceService:
             authority.agent_id,
             request.task_id,
             publication,
-            self._revoked,
+            revoked,
         )
         if source is None:
             raise _denied()
-        return authority, source, fence.source_digest
+        return authority, source, fence.source_digest, revoked
 
     def _topic_matches(self, holder: str, topic_id: str, topic_type: PreferenceTopicType, quote: str) -> bool:
         alias = " ".join(unicodedata.normalize("NFKC", quote).casefold().split())

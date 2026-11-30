@@ -92,11 +92,15 @@ class NativePreferenceAuthority:
 
     def __init__(
         self, administration: StorageAdministrationService, *, live_recovery: LiveRecoveryAuthority | None = None,
+        write_capability: OwnerCapability | None = None,
     ) -> None:
         if live_recovery is not None and live_recovery.administration is not administration:
             raise NativePreferenceAuthorityError("denied: preference custody belongs to another installation owner")
+        if write_capability is not None:
+            require_owner_capability(administration, write_capability)
         self._administration = administration
         self._live_recovery = live_recovery
+        self._write_capability = write_capability
         control = administration.installation_root / "control"
         self._root = control / NATIVE_MEMORY_AUTHORITY_DIRECTORY
         self._commands = ManagedHostCommandAuthority(administration)
@@ -170,7 +174,9 @@ class NativePreferenceAuthority:
         live = self._live_recovery
         if live is not None:
             if permission != "preference_read":
-                raise NativePreferenceAuthorityError("denied: registered preference authority only supports read")
+                if self._write_capability is None:
+                    raise NativePreferenceAuthorityError("denied: registered preference write requires its owner")
+                require_owner_capability(self._administration, self._write_capability)
             live.validate_in_fence(state, publication)
         else:
             self._administration.require_unregistered_recovery()

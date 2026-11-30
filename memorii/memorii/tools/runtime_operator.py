@@ -303,6 +303,7 @@ def main(
         preference_write.add_argument("--entry-file", type=Path, required=True)
         preference_write.add_argument("--request-file", type=Path, required=True)
         preference_write.add_argument("--native-preference-topic-file", type=Path, required=True)
+        _recovery_media(preference_write, required=False)
 
     recovery = commands.add_parser("recovery", help="Maintain physically independent offline authority")
     maintenance = recovery.add_subparsers(dest="recovery_command", required=True)
@@ -337,6 +338,12 @@ def main(
     _recovery_media(issue_native_preference)
     issue_native_preference.add_argument("--grant-request-file", type=Path, required=True)
     issue_native_preference.add_argument("--operation-id", required=True)
+    issue_native_preference_writer = maintenance.add_parser(
+        "issue-native-preference-writer", help="Seal preference write permissions for one enrolled holder chat",
+    )
+    _recovery_media(issue_native_preference_writer)
+    issue_native_preference_writer.add_argument("--grant-request-file", type=Path, required=True)
+    issue_native_preference_writer.add_argument("--operation-id", required=True)
     recover_native_memory = maintenance.add_parser(
         "configure-recovered-native-memory", help="Seal a native recall deployment on a stopped semantic replacement",
     )
@@ -459,7 +466,9 @@ def main(
         if arguments.command == "runtime-spool":
             return _run_spool_operator(arguments, administration, require_capability())
         if arguments.command == "runtime-memory":
-            return _run_native_memory_operator(arguments, administration, require_capability())
+            return _run_native_memory_operator(
+                arguments, administration, require_capability(), historical_replay=historical_replay,
+            )
         if arguments.command in {"init", "serve"} or (
             arguments.command == "runtime-grant" and arguments.grant_command == "enroll-native"
         ):
@@ -779,6 +788,7 @@ def _open_native_preference_topic(
 
 def _run_native_memory_operator(
     arguments: Namespace, administration: StorageAdministrationService, capability: OwnerCapability,
+    *, historical_replay: HistoricalReplayConfiguration | None,
 ) -> int:
     from memorii.core.harness_state.consumer import ConsumerDeliveryError, ManagedSpoolEntry
     from memorii.core.harness_state.credentials import IssuedCredential
@@ -839,10 +849,14 @@ def _run_native_memory_operator(
             print(json.dumps({"grant_id": arguments.grant_id, "grant_epoch": epoch}))
             return 0
         elif arguments.memory_command in ("submit-preference", "confirm-preference"):
-            topic = _open_native_preference_topic(administration, arguments.native_preference_topic_file)
-            preference_authority = NativePreferenceAuthority(administration)
+            live = _open_live_recovery(arguments, administration, capability, historical_replay=historical_replay)
+            topic = _open_native_preference_topic(administration, arguments.native_preference_topic_file, live_recovery=live)
+            preference_authority = NativePreferenceAuthority(
+                administration, live_recovery=live, write_capability=None if live is None else capability,
+            )
             service = NativePreferenceService(
                 administration, resolve_permission=preference_authority.resolve_in_fence, resolve_topic=topic,
+                live_recovery=live,
             )
             entry = ManagedSpoolEntry.model_validate_json(_private_recovery_input(arguments.entry_file, limit=128 << 10))
             origin = entry.operation_origin.coordinate
@@ -924,7 +938,8 @@ def _run_recovery_maintenance(
     registering = arguments.recovery_command == "register"
     verifying = arguments.recovery_command == "verify-ordinary"
     shares_spool = verifying or arguments.recovery_command in (
-        "revoke-read-grant", "issue-native-memory-recall", "issue-native-preference-recall", "enroll-native-primary",
+        "revoke-read-grant", "issue-native-memory-recall", "issue-native-preference-recall",
+        "issue-native-preference-writer", "enroll-native-primary",
     )
     trust_path = arguments.trust_output if registering else arguments.trust_file
     media = [administration.installation_root, arguments.custody_root, trust_path, arguments.control_recovery_key_file]
@@ -989,16 +1004,22 @@ def _run_recovery_maintenance(
                 )
                 print(grant.model_dump_json())
                 return 0
-            elif arguments.recovery_command == "issue-native-preference-recall":
+            elif arguments.recovery_command in ("issue-native-preference-recall", "issue-native-preference-writer"):
                 from memorii.core.harness_state.native_preference_authority import NativePreferenceGrantRequest
                 from memorii.core.storage_administration.native_memory_recovery import (
                     issue_native_preference_recall_with_recovery,
+                    issue_native_preference_writer_with_recovery,
                 )
 
                 request = NativePreferenceGrantRequest.model_validate_json(
                     _private_recovery_input(arguments.grant_request_file, limit=16 << 10),
                 )
-                preference_grant = issue_native_preference_recall_with_recovery(
+                issue_preference = (
+                    issue_native_preference_recall_with_recovery
+                    if arguments.recovery_command == "issue-native-preference-recall"
+                    else issue_native_preference_writer_with_recovery
+                )
+                preference_grant = issue_preference(
                     owner, request, operation_id=arguments.operation_id, capability=capability,
                 )
                 print(preference_grant.model_dump_json())

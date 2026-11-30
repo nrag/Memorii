@@ -124,8 +124,10 @@ class _NativeRecallGrantPlan(BaseModel):
     def participant(self) -> RecoveryParticipantExpectation:
         before = self.active_transition.before.native_memory
         after = self.active_transition.after.native_memory
-        if before is None or after is None or before == after:
-            raise RecoveryAuthorityError("integrity_error: native recall grant must extend an existing deployment")
+        if after is None or before == after or (before is None and not isinstance(self.grant, NativePreferenceGrant)):
+            raise RecoveryAuthorityError("integrity_error: native grant must change its exact authority inventory")
+        if before is None:
+            before = canonical_json_digest({"native_memory": None})
         return RecoveryParticipantExpectation(participant_id=_OWNER, revision=1, pre_state_digest=before, effect_digest=after)
 
 
@@ -396,7 +398,7 @@ def issue_native_memory_recall_with_recovery(
     owner: ReadGrantRecoveryOwner, command_grant_id: str, *, operation_id: str, capability: OwnerCapability,
 ) -> NativeMemoryGrant:
     """Apply one exact recall-only grant on a sealed active deployment."""
-    grant = _issue_native_read_with_recovery(
+    grant = _issue_native_grant_with_recovery(
         owner, command_grant_id, operation_id=operation_id, capability=capability,
     )
     assert isinstance(grant, NativeMemoryGrant)
@@ -410,14 +412,28 @@ def issue_native_preference_recall_with_recovery(
     """Seal recall of current confirmed preferences for one exact chat."""
     if request.permissions != ("preference_read",):
         raise RecoveryAuthorityError("denied: registered native preference grants support recall only")
-    grant = _issue_native_read_with_recovery(
+    grant = _issue_native_grant_with_recovery(
         owner, request.command_grant_id, operation_id=operation_id, capability=capability, preference=request,
     )
     assert isinstance(grant, NativePreferenceGrant)
     return grant
 
 
-def _issue_native_read_with_recovery(
+def issue_native_preference_writer_with_recovery(
+    owner: ReadGrantRecoveryOwner, request: NativePreferenceGrantRequest, *,
+    operation_id: str, capability: OwnerCapability,
+) -> NativePreferenceGrant:
+    """Seal candidate or confirmation permission for one exact holder chat."""
+    if not set(request.permissions) <= {"preference_candidate", "preference_confirm"}:
+        raise RecoveryAuthorityError("denied: preference writer grants require exact write permissions")
+    grant = _issue_native_grant_with_recovery(
+        owner, request.command_grant_id, operation_id=operation_id, capability=capability, preference=request,
+    )
+    assert isinstance(grant, NativePreferenceGrant)
+    return grant
+
+
+def _issue_native_grant_with_recovery(
     owner: ReadGrantRecoveryOwner, command_grant_id: str, *, operation_id: str, capability: OwnerCapability,
     preference: NativePreferenceGrantRequest | None = None,
 ) -> NativeMemoryGrant | NativePreferenceGrant:

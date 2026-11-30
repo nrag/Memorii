@@ -514,6 +514,18 @@ Candidate and confirmation writes in this rehearsal predate custody
 registration. Automatic topic refresh, registered writes, and actual
 model-input qualification remain open.
 
+The registered writer now uses the existing independently sealed
+native grant transition for exact holder candidate and confirmation
+permissions. The operator holds current custody across the write and
+revalidates the committed signed source, holder, topic, receipt, and
+expiry within the final publication fence. The registered rehearsal
+passed first grant issuance, interrupted sealing and exact retry, separate
+signed confirmation, rejection without a current scope, a prepublication
+authority change with an unchanged publication, and independent writer
+revocation with continued reader access. The registered fixture supplies
+an exact topic resolver. Installed operator qualification with the
+canonical resolver remains open.
+
 ### Model Runner And Retry Diagnosis
 
 The exact `18841b54` wheel `ca6ce2cf…` used pinned Docker harnesses
