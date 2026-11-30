@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -1127,6 +1128,20 @@ def test_older_replacement_graph_replay_requires_retained_checkpoint_verifier(
 
 
 def test_native_structured_recall_survives_older_archive_with_current_suppression(tmp_path: Path) -> None:
+    _rehearse_populated_replacement(tmp_path, verify_automatic_processing=False)
+
+
+def test_recovered_native_automatic_processing_uses_current_writer_and_source_grant(tmp_path: Path) -> None:
+    _rehearse_populated_replacement(tmp_path, verify_automatic_processing=True)
+
+
+def test_stock_native_historical_receipt_issues_usable_older_archive_proof(tmp_path: Path) -> None:
+    _rehearse_populated_replacement(tmp_path, verify_automatic_processing=False, verify_stock_receipt=True)
+
+
+def _rehearse_populated_replacement(
+    tmp_path: Path, *, verify_automatic_processing: bool, verify_stock_receipt: bool = False,
+) -> None:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from memorii.core.harness_state.credentials import IssuedCredential
     from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
@@ -1159,11 +1174,20 @@ def test_native_structured_recall_survives_older_archive_with_current_suppressio
     from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
         build_project_assertions_arbitration_policy,
     )
-    from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticReceiptIssuer
+    from memorii.core.storage_administration.active_authority import NATIVE_MEMORY_AUTHORITY_DIRECTORY
+    from memorii.core.storage_administration.historical_semantic_receipt import (
+        MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES,
+        HistoricalSemanticReceiptIssuer,
+        decode_historical_semantic_receipt,
+    )
     from memorii.core.storage_administration.managed_spool_selection import open_managed_spool, register_managed_spool
     from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
     from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView
-    from tests.support.recovered_native_capture import RecoveredNativeRecallWitness, rehearse_recovered_native_capture
+    from tests.support.recovered_native_capture import (
+        RecoveredNativeModelWitness,
+        RecoveredNativeRecallWitness,
+        rehearse_recovered_native_capture,
+    )
 
     original, archive, destination = (tmp_path / name for name in ("original", "archive", "replacement"))
     custody_path, retained_keys = (tmp_path / name for name in ("custody", "signers"))
@@ -1171,6 +1195,9 @@ def test_native_structured_recall_survives_older_archive_with_current_suppressio
     retained_keys.mkdir(mode=0o700)
     archived_source = NativeSourceScope(kind="pi", session_id="archived-native-chat")
     archived_bearer = tmp_path / "archived-bearer"
+    historical_native_deployment_file = (
+        tmp_path / "historical-native-deployment.json" if verify_automatic_processing or verify_stock_receipt else None
+    )
     profile = NativeCaptureProfile(agent_id="agent:local", language="en")
     expires = datetime.now(UTC) + timedelta(hours=1)
     with StorageAdministrationService(original) as source:
@@ -1232,6 +1259,12 @@ def test_native_structured_recall_survives_older_archive_with_current_suppressio
 
         retained_fact = commit("Atlas", "Bob")
         suppressed_fact = commit("Borealis", "Ada")
+        if historical_native_deployment_file is not None:
+            signed_deployment = original / "control" / NATIVE_MEMORY_AUTHORITY_DIRECTORY / "deployment.json"
+            write_private_file(
+                historical_native_deployment_file, private_storage.read_private_file(signed_deployment, limit=1 << 20),
+                exclusive=True,
+            )
         with source.verified_operation_context() as (state, publication):
             credential = IssuedCredential(principal=deployment.principal, credential_id=grant.credential_id)
             ingress = native_source_ingress(authority._resolve_command(credential, task_id, state, publication), task_id)
@@ -1287,11 +1320,45 @@ def test_native_structured_recall_survives_older_archive_with_current_suppressio
         archived_plan = backup.plan_restore(capability=capability, archive_root=archive, data_loss_acknowledged=True)
         offline = tmp_path / "verified-archive"
         backup.apply_restore(capability=capability, plan=archived_plan, staging_root=offline, recovery_key=_DATA_KEY)
-        receipt = backup.issue_historical_semantic_receipt(
-            capability=capability, plan=archived_plan, staging_root=offline, registry_history=historical.registry_history,
-            activation_target=historical.activation_target, custody=custody, trust_key=public_key,
-            control_recovery_key=_CONTROL_KEY, signer=receipt_signer, include_checkpoint_membership=True,
-        )
+        if not verify_stock_receipt:
+            receipt = backup.issue_historical_semantic_receipt(
+                capability=capability, plan=archived_plan, staging_root=offline, registry_history=historical.registry_history,
+                activation_target=historical.activation_target, custody=custody, trust_key=public_key,
+                control_recovery_key=_CONTROL_KEY, signer=receipt_signer, include_checkpoint_membership=True,
+            )
+        else:
+            assert historical_native_deployment_file is not None
+            plan_file = tmp_path / "historical-receipt-restore-plan.json"
+            trust_file = tmp_path / "historical-receipt-trust.json"
+            key_file = tmp_path / "historical-receipt-custody.key"
+            capability_file = tmp_path / "historical-receipt-source.cap"
+            receipt_file = tmp_path / "historical-receipt.json"
+            trust = RetainedRecoveryTrust(
+                custody_id=anchor.custody_id, installation_id=anchor.installation_id, repository_id=anchor.repository_id,
+                signer_key_id=signage, public_key_hex=public_key.hex(),
+            )
+            for path, payload in (
+                (plan_file, archived_plan.model_dump_json().encode()),
+                (trust_file, trust.model_dump_json().encode()),
+                (key_file, _CONTROL_KEY),
+                (capability_file, capability.capability_digest.encode("ascii")),
+            ):
+                write_private_file(path, payload, exclusive=True)
+            result = subprocess.run([
+                str(Path(sys.executable).with_name("memorii-operator")),
+                "--installation-root", str(original), "--owner-principal", _OWNER,
+                "--capability-file", str(capability_file), "backup", "issue-historical-receipt",
+                "--historical-native-deployment-file", str(historical_native_deployment_file),
+                "--plan-file", str(plan_file), "--staging-root", str(offline),
+                "--custody-root", str(custody_path), "--trust-file", str(trust_file),
+                "--control-recovery-key-file", str(key_file),
+                "--receipt-signer-directory", str(tmp_path / "receipt-signer"), "--output-file", str(receipt_file),
+            ], check=True, stdout=subprocess.PIPE, timeout=180)
+            receipt = decode_historical_semantic_receipt(
+                private_storage.read_private_file(receipt_file, limit=MAX_HISTORICAL_SEMANTIC_RECEIPT_BYTES),
+            )
+            assert json.loads(result.stdout) == {"status": "issued", "receipt_digest": receipt.digest()}
+        assert receipt.archive.archive_manifest_digest == archived_plan.archive_manifest_digest
         deployment_signer = Ed25519PrivateKey.generate()
         deployment_key = deployment_signer.public_key().public_bytes_raw()
         manifest = ObservationRecoveryTargetManifest(
@@ -1331,14 +1398,44 @@ def test_native_structured_recall_survives_older_archive_with_current_suppressio
     activate_sealed_replacement(
         destination, custody=custody, trust_key=public_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical,
     )
+    model_witness = None
+    model_host = (
+        None if verify_automatic_processing or verify_stock_receipt else os.environ.get("MEMORII_REPLACEMENT_MODEL_HOST")
+    )
+    if model_host is not None:
+        assert model_host in ("pi", "openclaw")
+        model_scope = NativeSourceScope(
+            kind=model_host,
+            session_id="recovered-model-pi" if model_host == "pi" else "agent:main:recovered-model-openclaw",
+        )
+
+        def run_model(url: str, credential: Path) -> None:
+            evidence = Path(os.environ["MEMORII_REPLACEMENT_MODEL_EVIDENCE"]) / model_scope.kind
+            subprocess.run([
+                sys.executable, str(Path(__file__).with_name("hostcompat") / "native_recovered_memory_journey.py"),
+                model_scope.kind, "--root", str(tmp_path / "replacement-host-model"),
+                "--evidence-root", str(evidence), "--credential-file", str(credential),
+                "--task-id", task_id, "--session-id", model_scope.session_id, "--sidecar-url", url,
+                "--model", os.environ["MEMORII_REPLACEMENT_MODEL"],
+                "--model-sha256", os.environ["MEMORII_REPLACEMENT_MODEL_SHA256"],
+                "--project", retained_fact.subject, "--expected-owner", retained_fact.object,
+                "--suppressed-project", suppressed_fact.subject, "--suppressed-owner", suppressed_fact.object,
+                "--wheel-file", os.environ["MEMORII_REPLACEMENT_MODEL_WHEEL"],
+                "--host-asset-manifest", os.environ["MEMORII_REPLACEMENT_MODEL_ASSETS"],
+            ], check=True, timeout=480)
+
+        model_witness = RecoveredNativeModelWitness(model_scope, run_model)
     rehearse_recovered_native_capture(
         destination, tmp_path=tmp_path, custody=custody, public_key=public_key, recovery_key=_CONTROL_KEY,
         historical_replay=historical, owner_principal=_OWNER, task_id=task_id,
         derived_witness=RecoveredNativeRecallWitness(
-            query="What are the Atlas and Borealis project owners?", facts=(retained_fact,),
+            query="Atlas Borealis" if verify_automatic_processing else "What are the Atlas and Borealis project owners?",
+            facts=(retained_fact,),
             archived_source=archived_source, archived_bearer=archived_bearer,
         ),
         verify_processing_source_grant=True,
+        model_witness=model_witness,
+        historical_native_deployment_file=historical_native_deployment_file if verify_automatic_processing else None,
     )
 
 

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import signal
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass
@@ -9,17 +13,31 @@ from datetime import UTC, datetime, timedelta
 from http.client import HTTPConnection
 from io import StringIO
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Literal
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import pytest
-from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest, ManagedHostEnrollment
-from memorii.core.harness_state.native_memory_authority import NativeMemoryDeployment, NativeMemoryDeploymentRequest
+from memorii.core.harness_state.consumer import ManagedRuntimeSpool, ManagedSpoolItem, NativeProcessingAuthorization
+from memorii.core.harness_state.managed_enrollment import (
+    HostEnrollmentReceipt,
+    HostEnrollmentRequest,
+    ManagedHostEnrollment,
+)
+from memorii.core.harness_state.native_memory_authority import (
+    NativeMemoryAuthorityError,
+    NativeMemoryDeployment,
+    NativeMemoryDeploymentRequest,
+)
 from memorii.core.harness_state.native_memory_recall import (
     NativeCommittedFact,
     NativeMemoryRecall,
     NativeMemoryRecallRequest,
+)
+from memorii.core.harness_state.native_processing import (
+    NativeProcessingWorker,
+    require_native_processing_signature,
 )
 from memorii.core.harness_state.native_sources import (
     NativeSourceCaptureRequest,
@@ -37,6 +55,7 @@ from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.persistence.runtime_contracts import RuntimeCommandReceipt
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.semantic_ingestion.catalog_authority import (
+    SourceScopeGrant,
     StructuredGrantState,
     ThreePredicateSeedCatalogAuthorityRepository,
     structured_grant_state_record_id,
@@ -48,6 +67,7 @@ from memorii.core.storage_administration.native_enrollment_recovery import enrol
 from memorii.core.storage_administration.native_memory_recovery import (
     configure_recovered_native_memory,
     issue_native_memory_recall_with_recovery,
+    issue_native_processing_with_recovery,
 )
 from memorii.core.storage_administration.native_processing_source_recovery import (
     issue_recovered_native_processing_source_grant,
@@ -90,6 +110,19 @@ class RecoveredNativeRecallWitness:
     archived_bearer: Path
 
 
+@dataclass(frozen=True)
+class RecoveredNativeModelWitness:
+    source: NativeSourceScope
+    run: Callable[[str, Path], None]
+
+
+@dataclass(frozen=True)
+class _RecoveredProcessingOwner:
+    administration: StorageAdministrationService
+    worker: NativeProcessingWorker
+    pending: Callable[[], tuple[tuple[ManagedSpoolItem, NativeProcessingAuthorization], ...]]
+
+
 def _post(url: str, route: str, secret: str, payload: str) -> tuple[int, bytes]:
     endpoint = urlsplit(url)
     assert endpoint.hostname == "127.0.0.1" and endpoint.port is not None
@@ -110,10 +143,17 @@ def rehearse_recovered_native_capture(
     before_revocation: Callable[[], None] | None = None, verify_derived_recall: bool = False,
     derived_witness: RecoveredNativeRecallWitness | None = None,
     verify_processing_source_grant: bool = False,
+    model_witness: RecoveredNativeModelWitness | None = None,
+    historical_native_deployment_file: Path | None = None,
 ) -> None:
     """Capture both enrolled sources, reopen, suppress one and revoke its reader."""
 
     verify_derived_recall = verify_derived_recall or derived_witness is not None
+    verify_automatic_processing = historical_native_deployment_file is not None
+    if model_witness is not None:
+        assert derived_witness is not None
+    if verify_automatic_processing:
+        assert derived_witness is not None and verify_processing_source_grant
 
     def owner(administration: StorageAdministrationService) -> ReadGrantRecoveryOwner:
         return ReadGrantRecoveryOwner(
@@ -155,6 +195,10 @@ def rehearse_recovered_native_capture(
     pi = NativeSourceScope(kind="pi", session_id="recovered-pi")
     claw = NativeSourceScope(kind="openclaw", session_id="recovered-openclaw")
     scopes = (pi, claw)
+    model_enrollment = None
+    producer = NativeSourceScope(kind="openclaw", session_id="agent:main:recovered-automatic-writer")
+    producer_enrollment = None
+    producer_source_grant = None
     with StorageAdministrationService(destination, use_registered_writers=True) as administration:
         task = RuntimeStateRepository(administration.partition()).get_task(task_id)
         assert task is not None
@@ -206,17 +250,26 @@ def rehearse_recovered_native_capture(
                 provision()
             deployment_seal = custody.current_sealed()
 
-        enrollments = []
-        for scope in scopes:
-            handoff = tmp_path / f"recovered-native-{scope.kind}-bearer"
+        def enroll(scope: NativeSourceScope, operation_id: str) -> tuple[HostEnrollmentReceipt, Path, str]:
+            handoff = tmp_path / f"{operation_id}-bearer"
             receipt = enroll_replacement_native(
                 owner(administration), HostEnrollmentRequest(
-                    operation_id=f"recovered-native-{scope.kind}", task_id=task_id, principal=task.principal,
+                    operation_id=operation_id, task_id=task_id, principal=task.principal,
                     source=scope, expires_at=datetime.now(UTC) + timedelta(hours=1), native_capture_profile=profile,
                 ),
                 capability=capability, credential_file=handoff,
             )
-            enrollments.append((scope, receipt, read_private_file(handoff, limit=256).decode("ascii")))
+            return receipt, handoff, read_private_file(handoff, limit=256).decode("ascii")
+
+        enrollments = []
+        for scope in scopes:
+            receipt, _, secret = enroll(scope, f"recovered-native-{scope.kind}")
+            enrollments.append((scope, receipt, secret))
+        if model_witness is not None:
+            assert model_witness.source not in scopes
+            model_enrollment = enroll(model_witness.source, "recovered-native-model")
+        if verify_automatic_processing:
+            producer_enrollment = enroll(producer, "recovered-native-automatic")
         if profile is not None:
             assert custody.current_sealed() != deployment_seal
             deployment = provision()
@@ -250,7 +303,7 @@ def rehearse_recovered_native_capture(
             pi_command_id = enrollments[0][1].command_grant_id
             claw_command_id = enrollments[1][1].command_grant_id
 
-            def provision_source(command_grant_id: str = pi_command_id):
+            def provision_source(command_grant_id: str = pi_command_id) -> SourceScopeGrant:
                 return issue_recovered_native_processing_source_grant(
                     recovery, command_grant_id, operation_id="issue-recovered-processing-source",
                     capability=capability, historical_replay=historical_replay,
@@ -293,6 +346,12 @@ def rehearse_recovered_native_capture(
                     recovery, pi_command_id, operation_id="reissue-revoked-processing-source",
                     capability=capability, historical_replay=historical_replay,
                 )
+        if producer_enrollment is not None:
+            producer_source_grant = issue_recovered_native_processing_source_grant(
+                owner(administration), producer_enrollment[0].command_grant_id,
+                operation_id="issue-recovered-automatic-source", capability=capability,
+                historical_replay=historical_replay,
+            )
         change_mode(administration, "active", "enable-recovered-native-actors")
 
     def derived_recall(url: str, scope: NativeSourceScope, secret: str) -> tuple[int, bytes]:
@@ -312,12 +371,20 @@ def rehearse_recovered_native_capture(
         with listener() as url:
             for scope, _, secret in enrollments:
                 assert derived_recall(url, scope, secret)[0] == 403
+            if model_enrollment is not None and model_witness is not None:
+                assert derived_recall(url, model_witness.source, model_enrollment[2])[0] == 403
+        model_grant = None
         with StorageAdministrationService(destination, use_registered_writers=True) as administration:
             recovery = owner(administration)
             capability = mint_owner_capability(administration, owner_principal)
             derived_grants = [issue_native_memory_recall_with_recovery(
                 recovery, enrolled.command_grant_id, operation_id=f"issue-native-recall-{scope.kind}", capability=capability,
             ) for scope, enrolled, _ in enrollments]
+            if model_enrollment is not None:
+                model_grant = issue_native_memory_recall_with_recovery(
+                    recovery, model_enrollment[0].command_grant_id,
+                    operation_id="issue-native-recall-model", capability=capability,
+                )
         with listener() as url:
             for scope, _, secret in enrollments:
                 require_derived_recall(url, scope, secret)
@@ -336,14 +403,200 @@ def rehearse_recovered_native_capture(
                     assert SidecarError.model_validate_json(body) == SidecarError(code="unauthenticated", retryable=False)
                 for _, _, fresh_secret in enrollments:
                     assert _post(url, _RECALL, fresh_secret, archived_request)[0] == 403
+            if model_enrollment is not None and model_witness is not None:
+                _, handoff, secret = model_enrollment
+                require_derived_recall(url, model_witness.source, secret)
+                for scope, _, other_secret in enrollments:
+                    assert derived_recall(url, scope, secret)[0] == 403
+                    assert derived_recall(url, model_witness.source, other_secret)[0] == 403
+                model_witness.run(url, handoff)
         with StorageAdministrationService(destination, use_registered_writers=True) as administration:
             owner(administration).revoke(
                 derived_grants[0].grant_id, operation_id="revoke-recovered-native-derived-pi",
                 capability=mint_owner_capability(administration, owner_principal), allow_active=True,
             )
+            if model_grant is not None:
+                owner(administration).revoke(
+                    model_grant.grant_id, operation_id="revoke-recovered-native-derived-model",
+                    capability=mint_owner_capability(administration, owner_principal), allow_active=True,
+                )
         with listener() as url:
             assert derived_recall(url, pi, enrollments[0][2])[0] == 403
             require_derived_recall(url, claw, enrollments[1][2])
+            if model_enrollment is not None and model_witness is not None:
+                status, body = derived_recall(url, model_witness.source, model_enrollment[2])
+                assert status == 403
+                assert SidecarError.model_validate_json(body) == SidecarError(code="denied", retryable=False)
+
+    if producer_enrollment is not None:
+        assert producer_source_grant is not None and historical_native_deployment_file is not None
+        producer_receipt, _, producer_secret = producer_enrollment
+        reader_secret = enrollments[1][2]
+        project = "Hedgehog 31"
+        prior = f"{project} project owner is Maeve."
+        correction = prior + f" Correction: {project} project owner is Camille."
+
+        def capture_observation(url: str, delivery: str, statement: str) -> RuntimeCommandReceipt:
+            status, body = _post(url, _CAPTURE, producer_secret, NativeSourceCaptureRequest(
+                task_id=task_id, source=producer, delivery_id=delivery, text=statement,
+            ).model_dump_json())
+            assert status == 200, body
+            receipt = RuntimeCommandReceipt.model_validate_json(body)
+            assert receipt.status == "committed" and receipt.source_admission is not None
+            return receipt
+
+        def query_project(url: str, subject: str, *, retry_until: float | None = None) -> tuple[NativeCommittedFact, ...]:
+            payload = NativeMemoryRecallRequest(
+                task_id=task_id, source=claw, query=subject,
+            ).model_dump_json()
+            while True:
+                status, body = _post(url, _MEMORY_RECALL, reader_secret, payload)
+                if status == 200:
+                    facts = NativeMemoryRecall.model_validate_json(body).facts
+                    if facts or retry_until is None:
+                        return facts
+                else:
+                    assert retry_until is not None and status == 503, body
+                    assert SidecarError.model_validate_json(body) == SidecarError(code="unavailable", retryable=True)
+                assert retry_until is not None and monotonic() < retry_until, (
+                    "registered native operator did not publish the signed assertion"
+                )
+                sleep(0.2)
+
+        @contextmanager
+        def processing_owner() -> Iterator[_RecoveredProcessingOwner]:
+            with StorageAdministrationService(destination, use_registered_writers=True) as administration:
+                capability = mint_owner_capability(administration, owner_principal)
+                live = LiveRecoveryAuthority.acquire(
+                    owner(administration), capability=capability, historical_replay=historical_replay,
+                )
+                with live.lease(), administration.verified_operation_context() as (state, publication):
+                    live.validate_in_fence(state, publication)
+                spool = open_managed_spool(administration)
+                generation = (publication.installation_id, publication.repository_id, publication.data_generation_id)
+
+                def pending() -> tuple[tuple[ManagedSpoolItem, NativeProcessingAuthorization], ...]:
+                    return spool.pending_native_processing(after_sequence=0, limit=16, generation=generation)
+
+                worker = NativeProcessingWorker(
+                    administration, capability=capability, spool=spool, publication=publication, live_recovery=live,
+                )
+                yield _RecoveredProcessingOwner(administration, worker, pending)
+
+        @contextmanager
+        def operator_listener() -> Iterator[str]:
+            command = [
+                str(Path(sys.executable).with_name("memorii-operator")),
+                "--installation-root", str(destination), "--owner-principal", owner_principal,
+                "--capability-file", str(capability_file), "serve", "--port", "0",
+                "--custody-root", str(custody.directory), "--trust-file", str(trust_file),
+                "--control-recovery-key-file", str(key_file),
+                "--historical-native-deployment-file", str(historical_native_deployment_file),
+            ]
+            readiness = tmp_path / "recovered-automatic-ready.json"
+            write_private_file(readiness, b"", exclusive=True)
+            with readiness.open("a", encoding="utf-8") as output:
+                process = subprocess.Popen(command, stdout=output)
+            try:
+                deadline = monotonic() + 90
+                with readiness.open(encoding="utf-8") as output:
+                    while not (line := output.readline()):
+                        assert process.poll() is None, f"registered native operator exited at startup ({process.returncode})"
+                        assert monotonic() < deadline, "registered native operator did not report readiness"
+                        sleep(0.2)
+                ready = json.loads(line)
+                assert ready["status"] == "ready"
+                yield ready["url"]
+            finally:
+                if process.poll() is None:
+                    process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=15)
+
+        with listener() as url:
+            earlier = capture_observation(url, "before-processing", f"{project} project owner is Mara.")
+            assert query_project(url, project) == ()
+        with processing_owner() as processing:
+            assert processing.pending() == ()
+
+        with StorageAdministrationService(destination, use_registered_writers=True) as administration:
+            recovery = owner(administration)
+            capability = mint_owner_capability(administration, owner_principal)
+            grant = issue_native_processing_with_recovery(
+                recovery, producer_receipt.command_grant_id, operation_id="issue-recovered-automatic", capability=capability,
+            )
+            assert (grant.source, grant.command_grant_id) == (producer, producer_receipt.command_grant_id)
+            assert issue_native_processing_with_recovery(
+                recovery, producer_receipt.command_grant_id, operation_id="issue-recovered-automatic", capability=capability,
+            ) == grant
+            with pytest.raises(NativeMemoryAuthorityError, match="provider grants are unavailable"):
+                issue_native_processing_with_recovery(
+                    recovery, enrollments[1][1].command_grant_id,
+                    operation_id="issue-ungranted-automatic", capability=capability,
+                )
+
+        with listener() as url, processing_owner() as processing:
+            assert capture_observation(url, "before-processing", f"{project} project owner is Mara.") == earlier
+            assert processing.pending() == ()
+            asserted = capture_observation(url, "assertion", prior)
+            ((item, authorization),) = processing.pending()
+            assert item.entry.operation_origin.coordinate == asserted.operation_origin
+            require_native_processing_signature(processing.administration, item.entry.operation_origin, authorization)
+
+        with operator_listener() as url:
+            deadline = monotonic() + 90
+            first, = query_project(url, project, retry_until=deadline)
+            assert (first.subject, first.object) == (project, "Maeve")
+            with processing_owner() as processing:
+                while processing.pending():
+                    assert monotonic() < deadline, "registered native operator did not acknowledge the signed assertion"
+                    sleep(0.2)
+
+        with listener() as url, processing_owner() as processing:
+            corrected = capture_observation(url, "correction", correction)
+            ((item, authorization),) = processing.pending()
+            assert item.entry.operation_origin.coordinate == corrected.operation_origin
+            require_native_processing_signature(processing.administration, item.entry.operation_origin, authorization)
+            with (
+                patch.object(ManagedRuntimeSpool, "finish_native_processing", side_effect=RuntimeError("interrupted correction acknowledgement")),
+                pytest.raises(RuntimeError, match="interrupted correction acknowledgement"),
+            ):
+                processing.worker.process_page()
+            replacement, = query_project(url, project)
+            assert (replacement.subject, replacement.object) == (project, "Camille")
+            assert replacement.claim_id != first.claim_id
+            assert processing.pending()
+
+        with listener() as url, processing_owner() as processing:
+            before_replay = processing.administration.acquire_verified_snapshot().tuple_digest
+            assert processing.worker.process_page() == 0
+            assert processing.pending() == ()
+            assert processing.administration.acquire_verified_snapshot().tuple_digest == before_replay
+            assert query_project(url, project) == (replacement,)
+            revoked_statement = "Starling 24 project owner is Nell."
+            capture_observation(url, "queued-before-revocation", revoked_statement)
+            assert len(processing.pending()) == 1 and query_project(url, "Starling 24") == ()
+
+        with StorageAdministrationService(destination, use_registered_writers=True) as administration:
+            recovery = owner(administration)
+            capability = mint_owner_capability(administration, owner_principal)
+            change_mode(administration, "read_only", "stop-recovered-automatic-source")
+            revoke_structured_grant_with_recovery(
+                recovery, grant_kind="source", grant_id=producer_source_grant.grant_id,
+                operation_id="revoke-recovered-automatic-source", capability=capability,
+            )
+            change_mode(administration, "active", "resume-recovered-automatic-source")
+
+        with listener() as url, processing_owner() as processing:
+            assert processing.worker.process_page() == 0
+            assert processing.pending() == ()
+            capture_observation(url, "captured-after-revocation", revoked_statement)
+            assert processing.pending() == () and query_project(url, "Starling 24") == ()
+            assert query_project(url, project) == (replacement,)
+            require_derived_recall(url, claw, reader_secret)
 
     sealed = custody.current_sealed()
     captured = []

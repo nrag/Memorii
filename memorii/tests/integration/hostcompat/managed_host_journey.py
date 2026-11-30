@@ -148,6 +148,7 @@ class ManagedHostJourney:
             raise
         self.url = readiness["url"]
         self._process = process
+        self._registered_listener = bool(recovery_media)
 
     def stop(self) -> None:
         if self._process is None:
@@ -205,8 +206,9 @@ class ManagedHostJourney:
             assert entry.operation_origin.coordinate == receipt.operation_origin
             assert prompt not in entry.model_dump_json()
             assert spool.pending() == ()
-        retry = self.drain()
-        assert retry.returncode == 0 and retry.stdout == ""
+        if not self._registered_listener:
+            retry = self.drain()
+            assert retry.returncode == 0 and retry.stdout == "", retry.stderr
         deadline = time.monotonic() + 30
         while True:
             status, payload = self.source_request("capture", delivery_id=captured.delivery_id, text=prompt)

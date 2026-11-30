@@ -27,6 +27,7 @@ from memorii.core.semantic_ingestion.contracts import (
     ProviderMention,
     ProviderSemanticProposal,
 )
+from memorii.stores.sqlite.private_storage import write_private_file
 
 CAPTURE_PROFILE = '{"agent_id":"agent:local","language":"en"}'
 _OPENCLAW_AUTOMATIC_FIXTURE = (
@@ -442,9 +443,13 @@ def main():
     parser.add_argument("--model-port", type=int, default=11434)
     parser.add_argument("--model-timeout", type=int, default=120)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--evidence-root", type=Path)
     options = parser.parse_args()
     if options.registered_primary_before_capture and not options.automatic:
         parser.error("--registered-primary-before-capture requires --automatic")
+    evidence_root = options.evidence_root
+    if evidence_root is not None:
+        evidence_root.mkdir(mode=0o700)
     root, host = options.root, options.host
     project = "MarsVenus 001" if options.automatic else "Mars Venus 001"
     question = f"{owner_question(project)} Reply with only the owner's name."
@@ -567,8 +572,10 @@ def main():
 
     def check_current_model(expected, retired_owner):
         previous = len(accepted_requests)
+        previous_witnesses = len(witnesses)
+        visible = None
         try:
-            check_model(actual, witnesses, expected, retired_owner, project, question)
+            visible = check_model(actual, witnesses, expected, retired_owner, project, question)
         except (AssertionError, subprocess.TimeoutExpired) as exc:
             for body, model in accepted_requests[previous:]:
                 if model != actual.model:
@@ -585,6 +592,14 @@ def main():
                 )
             failed_checkpoints.append((actual.source.session_id, str(exc)))
             print("Model checkpoint failed", *failed_checkpoints[-1], flush=True)
+        finally:
+            if evidence_root is not None and len(witnesses) > previous_witnesses:
+                witness = witnesses[-1]
+                chat = "reopened" if actual.source == journey.source else "fresh"
+                write_private_file(evidence_root / f"{chat}-request.json", witness.request_body, exclusive=True)
+                write_private_file(evidence_root / f"{chat}-response.sse", witness.response_body, exclusive=True)
+                if visible is not None:
+                    write_private_file(evidence_root / f"{chat}-visible.txt", visible.encode(), exclusive=True)
 
     try:
         actual = ActualHost(
