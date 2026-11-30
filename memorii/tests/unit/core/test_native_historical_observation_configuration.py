@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,9 @@ from memorii.core.harness_state.native_memory_authority import (
     verify_signed_native_deployment,
 )
 from memorii.core.harness_state.write_authority import NativeSourceScope
+from memorii.core.memory_evolution.observation_activation_configuration import (
+    VerifiedLocalLevel2ObservationActivationTarget,
+)
 from memorii.core.persistence.key_owner import NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE, LocalSigningKeyOwner
 from memorii.core.persistence.runtime_contracts import canonical_runtime_digest
 from memorii.core.semantic_ingestion.catalog_authority import ThreePredicateSeedCatalogAuthorityRepository
@@ -22,6 +26,9 @@ from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
     native_local_bootstrap_authorization,
     verify_native_historical_observation_configuration,
 )
+from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticArchiveBinding
+from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
+from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
 
 
 def _expired_deployment(package_digest: str) -> NativeMemoryDeployment:
@@ -60,8 +67,23 @@ def test_expired_original_deployment_selects_only_the_archive_verifier(tmp_path:
 
     verified = verify_signed_native_deployment(raw, public_key=original)
     assert verified == expired
-    history, target = verify_native_historical_observation_configuration(verified)
-    assert target.registry_history is history
+    archive = HistoricalSemanticArchiveBinding(
+        installation_id=expired.installation_id, repository_id=expired.repository_id,
+        generation_id=expired.generation_id, publication_signer_fingerprint=sha256(original).hexdigest(),
+        archive_manifest_digest="a" * 64, publication_digest="b" * 64, materialization_digest="c" * 64,
+    )
+    with pytest.raises(RecoveryAuthorityError, match="archive signer"):
+        HistoricalReplayConfiguration.from_signed_native_deployment(
+            raw, public_key=signer.public_key_bytes("other"), archive=archive,
+        )
+    with pytest.raises(RecoveryAuthorityError, match="different archive"):
+        HistoricalReplayConfiguration.from_signed_native_deployment(
+            raw, public_key=original, archive=archive.model_copy(update={"generation_id": "another-generation"}),
+        )
+    replay = HistoricalReplayConfiguration.from_signed_native_deployment(raw, public_key=original, archive=archive)
+    target = replay.activation_target
+    assert isinstance(target, VerifiedLocalLevel2ObservationActivationTarget)
+    assert target.registry_history is replay.registry_history
     assert target.configuration.now_provider() == expired.issued_at
     assert target.configuration.expires_at == expired.expires_at < datetime.now(UTC)
     with pytest.raises(CurrentBootstrapV3AuthorityError, match="authorization is unavailable"):

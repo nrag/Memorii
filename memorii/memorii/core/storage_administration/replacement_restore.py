@@ -868,6 +868,32 @@ class HistoricalReplayConfiguration:
     registry_history: ProtectedTypedValueRegistryHistory
     activation_target: VerifiedObservationActivationTargetVariant
 
+    @classmethod
+    def from_signed_native_deployment(
+        cls, raw: bytes, *, public_key: bytes, archive: HistoricalSemanticArchiveBinding,
+    ) -> HistoricalReplayConfiguration:
+        """Verify the original native deployment against the selected archive."""
+        from memorii.core.harness_state.native_memory_authority import (
+            NativeMemoryAuthorityError,
+            verify_signed_native_deployment,
+        )
+        from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+            verify_native_historical_observation_configuration,
+        )
+
+        if hashlib.sha256(public_key).hexdigest() != archive.publication_signer_fingerprint:
+            raise RecoveryAuthorityError("denied: historical native deployment trust differs from the archive signer")
+        try:
+            deployment = verify_signed_native_deployment(raw, public_key=public_key)
+        except NativeMemoryAuthorityError as error:
+            raise RecoveryAuthorityError("denied: historical native deployment could not be authenticated") from error
+        if (deployment.installation_id, deployment.repository_id, deployment.generation_id) != (
+            archive.installation_id, archive.repository_id, archive.generation_id,
+        ):
+            raise RecoveryAuthorityError("denied: historical native deployment belongs to a different archive")
+        history, target = verify_native_historical_observation_configuration(deployment)
+        return cls(history, target)
+
     def verify(
         self, archived_partition: Path, *, archive: HistoricalSemanticArchiveBinding,
         receipt: HistoricalSemanticVerificationReceipt, issuer: HistoricalSemanticReceiptIssuer,

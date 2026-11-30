@@ -124,6 +124,7 @@ def main(
     verify.add_argument("--archive-root", type=Path, required=True)
     issue_receipt = backup_sub.add_parser("issue-historical-receipt", help="Verify staged history and write a signed receipt")
     _recovery_media(issue_receipt)
+    _historical_native_deployment_option(issue_receipt)
     issue_receipt.add_argument("--plan-file", type=Path, required=True)
     issue_receipt.add_argument("--staging-root", type=Path, required=True)
     issue_receipt.add_argument("--receipt-signer-directory", type=Path, required=True)
@@ -1343,15 +1344,6 @@ def _open_historical_native_replay(
     arguments: Namespace, administration: StorageAdministrationService, public_key: bytes,
     historical_replay: HistoricalReplayConfiguration | None,
 ) -> HistoricalReplayConfiguration | None:
-    from hashlib import sha256
-
-    from memorii.core.harness_state.native_memory_authority import (
-        NativeMemoryAuthorityError,
-        verify_signed_native_deployment,
-    )
-    from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
-        verify_native_historical_observation_configuration,
-    )
     from memorii.core.storage_administration.recovery_authority import (
         RecoveryAuthorityError,
         require_separate_recovery_media,
@@ -1374,18 +1366,9 @@ def _open_historical_native_replay(
         if marker is None or marker.semantic_proof is None or marker.historical_receipt is None:
             raise RecoveryAuthorityError("denied: no selected semantic replacement can authenticate historical replay")
         archive = marker.historical_receipt.archive
-        if sha256(public_key).hexdigest() != archive.publication_signer_fingerprint:
-            raise RecoveryAuthorityError("denied: historical native deployment trust differs from the archive signer")
-    try:
-        deployment = verify_signed_native_deployment(_private_recovery_input(path, limit=16 << 10), public_key=public_key)
-    except NativeMemoryAuthorityError as error:
-        raise RecoveryAuthorityError("denied: historical native deployment could not be authenticated") from error
-    if (deployment.installation_id, deployment.repository_id, deployment.generation_id) != (
-        archive.installation_id, archive.repository_id, archive.generation_id,
-    ):
-        raise RecoveryAuthorityError("denied: historical native deployment belongs to a different archive")
-    history, target = verify_native_historical_observation_configuration(deployment)
-    return HistoricalReplayConfiguration(history, target)
+    return HistoricalReplayConfiguration.from_signed_native_deployment(
+        _private_recovery_input(path, limit=16 << 10), public_key=public_key, archive=archive,
+    )
 
 
 def _open_live_recovery(
@@ -1583,13 +1566,17 @@ def _run_backup(
         from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
         from memorii.core.storage_administration.recovery_authority import require_separate_recovery_media
 
-        if historical_replay is None:
+        deployment_file = arguments.historical_native_deployment_file
+        if historical_replay is not None and deployment_file is not None:
+            raise _CliError("invalid_request: select one historical replay configuration", exit_status=2)
+        if historical_replay is None and deployment_file is None:
             raise _CliError("unsupported_configuration: receipt issuance requires protected historical replay")
         administration = operator._administration
         require_separate_recovery_media(
             administration.installation_root, arguments.custody_root, arguments.trust_file,
             arguments.control_recovery_key_file, arguments.staging_root, arguments.plan_file,
             arguments.receipt_signer_directory, arguments.output_file,
+            *((deployment_file,) if deployment_file is not None else ()),
         )
         capability = require_capability()
         receipt_owner = open_live_recovery_owner(
@@ -1601,11 +1588,12 @@ def _run_backup(
         plan = RestorePlan.model_validate_json(_private_recovery_input(arguments.plan_file, limit=192 << 10))
         receipt = backups.issue_historical_semantic_receipt(
             capability=capability, plan=plan, staging_root=arguments.staging_root,
-            registry_history=historical_replay.registry_history,
-            activation_target=historical_replay.activation_target,
+            registry_history=None if historical_replay is None else historical_replay.registry_history,
+            activation_target=None if historical_replay is None else historical_replay.activation_target,
             custody=receipt_owner._custody, trust_key=receipt_owner._public_key,
             control_recovery_key=receipt_owner._key, signer=LocalSigningKeyOwner(arguments.receipt_signer_directory),
             include_checkpoint_membership=True,
+            native_deployment_envelope=None if deployment_file is None else _private_recovery_input(deployment_file, limit=16 << 10),
         )
         _handoff_private_bytes(arguments.output_file, receipt.model_dump_json().encode("utf-8"))
         print(json.dumps({"status": "issued", "receipt_digest": receipt.digest()}))

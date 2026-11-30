@@ -1052,13 +1052,14 @@ class BackupRestoreOperator:
         capability: OwnerCapability,
         plan: RestorePlan,
         staging_root: Path,
-        registry_history: ProtectedTypedValueRegistryHistory,
-        activation_target: VerifiedObservationActivationTargetVariant,
+        registry_history: ProtectedTypedValueRegistryHistory | None,
+        activation_target: VerifiedObservationActivationTargetVariant | None,
         custody: IndependentRecoveryCustody,
         trust_key: bytes,
         control_recovery_key: bytes,
         signer: LocalSigningKeyOwner,
         include_checkpoint_membership: bool = False,
+        native_deployment_envelope: bytes | None = None,
     ) -> HistoricalSemanticVerificationReceipt:
         """Sign verified staged history using the original checkpoint key owner."""
         from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
@@ -1089,6 +1090,17 @@ class BackupRestoreOperator:
             generation_id=publication.data_generation_id,
             materialization_digest=publication.manifest_digest,
         )
+        if native_deployment_envelope is not None:
+            from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
+
+            if registry_history is not None or activation_target is not None:
+                raise RecoveryAuthorityError("invalid_request: select one historical replay configuration")
+            replay = HistoricalReplayConfiguration.from_signed_native_deployment(
+                native_deployment_envelope, public_key=trust_key, archive=archive,
+            )
+            registry_history, activation_target = replay.registry_history, replay.activation_target
+        if registry_history is None or activation_target is None:
+            raise RecoveryAuthorityError("denied: historical semantic receipt requires verified replay")
         seal = custody.current_sealed()
         if not isinstance(seal.payload, SealedRecoveryHead):
             raise RecoveryAuthorityError("unavailable: historical receipt issuance requires sealed custody")
