@@ -7,6 +7,7 @@ import json
 import select
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
@@ -197,8 +198,17 @@ class ManagedHostJourney:
             assert spool.pending() == ()
         retry = self.drain()
         assert retry.returncode == 0 and retry.stdout == ""
-        status, payload = self.source_request("capture", delivery_id=captured.delivery_id, text=prompt)
-        assert status == 200 and RuntimeCommandReceipt.model_validate(payload) == receipt
+        deadline = time.monotonic() + 30
+        while True:
+            status, payload = self.source_request("capture", delivery_id=captured.delivery_id, text=prompt)
+            if status != 503 or payload.get("code") != "unavailable" or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        assert status == 200, (status, payload.get("code"))
+        replayed = RuntimeCommandReceipt.model_validate(payload)
+        assert replayed == receipt, tuple(
+            field for field in RuntimeCommandReceipt.model_fields if getattr(replayed, field) != getattr(receipt, field)
+        )
         status, payload = self.source_request("capture", delivery_id=captured.delivery_id, text=prompt + " altered")
         assert status == 409 and payload["code"] == "conflict"
         assert self.source_request("recall", task_id="task:other")[0] == 403

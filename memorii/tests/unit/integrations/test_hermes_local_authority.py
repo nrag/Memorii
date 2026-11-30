@@ -1218,7 +1218,10 @@ def test_load_rejects_profile_drift_before_a_factory_can_use_the_sidecar(
 
 @pytest.mark.parametrize(
     ("host", "invalidate_with"),
-    [("pi", "fact_grant_revocation"), ("openclaw", "source_suppression"), ("pi", "registered_custody")],
+    [
+        ("pi", "fact_grant_revocation"), ("openclaw", "source_suppression"),
+        ("pi", "registered_custody"), ("openclaw", "registered_operator"),
+    ],
 )
 def test_native_topic_pin_uses_exact_current_product_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str, invalidate_with: str,
@@ -1313,10 +1316,12 @@ def test_native_topic_pin_uses_exact_current_product_service(
                 administration, selection=selection.model_copy(update={"holder_user_id": "different-holder"}),
                 authority=authority,
             )
-        if invalidate_with == "registered_custody":
+        if invalidate_with in ("registered_custody", "registered_operator"):
             lifetime.close()
             _exercise_native_topic_from_operator_file(
-                administration, tmp_path, host, selection=selection, authority=authority, registered=True,
+                administration, tmp_path, host, selection=selection, authority=authority,
+                registered=invalidate_with == "registered_custody",
+                registered_operator=invalidate_with == "registered_operator",
             )
             return
         _exercise_native_topic_from_operator_file(administration, tmp_path, host, selection=selection, authority=authority)
@@ -1370,7 +1375,8 @@ def test_native_topic_pin_uses_exact_current_product_service(
 
 
 def _exercise_native_topic_from_operator_file(
-    administration, tmp_path: Path, host: str, *, selection, authority, registered: bool = False,
+    administration, tmp_path: Path, host: str, *, selection, authority,
+    registered: bool = False, registered_operator: bool = False,
 ) -> None:
     from http.client import HTTPConnection
     from http.server import ThreadingHTTPServer
@@ -1418,10 +1424,10 @@ def _exercise_native_topic_from_operator_file(
             task_id=sender.task_id, expires_at=expiry, native_capture_profile=profile,
         ), capability=owner, credential_file=recipient_path,
     )
-    permissions.issue(NativePreferenceGrantRequest(
+    write_grant_request = NativePreferenceGrantRequest(
         command_grant_id=sender.command_grant_id, holder=holder,
         permissions=("preference_candidate", "preference_confirm"),
-    ), capability=owner)
+    )
     read_grant_request = NativePreferenceGrantRequest(
         command_grant_id=recipient.command_grant_id, holder=holder, permissions=("preference_read",),
     )
@@ -1430,6 +1436,13 @@ def _exercise_native_topic_from_operator_file(
         "selection": selection.model_dump(mode="json"), "authority": authority.model_dump(mode="json"),
     }))
     config_path.chmod(0o600)
+    if registered_operator:
+        _exercise_registered_preference_operator(
+            administration, tmp_path, config_path, selection, owner, original, fresh,
+            sender.task_id, sender_path, recipient_path, write_grant_request, read_grant_request,
+        )
+        return
+    permissions.issue(write_grant_request, capability=owner)
     topic = _open_native_preference_topic(administration, config_path)
     preference = NativePreferenceService(administration, resolve_permission=permissions.resolve_in_fence, resolve_topic=topic)
     spool = open_managed_spool(administration)
@@ -1617,3 +1630,139 @@ def _exercise_registered_preference_socket(
         assert recall(port)[0] == 503
     with listen() as port:
         assert recall(port)[0] == 403
+
+
+def _exercise_registered_preference_operator(
+    administration, tmp_path: Path, topic_file: Path, selection, capability, original, fresh, task_id: str,
+    sender_path: Path, recipient_path: Path, write_grant_request, read_grant_request,
+) -> None:
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    from memorii.core.harness_state.managed_enrollment import ManagedHostEnrollment
+    from memorii.core.harness_state.native_memory_preferences import (
+        NativePreferenceCandidateRequest,
+        NativePreferenceConfirmationRequest,
+        NativePreferenceReadRequest,
+    )
+    from memorii.core.harness_state.native_sources import NativeSourceCaptureRequest, NativeSourceService
+    from memorii.core.harness_state.sidecar import RuntimeSidecar
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
+    from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
+    from memorii.core.storage_administration.read_grant_recovery import open_live_recovery_owner
+    from memorii.stores.sqlite.private_storage import write_private_file
+    from memorii.tools.runtime_operator import _open_native_preference_topic
+    from memorii.tools.runtime_operator import main as operator
+
+    custody, signing = (tmp_path / name for name in ("operator-custody", "operator-signing"))
+    for directory in (custody, signing):
+        directory.mkdir(mode=0o700)
+    capability_file, trust, key = (tmp_path / name for name in ("operator-capability", "operator-trust", "operator-key"))
+    write_private_file(capability_file, capability.capability_digest.encode())
+    write_private_file(key, b"p" * 32)
+    base = [
+        "--installation-root", str(administration.installation_root), "--owner-principal", capability.owner_principal,
+        "--capability-file", str(capability_file),
+    ]
+    media = ["--custody-root", str(custody), "--trust-file", str(trust), "--control-recovery-key-file", str(key)]
+
+    def invoke(*command: str, expected: int = 0):
+        output = StringIO()
+        with redirect_stdout(output):
+            assert operator([*base, *command]) == expected
+        return json.loads(output.getvalue()) if expected == 0 else None
+
+    mode = invoke("status")["control_revision"]
+    invoke("mode", "--target", "read_only", "--expected-revision", str(mode), "--reason", "Register preference custody")
+    invoke(
+        "recovery", "register", "--custody-root", str(custody), "--custody-id", "native-preference-test",
+        "--trust-output", str(trust), "--retained-signing-keys", str(signing), "--control-recovery-key-file", str(key),
+    )
+    mode = invoke("status")["control_revision"]
+    invoke(
+        "recovery", "change-mode", *media, "--operation-id", "activate-native-preference", "--target-mode", "active",
+        "--expected-control-revision", str(mode), "--reason", "Activate enrolled preference holders",
+    )
+    owner = open_live_recovery_owner(administration, custody_path=custody, trust_path=trust, key_file=key)
+
+    def acquire():
+        return LiveRecoveryAuthority.acquire(owner, capability=capability)
+
+    def capture(live, delivery_id: str, text: str):
+        enrollment = ManagedHostEnrollment(administration)
+        spool = open_managed_spool(administration)
+        source = NativeSourceService(administration, enrollment.credentials, spool, None, enrollment=enrollment, live_recovery=live)
+        with live.lease():
+            receipt = source.capture(sender_path.read_text(), NativeSourceCaptureRequest(
+                task_id=task_id, source=original, delivery_id=delivery_id, text=text,
+            ))
+        assert receipt.operation_origin is not None and receipt.source_admission is not None
+        entry = spool.find(receipt.operation_origin)
+        assert entry is not None and entry.state == "committed"
+        file = tmp_path / f"{delivery_id}.json"
+        write_private_file(file, entry.model_dump_json().encode())
+        return file, receipt.source_admission.provider_source_digest
+
+    candidate_request = NativePreferenceCandidateRequest(
+        task_id=task_id, source=original, canonical_topic_id=selection.canonical_entity_id, topic_type="ProductService",
+        topic_quote=selection.normalized_alias_key, preference_key="drink", value="tea", evidence_start=0,
+    )
+    request = tmp_path / "operator-candidate.json"
+    write_private_file(request, candidate_request.model_dump_json().encode())
+    assertion = preference_candidate_sentence(
+        topic_quote=candidate_request.topic_quote, preference_key="drink", value="tea",
+    )
+    assertion_file, assertion_digest = capture(acquire(), "operator-assertion", assertion)
+    topic_args = ["--native-preference-topic-file", str(topic_file)]
+    candidate_args = [
+        "runtime-memory", "submit-preference", "--entry-file", str(assertion_file), "--request-file", str(request), *topic_args,
+    ]
+    invoke(*candidate_args, *media, expected=3)
+    writer_file = tmp_path / "operator-write-request.json"
+    write_private_file(writer_file, write_grant_request.model_dump_json().encode())
+    grant = invoke(
+        "recovery", "issue-native-preference-writer", *media, "--grant-request-file", str(writer_file),
+        "--operation-id", "seal-preference-writer",
+    )
+    assert grant["permissions"] == ["preference_candidate", "preference_confirm"]
+    invoke(*candidate_args, expected=3)
+    candidate = invoke(*candidate_args, *media)
+    assert candidate["state"] == "candidate"
+
+    approval = preference_confirmation_sentence(
+        topic_id=selection.canonical_entity_id, preference_key="drink", value="tea", source_digest=assertion_digest,
+    )
+    approval_file, _ = capture(acquire(), "operator-approval", approval)
+    confirmation = NativePreferenceConfirmationRequest(
+        task_id=task_id, source=original, preference_id=candidate["preference_id"], preference_key="drink",
+        value="tea", assertion_source_digest=assertion_digest, evidence_start=0,
+    )
+    confirmation_file = tmp_path / "operator-confirm.json"
+    write_private_file(confirmation_file, confirmation.model_dump_json().encode())
+    confirmation_args = ["runtime-memory", "confirm-preference", "--request-file", str(confirmation_file), *topic_args, *media]
+    invoke(*confirmation_args, "--entry-file", str(assertion_file), expected=3)
+    confirmed = invoke(*confirmation_args, "--entry-file", str(approval_file))
+    assert confirmed == {"preference_id": candidate["preference_id"], "state": "confirmed"}
+    assert invoke(*confirmation_args, "--entry-file", str(approval_file)) == confirmed
+
+    reader_file = tmp_path / "operator-read-request.json"
+    write_private_file(reader_file, read_grant_request.model_dump_json().encode())
+    invoke(
+        "recovery", "issue-native-preference-recall", *media, "--grant-request-file", str(reader_file),
+        "--operation-id", "seal-preference-reader",
+    )
+    live = acquire()
+    enrollment = ManagedHostEnrollment(administration)
+    sidecar = RuntimeSidecar.for_managed_installation(
+        administration, credentials=enrollment.credentials, enrollment=enrollment, spool=open_managed_spool(administration),
+        preference_topics=_open_native_preference_topic(administration, topic_file, live_recovery=live), live_recovery=live,
+    )
+    read = NativePreferenceReadRequest(
+        task_id=task_id, source=fresh, canonical_topic_id=selection.canonical_entity_id, preference_key="drink",
+    )
+    status, payload = sidecar.handle_native_memory_request(
+        bearer_token=recipient_path.read_text(), origin=None, body=read.model_dump_json().encode(),
+        host="127.0.0.1", preference=True,
+    )
+    assert status == 200 and json.loads(payload)["preference"]["value"] == "tea"
+    assert assertion.encode() not in payload and approval.encode() not in payload

@@ -1975,7 +1975,7 @@
     "memorii/memorii/integrations/hermes_runtime_binding.py": "94f6ea6eefbac213e11dc7f6755066e0111029e3ddca6489f8e759c7a70a3e4b",
     "memorii/memorii/integrations/openclaw/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "memorii/memorii/integrations/openclaw/adapter.py": "deef314c7346b496118eac2fb9ff1245c43cd105fe5d84d8613fcdd6721c8bd9",
-    "memorii/memorii/integrations/openclaw/plugin/index.js": "4b4de455acc727d8ebb2212e114bd33676b87f017cc2112a5b6281c13baa6033",
+    "memorii/memorii/integrations/openclaw/plugin/index.js": "00b6117e7e836d1d5f8fd69d725e5988f8a78aea310fe0557a4f18bd53103d98",
     "memorii/memorii/integrations/openclaw/plugin/internal/sidecar-transport.js": "a0d88ffc2c84d49d6a52d043a3385fac61fe1332c95ab14135562e74aa8e8604",
     "memorii/memorii/integrations/openclaw/plugin/openclaw.plugin.json": "24004bc209da504ab8077af7fc644f25b7f7346610f9f65926bcc2bd25d041a8",
     "memorii/memorii/integrations/openclaw/plugin/package-lock.json": "660224e84a9230d43c472023bf996957ffc6ce001deb77c0244b0788a3f905b3",

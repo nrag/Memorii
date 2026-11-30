@@ -523,8 +523,10 @@ passed first grant issuance, interrupted sealing and exact retry, separate
 signed confirmation, rejection without a current scope, a prepublication
 authority change with an unchanged publication, and independent writer
 revocation with continued reader access. The registered fixture supplies
-an exact topic resolver. Installed operator qualification with the
-canonical resolver remains open.
+an exact topic resolver. The subsequent canonical ProductService
+case passed through the public operator on installed `d2b2bb22`
+wheel `ad478f988a5a9b4d0575dd2ab92b43258665c28ce070391e06904b536e581555`
+in 32.37 s. The wheel executable also replayed confirmation exactly.
 
 ### Model Runner And Retry Diagnosis
 
@@ -544,6 +546,15 @@ check proved the exact selector and confirmed block reached its model
 but both reopened responses returned `OK`. The earlier fixture
 included value-bearing session labels and `OK` directives in recent
 history. The rerun uses opaque session labels and neutral history.
+
+The first automatic OpenClaw replay with temporary-503 retries committed
+the assertion and correction and passed the fresh-chat model checkpoint.
+The reopened model request also contained the exact replacement, but
+assistant replies retained by OpenClaw repeated the value outside the
+protected block. A controlled workspace uses value-free acknowledgements
+and disables tools to isolate the memory contribution. The OpenClaw
+adapter adds static presentation guidance only when authorized committed
+data is present, while the value itself remains in the user-data message.
 
 The no-egress local producer accepts an explicit supported ownership
 grammar. The semantic reader returns unavailable when its verified

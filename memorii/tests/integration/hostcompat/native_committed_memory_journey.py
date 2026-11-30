@@ -29,6 +29,11 @@ from memorii.core.semantic_ingestion.contracts import (
 )
 
 CAPTURE_PROFILE = '{"agent_id":"agent:local","language":"en"}'
+_OPENCLAW_AUTOMATIC_FIXTURE = (
+    'For declarative messages reply exactly "Recorded." without repeating past or present facts. '
+    "For questions answer the current user using matching committed memory if available. "
+    "Follow the user's requested answer format. This workspace requires no tools or file operations."
+)
 
 
 def owner_question(project: str) -> str:
@@ -105,6 +110,10 @@ class ActualHost:
                 )
             )
         else:
+            workspace = root / "control-workspace"
+            if automatic:
+                workspace.mkdir(mode=0o700)
+                private_text(workspace / "AGENTS.md", _OPENCLAW_AUTOMATIC_FIXTURE)
             for key, value in (
                 (
                     "models.providers.witness",
@@ -134,7 +143,7 @@ class ActualHost:
                 ("plugins.slots.memory", "none"),
                 ("cron.enabled", False),
                 ("tools.profile", "minimal"),
-                ("tools.deny", ["session_status", "gateway"]),
+                ("tools.deny", ["*"] if automatic else ["session_status", "gateway"]),
                 ("agents.defaults.skipBootstrap", True),
                 ("agents.defaults.compaction.enabled", False),
                 ("agents.defaults.compaction.memoryFlush.enabled", False),
@@ -146,6 +155,12 @@ class ActualHost:
                     ["openclaw", "config", "set", key, json.dumps(value)], capture_output=True, text=True, timeout=120
                 )
                 assert result.returncode == 0, (key, result.stdout, result.stderr)
+            if automatic:
+                result = subprocess.run(
+                    ["openclaw", "config", "set", "agents.defaults.workspace", json.dumps(str(workspace))],
+                    capture_output=True, text=True, timeout=120,
+                )
+                assert result.returncode == 0, result.stderr
 
     def bind(self, source, credential):
         self.stop()
@@ -350,6 +365,14 @@ def check_model(host, witnesses, expected, retired_owner, project, question):
     assert len(witnesses) > previous
     witness = witnesses[-1]
     assert witness.has_assistant_completion and witness.response_model == host.model
+    if host.host == "openclaw" and host.automatic:
+        request = json.loads(witness.request_body)
+        assert not request.get("tools")
+        assert any(
+            message["role"] == "system" and isinstance(message["content"], str)
+            and _OPENCLAW_AUTOMATIC_FIXTURE in message["content"]
+            for message in request["messages"]
+        )
     check_model_input(witness.request_body, expected, retired_owner, project)
     chunks = [
         json.loads(line[6:])
@@ -634,7 +657,9 @@ def main():
             )
         for number in range(1, 6):
             journey.observations.clear()
-            filler = f"Neutral continuation number {number}. Reply with only the word OK."
+            filler = f"Neutral continuation number {number}."
+            if not options.automatic:
+                filler += " Reply with only the word OK."
             actual.run(filler)
             assert len(journey.observations) == 1 and journey.observations[0][0].text == filler
         status, raw = journey.source_request("recall")

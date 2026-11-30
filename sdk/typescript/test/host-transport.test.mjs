@@ -143,6 +143,10 @@ for (const host of ["pi", "openclaw"]) {
     assert.doesNotMatch(JSON.stringify(untrusted), /Memorii confirmed preference/);
     if (host === "openclaw") {
       assert.doesNotMatch(JSON.stringify(repeated), /Memorii confirmed preference/);
+      assert.match(authorized.systemPromptAddition, /Use matching Memorii committed facts or confirmed preferences/);
+      assert.doesNotMatch(authorized.systemPromptAddition, /warm|entity:tea|source:confirmation/);
+      assert.doesNotMatch(untrusted.systemPromptAddition ?? "", /Use matching Memorii committed facts or confirmed preferences/);
+      assert.doesNotMatch(repeated.systemPromptAddition ?? "", /Use matching Memorii committed facts or confirmed preferences/);
     }
     assert.deepEqual(recalls, [{
       task_id: "task:test", source: { kind: host, session_id: "session:test" },
