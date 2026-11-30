@@ -18,7 +18,7 @@ from memorii.core.harness_state.write_authority import (
 )
 from memorii.core.memory_evolution.ingestion_contracts import AuthenticatedIngressContext
 from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
-from memorii.core.persistence.key_owner import NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE
+from memorii.core.persistence.key_owner import NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE, verify_public_signature
 from memorii.core.persistence.runtime_contracts import (
     RuntimeCommandRequest,
     canonical_runtime_digest,
@@ -168,6 +168,23 @@ def _grant_id(deployment_id: str, credential_id: str) -> str:
 
 def _authority_digest(payload: NativeMemoryDeployment | NativeMemoryGrant) -> str:
     return canonical_runtime_digest(payload.model_dump(mode="json"))
+
+
+def verify_signed_native_deployment(raw: bytes, *, public_key: bytes) -> NativeMemoryDeployment:
+    """Authenticate a retained native deployment using the independently selected historical public key."""
+    if not 0 < len(raw) <= 16 << 10:
+        raise NativeMemoryAuthorityError("invalid_request: historical native deployment is empty or oversized")
+    try:
+        envelope = _SignedNativeMemoryAuthority.model_validate(decode_recovery_json(raw))
+    except ValueError as exc:
+        raise NativeMemoryAuthorityError("integrity_error: historical native deployment is invalid") from exc
+    if not isinstance(envelope.payload, NativeMemoryDeployment):
+        raise NativeMemoryAuthorityError("invalid_request: historical native deployment requires a deployment envelope")
+    if not verify_public_signature(
+        public_key, NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE, _authority_digest(envelope.payload), envelope.signature,
+    ):
+        raise NativeMemoryAuthorityError("integrity_error: historical native deployment signature is invalid")
+    return envelope.payload
 
 
 class NativeMemoryAuthority:

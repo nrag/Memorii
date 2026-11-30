@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -46,6 +46,7 @@ from memorii.core.memory_evolution.conflict_attention import (
 from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
 from memorii.core.memory_evolution.observation_activation_configuration import (
     LocalLevel2ObservationActivationTargetConfiguration,
+    VerifiedLocalLevel2ObservationActivationTarget,
     local_level2_package_root_digest,
     resolve_verified_observation_activation_target,
 )
@@ -911,6 +912,25 @@ def native_local_bootstrap_authorization(
         issued_at=deployment.issued_at,
         expires_at=deployment.expires_at,
     )
+
+
+def verify_native_historical_observation_configuration(
+    deployment: NativeMemoryDeployment,
+) -> tuple[ProtectedTypedValueRegistryHistory, VerifiedLocalLevel2ObservationActivationTarget]:
+    """Reconstruct installed decoder evidence for an authenticated historical deployment."""
+    authorization = native_local_bootstrap_authorization(deployment)
+    policy = VerifiedBootstrapV3ResourcePolicy.from_bundle(load_project_assertions_bundle())
+    registry_configuration, target_configuration = _local_level2_observation_activation_configuration(
+        authorization=authorization, resource_policy=policy,
+    )
+    # Historical time only resolves old decoder evidence. This path does
+    # not build authenticated ingress or any live writer capability.
+    historical = replace(target_configuration, now_provider=lambda: authorization.issued_at)
+    history = verify_configured_typed_value_registry_history(registry_configuration)
+    target = resolve_verified_observation_activation_target(historical, history)
+    if not isinstance(target, VerifiedLocalLevel2ObservationActivationTarget):
+        raise CurrentBootstrapV3AuthorityError("historical native observation target is invalid")
+    return history, target
 
 
 def local_level2_bootstrap_authorization_from_sidecar(
