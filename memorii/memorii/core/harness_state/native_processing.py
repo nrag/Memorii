@@ -22,6 +22,7 @@ from memorii.core.harness_state.native_memory_authority import (
 )
 from memorii.core.harness_state.native_memory_submission import submit_native_observation_fact
 from memorii.core.harness_state.native_processing_authority import NativeProcessingAuthority, NativeProcessingGrant
+from memorii.core.harness_state.native_processing_prospect import read_native_processing_prospect
 from memorii.core.harness_state.native_source_release import native_source_release_coordinates
 from memorii.core.harness_state.native_sources import resolve_enrolled_runtime_source
 from memorii.core.memory_plane.file_lock import locked_file
@@ -45,6 +46,8 @@ if TYPE_CHECKING:
 
     from memorii.core.harness_state.consumer import ManagedRuntimeSpool, ManagedSpoolEntry, ManagedSpoolItem
     from memorii.core.harness_state.write_authority import ResolvedHostCommandAuthority
+    from memorii.core.memory_evolution.ingestion_contracts import OperationFenceBinding
+    from memorii.core.memory_plane.models import CanonicalMemoryRecord
     from memorii.core.persistence.contracts import InstallationControlState, RuntimePublicationState
     from memorii.core.persistence.runtime_contracts import OperationOrigin
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
@@ -82,9 +85,11 @@ def authorize_native_processing(
     publication: RuntimePublicationState,
     proof: OperationOrigin,
     *,
+    source: CanonicalMemoryRecord,
+    fence: OperationFenceBinding,
     live_recovery: LiveRecoveryAuthority | None = None,
 ) -> NativeProcessingAuthorization | None:
-    """Sign the eligible producer and exact admitted command together."""
+    """Sign the exact admitted command only for retained, still-current eligibility."""
     origin = proof.coordinate
     if (
         (origin.installation_id, origin.repository_id, origin.generation_id, origin.principal, origin.client_namespace)
@@ -93,13 +98,17 @@ def authorize_native_processing(
             command.principal, command.client_namespace,
         )
         or not origin.operation_id.startswith("native-source:")
+        or origin.operation_id != fence.operation_id
         or not administration.verify_operation_origin(proof)
     ):
         raise NativeMemoryAuthorityError("denied: native processing origin differs from its command grant")
+    prospect = read_native_processing_prospect(administration, source, fence=fence)
+    if prospect is None:
+        return None
     binding = native_processing_binding(
         administration, command, task_id, state, publication, live_recovery=live_recovery,
     )
-    if binding is None:
+    if binding is None or binding.digest != prospect.binding:
         return None
     signature = administration._signing.sign(
         administration._signer_key_id, NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE,

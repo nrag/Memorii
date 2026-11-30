@@ -17,7 +17,11 @@ from memorii.core.harness_state.managed_enrollment import HostEnrollmentRequest,
 from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryDeploymentRequest
 from memorii.core.harness_state.native_memory_recall import NativeMemoryRecallRequest, read_native_memory_in_fence
 from memorii.core.harness_state.native_memory_submission import activate_native_memory_processing
-from memorii.core.harness_state.native_processing import NativeProcessingWorker, run_native_processing
+from memorii.core.harness_state.native_processing import (
+    NativeProcessingWorker,
+    native_processing_binding,
+    run_native_processing,
+)
 from memorii.core.harness_state.native_sources import NativeSourceCaptureRequest
 from memorii.core.harness_state.sidecar import RuntimeSidecar
 from memorii.core.harness_state.write_authority import (
@@ -113,16 +117,50 @@ def test_native_processing_recovers_both_acknowledgements(tmp_path: Path, monkey
             capability=owner,
         )
         assert capture(administration, "before-processing-grant", "Hedgehog 31 project owner is Mara.") == 200
+        interrupted_source = "Hedgehog 31 project owner is Naomi."
+        with monkeypatch.context() as stopped:
+            stopped.setattr(ManagedRuntimeSpool, "admit", _interrupt)
+            with pytest.raises(_Interrupted):
+                capture(administration, "interrupted-before-processing-grant", interrupted_source)
+        retained, = tuple(
+            record for record in administration.memory_plane_store().list_records(source_kind="semantic_ingestion_source")
+            if record.text == interrupted_source
+        )
         grant = authority.issue(enrollment.command_grant_id, ("process", "recall"), capability=owner)
         activate_native_memory_processing(administration, capability=owner, grant=grant)
+
+        # A purpose that ends just before publication cannot block the separate raw capture.
+        binding_at_retention = None
+
+        def expire_after_sample(*args, **kwargs):
+            nonlocal binding_at_retention
+            if binding_at_retention is None:
+                binding_at_retention = native_processing_binding(*args, **kwargs)
+                assert binding_at_retention is not None
+                return binding_at_retention
+            return None
+
+        with monkeypatch.context() as expired:
+            expired.setattr(
+                "memorii.core.harness_state.native_processing.native_processing_binding", expire_after_sample,
+            )
+            assert capture(administration, "expired-at-retention", "Hedgehog 31 project owner is Nell.") == 200
+        assert capture(administration, "expired-at-retention", "Hedgehog 31 project owner is Nell.") == 200
         assert capture(administration, "before-processing-grant", "Hedgehog 31 project owner is Mara.") == 200
+        assert capture(administration, "interrupted-before-processing-grant", interrupted_source) == 200
+        assert administration.memory_plane_store().get_record(retained.memory_id) == retained
         restart_worker(administration).process_page()
         assert recalled_owners(administration) == ()
 
         with monkeypatch.context() as stopped:
-            stopped.setattr(ManagedRuntimeSpool, "mark_committed", _interrupt)
+            stopped.setattr(ManagedRuntimeSpool, "admit", _interrupt)
             with pytest.raises(_Interrupted):
                 capture(administration, "ownership", prior)
+
+    with StorageAdministrationService(root) as administration, monkeypatch.context() as stopped:
+        stopped.setattr(ManagedRuntimeSpool, "mark_committed", _interrupt)
+        with pytest.raises(_Interrupted):
+            capture(administration, "ownership", prior)
 
     with StorageAdministrationService(root) as administration:
         spool = open_managed_spool(administration)
@@ -135,6 +173,12 @@ def test_native_processing_recovers_both_acknowledgements(tmp_path: Path, monkey
                 assert monotonic() < deadline, "the supervised worker did not drain the recoverable observation"
                 sleep(0.1)
         assert recalled_owners(administration) == ("Maeve",)
+        with administration.verified_operation_context() as (_, settled):
+            pass
+        assert capture(administration, "ownership", prior) == 200
+        assert restart_worker(administration).process_page() == 0
+        with administration.verified_operation_context() as (_, after_retry):
+            assert after_retry == settled
         assert capture(administration, "question", "Hedgehog 31 project owner is Maia?") == 200
         assert capture(administration, "correction", correction) == 200
         worker = restart_worker(administration)

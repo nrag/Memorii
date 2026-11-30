@@ -253,6 +253,7 @@ class NativeSourceService:
         from functools import partial
 
         from memorii.core.harness_state.managed_ingress import authenticated_host_commands, spooled_host_commands
+        from memorii.core.harness_state.native_processing import authorize_native_processing, native_processing_binding
         from memorii.core.memory_evolution.atomic_store import PreplanningStoreError
         from memorii.core.provider.native_source_admission import NativeSourceDeliveryConflict, retain_native_source
 
@@ -307,10 +308,24 @@ class NativeSourceService:
             def check_current() -> None:
                 current_task_version()
 
+            can_sample_processing = (
+                (self._live_recovery is None or self._live_recovery.has_native_processing_writer)
+                and grant.native_capture_profile is not None
+                and grant.native_capture_profile.local_producer is not None
+            )
+
+            def sample_processing_binding() -> str | None:
+                state, publication = administration.current_publication_in_fence()
+                binding = native_processing_binding(
+                    administration, grant, request.task_id, state, publication, live_recovery=self._live_recovery,
+                )
+                return None if binding is None else binding.digest
+
             try:
                 record = retain_native_source(
                     administration, event=event, ingress=ingress, check_current=check_current,
                     live_recovery=self._live_recovery,
+                    sample_processing_binding=sample_processing_binding if can_sample_processing else None,
                 )
             except NativeSourceDeliveryConflict as exc:
                 raise RuntimeCommandError("conflict: native delivery changed") from exc
@@ -340,19 +355,14 @@ class NativeSourceService:
             if entry is None:
                 proof = commands.prepare(command)
                 processing_authorization = None
-                if (
-                    (self._live_recovery is None or self._live_recovery.has_native_processing_writer)
-                    and grant.native_capture_profile is not None
-                    and grant.native_capture_profile.local_producer is not None
-                ):
-                    from memorii.core.harness_state.native_processing import authorize_native_processing
-
+                if can_sample_processing:
                     with administration.verified_operation_context() as (state, publication):
                         if self._authorize(secret, request, state, publication) != grant:
                             raise _denied()
+                        _, fence, _ = resolve_native_source_binding(administration, command, proof.coordinate, publication)
                         processing_authorization = authorize_native_processing(
                             administration, grant, request.task_id, state, publication, proof,
-                            live_recovery=self._live_recovery,
+                            source=record, fence=fence, live_recovery=self._live_recovery,
                         )
                 entry = self._spool.admit(
                     HostEventDelivery(
