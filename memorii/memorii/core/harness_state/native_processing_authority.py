@@ -150,12 +150,14 @@ class NativeProcessingAuthority:
         state: InstallationControlState, publication: RuntimePublicationState,
     ) -> NativeProcessingGrant:
         live = self._live_recovery
-        if live is None or not live.has_recovered_semantics:
-            raise NativeMemoryAuthorityError("denied: native processing requires an active recovered writer")
-        revoked = live.require_active_semantic_in_fence(state, publication)
+        if live is None or not live.has_native_processing_writer:
+            raise NativeMemoryAuthorityError("denied: native processing requires an active sealed writer")
+        grant = None if live.has_recovered_semantics else self.resolve_sealed_scope(command, task_id, state, publication)
+        revoked = live.require_active_native_writer_in_fence(state, publication)
         if revoked.is_revoked_task(task_id):
             raise NativeMemoryAuthorityError("denied: native processing task is suppressed")
-        grant = self.resolve_sealed_scope(command, task_id, state, publication)
+        if grant is None:
+            grant = self.resolve_sealed_scope(command, task_id, state, publication)
         require_native_processing_provider_grants(
             self._administration, grant.deployment.structured_submission_authority(native_source_ingress(command, task_id)),
         )
@@ -167,7 +169,7 @@ class NativeProcessingAuthority:
     ) -> NativeProcessingGrant:
         """Recheck immutable control bindings without opening a partition read during SQL CAS."""
         live = self._live_recovery
-        if live is None or not live.has_recovered_semantics or not live._holds_current_lease() or state.mode != "active":
+        if live is None or not live.has_native_processing_writer or not live._holds_current_lease() or state.mode != "active":
             raise NativeMemoryAuthorityError("denied: native processing requires a current active seal lease")
         deployment = self._native._read_current_deployment(publication)
         if (deployment.task_id, deployment.principal) != (task_id, command.principal):

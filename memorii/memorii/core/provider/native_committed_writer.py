@@ -126,7 +126,7 @@ def _native_writer(
     capability, verifier = CurrentReleaseBootstrapV3HostMaterialBuilder.build_capability(
         authorization=native_authorization, now=datetime.now(UTC), authenticated_ingress_resolver=resolver,
         structured_submission_authority_resolver=resolver, authorization_is_current=authority_is_current,
-        recovered_native_custody=live_recovery,
+        native_writer_custody=live_recovery,
     )
     return build_provider_memory_service_from_env(
         memory_plane=plane, host_bootstrap_capability=capability, host_bootstrap_material_verifier=verifier,
@@ -182,7 +182,11 @@ def submit_native_structured_fact(
     elif (
         not automatic or type(processing_grant) is not NativeProcessingGrant
         or processing_grant.deployment != deployment or live_recovery.administration is not administration
-        or not live_recovery.has_recovered_semantics or not live_recovery._holds_current_lease()
+        or not live_recovery.has_native_processing_writer or not live_recovery._holds_current_lease()
+        or (
+            not live_recovery.has_recovered_semantics
+            and live_recovery._primary_native_source.get() != (source_id, source_digest)
+        )
     ):
         raise NativeStructuredWriteError("registered native processing requires its exact active execution grant")
     if not authority_is_current():
@@ -250,7 +254,7 @@ def submit_native_structured_fact(
             plane=plane, revoked=revoked, deployment=deployment, ingress=ingress, authority_is_current=authority_is_current,
             live_recovery=live_recovery,
         )
-        if live_recovery is not None:
+        if live_recovery is not None and live_recovery.has_recovered_semantics:
             store.bind_active_semantic_runtime(service._semantic_atomic_store)
         service.verify_retained_observation_ledger()
         prepared = service.load_retained_prepared_source(

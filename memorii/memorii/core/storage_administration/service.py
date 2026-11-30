@@ -1154,12 +1154,12 @@ class StorageAdministrationService:
         ordinary = registered and authorize_recovery is None
         semantic_revocations = None
         if semantic_custody is not None:
-            from memorii.core.storage_administration.semantic_publication import require_recovered_semantic_writer
+            from memorii.core.storage_administration.semantic_publication import require_sealed_semantic_writer
 
             if not ordinary or validate_authority is None:
                 raise StorageAdministrationError("denied: semantic publication requires registered active custody")
-            semantic_revocations = semantic_custody.require_active_semantic_in_fence(state, finalized)
-            require_recovered_semantic_writer(
+            semantic_revocations = semantic_custody.require_active_native_writer_in_fence(state, finalized)
+            require_sealed_semantic_writer(
                 semantic_custody, memory_store, records, authorization,
             )
         if validate_authority is not None:
@@ -1194,11 +1194,19 @@ class StorageAdministrationService:
                 raise StorageAdministrationError("denied: ordinary publication proof requires v8 verified materialization")
             inventory_before = None
             if semantic_custody is not None:
-                from memorii.core.storage_administration.semantic_publication import require_semantic_data_members
+                from memorii.core.storage_administration.semantic_publication import (
+                    require_primary_native_ledger_append,
+                    require_semantic_data_members,
+                )
 
                 inventory_before = read_provider_authority_inventory(connection, partition)
                 semantic_custody.require_provider_authority_inventory(inventory_before.digest())
-                require_semantic_data_members(connection, partition, records, revoked=semantic_revocations)
+                primary_native_append = require_primary_native_ledger_append(
+                    connection, partition, records, store=memory_store, source=semantic_custody._primary_native_source.get(),
+                )
+                require_semantic_data_members(
+                    connection, partition, records, revoked=semantic_revocations, primary_native_append=primary_native_append,
+                )
             if registered and authorize_recovery is None:
                 from memorii.core.memory_plane.semantic_control import (
                     SEMANTIC_CONTROL_SOURCE_KINDS,

@@ -1478,7 +1478,7 @@ def _run_native_operator(
                     run_native_processing(
                         administration, capability=capability, spool=spool, publication=finalized, live_recovery=live,
                     )
-                    if live is None or live.has_recovered_semantics else nullcontext()
+                    if live is None or live.has_native_processing_writer else nullcontext()
                 )
                 with processing:
                     url, server = serve_loopback(sidecar, port=arguments.port)

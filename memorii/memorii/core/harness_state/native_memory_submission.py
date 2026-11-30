@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from memorii.core.harness_state.consumer import ManagedSpoolEntry
@@ -170,11 +171,16 @@ def submit_native_observation_fact(
         except (NativeMemoryAuthorityError, StorageAdministrationError):
             return False
 
-    return submit_native_structured_fact(
-        administration=administration, deployment=grant.deployment, ingress=ingress,
-        source_id=fence.source_id, source_digest=fence.source_digest,
-        authority_is_current=is_current, validate_write_authority=require_current,
-        proposal=proposal, evidence_quote=evidence_quote, automatic=automatic_authorization is not None,
-        live_recovery=live_recovery,
-        processing_grant=grant if isinstance(grant, NativeProcessingGrant) else None,
+    publication_scope = (
+        live_recovery._primary_native_publication(source_id=fence.source_id, source_digest=fence.source_digest)
+        if live_recovery is not None and not live_recovery.has_recovered_semantics else nullcontext()
     )
+    with publication_scope:
+        return submit_native_structured_fact(
+            administration=administration, deployment=grant.deployment, ingress=ingress,
+            source_id=fence.source_id, source_digest=fence.source_digest,
+            authority_is_current=is_current, validate_write_authority=require_current,
+            proposal=proposal, evidence_quote=evidence_quote, automatic=automatic_authorization is not None,
+            live_recovery=live_recovery,
+            processing_grant=grant if isinstance(grant, NativeProcessingGrant) else None,
+        )

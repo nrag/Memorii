@@ -61,8 +61,8 @@ def test_processing_epoch_is_distinct_and_requires_exact_canonical_grants(tmp_pa
         # This focused test exercises scope and epoch checks. The replacement
         # rehearsal independently authenticates the actual seal and lease.
         witness = SimpleNamespace(
-            administration=administration, has_recovered_semantics=True, _holds_current_lease=lambda: True,
-            require_active_semantic_in_fence=lambda *_: revoked,
+            administration=administration, has_native_processing_writer=True, _holds_current_lease=lambda: True,
+            require_active_native_writer_in_fence=lambda *_: revoked,
         )
         processing = NativeProcessingAuthority(administration, live_recovery=cast(LiveRecoveryAuthority, witness))
         credential = IssuedCredential(principal="holder", credential_id=legacy_grant.credential_id)

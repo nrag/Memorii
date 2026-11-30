@@ -341,7 +341,7 @@ class NativeSourceService:
                 proof = commands.prepare(command)
                 processing_authorization = None
                 if (
-                    (self._live_recovery is None or self._live_recovery.has_recovered_semantics)
+                    (self._live_recovery is None or self._live_recovery.has_native_processing_writer)
                     and grant.native_capture_profile is not None
                     and grant.native_capture_profile.local_producer is not None
                 ):

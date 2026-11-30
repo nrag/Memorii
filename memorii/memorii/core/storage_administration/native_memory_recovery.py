@@ -490,8 +490,8 @@ def _issue_native_grant_with_recovery(
                     or marker.semantic_writer_witness_digest != retained.writer_witness.digest()
                 ):
                     raise RecoveryAuthorityError("denied: native processing requires the sealed replacement writer")
-            elif processing:
-                raise RecoveryAuthorityError("denied: native processing requires a verified semantic replacement")
+            elif processing and retained.writer_witness is None:
+                raise RecoveryAuthorityError("denied: native processing requires a sealed primary writer")
             service._verified_snapshot_locked()
             if processing:
                 require_replacement_live_writer_enrollment(service, watermark.publication)

@@ -730,7 +730,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         structured_submission_authority_resolver: object | None = None,
         authorization_is_current: Callable[[], bool] | None = None,
         paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
-        recovered_native_custody: LiveRecoveryAuthority | None = None,
+        native_writer_custody: LiveRecoveryAuthority | None = None,
     ) -> tuple[LocalLevel2BootstrapV3HostCapability, LocalLevel2BootstrapV3MaterialVerifier]:
         """Build the sole local host presentation after sidecar verification.
 
@@ -738,20 +738,21 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         callback evidence is available.  It is retained verbatim in the host
         material and is never rebuilt from a public provider event.
         """
-        if recovered_native_custody is not None:
+        if native_writer_custody is not None:
             from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
             if (
-                type(recovered_native_custody) is not LiveRecoveryAuthority
+                type(native_writer_custody) is not LiveRecoveryAuthority
                 or type(authorization) is not NativeLocalBootstrapV3Authorization
-                or not recovered_native_custody.has_recovered_semantics
-                or recovered_native_custody._proof.control.mode != "active"
-                or not recovered_native_custody._holds_current_lease()
-                or authorization.installation_id != recovered_native_custody.recovered_publication.installation_id
+                or not native_writer_custody.has_native_processing_writer
+                or (not native_writer_custody.has_recovered_semantics and native_writer_custody._primary_native_source.get() is None)
+                or native_writer_custody._proof.control.mode != "active"
+                or not native_writer_custody._holds_current_lease()
+                or authorization.installation_id != native_writer_custody._proof.publication.installation_id
                 or authorization_is_current is None or structured_submission_authority_resolver is None
                 or paired_evaluation is not None
             ):
-                raise CurrentBootstrapV3AuthorityError("recovered native writer requires the sealed local submission lane")
+                raise CurrentBootstrapV3AuthorityError("native writer requires the sealed local submission lane")
         envelope = cls.build(
             authorization=authorization, now=now, native_authority_is_current=authorization_is_current,
         )
@@ -809,13 +810,13 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
             # new conflict issuer on that activated image.
             capability_status_activation=(
                 LocalLevel2MonitoredCapabilityActivation(authorization=authorization, resource_policy=envelope.resource_policy)
-                if recovered_native_custody is None else None
+                if native_writer_custody is None else None
             ),
             semantic_conflict_authority_resolver=conflict_resolver,
             conflict_authority_bootstrap_factory=(
                 (lambda memory_plane, admissions: lambda grant: conflict_resolver.install(
                     memory_plane, admissions, grant
-                )) if recovered_native_custody is None else None
+                )) if native_writer_custody is None else None
             ),
         )
         capability = LocalLevel2BootstrapV3HostCapability(

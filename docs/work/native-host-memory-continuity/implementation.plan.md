@@ -706,8 +706,49 @@ responses affirmed the correct value, while the peach reopened model
 wrongly denied the value in the protected block. The request and response
 bodies and distinct visible reply witnesses are retained in the test run.
 
+On `b1bccca5`, the OpenClaw preference run used wheel
+`8ffa09fd2444626e3e866b8a67637960cfce36b0b0804dd6cba745165426cd7d`,
+the same OpenClaw archive and locally verified Qwen 2.5 7B digest
+`845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e`.
+Both fresh replies passed. Both reopened inputs isolated the true value,
+while Qwen continued unrelated older calibration tasks in its reply.
+The scorer remained fixed for the run. The stock adapter now gives
+static guidance for the exact preference selector when authenticated
+data is present. All 13 host transport checks passed on that change.
+
+| Chat | Result | Model request SHA-256 | Model response SHA-256 |
+| --- | --- | --- | --- |
+| Mint reopened | Reply failed | `af1bb32001ecb0d39de93f16f1de9dc324cce72e0f0a311e7b3e7e45397fc765` | `3509896ac7e78ef18f146860df44c557817b82d49107122fee9b81a800c8cf94` |
+| Mint fresh | Passed | `3f64fd687e889cf41a291e46585a1959b7fa4cc36cc16cecb2003f3b096b4121` | `4683e355f5f30cc83d9986f4ea1e56473bf91978fbfbd6d4a391899bcbf8518c` |
+| Peach reopened | Reply failed | `27937f7bd326117dfba3c5d571d076ac686f4f9a2537d8151ce019f6b0512c78` | `03451a8088813a7a22340d48a8bcb17bb7e4d69563cd816706475a02ad7d51fb` |
+| Peach fresh | Passed | `a2f980876451acc4d99f033dc4663da838095bc65bf54ebd1588bff0a2b81e2e` | `8e4b89ffef7dc69c0e61d2a59a85174c468bc6da252fe3cd813bd31f6d47a244` |
+
+### Registered Primary And Replacement Evidence
+
+The primary path now binds the original canonical writer and its installed
+activation to the independently retained seal. The processor still needs a
+separate grant for the enrolled task, source and local producer. Raw capture
+and read release retain their existing authority checks. The exact provider
+inventory is compared for native processing and inside its semantic writes.
+
+The installed primary wheel
+`7a221be87a3584a501ee88d029e2e3e01ff95f5bdaca60288401a98feae764d1`
+passed three tests in 83.12 s. It committed the signed assertion and
+correction, restarted against the original writer, held pre-grant work,
+and enforced independent process and canonical source revocations.
+Protected provider authority remained unchanged. This freeze preceded the
+later narrowing of provider inventory scans on the primary raw read path.
+
+The clean `b1bccca5` wheel started the stock replacement operator and
+drained a queued signed assertion to a committed terminal. A separate
+interrupted exact installed fixture still reproduces a retry failure before
+terminal completion. The prepared source bytes match. Rebuilding the
+provider changes only the Bootstrap release evidence timestamp and its
+authority pin. The prepared publication owner correctly rejects the
+changed evidence instead of overwriting its immutable row.
+
 ## Next Action
 
-Fix replacement writer composition without changing protected provider
-authority, then run the same signed queued assertion and correction through
-the stock installed operator with revocation and replay checks.
+Reattach the exact existing native release evidence on interrupted
+preparation, verify the saved failed retry and run the combined installed
+correction, replay and revocation checks.

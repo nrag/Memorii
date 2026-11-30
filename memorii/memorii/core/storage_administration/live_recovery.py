@@ -60,6 +60,7 @@ from memorii.stores.sqlite.control import ControlJournalChainError, ControlState
 if TYPE_CHECKING:
     from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
     from memorii.core.storage_administration.replacement_semantics import VerifiedReplacementSemanticProof
+    from memorii.core.storage_administration.writer_recovery_witness import SemanticWriterRecoveryWitness
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,9 @@ class LiveRecoveryAuthority:
         self._recovered_semantic_context: VerifiedReplacementSemanticProof | None = None
         self._recovered_historical_replay: HistoricalReplayConfiguration | None = None
         self._active_provider_inventory_digest: str | None = None
+        self._primary_native_writer: SemanticWriterRecoveryWitness | None = None
+        self._verified_primary_provider_publication: str | None = None
+        self._primary_native_source: ContextVar[tuple[str, str] | None] = ContextVar("primary_native_source", default=None)
 
     @classmethod
     def acquire(
@@ -125,10 +129,26 @@ class LiveRecoveryAuthority:
                     service, installation_id=watermark.publication.installation_id, repository_id=watermark.publication.repository_id,
                 )
                 if marker is not None and marker.semantic_proof is not None:
-                    authority._active_provider_inventory_digest = authority._pin_recovered_provider_inventory(watermark)
+                    authority._active_provider_inventory_digest = authority._pin_semantic_provider_inventory(watermark)
                     authority._bind_recovered_semantics(
                         marker, historical_replay, current_publication=watermark.publication,
                     )
+                elif marker is None and proof.writer_witness is not None:
+                    from memorii.core.harness_state.native_memory_authority import (
+                        NativeMemoryAuthority,
+                        NativeMemoryDeployment,
+                    )
+
+                    deployment = NativeMemoryAuthority(service)._load("deployment.json")
+                    if isinstance(deployment, NativeMemoryDeployment) and (
+                        deployment.installation_id, deployment.repository_id, deployment.generation_id
+                    ) == (
+                        watermark.publication.installation_id, watermark.publication.repository_id,
+                        watermark.publication.data_generation_id,
+                    ) and deployment.issued_at <= datetime.now(UTC) < deployment.expires_at:
+                        authority._primary_native_writer = proof.writer_witness
+                        authority._active_provider_inventory_digest = authority._pin_semantic_provider_inventory(watermark)
+                        authority._verified_primary_provider_publication = watermark.publication.payload_digest()
                 return authority
 
     @classmethod
@@ -150,11 +170,11 @@ class LiveRecoveryAuthority:
                 watermark = owner._maintenance_watermark(capability)
                 owner._require_ordinary_watermark(proof, watermark)
                 marker, _ = authority._require_recovered_provider_in_fence(watermark.state, watermark.publication)
-                authority._pin_recovered_provider_inventory(watermark)
+                authority._pin_semantic_provider_inventory(watermark)
                 authority._bind_recovered_semantics(marker, historical_replay)
         return authority
 
-    def _pin_recovered_provider_inventory(self, watermark: RecoveryWatermark) -> str:
+    def _pin_semantic_provider_inventory(self, watermark: RecoveryWatermark) -> str:
         # The retained watermark merges independent denials so maintenance can
         # inspect older archives. Serving consults the actual records.
         retained = watermark.provider_authority
@@ -195,6 +215,22 @@ class LiveRecoveryAuthority:
     @property
     def has_recovered_semantics(self) -> bool:
         return self._recovered_semantic_context is not None
+
+    @property
+    def has_native_processing_writer(self) -> bool:
+        """Report the sealed writer for deterministic native processing only."""
+        return self.has_recovered_semantics or self._primary_native_writer is not None
+
+    @contextmanager
+    def _primary_native_publication(self, *, source_id: str, source_digest: str) -> Iterator[None]:
+        """Bind an authenticated primary native submission to one source."""
+        if self._primary_native_writer is None or not self._holds_current_lease() or self._primary_native_source.get() is not None:
+            raise StorageAdministrationError("denied: primary native publication requires its current writer")
+        token = self._primary_native_source.set((source_id, source_digest))
+        try:
+            yield
+        finally:
+            self._primary_native_source.reset(token)
 
     @property
     def recovered_scoped_read_authority(self) -> InProcessScopedReadAuthority:
@@ -346,7 +382,10 @@ class LiveRecoveryAuthority:
     @contextmanager
     def semantic_write_lease(self) -> Iterator[None]:
         """Reuse a native request's custody lease or pin it before publication."""
-        if not self.has_recovered_semantics or self._proof.control.mode != "active":
+        if (
+            (not self.has_recovered_semantics and self._primary_native_source.get() is None)
+            or self._proof.control.mode != "active"
+        ):
             raise StorageAdministrationError("denied: active semantic custody is not configured")
         if self._holds_current_lease():
             yield
@@ -374,6 +413,22 @@ class LiveRecoveryAuthority:
         if not self.has_recovered_semantics:
             raise StorageAdministrationError("denied: active semantic custody is not configured")
         return self._require_active_in_fence(state, publication)
+
+    def require_active_native_writer_in_fence(
+        self, state: InstallationControlState, publication: RuntimePublicationState,
+    ) -> RevokedIdentityView:
+        if not self.has_native_processing_writer:
+            raise StorageAdministrationError("denied: active native writer custody is not configured")
+        revoked = self._require_active_in_fence(state, publication)
+        if self._primary_native_writer is not None:
+            digest = publication.payload_digest()
+            if digest != self._verified_primary_provider_publication:
+                self.require_provider_authority_inventory(pin_provider_authority_inventory(self.administration, publication).digest())
+                self._verified_primary_provider_publication = digest
+            else:
+                with self.administration._verified_recovery_view(publication):
+                    pass
+        return revoked
 
     def require_provider_authority_inventory(self, digest: str) -> None:
         """Require the exact provider rows pinned on this verified active lease."""

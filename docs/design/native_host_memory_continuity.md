@@ -90,3 +90,24 @@ Use existing native contract and socket release tests, governance and source rep
 Raising the raw recency cap would broaden the excerpt window while leaving fresh chat authority and useful typed memory unresolved. Copying the previous chat or model summary would evade the domain and provenance contract. An explicit structured fact tool can be a viable no-key lane and foothold for verifying the writer, but is not evidence that the installed capture with its configured producer automatically yields useful memory. Reusing Hermes wholesale would carry host-specific turn assumptions into core. The selected proposal reuses its owner contracts through native-owned enrollment and composition. Split verified source capture, derived processing, domain-scoped read, and transport release into separately testable vertical slices during implementation.
 
 The installed local structured fact path uses the sealed capture profile, current signed processing and recipient grants, and protected socket release through the native adapters. Its model-input and response evidence has its own [implementation record](../work/native-host-memory-continuity/implementation.plan.md). The opt-in deterministic producer accepts explicit project ownership assertions and corrections and preserves its due work across interruptions. The local preference profile pins one verified holder-scoped topic and holds recall when semantic graph or suppression authority changes. A registered primary can seal a fresh native chat for an existing task and issue independent recall permission. The first-release gate still requires installed automatic and preference proof, bounded current recall across the release histories, registered processing and preferences, and fresh derived authority after replacement and rollback. Repeating qualification binds results to the frozen release artifact.
+
+Registered processing has its own signed per-chat grant and revocation epoch.
+On a primary installation, enroll the local producer and provision its exact
+canonical source, fact, and catalog grants before registering custody. After
+activation, `recovery issue-native-processing` seals processing permission for
+the exact enrolled command grant. The primary writer uses the original sealed
+writer and admits only its canonical observation append for the signed source.
+On a replacement, the owner first configures the recovered deployment and seals
+its canonical source grant while the installation is stopped in read-only mode.
+After activation, `recovery issue-native-processing` issues the independent
+permission for that replacement chat. Processing writes use its authenticated
+successor writer.
+
+Keep the original signed native deployment envelope on separate private
+media for an older-archive replay. The installed operator accepts it through
+`--historical-native-deployment-file` for receipt issuance and semantic
+replacement startup. It verifies the original archive signer, installation,
+repository, generation, and installed decoder configuration. The historical
+configuration is used to verify retained evidence. Active writes require the
+current native deployment and its live scope. The [WorkPlan](../work/native-host-memory-continuity/implementation.plan.md)
+records which installed paths have completed qualification.

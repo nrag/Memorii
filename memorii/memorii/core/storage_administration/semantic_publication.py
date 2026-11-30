@@ -34,6 +34,7 @@ from memorii.core.semantic_ingestion.coverage_observation import (
 from memorii.core.semantic_ingestion.event_replay import SemanticMemoryEventBatch
 from memorii.core.storage_administration.provider_authority_recovery import PROVIDER_AUTHORITY_SOURCE_KINDS
 from memorii.core.storage_administration.service import StorageAdministrationError
+from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
 if TYPE_CHECKING:
     import sqlite3
@@ -81,24 +82,72 @@ _PROTECTED_ID_PREFIXES = (
 )
 
 
-def require_recovered_semantic_writer(
+def require_sealed_semantic_writer(
     custody: LiveRecoveryAuthority,
     store: SqliteMemoryPlaneStore,
     records: tuple[CanonicalMemoryRecord, ...],
     authorization: MemoryPlaneWriteAuthorization | None,
 ) -> None:
-    """Select only the canonical governed validator for the exact successor."""
-    writer = custody.recovered_semantic_context.governance.writer
+    """Select the canonical writer for a recovered or explicitly scoped primary append."""
+    primary = custody._primary_native_writer if custody._primary_native_source.get() is not None else None
+    recovered = custody.recovered_semantic_context.governance.writer if custody.has_recovered_semantics else None
     if (
         type(store) is not SqliteMemoryPlaneStore
         or store.partition is not custody.administration.partition()
         or type(store._governed_write_policy) is not SemanticGovernedWritePolicy
         or type(authorization) is not SemanticWriterWriteAuthorization
-        or authorization.admission.admission_digest != writer.admission_digest
+        or (
+            primary is None and (recovered is None or authorization.admission.admission_digest != recovered.admission_digest)
+        )
+        or (primary is not None and authorization.admission != primary.admission)
         or authorization.manifest != observation_ledger_ownership_manifest()
         or not any(is_semantic_control_record(record) for record in records)
     ):
-        raise StorageAdministrationError("denied: publication lacks the enrolled successor writer")
+        raise StorageAdministrationError("denied: publication lacks the enrolled semantic writer")
+
+
+def require_primary_native_ledger_append(
+    connection: sqlite3.Connection, partition: PartitionDataRepository, records: tuple[CanonicalMemoryRecord, ...],
+    *, store: SqliteMemoryPlaneStore, source: tuple[str, str] | None,
+) -> bool:
+    """Identify only a new primary entry and its existing head for the admitted source."""
+    if source is None:
+        return False
+    if any(row.source_kind in (RECOVERY_NATIVE_ENTRY_SOURCE_KIND, RECOVERY_HEAD_SOURCE_KIND) for row in records):
+        raise StorageAdministrationError("denied: native primary cannot mutate the recovery ledger")
+    entries = tuple(row for row in records if row.source_kind == "semantic_ingestion_observation_ledger_entry")
+    heads = tuple(row for row in records if row.source_kind == "semantic_ingestion_observation_ledger_head")
+    if not entries and not heads:
+        return False
+    if len(entries) != 1 or len(heads) != 1:
+        raise StorageAdministrationError("denied: primary native append requires one entry and one head")
+    entry, head = entries[0], heads[0]
+    policy = store._governed_write_policy
+    if (
+        type(policy) is not SemanticGovernedWritePolicy
+        or any(
+            row.status is not CommitStatus.COMMITTED or row.domain is not MemoryDomain.EXECUTION
+            or row.visibility is not MemoryRecordVisibility.INTERNAL_CONTROL or row.text
+            for row in (entry, head)
+        )
+        or partition.read_current_record_row(connection, entry.memory_id) is not None
+        or partition.read_current_record_row(connection, head.memory_id) is None
+    ):
+        raise StorageAdministrationError("denied: primary native append would replace ledger history")
+    from memorii.core.memory_evolution.observation_activation_runtime import validate_registered_artifact
+    from memorii.core.memory_evolution.observation_ledger_contracts import ObservationLedgerEntry
+
+    history = policy._admissions._typed_value_registry_history
+    encoded = entry.content.get("artifact")
+    if history is None or not isinstance(encoded, str):
+        raise StorageAdministrationError("denied: primary native append lacks verified ledger encoding")
+    value = validate_registered_artifact(
+        encoded.encode(), schema_id="ObservationLedgerEntry", history=history,
+        limits=policy._admissions._observation_artifact_limits,
+    )
+    if not isinstance(value, ObservationLedgerEntry) or (value.delta.source_id, value.delta.source_digest) != source:
+        raise StorageAdministrationError("denied: primary native append is outside the admitted source")
+    return True
 
 
 def require_semantic_data_members(
@@ -107,13 +156,14 @@ def require_semantic_data_members(
     records: tuple[CanonicalMemoryRecord, ...],
     *,
     revoked: RevokedIdentityView | None = None,
+    primary_native_append: bool = False,
 ) -> None:
     """Prevent protected authority substitutions and unbound data sidecars.
 
     SQLite invokes the enrolled writer's policy separately in this same
     transaction. The policy owns the operation and source/group grammar.
     """
-    ledger_append = any(record.source_kind == RECOVERY_NATIVE_ENTRY_SOURCE_KIND for record in records)
+    ledger_append = primary_native_append or any(record.source_kind == RECOVERY_NATIVE_ENTRY_SOURCE_KIND for record in records)
     for record in records:
         # Native entries retain the ledger's ordered identity namespace.
         # The governed writer verifies their canonical envelope and exact
@@ -123,9 +173,12 @@ def require_semantic_data_members(
             and record.memory_id.startswith(_LEDGER_ENTRY_PREFIX)
             and partition.read_current_record_row(connection, record.memory_id) is None
         )
+        primary_ledger_member = primary_native_append and record.source_kind in (
+            "semantic_ingestion_observation_ledger_entry", "semantic_ingestion_observation_ledger_head",
+        )
         if (
-            record.source_kind in _PROTECTED_KINDS
-            or (record.memory_id.startswith(_PROTECTED_ID_PREFIXES) and not new_native_entry)
+            (record.source_kind in _PROTECTED_KINDS and not primary_ledger_member)
+            or (record.memory_id.startswith(_PROTECTED_ID_PREFIXES) and not (new_native_entry or primary_ledger_member))
             or (not ledger_append and record.source_kind in _LEDGER_BOUND_KINDS)
         ):
             raise StorageAdministrationError("denied: semantic data publication would modify protected authority")
