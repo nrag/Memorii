@@ -144,6 +144,7 @@ for (const host of ["pi", "openclaw"]) {
     if (host === "openclaw") {
       assert.doesNotMatch(JSON.stringify(repeated), /Memorii confirmed preference/);
       assert.match(authorized.systemPromptAddition, /Use matching Memorii committed facts or confirmed preferences/);
+      assert.match(authorized.systemPromptAddition, /Recall preference selector and its confirmed preference is present, answer with that value/);
       assert.doesNotMatch(authorized.systemPromptAddition, /warm|entity:tea|source:confirmation/);
       assert.doesNotMatch(untrusted.systemPromptAddition ?? "", /Use matching Memorii committed facts or confirmed preferences/);
       assert.doesNotMatch(repeated.systemPromptAddition ?? "", /Use matching Memorii committed facts or confirmed preferences/);

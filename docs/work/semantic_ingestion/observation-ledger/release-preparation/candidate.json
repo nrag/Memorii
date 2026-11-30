@@ -1977,7 +1977,7 @@
     "memorii/memorii/integrations/hermes_runtime_binding.py": "94f6ea6eefbac213e11dc7f6755066e0111029e3ddca6489f8e759c7a70a3e4b",
     "memorii/memorii/integrations/openclaw/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "memorii/memorii/integrations/openclaw/adapter.py": "deef314c7346b496118eac2fb9ff1245c43cd105fe5d84d8613fcdd6721c8bd9",
-    "memorii/memorii/integrations/openclaw/plugin/index.js": "00b6117e7e836d1d5f8fd69d725e5988f8a78aea310fe0557a4f18bd53103d98",
+    "memorii/memorii/integrations/openclaw/plugin/index.js": "c419e0303f5cd621396f4612dcbbca08ff527f6b1fe961fbeaa7a13c460fc052",
     "memorii/memorii/integrations/openclaw/plugin/internal/sidecar-transport.js": "a0d88ffc2c84d49d6a52d043a3385fac61fe1332c95ab14135562e74aa8e8604",
     "memorii/memorii/integrations/openclaw/plugin/openclaw.plugin.json": "24004bc209da504ab8077af7fc644f25b7f7346610f9f65926bcc2bd25d041a8",
     "memorii/memorii/integrations/openclaw/plugin/package-lock.json": "660224e84a9230d43c472023bf996957ffc6ce001deb77c0244b0788a3f905b3",
@@ -2098,6 +2098,7 @@
     "memorii/tests/unit/core/test_native_historical_observation_configuration.py": "4b6e551b38c4c54b593ba8b49d5a44fc3c2bc1518f0bfd5bff43a7bcb1b5602d",
     "memorii/tests/unit/core/test_revoked_identity_view.py": "9021c3e3ee22e1b10ca5fbcfd79eca0c93a1b6a0cad777d5d290bb9be6601429",
     "memorii/tests/unit/core/test_storage_administration_operator.py": "371ef01895216a6097bcb5a8d99d8ecce8d2a22cfc50858b3f46aef143dc17cc",
+    "sdk/typescript/test/host-transport.test.mjs": "c815147754ab78ad0b9c4263cc5baf65804e6fb1d42edadb34ea29a3089f1cba",
     "tools/observation_activation_bootstrap.py": "96bd964983b87ad98a6aa1840c164abc9d16e9b3dbc09aa8a9b9d820c3f064f9",
     "tools/observation_activation_launch.py": "3e6c5872b06c30bffcc500af09fac5cec65249ebbee6a5441b1c306299281908",
     "tools/observation_activation_prepare.py": "333070a6e3fa8280254cfd3c9f48e05593df1463a5202fa3b947ce290187ecaf"
