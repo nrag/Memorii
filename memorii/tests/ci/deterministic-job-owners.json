@@ -37,10 +37,10 @@
       "timing_exemption_reason": "Dedicated durable runtime, sidecar and consumer integration journeys with their own timeout budget."
     },
     "durable-storage-integration": {
-      "runtime_budget_seconds": 2880,
+      "runtime_budget_seconds": 3780,
       "timeout_headroom_seconds": 720,
-      "timeout_minutes": 60,
-      "timing_exemption_reason": "The dedicated storage and migration journeys run full historical semantic replay, writer succession, and installed native recovery. The hosted 30-minute run was cancelled in the native replacement cases after the historical cases completed."
+      "timeout_minutes": 75,
+      "timing_exemption_reason": "The dedicated storage and migration journeys run full historical semantic replay, writer succession, and installed native recovery. A hosted run took 53 minutes with the automatic replacement case stopped before it finished."
     },
     "equal-version-replay-decision": {
       "runtime_budget_seconds": 60,

@@ -1,6 +1,6 @@
 {
   "files": {
-    ".github/workflows/pr-gates.yml": "22d8e9652ffde57ab8f19aedbec3f8c01818a74fdbe5c4b0b44097af0ea2abf0",
+    ".github/workflows/pr-gates.yml": "4e0dabab50dcbfecf9dd55df34430f49369ae8fd9dc888a188d83d2b18e10818",
     "acceptance/__init__.py": "adbb769f003c08d46e26ff769de38c76f15e3e09b1bee8cb53e3c3886f8aa91d",
     "acceptance/arithmetic.py": "0958fd3aff008ba15b309bd7f4e037bb4e139672f85b51807bfacc562a0528cd",
     "acceptance/authority_cli.py": "4132ae05df5601c4f0a0098b177291c3dc9b722d9250620de4247bbb763eb135",
@@ -2089,7 +2089,7 @@
     "memorii/memorii/tools/validate_benchmark_artifacts.py": "b70b02871461ba063bff739fe06a75e3b5c17a12d1f557c5b2f33bf7c7ec0ab8",
     "memorii/memorii/tools/validate_live_benchmark_gate.py": "00bd96f7b639b69e7ea33cdd745bc33c8ea80e0a192bacc23b4f9d21ee4f894a",
     "memorii/pyproject.toml": "a3efdede523b4b464ada7b7d6ea44811503cdb2e84a8d5159fb8642ee526888a",
-    "memorii/tests/ci/deterministic-job-owners.json": "98cd1eb365b66af501926d52f8cfb8ce77250dfbef9da2e4989665859457bc01",
+    "memorii/tests/ci/deterministic-job-owners.json": "fc83fade71fd5bd8e8d8d7db25b474b8480963d136f1ef8591a0b110528d552f",
     "memorii/tests/integration/hostcompat/hermes_certification_journey.py": "1cbc933c8f5b8d91ee5aec4f34a5823626532f244356346326c6e8ec4d4c9aeb",
     "memorii/tests/integration/hostcompat/managed_host_journey.py": "03afb9ae742423f63b73bf125ca076b244a70ec861d86af23af1b1ee10e89be1",
     "memorii/tests/integration/hostcompat/native_committed_memory_journey.py": "d6e48dea69c836a128bd69d0d6f925e628141cc40c4650f35e16771692afe34b",
@@ -2109,7 +2109,7 @@
     "memorii/tests/integration/test_ordinary_publication_proof.py": "43b3b24d012520b6f82aa56f06dbb17d29fbbab6c2190e87569780c46668f44e",
     "memorii/tests/integration/test_raw_memory_payload_upgrade.py": "cbe4795d6b3bd04926629e28fba65e0ef34565e1c58385c246d121c7ca098bdb",
     "memorii/tests/integration/test_registered_primary_native_processing.py": "6aff8651ed569e9b3260098f1a67c321b44b76cfb10eead1d96fbfc4a44a2293",
-    "memorii/tests/support/recovered_native_capture.py": "24e89039cc14512eecd855e0d1dd0d3b64758c6d29276948a9040115db552ecd",
+    "memorii/tests/support/recovered_native_capture.py": "6c49ca59feae4938e72c3a3a6c905a8fd911253ebd924349940a227fb18b16ba",
     "memorii/tests/unit/core/memory_evolution/test_observation_activation_preparation.py": "eca902bc244fac7008acf68b54df3a05590c7549377391f9ecf766cacccd28e4",
     "memorii/tests/unit/core/memory_evolution/test_revocation_directive_record.py": "34a6cea5d56a615bdd879a9e60eccab33c29b660f34a8712c73c54a334364d94",
     "memorii/tests/unit/core/memory_evolution/test_revocation_tombstones.py": "4beca7e32a2e0ff20a43fa0250523a5ec6847f88bea9462c295b2bc816bd8897",
@@ -2127,6 +2127,6 @@
     "tools/observation_activation_launch.py": "3e6c5872b06c30bffcc500af09fac5cec65249ebbee6a5441b1c306299281908",
     "tools/observation_activation_prepare.py": "333070a6e3fa8280254cfd3c9f48e05593df1463a5202fa3b947ce290187ecaf"
   },
-  "head": "facc83c4f62f2ad5ba6a2e47918b52f40c938dbc",
+  "head": "32e50782fa35b0b9d9f5aad03703144851e3dafc",
   "scope": "local working-tree package smoke with cached dependencies; full application source plus inherited observation proof inputs"
 }

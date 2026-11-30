@@ -37,6 +37,12 @@ revision and artifacts that produced it.
 
 ## Gate ledger
 
+The [32e50782 qualification record](candidate-32e50782-qualification.plan.md)
+tracks the first scoped candidate. It confirmed the retained Hermes consent
+renewal P2 and the missing production composition in the live certification
+entrypoint. The credential-free PR gate correction is tracked separately in
+the [storage debugging record](pr-gate-recovery.plan.md).
+
 | Gate and owner | Current evidence | Required result on the release candidate |
 | --- | --- | --- |
 | **Recovery and authority** · storage, semantic writer and governance owners | On `4e8bebc7`, installed tests restored catalog consent and reconstructed the archived graph exactly. The original verifier validated the historical checkpoint and absence of that verifier denied verification. Native replacement paths have local proof. Registered provider serving stays gated. | Restore on an isolated clean host using an older archive and current independent custody. Verify historical checkpoint signatures and ledger closure, bind a new serving writer to the latest sealed authority and restored graph, and seal semantic suppression with graph, reference, projection, checkpoint and ledger effects together. Use the installed serving paths to prove recall of unaffected data, denial of revoked or suppressed data, and fresh credentials. Prove refusal on missing proof or stale credentials, recovery across interruption, and rollback before cutover or forward reconciliation after it. |

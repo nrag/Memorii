@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http.client import HTTPConnection
+from http.client import HTTPConnection, RemoteDisconnected
 from io import StringIO
 from pathlib import Path
 from time import monotonic, sleep
@@ -526,22 +526,36 @@ def rehearse_recovered_native_capture(
             assert receipt.status == "committed" and receipt.source_admission is not None
             return receipt
 
-        def query_project(url: str, subject: str, *, retry_until: float | None = None) -> tuple[NativeCommittedFact, ...]:
+        def query_project(
+            url: str, subject: str, *, retry_until: float | None = None,
+            operator_process: subprocess.Popen[bytes] | None = None,
+        ) -> tuple[NativeCommittedFact, ...]:
             payload = NativeMemoryRecallRequest(
                 task_id=task_id, source=claw, query=subject,
             ).model_dump_json()
             while True:
-                status, body = _post(url, _MEMORY_RECALL, reader_secret, payload)
-                if status == 200:
-                    facts = NativeMemoryRecall.model_validate_json(body).facts
-                    if facts or retry_until is None:
-                        return facts
+                if retry_until is not None:
+                    assert monotonic() < retry_until, "registered native operator did not publish the signed assertion"
+                    assert operator_process is not None and operator_process.poll() is None, (
+                        "registered native operator exited during publication"
+                    )
+                try:
+                    status, body = _post(url, _MEMORY_RECALL, reader_secret, payload)
+                except RemoteDisconnected:
+                    # A protected read can close without a frame during concurrent publication.
+                    if (
+                        retry_until is None or monotonic() >= retry_until
+                        or operator_process is None or operator_process.poll() is not None
+                    ):
+                        raise
                 else:
-                    assert retry_until is not None and status == 503, body
-                    assert SidecarError.model_validate_json(body) == SidecarError(code="unavailable", retryable=True)
-                assert retry_until is not None and monotonic() < retry_until, (
-                    "registered native operator did not publish the signed assertion"
-                )
+                    if status == 200:
+                        facts = NativeMemoryRecall.model_validate_json(body).facts
+                        if facts or retry_until is None:
+                            return facts
+                    else:
+                        assert retry_until is not None and status == 503, body
+                        assert SidecarError.model_validate_json(body) == SidecarError(code="unavailable", retryable=True)
                 sleep(0.2)
 
         @contextmanager
@@ -565,7 +579,7 @@ def rehearse_recovered_native_capture(
                 yield _RecoveredProcessingOwner(administration, worker, pending)
 
         @contextmanager
-        def operator_listener() -> Iterator[str]:
+        def operator_listener() -> Iterator[tuple[str, subprocess.Popen[bytes]]]:
             command = [
                 str(Path(sys.executable).with_name("memorii-operator")),
                 "--installation-root", str(destination), "--owner-principal", owner_principal,
@@ -587,7 +601,7 @@ def rehearse_recovered_native_capture(
                         sleep(0.2)
                 ready = json.loads(line)
                 assert ready["status"] == "ready"
-                yield ready["url"]
+                yield ready["url"], process
             finally:
                 if process.poll() is None:
                     process.send_signal(signal.SIGINT)
@@ -627,13 +641,14 @@ def rehearse_recovered_native_capture(
             assert item.entry.operation_origin.coordinate == asserted.operation_origin
             require_native_processing_signature(processing.administration, item.entry.operation_origin, authorization)
 
-        with operator_listener() as url:
+        with operator_listener() as (url, operator_process):
             deadline = monotonic() + 90
-            first, = query_project(url, project, retry_until=deadline)
+            first, = query_project(url, project, retry_until=deadline, operator_process=operator_process)
             assert (first.subject, first.object) == (project, "Maeve")
             with processing_owner() as processing:
                 while processing.pending():
                     assert monotonic() < deadline, "registered native operator did not acknowledge the signed assertion"
+                    assert operator_process.poll() is None, "registered native operator exited before acknowledgement"
                     sleep(0.2)
 
         with listener() as url, processing_owner() as processing:

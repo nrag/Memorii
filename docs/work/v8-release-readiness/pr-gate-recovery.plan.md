@@ -49,7 +49,35 @@ name and strict Unit Tests aggregate. The updated budget covers setup, the
 observed verification and replay work, the remainder of the replacement
 family and remaining fixtures. A completed hosted run is still required.
 
+The 60-minute run at `32e50782` Merged checkout `96cd1d963565` completed
+in 3,170.10 seconds of pytest time. [Durable Storage Integration](https://github.com/nrag/Memorii/actions/runs/46497208934/job/142125182431)
+passed 106 cases and failed the automatic replacement case with
+`http.client.RemoteDisconnected` on the read-only poll for a concurrently
+published assertion. The source and drain checks in that case had completed.
+The traceback identifies the first failed poll but does not identify the exact
+reason the socket closed. The sidecar's protected release contract permits a
+content-free close when it cannot complete a response under current authority.
+The ordinary client-side poll already accepts a typed retryable unavailable
+response. Its raw HTTP fixture treated a content-free close as terminal.
+
+The corrected fixture retries only `RemoteDisconnected` on the read-only
+eventual-publication poll, while the installed operator is still alive and
+before the shared 90-second deadline. Assertions on the exact published fact,
+signed receipt, and spool acknowledgement remain. Non-polling reads, writes
+and explicit denials remain strict. No production transport or authority
+behavior changed. Allow 63 minutes of job work and 12 minutes of headroom so
+the restored test tail can finish on the hosted runner. Preserve all 107
+selected cases and the required aggregate.
+
+A controlled keyless fixture probe reproduced the old failure on an empty
+connection close. The new poll retried to the exact expected fact. The same
+probe rejected explicit denial, EOF outside the eventual-publication poll,
+socket timeout, elapsed deadline, and operator exit. Workflow comparison
+verified unchanged selectors and aggregate success conditions against the
+original run, and the installable package did not change.
+
 ## Next action
 
-Verify the workflow and manifest invariants, then start exact-candidate
-hosted and local qualification.
+Verify the bounded polling behavior and the full automatic replacement
+journey, then confirm the storage and Unit Tests aggregate on the corrected
+candidate's tested merge.
