@@ -11,6 +11,7 @@ import memorii.integrations.hermes_local_authority as local_authority
 import pytest
 from memorii.core.memory_evolution.atomic_store import StructuredSubmissionGrantRevokedError
 from memorii.core.memory_evolution.models import EntityType
+from memorii.core.memory_evolution.observation_activation_configuration import VerifiedLocalLevel2ObservationActivationTarget
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.store import MemoryPlaneRevisionConflictError
 from memorii.core.semantic_ingestion.default_catalog_corpus import load_default_catalog_acceptance_corpus
@@ -31,6 +32,8 @@ from memorii.integrations.hermes_local_authority import (
     local_level2_status,
     main,
 )
+from memorii.integrations.hermes_recovery import load_historical_hermes_replay
+from memorii.stores.sqlite.private_storage import write_private_file
 from tests.fixtures.semantic_ingestion.default_catalog_proposals import build_default_catalog_proposal
 
 
@@ -227,6 +230,35 @@ def test_authorize_issues_an_installed_bundle_bound_sidecar(tmp_path: Path) -> N
     assert result.profile == "memorii.project_assertions@1"
     assert (tmp_path / "memorii" / "installation-id").is_file()
     assert (tmp_path / "memorii" / "local-level2.json").is_file()
+
+
+def test_retained_hermes_profile_resolves_only_historical_replay(tmp_path: Path) -> None:
+    home = tmp_path / "hermes"
+    root = home / "memorii"
+    issued_at = datetime.now(UTC) - timedelta(days=8)
+    authorize_local_level2(hermes_home=home, now=issued_at)
+    original = root / "local-level2.json"
+    media = tmp_path / "retained-profile.json"
+    with pytest.raises(LocalLevel2AuthorityError, match="expired"):
+        load_local_level2_authority(hermes_home=home)
+    write_private_file(media, original.read_bytes(), exclusive=True)
+    original.unlink()
+    assert not local_level2_status(hermes_home=home).available
+    historical = load_historical_hermes_replay(installation_root=root, profile_file=media)
+    assert isinstance(historical.activation_target, VerifiedLocalLevel2ObservationActivationTarget)
+    assert historical.activation_target.configuration.now_provider() == issued_at.replace(microsecond=0)
+    assert not local_level2_status(hermes_home=home).available
+    with pytest.raises(LocalLevel2AuthorityError, match="Hermes-home binding"):
+        load_historical_hermes_replay(installation_root=tmp_path / "other" / "memorii", profile_file=media)
+
+    symlink = tmp_path / "linked-profile.json"
+    symlink.symlink_to(media)
+    with pytest.raises(LocalLevel2AuthorityError, match="authority is unavailable"):
+        load_historical_hermes_replay(installation_root=root, profile_file=symlink)
+
+    write_private_file(media, media.read_bytes() + b"x" * 8193)
+    with pytest.raises(LocalLevel2AuthorityError, match="byte limit"):
+        load_historical_hermes_replay(installation_root=root, profile_file=media)
 
 
 def test_cli_acknowledgement_issues_a_sidecar_from_verified_installed_material(

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import sqlite3
 import tempfile
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
 from threading import Event, get_ident
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from memorii.core.harness_state.grant_registry import GrantEpochRegistry, GrantRegistryError
@@ -26,6 +27,10 @@ from memorii.core.scoped_context.authority import (
     InProcessScopedReadAuthority,
     ResolvedScopedReadGrant,
     ScopedReadReleaseError,
+)
+from memorii.core.storage_administration.catalog_release import (
+    CATALOG_RELEASE_SECONDS,
+    catalog_publication_view_in_fence,
 )
 from memorii.core.storage_administration.control_recovery_export import (
     read_recovery_suppressions,
@@ -55,7 +60,9 @@ from memorii.core.storage_administration.revoked_identity_view import (
     identities_from_suppression_records,
 )
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
+from memorii.stores.sqlite.catalog_publication_proof import CatalogPublicationProof
 from memorii.stores.sqlite.control import ControlJournalChainError, ControlStateError
+from memorii.stores.sqlite.partition import PartitionDataRepository
 
 if TYPE_CHECKING:
     from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
@@ -95,6 +102,7 @@ class LiveRecoveryAuthority:
         self._lease_state: ContextVar[_Lease | None] = ContextVar("live_recovery_lease", default=None)
         self._retired = Event()
         self._verified_position: tuple[tuple[int, str], str] | None = None
+        self._verified_catalog_journal_position: tuple[tuple[int, str], str] | None = None
         self._recovered_marker: InstallationRecoveryActivation | None = None
         self._recovered_scoped_reads: InProcessScopedReadAuthority | None = None
         self._recovered_semantic_context: VerifiedReplacementSemanticProof | None = None
@@ -414,6 +422,30 @@ class LiveRecoveryAuthority:
             raise StorageAdministrationError("denied: active semantic custody is not configured")
         return self._require_active_in_fence(state, publication)
 
+    @contextmanager
+    def active_catalog_release(
+        self, partition: PartitionDataRepository, *, validate_scope: Callable[[RevokedIdentityView], None],
+    ) -> Iterator[tuple[int, CatalogPublicationProof]]:
+        """Protect a browse or inspection under the same custody and publication view."""
+        if not self.has_recovered_semantics:
+            raise StorageAdministrationError("denied: active semantic custody is not configured")
+        service = self.administration
+        deadline = monotonic() + CATALOG_RELEASE_SECONDS
+        try:
+            with (
+                (nullcontext() if self._holds_current_lease() else self.lease(blocking=False)),
+                service.publication_release_context(deadline=deadline) as (state, publication),
+                self._registry.recovery_lease(blocking=False),
+                catalog_publication_view_in_fence(service, partition, state, publication, deadline=deadline) as proof,
+            ):
+                if proof is None:
+                    raise StorageAdministrationError("unavailable: recovered catalog requires the v8 publication proof")
+                validate_scope(self._require_active_in_fence(state, publication, catalog_proof=proof))
+                yield publication.vector.memory_data_revision, proof
+                validate_scope(self._require_active_in_fence(state, publication, catalog_proof=proof))
+        except (OSError, ValueError, sqlite3.DatabaseError) as exc:
+            raise StorageAdministrationError("unavailable: recovered catalog release could not be verified") from exc
+
     def require_active_native_writer_in_fence(
         self, state: InstallationControlState, publication: RuntimePublicationState,
     ) -> RevokedIdentityView:
@@ -439,7 +471,8 @@ class LiveRecoveryAuthority:
             raise StorageAdministrationError("unavailable: current provider authority differs from its active seal")
 
     def _require_active_in_fence(
-        self, state: InstallationControlState, publication: RuntimePublicationState,
+        self, state: InstallationControlState, publication: RuntimePublicationState, *,
+        catalog_proof: CatalogPublicationProof | None = None,
     ) -> RevokedIdentityView:
         service, proof = self.administration, self._proof
         if not self._holds_current_lease() or state.mode != "active" or state != proof.control:
@@ -479,7 +512,19 @@ class LiveRecoveryAuthority:
             if recovery_suppression_digests(suppressions) != proof.suppression_digests:
                 raise RecoveryAuthorityError("needs_reconciliation: live suppression authority changed")
             position = control.next_journal_position()
-            if (position, digest) != self._verified_position:
+            if catalog_proof is not None:
+                inventory = catalog_proof.statement.provider_inventory_digest
+                if inventory is None or catalog_proof.statement.publication_digest != digest:
+                    raise RecoveryAuthorityError("integrity_error: current catalog inventory proof is missing")
+                self.require_provider_authority_inventory(inventory)
+                if (position, digest) != self._verified_catalog_journal_position:
+                    control.require_ordinary_publication_suffix(
+                        prior_ordinal=proof.anchor.journal_ordinal, prior_tip=proof.anchor.journal_tip,
+                        prior_publication_digest=proof.anchor.publication_digest, current_position=position,
+                        current_publication_digest=digest, journal_verifier=self._verify_journal_signature,
+                    )
+                    self._verified_catalog_journal_position = (position, digest)
+            elif (position, digest) != self._verified_position:
                 control.require_ordinary_publication_suffix(
                     prior_ordinal=proof.anchor.journal_ordinal, prior_tip=proof.anchor.journal_tip,
                     prior_publication_digest=proof.anchor.publication_digest, current_position=position,

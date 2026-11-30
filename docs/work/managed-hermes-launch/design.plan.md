@@ -6,9 +6,9 @@
 - Status: proposed
 - Coordinator: Codex
 - Created: 2026-11-29
-- Last updated: 2026-11-29
+- Last updated: 2026-11-30
 - Parent WorkPlan: [v8 release delivery](../v8-release-readiness/implementation.plan.md)
-- Related WorkPlans: [release remediation](../v8-release-readiness/remediation.plan.md), [installed operator](../v8-release-readiness/milestones/installed-operator.plan.md), [managed recovery](../v8-release-readiness/milestones/managed-recovery.plan.md)
+- Related WorkPlans: [release remediation](../v8-release-readiness/remediation.plan.md), [installed operator](../v8-release-readiness/milestones/installed-operator.plan.md), [managed recovery](../v8-release-readiness/milestones/managed-recovery.plan.md), [Hermes historical replay implementation](implementation-historical-replay.plan.md)
 - Canonical inputs: [v8 release readiness](../../design/v8_release_readiness.md), [durable runtime](../../design/durable_execution_and_solver_runtime.md), [Hermes trial](../../design/hermes_conversation_memory_trial.md)
 - Expected outputs: a reviewed contract for the installed managed Hermes launch, enrollment, callback authority, and exact-artifact verification
 
@@ -125,16 +125,38 @@ permissions and selected generation. The provider authenticates the local
 profile, independent seal, current publication, spool and Hermes writer witness
 before releasing or admitting callbacks. First primary activation requires a
 Hermes-specific writer witness provisioned while serving is fenced. The owner
-must seal the exact witness and active state before public launch. How the
-existing owner creates that initial witness without protected serving is an
-open feasibility boundary. Replacement uses the existing reviewed plan, stage,
-seal and activation gate. An immutable historical Hermes deployment witness must
-bind archive identity, original registry/decoder, local activation and package
-digests to independently verified historical authority. It reconstructs the
-old verifier solely for replay. Live authorization still needs current local
-profile, sealed successor writer and new-generation enrollment. The proposed
-supported replacement uses the same canonical Hermes home path and the three
-retained private Hermes identity files described in the recovery runbook.
+must seal the exact witness and active state before public launch. Prepare a
+private unpublished same-filesystem sibling of the final `<hermes_home>/memorii`
+root. Derive Hermes consent for the final canonical home while writing it only
+in the private stage. Hold the existing exclusive provider lease during the
+headless witness write. Keep the final root absent while the existing owner
+registers custody and seals active mode on the stage. The regular Hermes
+factory cannot open the stage because its storage path is derived from the
+final home. Verify exact sealed stage and destination before publishing the
+complete root by atomic rename and parent fsync. The owner needs an exact,
+durable stage reservation and no-clobber publication contract for a crash or
+retry. Plain `os.rename` may replace an empty destination. The release design
+must select either a common reservation enforced by all cooperating root
+mutators or an audited no-replace primitive on the supported filesystems. The
+rehearsal proves the filesystem seam and storage authority relocation. A
+shipped on-disk reservation format remains open.
+
+Replacement uses the existing reviewed plan, stage, seal and activation gate.
+Use a retained private copy of the original local Level 2 authorization as
+historical decoder input for the same canonical home. Verify its canonical
+bytes, issued lifetime, profile and exact shipped registry and package. The
+receipt issuer still verifies the immutable archived writer, graph,
+activation, historical checkpoint authority and replay inventory. The signed
+receipt from the separately enrolled issuer authenticates that whole proof
+against the reviewed archive. During later stage/seal/activate the selected
+receipt and exact reconstructed replay must agree. The retained profile alone
+supplies no independent authenticity, live credential, callback ingress, or
+writer authority. No new signed media type is required for the exact-package
+profile. A changed decoder or package fails the historical replay path until
+the existing retained-package contract can supply matching evidence. Live
+authorization still needs the current local profile, sealed successor writer
+and fresh enrollment. Restore the three private files described in the
+recovery runbook at the same canonical Hermes home.
 
 **Callbacks and eligibility.** The factory adds typed optional ports to
 `HermesProviderRuntimeBinding` over the selected durable partition and shared
@@ -209,10 +231,15 @@ The supported profile is the existing pinned local primary CLI profile, with an
 operator-known session identifier. Owner control over private local execution
 and custody is a governing assumption. The source format and launcher handoff
 remain proposed. The open technical questions are whether the pinned host
-exposes stable pre-compress/turn evidence and a production-facing session
-selection, and whether the existing maintenance owner can provision and seal
-the initial Hermes writer witness with serving fenced. Historical Hermes witness
-format and verifier ownership also require proof before freeze. If the pinned
+consistently exposes stable pre-compress/turn evidence and a production-facing
+session selection, and how the installed bootstrap reserves a stage and
+reconciles it after a crash without clobbering the final destination. Current
+local consent lasts seven days, and its issued lifetime participates in the
+local activation identity. Primary serving needs either a proved existing
+writer succession on consent renewal or an approved separation of live
+consent from the immutable replay identity. The historical decoder path can
+use the exact prior consent at its issuance time while live authority remains
+subject to current expiry. If the pinned
 host cannot deliver the required hooks, the release owner must choose between
 a separately verified supported host/profile change and an explicit release
 scope change. The draft does not authorize an emulated callback substitute or
@@ -244,8 +271,74 @@ model calls. Its script SHA-256 is
 `afa05cf1af73106b75a525e0976bae830538d13f0d1074f31d4e1aa09f348c0a`
 at `/private/tmp/memorii-hermes-first-writer.OcTeHI/rehearse_exclusive.py`.
 The probe released the exclusive lease before calling registration. The
-installed owner needs a shared exclusive sequence and a durable restart gate
-across those operations before this can serve as production evidence.
+installed owner needs a durable restart gate across those operations before
+this can serve as production evidence.
+
+On `ec0b0aeb`, the private sibling relocation rehearsal kept the final root and
+live Hermes authority absent through the writer, registration, and signed
+active seal. After atomic rename the installed status, exact local consent and
+independently verified writer all matched. The scratch fixture prepared the
+sidecar from the original codec fields and the final home digest. It made no
+model calls and created no JSONL store. Reproduction is
+`env -u OPENAI_API_KEY ./.venv/bin/python /private/tmp/memorii-hermes-stage-publication.xOtnvu/rehearse.py`.
+Script SHA-256 is
+`83afbafb6c67bf9d88447c66b67ee6ec1d3f85853c4df669f8c79e527d918bb4`.
+Evidence is local feasibility, with no installed stock bootstrap command or
+crash/retry reservation yet.
+
+A separate no-key probe reissued still-current consent for the same canonical
+home after activation and attempted a fresh factory open. It failed with
+`local Level 2 semantic runtime construction failed`. The original
+authorization lifetime participates in the activation evidence, so simply
+reissuing consent does not provide a primary-writer successor. Reproduction is
+`env -u OPENAI_API_KEY ./.venv/bin/python /private/tmp/memorii-hermes-consent-renewal.VdRtpH/rehearse.py`.
+Script SHA-256 is
+`a9009c560ecba8795bb602608455677e23b2b78f6dff1dfbdf4280c1b03c4dad`.
+
+The network-disabled stock interactive terminal experiment loaded the pinned
+Hermes image and an installed Memorii wheel. Both seeded terminal commands
+showed the stub answer marker. The trace observed provider initialization,
+turn start and prefetch, with no completed-turn sync or native message row
+provenance. The resume command may display the prior answer marker before a
+new turn settles, so the probe establishes neither a second completed model
+turn nor an upstream callback defect. Static inspection located the intended
+stock dispatch from `AIAgent._sync_external_memory_for_turn` to the serialized
+`MemoryManager.sync_all` worker. That owner suppresses incomplete and
+interrupted turns. A conclusive stock test must bind new model completion and
+durable native rows to the same resumed session before sending `/exit`.
+The successful installed historical-replay journey uses explicit deployment
+configuration in the test process and does not establish stock launch.
+
+A second pinned CLI experiment distinguished the stub responses and included
+the streaming terminal `stop` frame. Two separate Hermes processes then
+dispatched completed-turn sync. The first supplied persisted rows 1 and 2,
+and the resumed process supplied rows 1 through 4. Both calls reached Memorii
+and raised `ValueError`. A direct rehearsal against the same pinned Hermes
+`SessionDB` isolated the conversion error. Stock `SessionDB` supplies Unix
+seconds as a float, while the bridge required an ISO 8601 string. The
+runtime now normalizes a numeric timestamp only on a message carrying the
+persisted marker and a positive integer row ID. This keeps the existing UTC
+transcript encoding and leaves the separate managed session-membership proof
+with its owner. The regressions also cover missing or invalid persisted-row
+markers, non-finite values and booleans.
+
+The installed wheel `45e8a023781c6efeb1328f79ddc00c6504f670be4900ffe4d7fd807b5bfbe95b`
+committed transcript records in two provider lifetimes using the pinned
+Hermes `SessionDB`. The second lifetime recovered native rows 1 through 4;
+the signed v8 memory write revision advanced from 10 to 12 and retained
+transcript rows grew from 12 to 24. This no-key, network-disabled rehearsal
+used an unregistered managed root and the installed callback directly. It
+establishes persisted-carrier compatibility across reopen. Stock primary
+enrollment, the installed launch boundary and the durable task checkpoint
+handoff remain open. The recorded output is in
+`/private/tmp/memorii-v8-catalog-final.rQroUvlu/sessiondb-check.log`.
+
+The same wheel then ran both distinct seeded turns through the real stock
+`hermes chat --cli` terminal on the pinned image. The resumed process made a
+new stub request. Both stock `sync_turn` callbacks completed without an
+error and supplied the same persisted row ID sequences as the direct
+`SessionDB` rehearsal. The raw output is in
+`/private/tmp/memorii-v8-catalog-final.rQroUvlu/stock-timestamp-retry.log`.
 
 ## Review log
 
@@ -253,11 +346,5 @@ No candidate digest or independent review exists. Design status is proposed.
 
 ## Next action
 
-Resolve the durable restart gate across the first-writer-to-registration
-handoff and trace the independently authenticated historical Hermes witness.
-Keep the pinned interactive callback witness as a separate prerequisite for
-freezing the enrolled checkpoint contract. A stable original coordinate and all
-required hooks permit freezing the proposed callback boundary. A missing or
-unstable coordinate keeps the boundary open and triggers the host/profile scope
-decision above. Keep intermediate identifiers hashed and record the exact host
-and fixture digest, command and result in this packet.
+Converge on the private launcher reservation and publication contract for
+registered stock enrollment and durable task checkpoint continuation.

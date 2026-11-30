@@ -54,7 +54,8 @@ from memorii.core.storage_administration.revoked_identity_view import (
     RevokedIdentityServingGate,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
-from memorii.stores.sqlite.catalog_selection import selected_catalog_activation_id
+from memorii.stores.sqlite.catalog_publication_proof import CatalogPublicationProof
+from memorii.stores.sqlite.catalog_selection import selected_activation_scope, selected_catalog_activation_id
 from memorii.stores.sqlite.partition import PartitionDataRepository
 
 _PARTITION_DATABASE_NAME = "partition.sqlite3"
@@ -66,9 +67,12 @@ _LEARNED_ACTIVATION_KIND = "learned_ontology_activation_attempt_v1"
 class _SqliteCatalogMetadataSnapshot:
     """Bound candidate visits and decoded record bytes inside one read transaction."""
 
-    def __init__(self, connection: sqlite3.Connection, *, raw_payloads: bool) -> None:
+    def __init__(
+        self, connection: sqlite3.Connection, *, raw_payloads: bool, proof: CatalogPublicationProof | None = None,
+    ) -> None:
         self._connection = connection
         self._raw_payloads = raw_payloads
+        self._proof = proof
         self._visited = 0
         self._remaining_bytes = _CATALOG_BYTE_LIMIT
         self._records: dict[str, CanonicalMemoryRecord | None] = {}
@@ -79,6 +83,11 @@ class _SqliteCatalogMetadataSnapshot:
         if self._visited == _CATALOG_ROW_LIMIT:
             raise MemoryPlaneCorruptionError("catalog metadata exceeds its row budget")
         self._visited += 1
+        if self._proof is not None:
+            raw = self._proof.read_record_body(memory_id, remaining_bytes=self._remaining_bytes)
+            result = None if raw is None else self._decode(memory_id, raw, len(raw))
+            self._records[memory_id] = result
+            return result
         if self._raw_payloads:
             query = (
                 "SELECT p.raw_size, CASE WHEN p.raw_size <= ? THEN CAST(p.body AS TEXT) END AS record_json"
@@ -97,20 +106,23 @@ class _SqliteCatalogMetadataSnapshot:
             size = row["raw_size"]
             if type(size) is not int or size <= 0 or size > self._remaining_bytes or row["record_json"] is None:
                 raise MemoryPlaneCorruptionError("catalog metadata is incomplete or exceeds its byte budget")
-            self._remaining_bytes -= size
-            result = _decode_record(row["record_json"])
-            if result.memory_id != memory_id:
-                raise MemoryPlaneCorruptionError("catalog metadata identity differs from its storage key")
+            result = self._decode(memory_id, row["record_json"], size)
         self._records[memory_id] = result
         return result
 
     def activation_attempts(self, *, principal_id: str, agent_id: str) -> Iterator[CanonicalMemoryRecord]:
         if self._raw_payloads:
-            selected_id = selected_catalog_activation_id(
-                self._connection, principal_id=principal_id, agent_id=agent_id,
+            selected_id = (
+                self._proof.read_selected_activation_id(principal_id=principal_id, agent_id=agent_id)
+                if self._proof is not None else selected_catalog_activation_id(
+                    self._connection, principal_id=principal_id, agent_id=agent_id,
+                )
             )
             if selected_id is not None:
-                yield self._activation_record(selected_id)
+                record = self._activation_record(selected_id)
+                if self._proof is not None and selected_activation_scope(record) != (principal_id, agent_id):
+                    raise MemoryPlaneCorruptionError("catalog activation does not establish the authenticated selected scope")
+                yield record
             return
         # Legacy SQLite lacks a scoped activation projection.
         rows = self._connection.execute(
@@ -120,6 +132,13 @@ class _SqliteCatalogMetadataSnapshot:
         )
         for row in rows:
             yield self._activation_record(row["memory_id"])
+
+    def _decode(self, memory_id: str, raw: str | bytes, size: int) -> CanonicalMemoryRecord:
+        self._remaining_bytes -= size
+        result = _decode_record(raw)
+        if result.memory_id != memory_id:
+            raise MemoryPlaneCorruptionError("catalog metadata identity differs from its storage key")
+        return result
 
     def _activation_record(self, memory_id: str) -> CanonicalMemoryRecord:
         record = self.record(memory_id)
@@ -355,9 +374,15 @@ class SqliteMemoryPlaneStore:
     def read_snapshot_linearized(
         self,
         callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+        *,
+        signed_manifest_digest: str | None = None,
     ) -> object:
         """Hold the partition read transaction through protected read release."""
         with self._partition.transaction(write=False) as connection:
+            if signed_manifest_digest is not None and not self._partition.has_verified_manifest_base(
+                connection, signed_manifest_digest,
+            ):
+                raise MemoryPlaneCorruptionError("memory snapshot differs from its verified manifest")
             _, data_revision, current_records = self._validated_state(connection)
             return callback(
                 data_revision,
@@ -378,6 +403,13 @@ class SqliteMemoryPlaneStore:
             return callback(data_revision, _SqliteCatalogMetadataSnapshot(
                 connection, raw_payloads=self._partition.uses_raw_memory_payloads(connection),
             ))
+
+    @staticmethod
+    def read_authenticated_catalog_metadata(
+        proof: CatalogPublicationProof, data_revision: int, callback: Callable[[int, CatalogMetadataSnapshot], object],
+    ) -> object:
+        """Decode records using a catalog proof held by the publication owner."""
+        return callback(data_revision, _SqliteCatalogMetadataSnapshot(proof.connection, raw_payloads=True, proof=proof))
 
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         with self._partition.transaction(write=False) as connection:
@@ -655,7 +687,7 @@ def _matches_query(record: CanonicalMemoryRecord, query: MemoryPlaneQuery) -> bo
     return not (query.source_kinds and record.source_kind not in query.source_kinds)
 
 
-def _decode_record(record_json: str) -> CanonicalMemoryRecord:
+def _decode_record(record_json: str | bytes) -> CanonicalMemoryRecord:
     try:
         return CanonicalMemoryRecord.model_validate_json(record_json)
     except ValueError as exc:

@@ -11,10 +11,12 @@ exists on managed roots.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
@@ -30,13 +32,18 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneTimedWriteSnapshot,
     MemoryPlaneWriteAuthorization,
 )
+from memorii.core.storage_administration.catalog_release import (
+    CATALOG_RELEASE_SECONDS,
+    catalog_publication_view_in_fence,
+)
 from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
-from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityServingGate
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityServingGate, RevokedIdentityView
 from memorii.core.storage_administration.service import (
     StorageAdministrationError,
     StorageAdministrationService,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite.catalog_publication_proof import CatalogPublicationProof
 
 if TYPE_CHECKING:
     from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
@@ -88,6 +95,9 @@ class PublishedMemoryPlaneStore:
         self._inner = inner
         self._validate_authority = validate_authority
         self._semantic_custody = semantic_custody
+        self._active_catalog_proof: ContextVar[tuple[int, CatalogPublicationProof] | None] = ContextVar(
+            "active_catalog_proof", default=None,
+        )
 
     @property
     def durable(self) -> bool:
@@ -236,11 +246,45 @@ class PublishedMemoryPlaneStore:
     ) -> object:
         return self._inner.read_snapshot_linearized(callback)
 
+    def read_exact_catalog_snapshot(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        with self._administration.verified_operation_context() as (_, finalized):
+            return self._inner.read_snapshot_linearized(callback, signed_manifest_digest=finalized.manifest_digest)
+
     def read_catalog_metadata_linearized(
         self, callback: Callable[[int, CatalogMetadataSnapshot], object],
     ) -> object:
+        if self._semantic_custody is not None:
+            active = self._active_catalog_proof.get()
+            if active is None:
+                raise ManagedPartitionError("unavailable", "recovered catalog release authority is missing")
+            revision, proof = active
+            return self._inner.read_authenticated_catalog_metadata(proof, revision, callback)
+        deadline = monotonic() + CATALOG_RELEASE_SECONDS
+        with (
+            self._administration.publication_release_context(deadline=deadline) as (state, finalized),
+            catalog_publication_view_in_fence(
+                self._administration, self._inner.partition, state, finalized, deadline=deadline,
+            ) as proof,
+        ):
+            if proof is not None:
+                return self._inner.read_authenticated_catalog_metadata(proof, finalized.vector.memory_data_revision, callback)
         with self._administration.verified_operation_context() as (_, finalized):
             return self._inner.read_verified_catalog_metadata(callback, signed_manifest_digest=finalized.manifest_digest)
+
+    @contextmanager
+    def recovered_catalog_release(self, *, validate_scope: Callable[[RevokedIdentityView], None]) -> Iterator[None]:
+        """Keep the recovered caller and catalog snapshot under the same release fence."""
+        recovery = self._semantic_custody
+        if recovery is None or self._active_catalog_proof.get() is not None:
+            raise StorageAdministrationError("unavailable: recovered catalog release authority is missing")
+        with recovery.active_catalog_release(self._inner.partition, validate_scope=validate_scope) as active:
+            token = self._active_catalog_proof.set(active)
+            try:
+                yield
+            finally:
+                self._active_catalog_proof.reset(token)
 
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         return self._inner.read_write_snapshot()

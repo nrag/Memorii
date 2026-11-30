@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import NamedTuple
@@ -12,6 +12,12 @@ _EMPTY_DIGEST = sha256(_DOMAIN + b"empty").digest()
 _DIGEST_LENGTH = len(_EMPTY_DIGEST)
 _NODE_DOMAIN = _DOMAIN + b"node\x00"
 _PRIORITY_DOMAIN = _DOMAIN + b"priority\x00"
+MAX_WITNESS_KEY_BYTES = 16 << 10
+MAX_WITNESS_PATH_NODES = 128
+MAX_PROOF_NODES = 65_536
+MAX_PROOF_BYTES = 16 << 20
+WITNESS_NODE_FIXED_BYTES = 3 * _DIGEST_LENGTH + 8
+_MAX_ROW_COUNT = (1 << 63) - 1
 
 
 def _frame(value: bytes) -> bytes:
@@ -27,6 +33,205 @@ def row_value_digest(value: bytes) -> bytes:
 
 def _priority(key: bytes) -> bytes:
     return sha256(_PRIORITY_DOMAIN + key).digest()
+
+
+def _catalog_digest(catalog: str, root_digest: bytes) -> str:
+    return sha256(_DOMAIN + b"catalog\x00" + _frame(catalog.encode("utf-8")) + root_digest).hexdigest()
+
+
+def _node_digest(key: bytes, value_digest: bytes, left: bytes, right: bytes, row_count: int) -> bytes:
+    return sha256(
+        b"".join(
+            (
+                _NODE_DOMAIN,
+                len(key).to_bytes(8, "big"),
+                key,
+                value_digest,
+                left,
+                right,
+                row_count.to_bytes(8, "big"),
+            )
+        )
+    ).digest()
+
+
+class MaterializationProofError(ValueError):
+    """The witness could not prove an answer within the catalog budget."""
+
+
+class MaterializationProofBudget:
+    """Shared bound on actual witness fields and fetched nodes across one operation."""
+
+    def __init__(self, *, max_nodes: int = MAX_PROOF_NODES, max_bytes: int = MAX_PROOF_BYTES) -> None:
+        if (
+            type(max_nodes) is not int
+            or not 0 <= max_nodes <= MAX_PROOF_NODES
+            or type(max_bytes) is not int
+            or not 0 <= max_bytes <= MAX_PROOF_BYTES
+        ):
+            raise ValueError("invalid materialization proof budget")
+        self._remaining_nodes = max_nodes
+        self._remaining_bytes = max_bytes
+
+    @property
+    def remaining_nodes(self) -> int:
+        return self._remaining_nodes
+
+    @property
+    def remaining_bytes(self) -> int:
+        return self._remaining_bytes
+
+    def charge_bytes(self, byte_count: int) -> None:
+        if type(byte_count) is not int or not 0 <= byte_count <= self._remaining_bytes:
+            raise MaterializationProofError("materialization proof exceeds its byte budget")
+        self._remaining_bytes -= byte_count
+
+    def _require_node_budget(self) -> None:
+        if self._remaining_nodes == 0:
+            raise MaterializationProofError("materialization proof exceeds its node budget")
+        if self._remaining_bytes < WITNESS_NODE_FIXED_BYTES:
+            raise MaterializationProofError("materialization proof exceeds its byte budget")
+
+    def _charge_node(self, byte_count: int) -> None:
+        self.charge_bytes(byte_count)
+        self._remaining_nodes -= 1
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializationWitnessNode:
+    """Existing Merkle node preimage, without duplicated locator or derived priority."""
+
+    key: bytes
+    value_digest: bytes
+    left_digest: bytes
+    right_digest: bytes
+    row_count: int
+
+    @property
+    def field_bytes(self) -> int:
+        return WITNESS_NODE_FIXED_BYTES + len(self.key)
+
+    def validate(self) -> None:
+        if (
+            type(self.key) is not bytes
+            or len(self.key) > MAX_WITNESS_KEY_BYTES
+            or any(
+                type(digest) is not bytes or len(digest) != _DIGEST_LENGTH
+                for digest in (
+                    self.value_digest,
+                    self.left_digest,
+                    self.right_digest,
+                )
+            )
+            or type(self.row_count) is not int
+            or not 1 <= self.row_count <= _MAX_ROW_COUNT
+        ):
+            raise MaterializationProofError("invalid materialization witness node framing")
+        children = int(self.left_digest != _EMPTY_DIGEST) + int(self.right_digest != _EMPTY_DIGEST)
+        if self.row_count <= children or (children == 0 and self.row_count != 1):
+            raise MaterializationProofError("invalid materialization witness node count")
+
+    def digest(self) -> bytes:
+        self.validate()
+        return self.publication_digest()
+
+    def publication_digest(self) -> bytes:
+        """Hash an accumulator-produced preimage without applying read limits."""
+        return _node_digest(self.key, self.value_digest, self.left_digest, self.right_digest, self.row_count)
+
+
+# The SQLite owner limits the returned key with both its framing and the
+# supplied remaining byte budget before retrieving any witness fields.
+MaterializationWitnessReader = Callable[[bytes, int], MaterializationWitnessNode | None]
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializationWitnessRoot:
+    """Bind the untrusted raw root to an authenticated catalog digest and count."""
+
+    catalog: str
+    row_count: int
+    catalog_digest: str
+    root_digest: bytes
+
+    def lookup(
+        self,
+        key: bytes,
+        *,
+        read_node: MaterializationWitnessReader,
+        budget: MaterializationProofBudget,
+    ) -> bytes | None:
+        for node in self._path(key, read_node, budget):
+            if node.key == key:
+                return node.value_digest
+        return None
+
+    def lower_bound(
+        self,
+        key: bytes,
+        *,
+        read_node: MaterializationWitnessReader,
+        budget: MaterializationProofBudget,
+    ) -> MaterializationWitnessNode | None:
+        """Prove the smallest key at or above the bound by reaching an empty child."""
+        result = None
+        for node in self._path(key, read_node, budget):
+            if node.key >= key:
+                result = node
+        return result
+
+    def validate(self) -> None:
+        if (
+            type(self.catalog) is not str
+            or not self.catalog
+            or type(self.row_count) is not int
+            or not 0 <= self.row_count <= _MAX_ROW_COUNT
+            or type(self.root_digest) is not bytes
+            or len(self.root_digest) != _DIGEST_LENGTH
+            or (self.root_digest == _EMPTY_DIGEST) != (self.row_count == 0)
+            or _catalog_digest(self.catalog, self.root_digest) != self.catalog_digest
+        ):
+            raise MaterializationProofError("materialization witness root disagrees with its catalog")
+
+    def _path(
+        self,
+        key: bytes,
+        read_node: MaterializationWitnessReader,
+        budget: MaterializationProofBudget,
+    ) -> Iterator[MaterializationWitnessNode]:
+        self.validate()
+        if type(key) is not bytes or len(key) > MAX_WITNESS_KEY_BYTES:
+            raise MaterializationProofError("invalid materialization witness lookup key")
+        digest = self.root_digest
+        lower: bytes | None = None
+        upper: bytes | None = None
+        minimum_rows = maximum_rows = self.row_count
+        for _ in range(MAX_WITNESS_PATH_NODES):
+            if digest == _EMPTY_DIGEST:
+                return
+            budget._require_node_budget()
+            node = read_node(digest, budget.remaining_bytes)
+            if node is None:
+                raise MaterializationProofError("materialization witness node is missing")
+            node.validate()
+            budget._charge_node(node.field_bytes)
+            if (
+                node.publication_digest() != digest
+                or not minimum_rows <= node.row_count <= maximum_rows
+                or (lower is not None and node.key <= lower)
+                or (upper is not None and node.key >= upper)
+            ):
+                raise MaterializationProofError("materialization witness node disagrees with its path")
+            yield node
+            if key <= node.key:
+                digest, sibling, upper = node.left_digest, node.right_digest, node.key
+            else:
+                digest, sibling, lower = node.right_digest, node.left_digest, node.key
+            # An empty sibling makes the expected child count exact.
+            maximum_rows = node.row_count - 1 - int(sibling != _EMPTY_DIGEST)
+            minimum_rows = maximum_rows if sibling == _EMPTY_DIGEST else 1
+        if digest != _EMPTY_DIGEST:
+            raise MaterializationProofError("materialization witness exceeds its path depth")
 
 
 class _Node(NamedTuple):
@@ -48,7 +253,11 @@ def _count(node: _Node | None) -> int:
 
 
 def _node(
-    key: bytes, value_digest: bytes, priority: bytes, left: _Node | None = None, right: _Node | None = None,
+    key: bytes,
+    value_digest: bytes,
+    priority: bytes,
+    left: _Node | None = None,
+    right: _Node | None = None,
 ) -> _Node:
     count = 1
     left_digest = right_digest = _EMPTY_DIGEST
@@ -58,24 +267,39 @@ def _node(
     if right is not None:
         count += right.subtree_size
         right_digest = right.digest
-    digest = sha256(b"".join((
-        _NODE_DOMAIN, len(key).to_bytes(8, "big"), key, value_digest,
-        left_digest, right_digest, count.to_bytes(8, "big"),
-    ))).digest()
+    digest = _node_digest(key, value_digest, left_digest, right_digest, count)
     return _Node(key, value_digest, priority, left, right, count, digest)
 
 
-def _children(node: _Node, left: _Node | None, right: _Node | None) -> _Node:
-    return _node(node.key, node.value_digest, node.priority, left, right)
+def _children(
+    node: _Node,
+    left: _Node | None,
+    right: _Node | None,
+    capture: MaterializationWitnessCapture | None,
+) -> _Node:
+    created = _node(node.key, node.value_digest, node.priority, left, right)
+    if capture is not None:
+        capture._track(created, node)
+    return created
 
 
-def _replace_child(node: _Node, child: _Node | None, *, was_left: bool) -> _Node:
+def _replace_child(
+    node: _Node,
+    child: _Node | None,
+    capture: MaterializationWitnessCapture | None,
+    *,
+    was_left: bool,
+) -> _Node:
     if was_left:
-        return _children(node, child, node.right)
-    return _children(node, node.left, child)
+        return _children(node, child, node.right, capture)
+    return _children(node, node.left, child, capture)
 
 
-def _merge(left: _Node | None, right: _Node | None) -> _Node | None:
+def _merge(
+    left: _Node | None,
+    right: _Node | None,
+    capture: MaterializationWitnessCapture | None,
+) -> _Node | None:
     """Join two ordered subtrees, reusing their untouched branches."""
     path: list[tuple[_Node, bool]] = []
     while left is not None and right is not None:
@@ -87,8 +311,18 @@ def _merge(left: _Node | None, right: _Node | None) -> _Node | None:
             right = right.left
     merged = left if left is not None else right
     for parent, was_left in reversed(path):
-        merged = _replace_child(parent, merged, was_left=was_left)
+        merged = _replace_child(parent, merged, capture, was_left=was_left)
     return merged
+
+
+def _witness(node: _Node) -> MaterializationWitnessNode:
+    return MaterializationWitnessNode(
+        node.key,
+        node.value_digest,
+        _root_digest(node.left),
+        _root_digest(node.right),
+        node.subtree_size,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,8 +373,25 @@ class MaterializationAccumulator:
     def row_count(self) -> int:
         return _count(self._root)
 
+    @property
+    def root_digest(self) -> bytes:
+        return _root_digest(self._root)
+
     def catalog_digest(self, catalog: str) -> str:
-        return sha256(_DOMAIN + b"catalog\x00" + _frame(catalog.encode("utf-8")) + _root_digest(self._root)).hexdigest()
+        return _catalog_digest(catalog, self.root_digest)
+
+    def witness_nodes(self) -> Iterator[MaterializationWitnessNode]:
+        """Stream the whole witness tree in key order for a verified rebuild."""
+        path: list[_Node] = []
+        current = self._root
+        while path or current is not None:
+            if current is not None:
+                path.append(current)
+                current = current.left
+            else:
+                current = path.pop()
+                yield _witness(current)
+                current = current.right
 
     def lookup_digest(self, key: bytes) -> bytes | None:
         node = self._root
@@ -163,6 +414,14 @@ class MaterializationAccumulator:
         return self.upsert_digest(key, row_value_digest(value))
 
     def upsert_digest(self, key: bytes, value_digest: bytes) -> MaterializationAccumulator:
+        return self._upsert_digest(key, value_digest, None)
+
+    def _upsert_digest(
+        self,
+        key: bytes,
+        value_digest: bytes,
+        capture: MaterializationWitnessCapture | None,
+    ) -> MaterializationAccumulator:
         if len(value_digest) != _DIGEST_LENGTH:
             raise ValueError("invalid materialization row digest length")
         current, path = self._search(key)
@@ -172,22 +431,83 @@ class MaterializationAccumulator:
             updated = _node(key, value_digest, _priority(key))
         else:
             updated = _node(key, value_digest, current.priority, current.left, current.right)
+        if capture is not None:
+            capture._track(updated, current)
         for parent, was_left in reversed(path):
             if (updated.priority, updated.key) >= (parent.priority, parent.key):
-                updated = _replace_child(parent, updated, was_left=was_left)
+                updated = _replace_child(parent, updated, capture, was_left=was_left)
             elif was_left:
-                rotated_parent = _children(parent, updated.right, parent.right)
-                updated = _children(updated, updated.left, rotated_parent)
+                rotated_parent = _children(parent, updated.right, parent.right, capture)
+                updated = _children(updated, updated.left, rotated_parent, capture)
             else:
-                rotated_parent = _children(parent, parent.left, updated.left)
-                updated = _children(updated, rotated_parent, updated.right)
+                rotated_parent = _children(parent, parent.left, updated.left, capture)
+                updated = _children(updated, rotated_parent, updated.right, capture)
         return MaterializationAccumulator(updated)
 
     def delete(self, key: bytes) -> MaterializationAccumulator:
+        return self._delete(key, None)
+
+    def _delete(self, key: bytes, capture: MaterializationWitnessCapture | None) -> MaterializationAccumulator:
         current, path = self._search(key)
         if current is None:
             raise KeyError(key)
-        updated = _merge(current.left, current.right)
+        if capture is not None:
+            capture._remember(current)
+        updated = _merge(current.left, current.right, capture)
         for parent, was_left in reversed(path):
-            updated = _replace_child(parent, updated, was_left=was_left)
+            updated = _replace_child(parent, updated, capture, was_left=was_left)
         return MaterializationAccumulator(updated)
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializationWitnessDelta:
+    upserts: tuple[MaterializationWitnessNode, ...]
+    deleted_keys: tuple[bytes, ...]
+
+
+class MaterializationWitnessCapture:
+    """Capture final witness changes while mutating a protected predecessor tree."""
+
+    def __init__(self, base: MaterializationAccumulator) -> None:
+        self._tree = base
+        self._created: dict[int, _Node] = {}
+        self._predecessors: dict[bytes, bytes] = {}
+        self._deleted: set[bytes] = set()
+
+    @property
+    def tree(self) -> MaterializationAccumulator:
+        return self._tree
+
+    def upsert_digest(self, key: bytes, value_digest: bytes) -> None:
+        self._tree = self._tree._upsert_digest(key, value_digest, self)
+        self._deleted.discard(key)
+
+    def delete(self, key: bytes) -> None:
+        self._tree = self._tree._delete(key, self)
+        self._deleted.add(key)
+
+    def delta(self) -> MaterializationWitnessDelta:
+        upserts = []
+        pending = [self._tree._root]
+        while pending:
+            node = pending.pop()
+            if node is None or id(node) not in self._created:
+                continue
+            if node.digest != self._predecessors.get(node.key):
+                upserts.append(_witness(node))
+            pending.extend((node.right, node.left))
+        return MaterializationWitnessDelta(
+            tuple(upserts),
+            tuple(sorted(self._deleted & self._predecessors.keys())),
+        )
+
+    def _remember(self, original: _Node) -> None:
+        if id(original) not in self._created:
+            self._predecessors[original.key] = original.digest
+
+    def _track(self, created: _Node, original: _Node | None) -> None:
+        if original is not None:
+            self._remember(original)
+        # Keep all created nodes alive until the capture finishes so their
+        # identity cannot be reused and mistaken for an unchanged subtree.
+        self._created[id(created)] = created

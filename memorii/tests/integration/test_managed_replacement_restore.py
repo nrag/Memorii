@@ -120,6 +120,7 @@ from memorii.core.storage_administration.writer_recovery_witness import (
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
 from memorii.stores.sqlite import private_storage
+from memorii.stores.sqlite.catalog_publication_proof import read_catalog_publication_proof
 from memorii.stores.sqlite.partition import PartitionDataRepository
 from memorii.stores.sqlite.private_storage import write_private_file
 
@@ -1851,6 +1852,14 @@ def test_live_read_grant_partial_effect_seals_and_survives_older_restore(tmp_pat
         preview_path = denial_preview / "partition.sqlite3"
         with partition.transaction(write=False) as connection:
             original_inventory = read_provider_authority_inventory(connection, partition)
+            proof = read_catalog_publication_proof(
+                connection, publication=marker.publication, expected_catalogs=partition.materialization_catalog_names(connection),
+                verify_signature=lambda purpose, digest, signature: replacement._signing.verify(
+                    replacement._signer_key_id, purpose, digest, signature,
+                ),
+            )
+            assert original_inventory.digest() != provider.digest()
+            assert proof.statement.provider_inventory_digest == original_inventory.digest()
             provider.require_historical_coverage(original_inventory)
             with pytest.raises(RecoveryAuthorityError, match="structured grant denial is absent"):
                 provider.require_structured_denials_materialized(original_inventory)

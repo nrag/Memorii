@@ -54,6 +54,12 @@ class _Handler(BaseHTTPRequestHandler):
                 "choices": [{"index": 0, "delta": {"role": "assistant", "content": reply}}],
             }
             self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            terminal = {
+                "id": "stub",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            self.wfile.write(f"data: {json.dumps(terminal)}\n\n".encode())
             self.wfile.write(b"data: [DONE]\n\n")
             return
         body = json.dumps(

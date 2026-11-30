@@ -64,15 +64,21 @@ def _recovery_media(parser: ArgumentParser, *, required: bool = True) -> None:
     parser.add_argument("--control-recovery-key-file", type=Path, required=required)
 
 
-def _historical_native_deployment_option(parser: ArgumentParser) -> None:
-    parser.add_argument(
+def _historical_native_deployment_option(parser: ArgumentParser, *, allow_hermes: bool = False) -> None:
+    source = parser.add_mutually_exclusive_group() if allow_hermes else parser
+    source.add_argument(
         "--historical-native-deployment-file", type=Path,
         help="Private copy of the original installation's signed native deployment envelope",
     )
+    if allow_hermes:
+        source.add_argument(
+            "--historical-hermes-profile-file", type=Path,
+            help="Private copy of the original Hermes profile authorization for historical replay",
+        )
 
 
-def _native_semantic_target_options(parser: ArgumentParser) -> None:
-    parser.add_argument("--semantic-target-file", type=Path, help="Signed native successor target")
+def _semantic_target_options(parser: ArgumentParser) -> None:
+    parser.add_argument("--semantic-target-file", type=Path, help="Signed semantic successor target")
     parser.add_argument("--semantic-target-public-key-file", type=Path, help="Independently retained 32-byte target public key")
 
 
@@ -129,7 +135,7 @@ def main(
     verify.add_argument("--archive-root", type=Path, required=True)
     issue_receipt = backup_sub.add_parser("issue-historical-receipt", help="Verify staged history and write a signed receipt")
     _recovery_media(issue_receipt)
-    _historical_native_deployment_option(issue_receipt)
+    _historical_native_deployment_option(issue_receipt, allow_hermes=True)
     issue_receipt.add_argument("--plan-file", type=Path, required=True)
     issue_receipt.add_argument("--staging-root", type=Path, required=True)
     issue_receipt.add_argument("--receipt-signer-directory", type=Path, required=True)
@@ -139,8 +145,8 @@ def main(
     restore.add_argument("--data-loss-acknowledged", action="store_true")
     replacement_plan = backup_sub.add_parser("replacement-plan", help="Review an exact offline replacement")
     _recovery_media(replacement_plan)
-    _historical_native_deployment_option(replacement_plan)
-    _native_semantic_target_options(replacement_plan)
+    _historical_native_deployment_option(replacement_plan, allow_hermes=True)
+    _semantic_target_options(replacement_plan)
     replacement_plan.add_argument("--archive-root", type=Path, required=True)
     replacement_plan.add_argument("--isolation-evidence-file", type=Path, required=True)
     replacement_plan.add_argument("--data-loss-acknowledged", action="store_true", required=True)
@@ -148,8 +154,8 @@ def main(
     replacement_plan.add_argument("--semantic-suppression-id", help="Exact independently sealed suppression ID")
     replacement_stage = backup_sub.add_parser("replacement-stage", help="Publish a reviewed inert replacement")
     _recovery_media(replacement_stage)
-    _historical_native_deployment_option(replacement_stage)
-    _native_semantic_target_options(replacement_stage)
+    _historical_native_deployment_option(replacement_stage, allow_hermes=True)
+    _semantic_target_options(replacement_stage)
     _reviewed_replacement(replacement_stage)
     replacement_stage.add_argument("--archive-root", type=Path, required=True)
     replacement_stage.add_argument("--isolation-evidence-file", type=Path, required=True)
@@ -158,10 +164,10 @@ def main(
     replacement_stage.add_argument("--historical-receipt-file", type=Path)
     replacement_seal = backup_sub.add_parser("replacement-seal", help="Retain the exact replacement authority")
     _recovery_media(replacement_seal)
-    _historical_native_deployment_option(replacement_seal)
+    _historical_native_deployment_option(replacement_seal, allow_hermes=True)
     replacement_activate = backup_sub.add_parser("replacement-activate", help="Open a sealed replacement read-only")
     _recovery_media(replacement_activate)
-    _historical_native_deployment_option(replacement_activate)
+    _historical_native_deployment_option(replacement_activate, allow_hermes=True)
     replacement_activate.add_argument("--capability-output", type=Path)
     replacement_abort = backup_sub.add_parser("replacement-abort", help="Abort an unpublished pending replacement")
     _recovery_media(replacement_abort)
@@ -1225,9 +1231,13 @@ def _run_replacement_operator(
     destination = arguments.installation_root.parent.resolve() / arguments.installation_root.name
     media = [destination, arguments.custody_root, arguments.trust_file, arguments.control_recovery_key_file]
     deployment_file = getattr(arguments, "historical_native_deployment_file", None)
+    hermes_profile_file = getattr(arguments, "historical_hermes_profile_file", None)
+    historical_source = deployment_file or hermes_profile_file
+    if historical_source is not None and historical_replay is not None:
+        raise _CliError("invalid_request: select one historical replay configuration", exit_status=2)
     target_file = getattr(arguments, "semantic_target_file", None)
     target_key_file = getattr(arguments, "semantic_target_public_key_file", None)
-    media.extend(file for file in (deployment_file, target_file, target_key_file) if file is not None)
+    media.extend(file for file in (historical_source, target_file, target_key_file) if file is not None)
     historical_receipt_file = None
     if command in ("replacement-plan", "replacement-stage"):
         media.extend((arguments.archive_root, arguments.isolation_evidence_file))
@@ -1248,8 +1258,6 @@ def _run_replacement_operator(
     custody = trust.open_custody(arguments.custody_root)
     control_key = _read_secret(arguments.control_recovery_key_file, size=32, label="control recovery key")
     if deployment_file is not None:
-        if historical_replay is not None:
-            raise _CliError("invalid_request: select one historical replay configuration", exit_status=2)
         if command in ("replacement-plan", "replacement-stage"):
             if historical_receipt is None:
                 raise _CliError("invalid_request: native replacement requires its historical receipt", exit_status=2)
@@ -1259,17 +1267,23 @@ def _run_replacement_operator(
         historical_replay = HistoricalReplayConfiguration.from_signed_native_deployment(
             _private_recovery_input(deployment_file, limit=16 << 10), public_key=trust.public_key, archive=archive,
         )
+    elif hermes_profile_file is not None:
+        from memorii.integrations.hermes_recovery import load_historical_hermes_replay
+
+        if command in ("replacement-plan", "replacement-stage") and historical_receipt is None:
+            raise _CliError("invalid_request: Hermes replacement requires its historical receipt", exit_status=2)
+        historical_replay = load_historical_hermes_replay(installation_root=destination, profile_file=hermes_profile_file)
     if target_file is not None or target_key_file is not None:
         if (
             semantic_recovery is not None or target_file is None or target_key_file is None
-            or deployment_file is None or historical_replay is None or historical_receipt is None
+            or historical_source is None or historical_replay is None or historical_receipt is None
         ):
-            raise _CliError("invalid_request: native successor requires its signed target, public key and verified history", exit_status=2)
+            raise _CliError("invalid_request: semantic successor requires its signed target, public key and verified history", exit_status=2)
         target = SignedObservationRecoveryTarget.model_validate_json(_private_recovery_input(target_file, limit=64 << 10))
         target_key = _read_secret(target_key_file, size=32, label="semantic target public key")
         if command == "replacement-plan":
             if arguments.semantic_suppression_id is None:
-                raise _CliError("invalid_request: native successor requires an exact suppression id", exit_status=2)
+                raise _CliError("invalid_request: semantic successor requires an exact suppression id", exit_status=2)
             verify_observation_recovery_target(
                 target, trusted_public_key=target_key, expected_target_digest=target.digest(),
                 installation_id=historical_receipt.archive.installation_id, repository_id=historical_receipt.archive.repository_id,
@@ -1315,7 +1329,7 @@ def _run_replacement_operator(
             print(head.model_dump_json())
             return 0
         if target_file is not None and plan.semantic_suppression_id is None:
-            raise _CliError("invalid_request: native successor is outside the reviewed replacement plan", exit_status=2)
+            raise _CliError("invalid_request: semantic successor is outside the reviewed replacement plan", exit_status=2)
         if isolation is None or plan.isolation_attestation != isolation:
             raise _CliError("conflict: prior-host isolation evidence differs from review")
         current = custody.current()
@@ -1621,16 +1635,18 @@ def _run_backup(
         from memorii.core.storage_administration.recovery_authority import require_separate_recovery_media
 
         deployment_file = arguments.historical_native_deployment_file
-        if historical_replay is not None and deployment_file is not None:
+        hermes_profile_file = arguments.historical_hermes_profile_file
+        historical_source = deployment_file or hermes_profile_file
+        if historical_replay is not None and historical_source is not None:
             raise _CliError("invalid_request: select one historical replay configuration", exit_status=2)
-        if historical_replay is None and deployment_file is None:
+        if historical_replay is None and historical_source is None:
             raise _CliError("unsupported_configuration: receipt issuance requires protected historical replay")
         administration = operator._administration
         require_separate_recovery_media(
             administration.installation_root, arguments.custody_root, arguments.trust_file,
             arguments.control_recovery_key_file, arguments.staging_root, arguments.plan_file,
             arguments.receipt_signer_directory, arguments.output_file,
-            *((deployment_file,) if deployment_file is not None else ()),
+            *((historical_source,) if historical_source is not None else ()),
         )
         capability = require_capability()
         receipt_owner = open_live_recovery_owner(
@@ -1639,6 +1655,12 @@ def _run_backup(
         )
         require_private_directory(arguments.receipt_signer_directory)
         require_private_directory(arguments.output_file.parent)
+        if hermes_profile_file is not None:
+            from memorii.integrations.hermes_recovery import load_historical_hermes_replay
+
+            historical_replay = load_historical_hermes_replay(
+                installation_root=administration.installation_root, profile_file=hermes_profile_file,
+            )
         plan = RestorePlan.model_validate_json(_private_recovery_input(arguments.plan_file, limit=192 << 10))
         receipt = backups.issue_historical_semantic_receipt(
             capability=capability, plan=plan, staging_root=arguments.staging_root,

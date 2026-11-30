@@ -73,6 +73,10 @@ class ManagedCatalogMetadataStore(Protocol):
         self, callback: Callable[[int, CatalogMetadataSnapshot], object],
     ) -> object: ...
 
+    def read_exact_catalog_snapshot(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object: ...
+
 
 class BackendCheckpointSignatureAuthority:
     __slots__ = ("_key_id", "_secret")

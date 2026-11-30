@@ -6,11 +6,15 @@ import hashlib
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import zip_longest
 
 from memorii.core.persistence.contracts import MaterializationCatalogEntry, RuntimeMaterializationManifest
-from memorii.stores.sqlite.materialization_accumulator import MaterializationAccumulator
+from memorii.stores.sqlite.materialization_accumulator import (
+    MaterializationAccumulator,
+    MaterializationWitnessCapture,
+    MaterializationWitnessDelta,
+)
 from memorii.stores.sqlite.partition import RUNTIME_EVENT_INDEX_CATALOGS
 from memorii.stores.sqlite.raw_memory_payloads import (
     RAW_CURRENT_BASE_SELECTOR,
@@ -108,6 +112,16 @@ def _value_digest(row: Iterable[_Value], *, allow_bytes: bool = False) -> bytes:
         else:
             raise sqlite3.DatabaseError("unsupported storage type in materialization catalog")
     return digest.digest()
+
+
+def materialization_witness_key(coordinates: tuple[_Value, ...]) -> bytes:
+    """Encode an exact or prefix key for the raw v8 materialization layout."""
+    return _key_bytes(coordinates, allow_bytes=True)
+
+
+def materialization_witness_value(row: Iterable[_Value]) -> bytes:
+    """Hash a row with the canonical raw v8 layout's field encoding."""
+    return _value_digest(row, allow_bytes=True)
 
 
 def _catalog_digests(
@@ -220,15 +234,19 @@ def rebuild_manifest(connection: sqlite3.Connection, catalog_names: frozenset[st
 
 @dataclass
 class MaterializationCapture:
+    base: MaterializationForest
     result: MaterializationForest | None = None
+    witness_deltas: dict[str, MaterializationWitnessDelta] = field(default_factory=dict)
 
 
 @contextmanager
 def capture_manifest_changes(
-    connection: sqlite3.Connection, base: MaterializationForest,
+    connection: sqlite3.Connection, base: MaterializationForest, *, witness_catalogs: frozenset[str] = frozenset(),
 ) -> Iterator[MaterializationCapture]:
     """Track only affected keys, transactionally, including rolled-back statements."""
     layouts = _layouts_for_catalogs(frozenset(name for name, _ in base.trees))
+    if not witness_catalogs <= layouts.keys():
+        raise sqlite3.DatabaseError("witness catalog is outside the verified materialization layout")
     schema_version = connection.execute("PRAGMA main.schema_version").fetchone()[0]
     recursive_triggers = connection.execute("PRAGMA recursive_triggers").fetchone()[0]
     connection.execute("PRAGMA recursive_triggers = ON")
@@ -237,7 +255,10 @@ def capture_manifest_changes(
         f"CREATE TEMP TABLE {_CAPTURE_TABLE} (catalog TEXT, first_key, second_key, "
         "PRIMARY KEY (catalog, first_key, second_key)) WITHOUT ROWID"
     )
-    capture = MaterializationCapture()
+    capture = MaterializationCapture(base)
+    witness_captures = {
+        name: MaterializationWitnessCapture(tree) for name, tree in base.trees if name in witness_catalogs
+    }
     try:
         for catalog, (key, _) in layouts.items():
             for operation, sources in (("INSERT", ("NEW",)), ("DELETE", ("OLD",)), ("UPDATE", ("OLD", "NEW"))):
@@ -255,7 +276,8 @@ def capture_manifest_changes(
         yield capture
         if connection.execute("PRAGMA main.schema_version").fetchone()[0] != schema_version:
             raise sqlite3.DatabaseError("partition schema changed during materialization capture")
-        capture.result = _apply_changes(connection, base, layouts)
+        capture.result = _apply_changes(connection, base, layouts, witness_captures)
+        capture.witness_deltas = {name: witness.delta() for name, witness in witness_captures.items()}
     finally:
         for name in trigger_names:
             connection.execute(f"DROP TRIGGER temp.{name}")
@@ -265,6 +287,7 @@ def capture_manifest_changes(
 
 def _apply_changes(
     connection: sqlite3.Connection, base: MaterializationForest, layouts: dict[str, _Layout],
+    witness_captures: dict[str, MaterializationWitnessCapture],
 ) -> MaterializationForest:
     trees = dict(base.trees)
     entries = {entry.catalog: entry for entry in base.manifest.catalogs}
@@ -278,15 +301,25 @@ def _apply_changes(
             f"SELECT {', '.join(columns)} FROM main.{name} WHERE {selector}", coordinates,
         ).fetchone()
         tree = trees[name]
+        witness = witness_captures.get(name)
         if row is not None:
             if name == "memory_payloads":
                 digest = coordinates[0]
                 if not isinstance(digest, bytes):
                     raise sqlite3.DatabaseError("invalid raw memory payload coordinate")
                 verify_payload_at_digest(connection, digest)
-            tree = tree.upsert_digest(encoded, _value_digest(row, allow_bytes=raw_catalog))
+            row_digest = _value_digest(row, allow_bytes=raw_catalog)
+            if witness is None:
+                tree = tree.upsert_digest(encoded, row_digest)
+            else:
+                witness.upsert_digest(encoded, row_digest)
+                tree = witness.tree
         elif tree.lookup_digest(encoded) is not None:
-            tree = tree.delete(encoded)
+            if witness is None:
+                tree = tree.delete(encoded)
+            else:
+                witness.delete(encoded)
+                tree = witness.tree
         trees[name] = tree
         entries[name] = _catalog_entry(name, tree)
     return MaterializationForest(tuple(trees.items()), RuntimeMaterializationManifest(catalogs=tuple(entries.values())))

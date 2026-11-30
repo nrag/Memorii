@@ -39,6 +39,7 @@ _PROFILE_SELECTION: Final = "memorii.project_assertions@1"
 _MODEL_ID: Final = "gpt-4.1-nano"
 _ACKNOWLEDGEMENT: Final = "local_level2_openai_egress"
 _AUTHORIZATION_LIFETIME: Final = timedelta(days=7)
+_RETAINED_PROFILE_MAX_BYTES: Final = 8192
 _STRUCTURED_TOOL_SCHEMA: Final = "memorii.hermes.local_structured_tool_authorization"
 _STRUCTURED_TOOL_DOMAIN: Final = b"memorii.hermes.local-structured-tool-authorization.v1\0"
 _STRUCTURED_TOOL_ACK: Final = "local_structured_fact_no_egress"
@@ -225,6 +226,28 @@ def load_local_level2_authority(*, hermes_home: Path, now: datetime | None = Non
         raise
     except OSError as error:
         raise LocalLevel2AuthorityError("local Level 2 authority storage is unavailable") from error
+
+
+def load_retained_local_level2_authority(
+    *, profile_file: Path, hermes_home: Path,
+) -> tuple[dict[str, object], datetime]:
+    """Read a historical profile candidate at issuance time for replay verification."""
+    from memorii.stores.sqlite.private_storage import read_private_file
+
+    try:
+        payload = read_private_file(profile_file, limit=_RETAINED_PROFILE_MAX_BYTES + 1)
+    except OSError as error:
+        raise LocalLevel2AuthorityError("retained local Level 2 authority is unavailable") from error
+    if len(payload) > _RETAINED_PROFILE_MAX_BYTES:
+        raise LocalLevel2AuthorityError("retained local Level 2 authority exceeds its byte limit")
+    sidecar = _decode_canonical_sidecar(payload)
+    installation_id = _string(sidecar.get("installation_id"), "installation_id")
+    if re.fullmatch(r"[0-9a-f]{64}", installation_id) is None:
+        raise LocalLevel2AuthorityError("installation identity is invalid")
+    authorization = _mapping(sidecar.get("authorization"), "authorization")
+    issued_at = _parse_time(authorization.get("issued_at"), "issued_at")
+    _validate_sidecar(sidecar, home=_canonical_home(hermes_home), installation_id=installation_id, now=issued_at)
+    return sidecar, issued_at
 
 
 def local_level2_status(*, hermes_home: Path, now: datetime | None = None) -> LocalLevel2Status:
@@ -532,6 +555,10 @@ def _parse_canonical_sidecar(path: Path) -> dict[str, object]:
         raise LocalLevel2AuthorityError("local Level 2 authority is absent") from error
     except OSError as error:
         raise LocalLevel2AuthorityError("local Level 2 authority storage is unavailable") from error
+    return _decode_canonical_sidecar(payload)
+
+
+def _decode_canonical_sidecar(payload: bytes) -> dict[str, object]:
     if not payload.endswith(b"\n"):
         raise LocalLevel2AuthorityError("sidecar is not canonical JSON")
     try:

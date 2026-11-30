@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 RUNTIME_PUBLICATION_SIGNATURE_PURPOSE = "memorii.runtime-publication.v1"
 RUNTIME_EVENT_BATCH_SIGNATURE_PURPOSE = "memorii.runtime-event-batch.v1"
 RUNTIME_CONTROL_JOURNAL_SIGNATURE_PURPOSE = "memorii.runtime-control-journal.v1"
+CATALOG_PROOF_SIGNATURE_PURPOSE = "memorii.runtime-catalog-proof.v1"
 
 _EMPTY_CHAIN_DOMAIN = b"memorii.runtime-publication.v1\x00empty-chain"
 _EMPTY_POINTER_SET_DOMAIN = b"memorii.runtime-publication.v1\x00empty-pointer-set"
@@ -356,6 +357,7 @@ class InstallationControlJournalEntry(BaseModel):
 
 __all__ = [
     "BatchPosition",
+    "CATALOG_PROOF_SIGNATURE_PURPOSE",
     "GenesisPosition",
     "InstallationGenerationChangeIntent",
     "InstallationControlJournalEntry",

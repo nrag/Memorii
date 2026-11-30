@@ -31,18 +31,27 @@ from memorii.core.persistence.runtime_repository import (
 )
 from memorii.core.provider.models import ProviderEvent, ProviderOperation
 from memorii.core.provider.native_source_admission import retain_native_source
+from memorii.core.storage_administration import service as storage_owner
 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
     StorageAdministrationOperator,
     mint_owner_capability,
 )
+from memorii.core.storage_administration.provider_authority_recovery import pin_provider_authority_inventory
 from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
 from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain
 from memorii.stores.sqlite import control
+from memorii.stores.sqlite.catalog_publication_proof import (
+    CURRENT_RECORDS,
+    PAYLOADS,
+    SELECTED_ACTIVATIONS,
+    read_catalog_publication_proof,
+)
 from memorii.stores.sqlite.control import ControlJournalChainError
+from memorii.stores.sqlite.materialization_sql import materialization_witness_key
 from memorii.stores.sqlite.partition import PartitionWriteTransaction
 
 
@@ -99,10 +108,97 @@ def _prove(baseline: Baseline) -> tuple[str, ...]:
     ))
 
 
-def _append_note(service: StorageAdministrationService) -> None:
+def _append_note(service: StorageAdministrationService, *, memory_id: str = "memory:ordinary-note") -> None:
     service.publish_memory_plane_batch((CanonicalMemoryRecord(
-        memory_id="memory:ordinary-note", domain=MemoryDomain.TRANSCRIPT, status=CommitStatus.COMMITTED, text="ordinary",
+        memory_id=memory_id, domain=MemoryDomain.TRANSCRIPT, status=CommitStatus.COMMITTED, text="ordinary",
     ),))
+
+
+def test_catalog_reuses_complete_acquisition_from_current_recovery_read(
+    active_custody: Baseline, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = active_custody.service
+    original_publication = reader.acquire_verified_snapshot()
+    store = PublishedMemoryPlaneStore(reader, reader.memory_plane_store())
+    with StorageAdministrationService(reader.installation_root) as writer:
+        _append_note(writer)
+
+    partition = reader.partition()
+    original_rebuild = partition.rebuild_manifest_accumulator
+    manifest_rebuilds = []
+
+    def count_rebuild(connection: Connection):
+        manifest_rebuilds.append(connection)
+        return original_rebuild(connection)
+
+    monkeypatch.setattr(partition, "rebuild_manifest_accumulator", count_rebuild)
+    with reader.publication_release_context(blocking=True) as (_, publication):
+        assert publication.payload_digest() != original_publication.tuple_digest
+        pin_provider_authority_inventory(reader, publication)
+    assert len(manifest_rebuilds) == 1
+
+    assert store.read_catalog_metadata_linearized(lambda revision, _: revision) == publication.vector.memory_data_revision
+    assert len(manifest_rebuilds) == 1
+
+    with StorageAdministrationService(reader.installation_root) as writer:
+        _append_note(writer, memory_id="memory:later-ordinary-note")
+    later_revision = store.read_catalog_metadata_linearized(lambda revision, _: revision)
+    assert later_revision == publication.vector.memory_data_revision + 1
+    assert len(manifest_rebuilds) == 1
+    with reader.publication_release_context(blocking=True) as (_, current):
+        pin_provider_authority_inventory(reader, current)
+    assert len(manifest_rebuilds) == 2
+
+
+def _read_catalog_witness(service: StorageAdministrationService, memory_id: str) -> tuple[str, bytes | None]:
+    with service.publication_release_context(blocking=True) as (_, publication):
+        partition = service.partition()
+        with partition.transaction(write=False) as connection:
+            row = partition.read_publication_row(connection)
+            assert row is not None and service._matches_signed_publication(row, publication)
+            manifest = partition.compute_materialization_manifest(connection)
+            proof = read_catalog_publication_proof(
+                connection, publication=publication, expected_catalogs=frozenset(entry.catalog for entry in manifest),
+                verify_signature=lambda purpose, digest, signature: service._signing.verify(
+                    service._signer_key_id, purpose, digest, signature,
+                ),
+            )
+            return proof.statement.publication_digest, proof.lookup(CURRENT_RECORDS, materialization_witness_key((memory_id,)))
+
+
+def test_memory_seed_and_external_runtime_publication_preserve_exact_catalog_witness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published = []
+    owner_publish = storage_owner.publish_catalog_proof
+
+    def observe(connection, **arguments):
+        published.append(arguments.get("deltas"))
+        return owner_publish(connection, **arguments)
+
+    monkeypatch.setattr(storage_owner, "publish_catalog_proof", observe)
+    with StorageAdministrationService(tmp_path) as service:
+        service.initialize()
+        assert published == [None]
+        _append_note(service)
+        before, known = _read_catalog_witness(service, "memory:ordinary-note")
+        assert known is not None and published[1] is not None
+    with StorageAdministrationService(tmp_path) as writer:
+        assert writer.acquire_verified_snapshot().tuple_digest == before
+        publish_runtime_change(writer, lambda conn, repository: repository.apply_task(conn, TaskRecord(
+            task_id="task:catalog-witness", principal="test:principal", goal="Preserve catalog witness",
+            created_at=datetime.now(UTC), root_execution_node_id="exec:catalog-witness",
+        )))
+    assert published[2] is not None and set(published[2]) == {CURRENT_RECORDS, PAYLOADS, SELECTED_ACTIVATIONS}
+    assert all(not delta.upserts and not delta.deleted_keys for delta in published[2].values())
+    with StorageAdministrationService(tmp_path) as writer:
+        after, current = _read_catalog_witness(writer, "memory:ordinary-note")
+        assert after != before and current == known
+        _append_note(writer, memory_id="memory:external-ordinary-note")
+    assert published[3] is not None and published[3][CURRENT_RECORDS].upserts and published[3][PAYLOADS].upserts
+    with StorageAdministrationService(tmp_path) as reader:
+        later, record = _read_catalog_witness(reader, "memory:external-ordinary-note")
+    assert later != after and record is not None
 
 
 def test_real_memory_and_runtime_writes_prove_one_exact_suffix(active_custody: Baseline) -> None:
@@ -201,6 +297,9 @@ def test_ordinary_crash_reconciles_only_its_signed_edge(
     active_custody: Baseline, monkeypatch: pytest.MonkeyPatch, committed: bool,
 ) -> None:
     service = active_custody.service
+    _append_note(service, memory_id="memory:catalog-witness-before-cut")
+    before, prior = _read_catalog_witness(service, "memory:catalog-witness-before-cut")
+    assert prior is not None
 
     def interrupt(*args: object, **kwargs: object) -> None:
         raise OSError("publication cut")
@@ -214,9 +313,16 @@ def test_ordinary_crash_reconciles_only_its_signed_edge(
             _append_note(service)
     with pytest.raises(ControlJournalChainError, match="does not settle"):
         _prove(active_custody)
-    assert service.resolve_pending_publication().disposition == ("finalized" if committed else "aborted")
-    assert service.resolve_pending_publication().disposition == "clean"
-    assert _prove(active_custody) == (
+    with StorageAdministrationService(service.installation_root) as fresh:
+        with pytest.raises(StorageAdministrationError, match="publication recovery must finish before release"):
+            _read_catalog_witness(fresh, "memory:ordinary-note")
+        with fresh._publication_fence():
+            assert fresh.resolve_pending_publication().disposition == ("finalized" if committed else "aborted")
+            assert fresh.resolve_pending_publication().disposition == "clean"
+        current, new = _read_catalog_witness(fresh, "memory:ordinary-note")
+        assert (current != before) == committed and (new is not None) == committed
+        assert _read_catalog_witness(fresh, "memory:catalog-witness-before-cut") == (current, prior)
+    assert _prove(active_custody)[-2:] == (
         "ordinary_publication_prepared", "ordinary_publication_committed" if committed else "ordinary_publication_aborted",
     )
 

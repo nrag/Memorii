@@ -148,9 +148,9 @@ class GrantEpochRegistry:
         return record
 
     @contextmanager
-    def recovery_lease(self) -> Iterator[None]:
+    def recovery_lease(self, *, blocking: bool = True) -> Iterator[None]:
         """Take the registry lease after independent custody and publication."""
-        with locked_file(self._directory / "registry.lock", exclusive=True, private=True):
+        with locked_file(self._directory / "registry.lock", exclusive=True, private=True, blocking=blocking):
             yield
 
     def register_recovery_custody(self, custody_id: str) -> None:

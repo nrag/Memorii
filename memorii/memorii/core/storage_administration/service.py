@@ -66,7 +66,42 @@ from memorii.core.storage_administration.provider_authority_recovery import (
     PROVIDER_AUTHORITY_SOURCE_KINDS,
     read_provider_authority_inventory,
 )
+from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
+from memorii.stores.sqlite.catalog_publication_proof import (
+    CATALOG_WITNESS_MATERIALIZATIONS,
+    CURRENT_RECORDS,
+    PAYLOADS,
+    SELECTED_ACTIVATIONS,
+    CatalogProofTree,
+    CatalogPublicationProof,
+    build_catalog_record_projection,
+    catalog_record_proof_key,
+    discard_catalog_proof_store,
+    has_catalog_publication_proof,
+    publish_catalog_proof,
+    read_catalog_publication_proof,
+)
+from memorii.stores.sqlite.catalog_selection import (
+    CatalogSelectionCapture,
+    capture_catalog_selection_changes,
+    catalog_selection_row,
+    has_catalog_selection_lookup,
+    iter_catalog_selection_rows,
+    selected_activation_witness_key,
+    verify_catalog_selection_lookup,
+)
 from memorii.stores.sqlite.control import ControlDatabase, ControlJournalChainError
+from memorii.stores.sqlite.materialization_accumulator import (
+    MaterializationAccumulator,
+    MaterializationWitnessCapture,
+    MaterializationWitnessDelta,
+)
+from memorii.stores.sqlite.materialization_sql import (
+    MaterializationCapture,
+    MaterializationForest,
+    materialization_witness_value,
+    rebuild_manifest,
+)
 from memorii.stores.sqlite.partition import PartitionDataRepository, VerificationCookie
 from memorii.stores.sqlite.private_storage import (
     PrivateStorageError,
@@ -172,6 +207,19 @@ class Resolution:
     tuple_digest: str | None
 
 
+@dataclass(frozen=True)
+class _CatalogProjection:
+    records: MaterializationAccumulator
+    selected: MaterializationAccumulator
+
+
+@dataclass(frozen=True)
+class _CatalogProofInputs:
+    records: MaterializationAccumulator | None
+    selected: MaterializationAccumulator
+    changes: CatalogSelectionCapture
+
+
 class StorageAdministrationService:
     """Own installation initialization, publication and verification."""
 
@@ -217,6 +265,7 @@ class StorageAdministrationService:
         self._partition: PartitionDataRepository | None = None
         self._partition_recovery = threading.local()
         self._verified_tuples: dict[str, VerificationCookie] = {}
+        self._catalog_projection: tuple[PartitionDataRepository, VerificationCookie, str, _CatalogProjection] | None = None
         opened_state = self._control.read_control_state()
         self._replacement_activation_pending = (
             opened_state is not None and opened_state.quarantined_reason == REPLACEMENT_RECOVERY_QUARANTINE
@@ -808,6 +857,8 @@ class StorageAdministrationService:
                     vector_json=candidate.vector.model_dump_json(),
                     manifest_digest=candidate.manifest_digest,
                 )
+                if not self._verify_and_seed_catalog_publication_proof(connection, partition, candidate):
+                    raise InstallationIntegrityError("initial generation does not replay to its signed tuple")
             handle.commit()
 
     def finalize_installation(self) -> InitializationReceipt:
@@ -1234,7 +1285,13 @@ class StorageAdministrationService:
                             or (semantic_custody is None and not source_admission
                                 and (semantic_prior or is_semantic_control_record(record)))):
                         raise StorageAdministrationError("unsupported_configuration: mutation requires independent recovery custody")
-            with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
+            with (
+                self._capture_catalog_proof_inputs(connection, partition, finalized) as catalog_inputs,
+                partition.capture_materialization(
+                    connection, finalized.manifest_digest,
+                    witness_catalogs=CATALOG_WITNESS_MATERIALIZATIONS if catalog_inputs is not None else frozenset(),
+                ) as capture,
+            ):
                 memory_store.apply_batch_in_transaction(
                     connection,
                     records,
@@ -1282,6 +1339,11 @@ class StorageAdministrationService:
                 vector_json=candidate.vector.model_dump_json(),
                 manifest_digest=candidate.manifest_digest,
             )
+            catalog_projection = self._write_catalog_publication_proof(
+                connection, finalized, candidate, capture, catalog_inputs,
+                inventory_digest=None if inventory_before is None else inventory_before.digest(),
+                carry_inventory=ordinary,
+            )
             intent_id = uuid.uuid4().hex if authorize_recovery is None else authorize_recovery(candidate)
             if authorize_recovery is not None and (len(intent_id) != 64 or any(char not in "0123456789abcdef" for char in intent_id)):
                 raise StorageAdministrationError("denied: recovery publication lacks a bound custody digest")
@@ -1302,12 +1364,186 @@ class StorageAdministrationService:
             if forest is not None:
                 partition.cache_manifest_accumulator(cookie, forest)
             self._verified_tuples = {candidate.payload_digest(): cookie}
+            self._remember_catalog_projection(partition, cookie, candidate, catalog_projection)
         return PublicationOutcome(
             ordinal=candidate.vector.partition_ordinal,
             write_revision=candidate.vector.memory_write_revision,
             data_revision=candidate.vector.memory_data_revision,
             tuple_digest=candidate.payload_digest(),
         )
+
+    @contextmanager
+    def _capture_catalog_proof_inputs(
+        self, connection: sqlite3.Connection, partition: PartitionDataRepository, finalized: RuntimePublicationState,
+    ) -> Iterator[_CatalogProofInputs | None]:
+        if not partition.uses_raw_memory_payloads(connection) or not has_catalog_selection_lookup(connection):
+            yield None
+            return
+        cookie = partition.verification_cookie(connection)
+        coordinate = (partition, cookie, finalized.payload_digest())
+        cached = self._catalog_projection
+        records = None
+        if cached is not None and cached[:3] == coordinate:
+            records = cached[3].records
+            selected = cached[3].selected
+        else:
+            verify_catalog_selection_lookup(connection)
+            selected = self._read_verified_catalog_projection(connection)
+        with capture_catalog_selection_changes(connection) as changes:
+            yield _CatalogProofInputs(records, selected, changes)
+
+    @staticmethod
+    def _read_verified_catalog_projection(connection: sqlite3.Connection) -> MaterializationAccumulator:
+        return MaterializationAccumulator.from_sorted_digests(
+            (selected_activation_witness_key(*row), materialization_witness_value(row))
+            for row in iter_catalog_selection_rows(connection)
+        )
+
+    def _verify_and_seed_catalog_publication_proof(
+        self, connection: sqlite3.Connection, partition: PartitionDataRepository, candidate: RuntimePublicationState,
+        *, forest: MaterializationForest | None = None,
+    ) -> bool:
+        """Verify the staged image and seed its exact derived witness before data commit."""
+        eligible = partition.uses_raw_memory_payloads(connection) and has_catalog_selection_lookup(connection)
+        if eligible and forest is None:
+            forest = partition.rebuild_manifest_accumulator(connection)
+        if not self._matches_materialization(connection, candidate, partition=partition, rebuilt_forest=forest):
+            return False
+        if not eligible:
+            return True
+        if forest is None:
+            raise InstallationIntegrityError("catalog proof seed requires the complete v8 materialization forest")
+        discard_catalog_proof_store(connection)
+        selected = self._read_verified_catalog_projection(connection)
+        records = build_catalog_record_projection(dict(forest.trees)[CURRENT_RECORDS])
+        publish_catalog_proof(
+            connection, publication=candidate, forest=forest, current_records=records, selected_activations=selected,
+            provider_inventory_digest=self._catalog_provider_inventory_digest(connection, partition),
+            sign=lambda purpose, digest: self._signing.sign(self._signer_key_id, purpose, digest),
+        )
+        return True
+
+    def _catalog_proof_needs_staged_rebuild(
+        self, connection: sqlite3.Connection, publication: RuntimePublicationState,
+    ) -> bool:
+        catalogs = PartitionDataRepository.materialization_catalog_names(connection)
+        try:
+            proof = read_catalog_publication_proof(
+                connection, publication=publication, expected_catalogs=catalogs,
+                verify_signature=lambda purpose, digest, signature: self._signing.verify(
+                    self._signer_key_id, purpose, digest, signature,
+                ),
+            )
+        except sqlite3.DatabaseError:
+            return True
+        forest = rebuild_manifest(connection, catalogs)
+        verify_catalog_selection_lookup(connection)
+        if forest.manifest.digest() != publication.manifest_digest:
+            raise InstallationIntegrityError("catalog repair requires the exact verified staging data")
+        trees = dict(forest.trees)
+        projection: dict[CatalogProofTree, MaterializationAccumulator] = {
+            CURRENT_RECORDS: build_catalog_record_projection(trees[CURRENT_RECORDS]),
+            PAYLOADS: trees[PAYLOADS],
+            SELECTED_ACTIVATIONS: self._read_verified_catalog_projection(connection),
+        }
+        try:
+            return not proof.matches_witness_store(projection)
+        except sqlite3.DatabaseError:
+            return True
+
+    @staticmethod
+    def _catalog_provider_inventory_digest(
+        connection: sqlite3.Connection, partition: PartitionDataRepository,
+    ) -> str | None:
+        try:
+            return read_provider_authority_inventory(connection, partition).digest()
+        except (RecoveryAuthorityError, ValidationError):
+            # A legacy or oversized inventory remains ineligible for scoped custody release.
+            return None
+
+    def _catalog_proof_predecessor(
+        self, connection: sqlite3.Connection, finalized: RuntimePublicationState,
+        trees: dict[str, MaterializationAccumulator], projection: _CatalogProjection,
+    ) -> CatalogPublicationProof | None:
+        try:
+            predecessor = read_catalog_publication_proof(
+                connection, publication=finalized, expected_catalogs=frozenset(trees),
+                verify_signature=lambda purpose, digest, signature: self._signing.verify(
+                    self._signer_key_id, purpose, digest, signature,
+                ),
+            )
+        except sqlite3.DatabaseError:
+            # A missing or invalid derived predecessor is rebuilt from the verified publisher state.
+            return None
+        proof_trees: tuple[tuple[CatalogProofTree, MaterializationAccumulator], ...] = (
+            (CURRENT_RECORDS, projection.records), (PAYLOADS, trees[PAYLOADS]), (SELECTED_ACTIVATIONS, projection.selected),
+        )
+        for catalog, tree in proof_trees:
+            root = predecessor.roots[catalog]
+            if (
+                root.root_digest != tree.root_digest or root.row_count != tree.row_count
+                or root.catalog_digest != tree.catalog_digest(catalog)
+            ):
+                return None
+        return predecessor
+
+    def _write_catalog_publication_proof(
+        self, connection: sqlite3.Connection, finalized: RuntimePublicationState, candidate: RuntimePublicationState,
+        capture: MaterializationCapture | None, inputs: _CatalogProofInputs | None, *,
+        inventory_digest: str | None = None, carry_inventory: bool,
+    ) -> _CatalogProjection | None:
+        if inputs is None:
+            return None
+        if capture is None or capture.result is None:
+            raise InstallationIntegrityError("catalog proof requires verified v8 publication changes")
+        try:
+            has_catalog_publication_proof(connection)
+        except sqlite3.DatabaseError:
+            # Keep the canonical publication available for a verified staged repair.
+            return None
+        trees = dict(capture.base.trees)
+        prior_records = inputs.records if inputs.records is not None else build_catalog_record_projection(trees[CURRENT_RECORDS])
+        predecessor = self._catalog_proof_predecessor(
+            connection, finalized, trees, _CatalogProjection(prior_records, inputs.selected),
+        )
+        records = MaterializationWitnessCapture(prior_records)
+        raw_changes = capture.witness_deltas[CURRENT_RECORDS]
+        for key in raw_changes.deleted_keys:
+            records.delete(catalog_record_proof_key(key))
+        for node in raw_changes.upserts:
+            records.upsert_digest(catalog_record_proof_key(node.key), node.value_digest)
+        selected = MaterializationWitnessCapture(inputs.selected)
+        for key in inputs.changes.changed_keys:
+            encoded = selected_activation_witness_key(*key)
+            row = catalog_selection_row(connection, key)
+            if row is not None:
+                selected.upsert_digest(encoded, materialization_witness_value(row))
+            elif selected.tree.lookup_digest(encoded) is not None:
+                selected.delete(encoded)
+        deltas: dict[CatalogProofTree, MaterializationWitnessDelta] | None = None
+        if predecessor is not None:
+            deltas = {
+                CURRENT_RECORDS: records.delta(),
+                PAYLOADS: capture.witness_deltas[PAYLOADS],
+                SELECTED_ACTIVATIONS: selected.delta(),
+            }
+            if inventory_digest is None and carry_inventory:
+                inventory_digest = predecessor.statement.provider_inventory_digest
+        if inventory_digest is None:
+            inventory_digest = self._catalog_provider_inventory_digest(connection, self.partition())
+        publish_catalog_proof(
+            connection, publication=candidate, forest=capture.result,
+            current_records=records.tree, selected_activations=selected.tree,
+            provider_inventory_digest=inventory_digest, deltas=deltas,
+            sign=lambda purpose, digest: self._signing.sign(self._signer_key_id, purpose, digest),
+        )
+        return _CatalogProjection(records.tree, selected.tree)
+
+    def _remember_catalog_projection(
+        self, partition: PartitionDataRepository, cookie: VerificationCookie, candidate: RuntimePublicationState,
+        projection: _CatalogProjection | None,
+    ) -> None:
+        self._catalog_projection = None if projection is None else (partition, cookie, candidate.payload_digest(), projection)
 
     def _prepare_publication(self, intent: RuntimePublicationIntent, *, ordinary: bool) -> None:
         position = self._control.next_journal_position()
@@ -1540,15 +1776,23 @@ class StorageAdministrationService:
             cookie = partition.verification_cookie(connection)
             digest = publication.payload_digest()
             row = partition.read_publication_row(connection)
+            already_verified = canonical and self._verified_tuples.get(digest) == cookie
             if (
                 row is None or row["tuple_digest"] != digest or not self._matches_signed_publication(row, publication)
-                or (not canonical or self._verified_tuples.get(digest) != cookie)
-                and not self._matches_materialization(connection, publication, partition=partition, cookie=cookie)
+                or not already_verified and not self._matches_materialization(
+                    connection, publication, partition=partition, cookie=cookie,
+                )
             ):
                 raise InstallationIntegrityError("recovery publication is unverified")
             yield partition, connection
             if partition.verification_cookie(connection) != cookie:
                 raise InstallationIntegrityError("publication changed during recovery verification")
+            if (
+                canonical and not already_verified and self._partition is partition
+                and self._control.read_publication_state(publication.repository_id) == publication
+                and self._control.read_pending_intent(publication.repository_id) is None
+            ):
+                self._verified_tuples = {digest: cookie}
 
     def require_unregistered_recovery(self) -> None:
         """Deny mutations outside the registered independent recovery owners."""
@@ -1573,10 +1817,11 @@ class StorageAdministrationService:
 
     @contextmanager
     def publication_release_context(
-        self, *, blocking: bool = False,
+        self, *, blocking: bool = False, deadline: float | None = None,
     ) -> Iterator[tuple[InstallationControlState, RuntimePublicationState]]:
         """Pin current authority for one nonblocking release of already verified bytes."""
-        with self._publication_fence(blocking=blocking):
+        control_budget = nullcontext() if deadline is None else self._control.bounded_transactions(deadline)
+        with self._publication_fence(blocking=blocking), control_budget:
             state, finalized = self.current_publication_in_fence()
             change = self._control.read_generation_change(finalized.repository_id)
             if (
@@ -1671,6 +1916,7 @@ class StorageAdministrationService:
     def _matches_materialization(
         self, connection: sqlite3.Connection, finalized: RuntimePublicationState,
         *, partition: PartitionDataRepository | None = None, cookie: VerificationCookie | None = None,
+        rebuilt_forest: MaterializationForest | None = None,
     ) -> bool:
         try:
             if partition is None:
@@ -1679,7 +1925,7 @@ class StorageAdministrationService:
                 finalized.vector.memory_write_revision, finalized.vector.memory_data_revision,
             ):
                 return False
-            forest = partition.rebuild_manifest_accumulator(connection)
+            forest = partition.rebuild_manifest_accumulator(connection) if rebuilt_forest is None else rebuilt_forest
             manifest = (
                 forest.manifest if forest is not None else RuntimeMaterializationManifest(
                     catalogs=partition.compute_materialization_manifest(connection),

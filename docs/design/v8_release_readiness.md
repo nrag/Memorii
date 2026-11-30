@@ -431,8 +431,13 @@ For managed browsing and inspection enforce 4,096 visited candidate
 rows and 16 MiB aggregate decoded input per operation, stopping before
 decoding an oversized closure. Keep existing public page and response
 semantics. Count closure records and bytes across all owner lookups. Verify
-coverage and stale-coordinate invalidation under the same Tier B rules as
-receipt selection.
+coverage and stale-coordinate invalidation at the current signed publication.
+The release owner approved a [scoped first-service proof](durable_execution_and_solver_runtime.md#closed-publication-and-control-authority)
+for managed browse and inspection on 2026-11-30. Prove the complete selected
+closure and grants and enforce the same release checks before output, including
+on a named replacement generation. Unrelated row corruption is detected by
+the complete verification paths. The [design and experiments](../work/catalog-publication-proof/design.plan.md)
+track the proof and installed evidence required for adoption.
 
 Exact ontology recall retains the existing full verified snapshot path and
 all current authorization, lifecycle, provenance and suppression checks. It

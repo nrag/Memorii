@@ -249,6 +249,16 @@ class MemoryPlaneService:
             return self._records.read_catalog_metadata_linearized(callback)
         return self.read_snapshot_linearized(compatibility)
 
+    def read_exact_catalog_snapshot(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Verify the complete current publication before exact recall."""
+        if self._active_unit_of_work.get() is not None:
+            raise RuntimeError("linearized catalog reads require the root memory-plane store")
+        if isinstance(self._records, ManagedCatalogMetadataStore):
+            return self._records.read_exact_catalog_snapshot(callback)
+        return self.read_snapshot_linearized(callback)
+
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         """Return one detached full-write snapshot for a conditional writer."""
 

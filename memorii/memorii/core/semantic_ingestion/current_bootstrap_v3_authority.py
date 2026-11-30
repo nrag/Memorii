@@ -972,7 +972,13 @@ def verify_native_historical_observation_configuration(
     deployment: NativeMemoryDeployment,
 ) -> tuple[ProtectedTypedValueRegistryHistory, VerifiedLocalLevel2ObservationActivationTarget]:
     """Reconstruct installed decoder evidence for an authenticated historical deployment."""
-    authorization = native_local_bootstrap_authorization(deployment)
+    return resolve_historical_local_observation_configuration(native_local_bootstrap_authorization(deployment))
+
+
+def resolve_historical_local_observation_configuration(
+    authorization: LocalLevel2BootstrapV3Authorization | NativeLocalBootstrapV3Authorization,
+) -> tuple[ProtectedTypedValueRegistryHistory, VerifiedLocalLevel2ObservationActivationTarget]:
+    """Resolve decoder material for historical replay without authorizing a live writer."""
     policy = VerifiedBootstrapV3ResourcePolicy.from_bundle(load_project_assertions_bundle())
     registry_configuration, target_configuration = _local_level2_observation_activation_configuration(
         authorization=authorization, resource_policy=policy,
@@ -983,7 +989,7 @@ def verify_native_historical_observation_configuration(
     history = verify_configured_typed_value_registry_history(registry_configuration)
     target = resolve_verified_observation_activation_target(historical, history)
     if not isinstance(target, VerifiedLocalLevel2ObservationActivationTarget):
-        raise CurrentBootstrapV3AuthorityError("historical native observation target is invalid")
+        raise CurrentBootstrapV3AuthorityError("historical local observation target is invalid")
     return history, target
 
 

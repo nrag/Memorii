@@ -97,6 +97,7 @@ bound and overflow, unrelated-history growth and active writer contention.
 
 ## Next action
 
-Trace exact publication proof owners against the integrity and latency
-contracts and identify a bounded verification boundary that can replace the
-observed cold scan for browse and inspection.
+The owner approved scoped first-service verification for browse and inspection
+on 2026-11-30. Continue contract and publication feasibility in the linked
+[catalog publication proof design](../catalog-publication-proof/design.plan.md).
+The debug operation retains the installed regression and its measurements.

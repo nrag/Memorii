@@ -14,7 +14,9 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from time import monotonic
 from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -35,6 +37,7 @@ from memorii.core.persistence.contracts import (
 from memorii.stores.sqlite.private_storage import prepare_private_sqlite
 
 CONTROL_SCHEMA_VERSION = 1
+_BUSY_TIMEOUT_MS = 5_000
 _GENERATION_CHANGE_SCHEMA_VERSION = 2
 _GENERATION_CHANGE_CATALOG = """
     CREATE TABLE generation_change_intents (
@@ -143,10 +146,11 @@ class ControlDatabase:
         prepare_private_sqlite(path)
         self._lock_path = path.parent / (path.name + ".lock")
         self._thread_lock = threading.RLock()
+        self._transaction_deadline: ContextVar[float | None] = ContextVar("control_transaction_deadline", default=None)
         self._journal_verifier = journal_verifier
         self._connection = sqlite3.connect(
             path,
-            timeout=5.0,
+            timeout=_BUSY_TIMEOUT_MS / 1000,
             isolation_level=None,
             check_same_thread=False,
         )
@@ -154,7 +158,7 @@ class ControlDatabase:
         self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute("PRAGMA synchronous = FULL")
         self._connection.execute("PRAGMA foreign_keys = ON")
-        self._connection.execute("PRAGMA busy_timeout = 5000")
+        self._connection.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
         self._initialize_schema()
 
     def close(self) -> None:
@@ -172,15 +176,42 @@ class ControlDatabase:
             self.close()
 
     @contextmanager
+    def bounded_transactions(self, deadline: float) -> Iterator[None]:
+        """Deny contended control acquisition for a time-limited release."""
+        token = self._transaction_deadline.set(deadline)
+        try:
+            yield
+        finally:
+            self._transaction_deadline.reset(token)
+
+    @contextmanager
     def transaction(self, *, write: bool) -> Iterator[sqlite3.Connection]:
-        with self._thread_lock, locked_file(self._lock_path, exclusive=write, private=True):
-            self._connection.execute("BEGIN IMMEDIATE" if write else "BEGIN DEFERRED")
-            try:
-                yield self._connection
-            except BaseException:
-                self._connection.execute("ROLLBACK")
-                raise
-            self._connection.execute("COMMIT")
+        deadline = self._transaction_deadline.get()
+        if deadline is not None and monotonic() >= deadline:
+            raise TimeoutError("control transaction exceeded the release deadline")
+        if not self._thread_lock.acquire(blocking=deadline is None):
+            raise BlockingIOError("control transaction is busy")
+        try:
+            with locked_file(self._lock_path, exclusive=write, private=True, blocking=deadline is None):
+                if deadline is not None:
+                    self._connection.execute("PRAGMA busy_timeout = 0")
+                    self._connection.set_progress_handler(lambda: int(monotonic() >= deadline), 1000)
+                try:
+                    self._connection.execute("BEGIN IMMEDIATE" if write else "BEGIN DEFERRED")
+                    yield self._connection
+                    self._connection.execute("COMMIT")
+                except BaseException:
+                    if deadline is not None:
+                        self._connection.set_progress_handler(None, 0)
+                    if self._connection.in_transaction:
+                        self._connection.execute("ROLLBACK")
+                    raise
+                finally:
+                    if deadline is not None:
+                        self._connection.set_progress_handler(None, 0)
+                        self._connection.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+        finally:
+            self._thread_lock.release()
 
     # --- reading -------------------------------------------------------
 

@@ -43,10 +43,9 @@ from memorii.core.persistence.runtime_contracts import (
     TaskRecord,
 )
 from memorii.core.persistence.runtime_journal import append_runtime_changes, persist_runtime_replay_checkpoint
-from memorii.core.storage_administration.service import (
-    StorageAdministrationService,
-)
+from memorii.core.storage_administration.service import StorageAdministrationService
 from memorii.domain.solver_graph.edges import SolverEdge
+from memorii.stores.sqlite.catalog_publication_proof import CATALOG_WITNESS_MATERIALIZATIONS
 from memorii.stores.sqlite.partition import PartitionDataRepository
 
 _T = TypeVar("_T", bound=BaseModel)
@@ -846,7 +845,13 @@ def _publish_runtime_change_in_fence(
         if ordinary and not partition.uses_raw_memory_payloads(connection):
             raise RuntimeStateError("denied: ordinary publication proof requires v8 verified materialization")
         administration._require_materialization_base(connection, finalized)
-        with partition.capture_materialization(connection, finalized.manifest_digest) as capture:
+        with (
+            administration._capture_catalog_proof_inputs(connection, partition, finalized) as catalog_inputs,
+            partition.capture_materialization(
+                connection, finalized.manifest_digest,
+                witness_catalogs=CATALOG_WITNESS_MATERIALIZATIONS if catalog_inputs is not None else frozenset(),
+            ) as capture,
+        ):
             runtime_revision = partition.bump_runtime_revision(connection)
             with (
                 partition.capture_runtime_rows(connection) as changes,
@@ -948,6 +953,9 @@ def _publish_runtime_change_in_fence(
             vector_json=candidate.vector.model_dump_json(),
             manifest_digest=candidate.manifest_digest,
         )
+        catalog_projection = administration._write_catalog_publication_proof(
+            connection, finalized, candidate, capture, catalog_inputs, carry_inventory=ordinary,
+        )
         intent = RuntimePublicationIntent(
             intent_id=intent_id,
             repository_id=administration._repository_id(),
@@ -965,4 +973,5 @@ def _publish_runtime_change_in_fence(
         if forest is not None:
             partition.cache_manifest_accumulator(cookie, forest)
         administration._verified_tuples = {candidate.payload_digest(): cookie}
+        administration._remember_catalog_projection(partition, cookie, candidate, catalog_projection)
     return runtime_revision

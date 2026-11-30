@@ -2600,7 +2600,9 @@ def _canonicalize_message(value: object) -> dict[str, object]:
 def _with_canonical_timestamp(result: dict[str, object], raw: dict[str, object]) -> dict[str, object]:
     """Retain only a validated, canonical persisted Hermes message timestamp."""
     if "timestamp" in raw:
-        result["timestamp"] = _canonical_timestamp(raw["timestamp"])
+        row_id = raw.get("_row_id")
+        persisted = raw.get("_db_persisted") is True and type(row_id) is int and row_id > 0
+        result["timestamp"] = _canonical_timestamp(raw["timestamp"], persisted=persisted)
     return result
 
 
@@ -2612,10 +2614,18 @@ def _completed_turn_timestamp(canonical_messages: tuple[dict[str, object], ...])
     return _parse_canonical_timestamp(final_timestamp)
 
 
-def _canonical_timestamp(value: object) -> str:
-    if not isinstance(value, str) or not value:
+def _canonical_timestamp(value: object, *, persisted: bool) -> str:
+    if isinstance(value, str) and value:
+        timestamp = _parse_canonical_timestamp(value)
+    elif persisted and isinstance(value, (int, float)) and not isinstance(value, bool):
+        # Stock Hermes SessionDB returns persisted timestamps as Unix seconds.
+        try:
+            timestamp = datetime.fromtimestamp(value, UTC)
+        except (OSError, OverflowError, ValueError) as exc:
+            raise ValueError("Hermes transcript timestamp is invalid") from exc
+    else:
         raise ValueError("Hermes transcript timestamp is invalid")
-    return _parse_canonical_timestamp(value).isoformat().replace("+00:00", "Z")
+    return timestamp.isoformat().replace("+00:00", "Z")
 
 
 def _parse_canonical_timestamp(value: str) -> datetime:

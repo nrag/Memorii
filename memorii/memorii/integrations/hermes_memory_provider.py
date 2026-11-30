@@ -33,6 +33,7 @@ from memorii.core.semantic_ingestion.structured_fact_read import (
 )
 from memorii.core.storage_administration.service import StorageAdministrationError
 from memorii.integrations.catalog_read_binding import (
+    CATALOG_METADATA_TOOL_NAMES,
     CATALOG_READ_TOOL_NAMES,
     CatalogReadBinding,
     CatalogReadOptIn,
@@ -105,6 +106,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._issue_ingress: Callable[[HermesIngressRequest], AuthenticatedHostIngress] | None = None
         self._completed_turn_runtime: object | None = None
         self._protected_release: Callable[[], AbstractContextManager[None]] | None = None
+        self._protected_catalog_release: Callable[[], AbstractContextManager[None]] | None = None
         self._close_storage: Callable[[], None] | None = None
         self._catalog_read: CatalogReadBinding | None = None
         self._stock_catalog_read = False
@@ -209,6 +211,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._issue_ingress = binding.issue_ingress
         self._completed_turn_runtime = binding.completed_turn_runtime
         self._protected_release = binding.protected_release
+        self._protected_catalog_release = binding.protected_catalog_release
         self._close_storage = binding.close_storage
         self._catalog_read = binding.catalog_read
         self._stock_catalog_read = stock_read
@@ -336,17 +339,24 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         binding = self._catalog_read
         if binding is None:
             return {"status": "unavailable"}
-        return self._release_read(lambda: dispatch_catalog_read(binding, tool_name, arguments), {"status": "unavailable"})
+        return self._release_read(
+            lambda: dispatch_catalog_read(binding, tool_name, arguments), {"status": "unavailable"},
+            catalog_metadata=tool_name in CATALOG_METADATA_TOOL_NAMES,
+        )
 
     def browse_catalog(self, request: object) -> CatalogBrowseResponse:
         binding = self._catalog_read
         unavailable = CatalogBrowseResponse.model_validate({"status": "unavailable"})
-        return unavailable if binding is None else self._release_read(lambda: binding.browse_catalog(request), unavailable)
+        return unavailable if binding is None else self._release_read(
+            lambda: binding.browse_catalog(request), unavailable, catalog_metadata=True,
+        )
 
     def inspect_catalog_relation(self, request: object) -> CatalogRelationInspectionResponse:
         binding = self._catalog_read
         unavailable = CatalogRelationInspectionResponse.model_validate({"status": "unavailable"})
-        return unavailable if binding is None else self._release_read(lambda: binding.inspect_catalog_relation(request), unavailable)
+        return unavailable if binding is None else self._release_read(
+            lambda: binding.inspect_catalog_relation(request), unavailable, catalog_metadata=True,
+        )
 
     def diagnose_structured_recall(self, request: object) -> StructuredRecallDiagnosisResponse:
         binding = self._catalog_read
@@ -400,11 +410,14 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             user_id=user_id,
         ), "")
 
-    def _release_read(self, read: Callable[[], _ReadResult], unavailable: _ReadResult) -> _ReadResult:
-        if self._protected_release is None:
+    def _release_read(
+        self, read: Callable[[], _ReadResult], unavailable: _ReadResult, *, catalog_metadata: bool = False,
+    ) -> _ReadResult:
+        release = self._protected_catalog_release if catalog_metadata and self._protected_catalog_release else self._protected_release
+        if release is None:
             return read()
         try:
-            with self._protected_release():
+            with release():
                 return read()
         except (LocalLevel2AuthorityError, OSError, StorageAdministrationError):
             return unavailable
@@ -646,6 +659,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
                 self._close_storage()
             self._close_storage = None
             self._protected_release = None
+            self._protected_catalog_release = None
             self._provider = None
             self._session_id = ""
             self._default_user_id = None

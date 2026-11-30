@@ -161,6 +161,7 @@ class HermesProviderRuntimeBinding:
     retry_learned_catalog_refresh: Callable[[], bool] | None = None
     verify_source_only_startup: Callable[[], None] | None = None
     protected_release: Callable[[], AbstractContextManager[None]] | None = None
+    protected_catalog_release: Callable[[], AbstractContextManager[None]] | None = None
     close_storage: Callable[[], None] | None = None
 
 

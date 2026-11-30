@@ -24,13 +24,34 @@ from memorii.core.storage_administration.operator import (
     mint_owner_capability,
 )
 from memorii.core.storage_administration.operator_backup import BackupRestoreOperator, RestorePlan
+from memorii.core.storage_administration.provider_authority_recovery import read_provider_authority_inventory
 from memorii.core.storage_administration.service import InstallationIntegrityError, StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite.catalog_publication_proof import read_catalog_publication_proof
 from memorii.stores.sqlite.raw_memory_payloads import payload_digest
 from memorii.tools.runtime_operator import main as operator_main
 from tests.support.operator_files import write_owner_file
 
 _RECOVERY_KEY = b"x" * 32
+
+
+def _assert_exact_catalog_seed(service: StorageAdministrationService, *, retained: CanonicalMemoryRecord | None) -> str:
+    with service.publication_release_context(blocking=True) as (_, publication):
+        partition = service.partition()
+        with partition.transaction(write=False) as connection:
+            proof = read_catalog_publication_proof(
+                connection, publication=publication, expected_catalogs=partition.materialization_catalog_names(connection),
+                verify_signature=lambda purpose, digest, signature: service._signing.verify(
+                    service._signer_key_id, purpose, digest, signature,
+                ),
+            )
+            assert proof.statement.provider_inventory_digest == read_provider_authority_inventory(connection, partition).digest()
+            if retained is None:
+                assert proof.read_record_body("memory:not-present", remaining_bytes=1 << 20) is None
+            else:
+                raw = proof.read_record_body(retained.memory_id, remaining_bytes=1 << 20)
+                assert raw is not None and CanonicalMemoryRecord.model_validate_json(raw) == retained
+            return proof.statement.publication_digest
 
 
 def _record(memory_id: str, text: str) -> CanonicalMemoryRecord:
@@ -128,6 +149,7 @@ def test_owner_upgrades_exact_reviewed_v7_and_reopens_raw_partition(
         assert administration.partition_path() != original_path
         checked = administration.acquire_verified_snapshot()
         assert (checked.vector.memory_write_revision, checked.vector.memory_data_revision) == (4, 3)
+        assert _assert_exact_catalog_seed(administration, retained=updated) == checked.tuple_digest
         partition = administration.partition()
         with partition.transaction(write=False) as connection:
             assert partition.read_schema_version(connection) == 8
@@ -296,6 +318,7 @@ def test_fresh_install_uses_raw_format_across_restart_and_restore(tmp_path: Path
         service.initialize()
         with service.partition().transaction(write=False) as connection:
             assert service.partition().read_schema_version(connection) == 8
+        assert _assert_exact_catalog_seed(service, retained=None) == service.acquire_verified_snapshot().tuple_digest
         service.publish_memory_plane_batch((record,))
 
     with StorageAdministrationService(root) as converted:
@@ -327,6 +350,7 @@ def test_fresh_install_uses_raw_format_across_restart_and_restore(tmp_path: Path
 
     with StorageAdministrationService(root) as reopened:
         assert reopened.acquire_verified_snapshot().tuple_digest == restored.candidate_publication.payload_digest()
+        assert _assert_exact_catalog_seed(reopened, retained=record) == restored.candidate_publication.payload_digest()
         with reopened.partition().transaction(write=False) as connection:
             assert reopened.partition().read_schema_version(connection) == 8
         assert reopened.memory_plane_store().list_records() == [record]
@@ -355,3 +379,36 @@ def test_signed_noncanonical_batch_framing_refuses_upgrade_preview(
         assert record.text not in str(refused.value)
         assert service.acquire_verified_snapshot() == before
         assert service.memory_plane_store().get_record(record.memory_id) == record
+
+
+@pytest.mark.parametrize("broken_proof", ("absent", "partial", "node", "statement"))
+def test_verified_v8_repairs_catalog_witness_through_existing_owner_path(tmp_path: Path, broken_proof: str) -> None:
+    root = tmp_path / "installation"
+    retained = _record("memory:catalog-proof-upgrade", "retained by the named selection")
+    with StorageAdministrationService(root) as service:
+        service.initialize()
+        service.publish_memory_plane_batch((retained,))
+        original = service.acquire_verified_snapshot()
+        with closing(sqlite3.connect(service.partition_path())) as old_format, old_format:
+            if broken_proof in {"absent", "partial"}:
+                old_format.execute("DROP TABLE catalog_publication_proof_nodes")
+                if broken_proof == "absent":
+                    old_format.execute("DROP TABLE catalog_publication_proof")
+            elif broken_proof == "node":
+                old_format.execute("DELETE FROM catalog_publication_proof_nodes WHERE catalog='memory_current_records'")
+            else:
+                old_format.execute("UPDATE catalog_publication_proof SET statement=x'7b7d'")
+        assert service.acquire_verified_snapshot() == original
+        backups, owner, plan, staging = _stage_current(service, tmp_path / "upgrade")
+        preview = backups.preview_staged_restore(capability=owner, plan=plan, staging_root=staging, raw_payloads=True)
+        assert preview.raw_payload_upgrade is not None and preview.raw_payload_upgrade.source_schema_version == 8
+        installed = backups.upgrade_current_runtime(
+            capability=owner, plan=plan, staging_root=staging, preview_digest=preview.digest(), raw_payloads=True,
+        )
+
+    administration, plane = open_managed_partition(root)
+    with administration:
+        assert administration.acquire_verified_snapshot().tuple_digest == installed.candidate_publication.payload_digest()
+        assert plane.read_catalog_metadata_linearized(
+            lambda _, rows: rows.record(retained.memory_id), compatibility=lambda *_: pytest.fail("legacy catalog read"),
+        ) == retained

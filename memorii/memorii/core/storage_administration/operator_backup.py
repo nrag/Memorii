@@ -1174,8 +1174,12 @@ class BackupRestoreOperator:
                         staged.row_factory = sqlite3.Row
                         version = PartitionDataRepository.read_schema_version(staged)
                         if version == RAW_MEMORY_PAYLOAD_SCHEMA_VERSION:
-                            if not PartitionDataRepository.needs_verified_read_selectors(staged):
-                                raise OperatorError("conflict: v8 read selectors are already installed")
+                            staged.execute("BEGIN DEFERRED")
+                            if (
+                                not PartitionDataRepository.needs_verified_read_selectors(staged)
+                                and not service._catalog_proof_needs_staged_rebuild(staged, attestation.source_publication)
+                            ):
+                                raise OperatorError("conflict: v8 read selectors and catalog proof are already installed")
                         elif 4 <= version <= LEGACY_RUNTIME_UPGRADE_SCHEMA_VERSION:
                             validate_upgrade_framing(staged)
                         else:
@@ -1433,6 +1437,8 @@ class BackupRestoreOperator:
             staged.transaction(write=True) as connection,
         ):
             upgrade_needed = staged.read_schema_version(connection) < LEGACY_RUNTIME_UPGRADE_SCHEMA_VERSION
+            if raw_payloads and staged.uses_raw_memory_payloads(connection) and not staged.needs_verified_read_selectors(connection):
+                upgrade_needed = service._catalog_proof_needs_staged_rebuild(connection, source)
             staged.stage_runtime_recovery_upgrade(connection, source_digest=source.payload_digest())
             if raw_payloads and not staged.uses_raw_memory_payloads(connection):
                 staged.stage_raw_memory_payload_upgrade(connection)
@@ -1462,7 +1468,10 @@ class BackupRestoreOperator:
             if catalog_policy is not None:
                 stage_catalog_policy_in_transaction(connection, staged, catalog_policy, repository_id=live.repository_id)
             write_revision, data_revision = staged.read_revision_state(connection)
-            manifest = RuntimeMaterializationManifest(catalogs=staged.compute_materialization_manifest(connection))
+            forest = staged.rebuild_manifest_accumulator(connection)
+            manifest = forest.manifest if forest is not None else RuntimeMaterializationManifest(
+                catalogs=staged.compute_materialization_manifest(connection),
+            )
             ordinal = live.vector.partition_ordinal + 1
             publication = service._sign_state(RuntimePublicationState(
                 installation_id=live.installation_id, repository_id=live.repository_id,
@@ -1481,7 +1490,7 @@ class BackupRestoreOperator:
                 generation_id=generation_id, vector_json=publication.vector.model_dump_json(),
                 manifest_digest=manifest.digest(),
             )
-            if not service._matches_materialization(connection, publication, partition=staged):
+            if not service._verify_and_seed_catalog_publication_proof(connection, staged, publication, forest=forest):
                 raise OperatorError("integrity_error: restored generation does not replay to its signed tuple")
         if converted_raw_payloads:
             with closing(sqlite3.connect(working)) as connection:

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -79,10 +82,14 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         decode_observation_recovery_record,
         installed_observation_recovery_package_digest,
     )
+    from memorii.core.memory_plane.models import CanonicalMemoryRecord
     from memorii.core.persistence.key_owner import LocalSigningKeyOwner
     from memorii.core.semantic_ingestion.hermes_completed_turn_runtime import HermesCompletedTurnRuntime
     from memorii.core.semantic_ingestion.openai_responses_project_assertions import OpenAIResponsesApiClient
-    from memorii.core.storage_administration.historical_semantic_receipt import HistoricalSemanticReceiptIssuer
+    from memorii.core.storage_administration.historical_semantic_receipt import (
+        HistoricalSemanticReceiptIssuer,
+        decode_historical_semantic_receipt,
+    )
     from memorii.core.storage_administration.managed_spool_selection import register_managed_spool
     from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
     from memorii.core.storage_administration.operator import (
@@ -95,18 +102,33 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
     from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
     from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust
     from memorii.core.storage_administration.replacement_restore import (
-        HistoricalReplayConfiguration,
         PriorHostIsolationAttestation,
-        activate_sealed_replacement,
-        plan_replacement_restore,
-        seal_staged_replacement,
-        stage_replacement_restore,
+        ReplacementRestorePlan,
     )
-    from memorii.core.storage_administration.replacement_semantics import ReplacementSemanticConfiguration
     from memorii.core.storage_administration.service import StorageAdministrationService
-    from memorii.integrations.hermes_recovery import HermesRecoveryDeployment, configure_hermes_recovery
+    from memorii.domain.enums import CommitStatus, MemoryDomain
+    from memorii.integrations.hermes_local_authority import authorize_local_structured_tool
+    from memorii.integrations.hermes_recovery import (
+        HermesRecoveryDeployment,
+        configure_hermes_recovery,
+        load_historical_hermes_replay,
+    )
+    from memorii.stores.sqlite import raw_memory_payloads
     from memorii.stores.sqlite.private_storage import write_private_file
     from tests.integration.test_managed_replacement_restore import _CONTROL_KEY, _DATA_KEY, _OWNER, _set_mode
+
+    def operator_command(*args: str | Path, failed: bool = False) -> dict[str, object]:
+        environment = {name: value for name, value in os.environ.items() if name != "OPENAI_API_KEY"}
+        command = Path(sys.executable).with_name("memorii-operator")
+        result = subprocess.run(
+            [str(command), "--installation-root", str(restored), *map(str, args)],
+            capture_output=True, text=True, check=False, timeout=180, env=environment,
+        )
+        if failed:
+            assert result.returncode in (2, 3) and not result.stdout.strip(), result.stderr
+            return {}
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
 
     def completed_turn(binding, *, content: str, session_id: str) -> None:
         runtime = binding.completed_turn_runtime
@@ -137,18 +159,11 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         source.initialize()
         register_managed_spool(source, capability=mint_owner_capability(source, _OWNER), initializing=True)
     authorize_local_level2(hermes_home=home)
+    authorize_local_structured_tool(hermes_home=home)
     first = build_local_level2_runtime_binding(source_context, enable_ontology_observer=False)
     provider = first.service
     atomic = provider._semantic_atomic_store
     writer = provider._semantic_writer_admission.current()
-    request_log = []
-    commit_group = atomic.commit_or_reload_bootstrap_graph_group_v3
-
-    def retain_policy(*, request):
-        request_log.append(request)
-        return commit_group(request=request)
-
-    monkeypatch.setattr(atomic, "commit_or_reload_bootstrap_graph_group_v3", retain_policy)
     try:
         completed_turn(first, content="Mars Venus 001 project owner is Ada.", session_id="session:recovered")
         assert "Mars Venus 001 project owner is Ada." in first.completed_turn_runtime.prefetch(
@@ -157,16 +172,21 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         )
         graph = atomic.semantic_replay_authority().graph_state
         claim, = (row.record_id for row in graph.materialized_records if row.record_kind == "claim_assertion")
-        tailed_request, = request_log
-        policy_owner = tailed_request.ordered_operation_inputs[0].reduction.native_compilation.operation_input.planning_construction_authority
-        assert policy_owner is not None and policy_owner.arbitration_policy_bundle is not None
-        composed = provider._composed_semantic_runtime
-        assert composed is not None and composed.typed_value_registry_history is not None and composed.observation_activation_target is not None
-        historical = HistoricalReplayConfiguration(composed.typed_value_registry_history, composed.observation_activation_target)
     finally:
         first.completed_turn_runtime.close()
         provider._memory_plane._records._administration.close()
 
+    retained_names = ("installation-id", "local-level2.json", "local-operator-context.json")
+    for name in retained_names:
+        copy_private_restore_media(source_context.storage_root / name, host_media / name)
+    profile_file = host_media / "local-level2.json"
+    wrong_profile_file = host_media / "different-profile.json"
+    authorize_local_level2(hermes_home=home, now=datetime.now(UTC) - timedelta(days=1))
+    copy_private_restore_media(restored / "local-level2.json", wrong_profile_file)
+    write_private_file(restored / "local-level2.json", profile_file.read_bytes())
+    historical = load_historical_hermes_replay(
+        installation_root=source_context.storage_root, profile_file=profile_file,
+    )
     with StorageAdministrationService(source_context.storage_root) as source:
         _set_mode(source, "read_only")
         capability = mint_owner_capability(source, _OWNER)
@@ -196,20 +216,34 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
             installation_id=trust.installation_id, repository_id=trust.repository_id, custody_id=trust.custody_id,
             enrollment_revision=1, signer_key_id="historical-hermes", public_key_hex=receipt_signer.public_key_bytes("historical-hermes").hex(),
         )
-        anchor = ReadGrantRecoveryOwner(source, custody=custody, public_key=trust_key, recovery_key=_CONTROL_KEY).register(
+        ReadGrantRecoveryOwner(source, custody=custody, public_key=trust_key, recovery_key=_CONTROL_KEY).register(
             capability=capability, receipt_issuer=issuer,
-        ).payload.anchor
+        )
         backup_plan = backup.plan_restore(capability=capability, archive_root=archive, data_loss_acknowledged=True)
         replay_image = tmp_path / "verification"
         backup.apply_restore(capability=capability, plan=backup_plan, staging_root=replay_image, recovery_key=_DATA_KEY)
-        receipt = backup.issue_historical_semantic_receipt(
-            capability=capability, plan=backup_plan, staging_root=replay_image,
-            registry_history=historical.registry_history, activation_target=historical.activation_target,
-            custody=custody, trust_key=trust_key, control_recovery_key=_CONTROL_KEY, signer=receipt_signer,
-            include_checkpoint_membership=True,
+        owner_file, archive_plan_file, receipt_file = (
+            tmp_path / name for name in ("hermes-owner", "archive-plan", "historical-receipt")
         )
-    for name in ("installation-id", "local-level2.json", "local-operator-context.json"):
-        copy_private_restore_media(source_context.storage_root / name, host_media / name)
+        write_private_file(owner_file, capability.capability_digest.encode("ascii"), exclusive=True)
+        write_private_file(archive_plan_file, backup_plan.model_dump_json().encode(), exclusive=True)
+    media = ("--custody-root", custody_root, "--trust-file", trust_file, "--control-recovery-key-file", control_key_file)
+    issue_receipt = (
+        "--owner-principal", _OWNER, "--capability-file", owner_file, "backup", "issue-historical-receipt",
+        *media, "--plan-file", archive_plan_file, "--staging-root", replay_image,
+        "--receipt-signer-directory", tmp_path / "receipt-key", "--output-file", receipt_file,
+    )
+    replay_option = "--historical-hermes-profile-file"
+    operator_command(*issue_receipt, replay_option, wrong_profile_file, failed=True)
+    assert not receipt_file.exists()
+    operator_command(
+        *issue_receipt, replay_option, profile_file, "--historical-native-deployment-file", wrong_profile_file, failed=True,
+    )
+    assert not receipt_file.exists()
+    issued = operator_command(*issue_receipt, replay_option, profile_file)
+    receipt = decode_historical_semantic_receipt(receipt_file.read_bytes())
+    assert issued == {"status": "issued", "receipt_digest": receipt.digest()}
+    assert receipt.checkpoint_membership is not None
     source_context.storage_root.rename(tmp_path / "isolated-prior-root")
 
     target_signer = Ed25519PrivateKey.generate()
@@ -221,24 +255,40 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         installed_package_digest=installed_observation_recovery_package_digest(), trusted_key_fingerprint=sha256(target_key).hexdigest(),
     )
     target = SignedObservationRecoveryTarget(manifest=manifest, signature_hex=target_signer.sign(manifest.signature_preimage()).hex())
-    semantic = ReplacementSemanticConfiguration(target, target_key, policy_owner.arbitration_policy_bundle)
-    plan = plan_replacement_restore(
-        archive=archive, destination=restored, custody=custody, trust_key=trust_key, control_recovery_key=_CONTROL_KEY,
-        isolation_attestation=PriorHostIsolationAttestation(
-            installation_id=trust.installation_id, repository_id=trust.repository_id, method="verified_isolation", evidence_digest="f" * 64,
-        ), data_loss_acknowledged=True, historical_receipt=receipt, require_historical_replay=True,
-        semantic_target_digest=target.digest(), semantic_target_key_fingerprint=sha256(target_key).hexdigest(),
-        semantic_suppression_id=suppression_id,
-    ).plan
-    common = dict(custody=custody, trust_key=trust_key, control_recovery_key=_CONTROL_KEY, historical_replay=historical)
-    stage_replacement_restore(
-        plan, destination=restored, archive=archive, bundle=custody.bundle_path(anchor), retained_signing_keys=keys,
-        data_recovery_key=_DATA_KEY, historical_receipt=receipt, semantic_recovery=semantic, **common,
+    isolation = PriorHostIsolationAttestation(
+        installation_id=trust.installation_id, repository_id=trust.repository_id, method="verified_isolation", evidence_digest="f" * 64,
     )
-    seal_staged_replacement(restored, **common)
-    activate_sealed_replacement(restored, **common)
-    for path in host_media.iterdir():
-        copy_private_restore_media(path, restored / path.name)
+    target_file, target_key_file, isolation_file, data_key_file, plan_file = (
+        tmp_path / name for name in ("target", "target-key", "isolation", "data-key", "replacement-plan")
+    )
+    write_private_file(target_file, target.model_dump_json().encode(), exclusive=True)
+    write_private_file(target_key_file, target_key, exclusive=True)
+    write_private_file(isolation_file, isolation.model_dump_json().encode(), exclusive=True)
+    write_private_file(data_key_file, _DATA_KEY, exclusive=True)
+    replacement = (
+        *media, "--archive-root", archive, "--isolation-evidence-file", isolation_file,
+        "--historical-receipt-file", receipt_file, "--semantic-target-file", target_file,
+        "--semantic-target-public-key-file", target_key_file,
+    )
+    preview = operator_command(
+        "backup", "replacement-plan", *replacement, replay_option, profile_file,
+        "--data-loss-acknowledged", "--semantic-suppression-id", suppression_id,
+    )
+    plan = ReplacementRestorePlan.model_validate(preview["plan"])
+    write_private_file(plan_file, plan.model_dump_json().encode(), exclusive=True)
+    stage = (
+        "backup", "replacement-stage", *replacement, "--plan-file", plan_file, "--plan-digest", plan.digest(),
+        "--retained-signing-keys", keys, "--data-recovery-key-file", data_key_file,
+    )
+    operator_command(*stage, replay_option, wrong_profile_file, failed=True)
+    assert not restored.exists()
+    operator_command(*stage, replay_option, profile_file)
+    operator_command("backup", "replacement-seal", *media, replay_option, profile_file)
+    assert operator_command("backup", "replacement-activate", *media, replay_option, profile_file) == {
+        "status": "ready", "mode": "read_only",
+    }
+    for name in retained_names:
+        copy_private_restore_media(host_media / name, restored / name)
     with StorageAdministrationService(restored) as service:
         capability = mint_owner_capability(service, _OWNER)
         change_mode_with_recovery(
@@ -258,9 +308,27 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         )
         return bridge
 
+    monkeypatch.setenv("MEMORII_HERMES_CATALOG_READ", "1")
     with configure_hermes_recovery(deployment):
         second = open_bridge()
         try:
+            lookup = {"kind": "predicate_id", "predicate_id": "project_owned_by"}
+            browse = second.browse_catalog({})
+            inspection = second.inspect_catalog_relation(lookup)
+            assert browse.status == "listed" and inspection.status == "matched"
+            with StorageAdministrationService(restored) as separate_writer:
+                separate_writer.publish_memory_plane_batch((CanonicalMemoryRecord(
+                    memory_id="unrelated:catalog:independent", domain=MemoryDomain.TRANSCRIPT,
+                    status=CommitStatus.COMMITTED, text="separate writer",
+                ),))
+
+            def forbid_full_acquisition(*_args, **_kwargs):
+                pytest.fail("recovered catalog metadata read opened a full-verification body")
+
+            with monkeypatch.context() as scoped:
+                scoped.setattr(raw_memory_payloads, "_open_raw_body", forbid_full_acquisition)
+                assert second.browse_catalog({}) == browse
+                assert second.inspect_catalog_relation(lookup) == inspection
             content = "Mars Venus 001 project status is active."
             now = datetime.now(UTC).isoformat()
             messages = [
@@ -286,6 +354,8 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
             withdrawn = authorization.rename(authorization.with_suffix(".withdrawn"))
             try:
                 assert third.prefetch("Mars Venus 001 project status") == ""
+                assert third.browse_catalog({}).model_dump(mode="json") == {"status": "unavailable"}
+                assert third.inspect_catalog_relation(lookup).model_dump(mode="json") == {"status": "unavailable"}
             finally:
                 withdrawn.rename(authorization)
         finally:

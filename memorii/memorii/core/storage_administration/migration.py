@@ -397,8 +397,10 @@ def _cutover(
     partition = service.partition()
     with partition.manual_write_transaction() as handle:
         connection = handle.connection
-        manifest_entries = partition.compute_materialization_manifest(connection)
-        manifest = RuntimeMaterializationManifest(catalogs=manifest_entries)
+        forest = partition.rebuild_manifest_accumulator(connection)
+        manifest = forest.manifest if forest is not None else RuntimeMaterializationManifest(
+            catalogs=partition.compute_materialization_manifest(connection),
+        )
         write_revision, data_revision = partition.read_revision_state(connection)
         vector = PartitionRevisionVector(
             partition_ordinal=0,
@@ -434,6 +436,8 @@ def _cutover(
             vector_json=candidate.vector.model_dump_json(),
             manifest_digest=candidate.manifest_digest,
         )
+        if not service._verify_and_seed_catalog_publication_proof(connection, partition, candidate, forest=forest):
+            raise LegacyMigrationError("migration generation does not replay to its signed tuple")
         intent = RuntimePublicationIntent(
             intent_id=uuid.uuid4().hex,
             repository_id=repository_id,

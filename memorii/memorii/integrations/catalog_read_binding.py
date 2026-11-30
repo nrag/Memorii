@@ -195,9 +195,8 @@ def bind_catalog_read(
     )
 
 
-CATALOG_READ_TOOL_NAMES = frozenset({
-    "memorii_browse_catalog", "memorii_inspect_catalog_relation", "memorii_diagnose_structured_recall",
-})
+CATALOG_METADATA_TOOL_NAMES = frozenset({"memorii_browse_catalog", "memorii_inspect_catalog_relation"})
+CATALOG_READ_TOOL_NAMES = CATALOG_METADATA_TOOL_NAMES | {"memorii_diagnose_structured_recall"}
 
 
 def catalog_read_tool_schemas() -> list[dict[str, object]]:

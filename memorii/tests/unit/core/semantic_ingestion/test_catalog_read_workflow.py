@@ -5,7 +5,7 @@ import os
 import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, contextmanager
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from threading import Event
 from unittest.mock import Mock
@@ -24,7 +24,6 @@ from memorii.core.memory_evolution.writer_admission import (
 from memorii.core.memory_plane import sqlite_store
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
-from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
 from memorii.core.persistence.factory import open_managed_partition
 from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest, read_catalog_workflow
 from memorii.core.scoped_context.authority import InProcessScopedReadAuthority, ScopedNamespaceGrantRow
@@ -45,6 +44,15 @@ from memorii.core.semantic_ingestion.learned_relation import OntologyActivation
 from memorii.core.storage_administration.revoked_identity_view import empty_revoked_view
 from memorii.core.storage_administration.service import InstallationIntegrityError, StorageAdministrationService
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
+from memorii.stores.sqlite.catalog_selection import (
+    CatalogSelectionRow,
+    capture_catalog_selection_changes,
+    catalog_selection_row,
+    iter_catalog_selection_rows,
+    selected_catalog_activation_id,
+    update_catalog_selection_lookup,
+    verify_catalog_selection_lookup,
+)
 
 
 @pytest.fixture(params=("memory", "managed"))
@@ -65,10 +73,10 @@ def catalog_planes(request, tmp_path):
         read_owner.close()
 
 
-def _activation_record(principal: str, agent: str, status: str) -> CanonicalMemoryRecord:
+def _activation_record(principal: str, agent: str, status: str, *, target: str = "a" * 64) -> CanonicalMemoryRecord:
     attempt = OntologyActivation.create(
         schema_version=1, catalog_scope=AgentLocalCatalogAuthorityScope(principal_id=principal, agent_id=agent),
-        operation="select_prior_version", proposal_id=None, target_version_digest="a" * 64,
+        operation="select_prior_version", proposal_id=None, target_version_digest=target,
         expected_pointer_digest=None, expected_pointer_sequence=None, authorizing_decision_digest="b" * 64,
         status=status,
     )
@@ -80,7 +88,80 @@ def _activation_record(principal: str, agent: str, status: str) -> CanonicalMemo
     )
 
 
-def test_managed_activation_lookup_matches_scope_and_invalidates_stale_rows(tmp_path, monkeypatch) -> None:
+def test_selected_activation_projection_tracks_changed_scope_keys_and_rollback(tmp_path) -> None:
+    first, second = sorted(
+        (_activation_record("alice", "one", "selected", target=target) for target in ("a" * 64, "c" * 64)),
+        key=lambda record: record.memory_id,
+    )
+    upper = _activation_record("Alice", "other", "selected")
+    third = _activation_record("bob", "one", "selected")
+    added = _activation_record("alice", "two", "selected")
+    discarded = _activation_record("discarded", "one", "selected")
+    first_key = CatalogSelectionRow("alice", "one", first.memory_id)
+    second_key = CatalogSelectionRow("alice", "one", second.memory_id)
+    upper_key = CatalogSelectionRow("Alice", "other", upper.memory_id)
+    third_key = CatalogSelectionRow("bob", "one", third.memory_id)
+    added_key = CatalogSelectionRow("alice", "two", added.memory_id)
+    moved_key = CatalogSelectionRow("carol", "one", second.memory_id)
+    initial = (upper_key, first_key, second_key, third_key)
+
+    class Rollback(Exception):
+        pass
+
+    def project(connection: sqlite3.Connection, record: CanonicalMemoryRecord) -> None:
+        update_catalog_selection_lookup(connection, ((record.memory_id, record.source_kind, record.model_dump_json()),))
+
+    with StorageAdministrationService(tmp_path) as owner:
+        owner.initialize()
+        owner.publish_memory_plane_batch((third, second, upper, first))
+        partition = owner.partition()
+        with pytest.raises(Rollback), partition.transaction(write=True) as connection:
+            verify_catalog_selection_lookup(connection)
+            recursive_triggers = connection.execute("PRAGMA recursive_triggers").fetchone()[0]
+            assert tuple(iter_catalog_selection_rows(connection)) == initial
+            assert selected_catalog_activation_id(connection, principal_id="alice", agent_id="one") == first.memory_id
+            with capture_catalog_selection_changes(connection) as capture:
+                project(connection, upper)
+                connection.execute("SAVEPOINT discarded_selector_update")
+                project(connection, discarded)
+                connection.execute("ROLLBACK TO discarded_selector_update")
+                connection.execute("RELEASE discarded_selector_update")
+                retired = _activation_record("alice", "one", "abandoned").model_copy(
+                    update={"memory_id": first.memory_id}
+                )
+                project(connection, retired)
+                assert (
+                    selected_catalog_activation_id(connection, principal_id="alice", agent_id="one") == second.memory_id
+                )
+                moved = _activation_record("carol", "one", "selected").model_copy(
+                    update={"memory_id": second.memory_id}
+                )
+                project(connection, moved)
+                project(connection, third.model_copy(update={"source_kind": "ordinary_note"}))
+                project(connection, added)
+            assert connection.execute("PRAGMA recursive_triggers").fetchone()[0] == recursive_triggers
+            assert capture.changed_keys == (first_key, second_key, added_key, third_key, moved_key)
+            assert tuple(iter_catalog_selection_rows(connection)) == (upper_key, added_key, moved_key)
+            assert tuple(catalog_selection_row(connection, key) for key in capture.changed_keys) == (
+                None,
+                None,
+                added_key,
+                None,
+                moved_key,
+            )
+            assert selected_catalog_activation_id(connection, principal_id="alice", agent_id="one") is None
+            assert selected_catalog_activation_id(connection, principal_id="carol", agent_id="one") == second.memory_id
+            raise Rollback
+        with partition.transaction(write=False) as connection:
+            verify_catalog_selection_lookup(connection)
+            assert tuple(iter_catalog_selection_rows(connection)) == initial
+            assert selected_catalog_activation_id(connection, principal_id="alice", agent_id="one") == first.memory_id
+            assert not connection.execute(
+                "SELECT name FROM temp.sqlite_schema WHERE name LIKE '%catalog_selection%'"
+            ).fetchall()
+
+
+def test_managed_activation_lookup_matches_scope_and_invalidates_stale_rows(tmp_path) -> None:
     alice = _activation_record("alice", "one", "selected")
     with StorageAdministrationService(tmp_path) as owner:
         owner.initialize()
@@ -102,21 +183,12 @@ def test_managed_activation_lookup_matches_scope_and_invalidates_stale_rows(tmp_
         assert matching_ids() == ()
         read_owner.publish_memory_plane_batch((alice,))
         assert matching_ids() == (alice.memory_id,)
-        verified_operation = read_owner.verified_operation_context
-
-        @contextmanager
-        def change_after_verification():
-            with verified_operation() as verified:
-                with closing(sqlite3.connect(read_owner.partition().database_path)) as tamper, tamper:
-                    tamper.execute("DELETE FROM catalog_selected_activations WHERE memory_id=?", (alice.memory_id,))
-                yield verified
-
-        with monkeypatch.context() as scoped:
-            scoped.setattr(read_owner, "verified_operation_context", change_after_verification)
-            with pytest.raises(MemoryPlaneCorruptionError, match="differs from its verified manifest"):
-                matching_ids()
-        with pytest.raises(InstallationIntegrityError, match="materialization manifest does not match the signed tuple"):
+        with closing(sqlite3.connect(read_owner.partition().database_path)) as tamper, tamper:
+            tamper.execute("DELETE FROM catalog_selected_activations WHERE memory_id=?", (alice.memory_id,))
+        with pytest.raises(sqlite3.DatabaseError, match="differs from the authenticated scope minimum"):
             matching_ids()
+        with pytest.raises(InstallationIntegrityError, match="materialization manifest does not match the signed tuple"):
+            read_owner.acquire_verified_snapshot()
     finally:
         read_owner.close()
 
@@ -328,7 +400,8 @@ def test_catalog_installation_version_change_precedes_membership_and_fact_reads(
         "expected_catalog_version_digest": default.version.version_digest,
     }) == "unsupported_predicate"
 
-    snapshot = plane.read_snapshot_linearized
+    snapshot_method = "read_snapshot_linearized" if read_owner is None else "read_exact_catalog_snapshot"
+    snapshot = getattr(plane, snapshot_method)
     selected_version_id = catalog_version_memory_id(default.version)
 
     def snapshot_without_selected_version(callback):
@@ -337,7 +410,7 @@ def test_catalog_installation_version_change_precedes_membership_and_fact_reads(
         )))
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(plane, "read_snapshot_linearized", snapshot_without_selected_version)
+        scoped.setattr(plane, snapshot_method, snapshot_without_selected_version)
         if read_owner is not None:
             scoped_record = sqlite_store._SqliteCatalogMetadataSnapshot.record
 

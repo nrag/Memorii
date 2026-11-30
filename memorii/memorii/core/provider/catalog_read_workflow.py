@@ -345,7 +345,7 @@ def read_catalog_workflow(
                 compatibility=read,
             )
         else:
-            result = memory_plane.read_snapshot_linearized(read)
+            result = memory_plane.read_exact_catalog_snapshot(read)
     except (
         CatalogAuthorityError, ManagedPartitionError, MemoryPlaneCorruptionError, StorageAdministrationError,
         OSError, sqlite3.Error, ValueError,

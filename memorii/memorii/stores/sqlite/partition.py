@@ -693,6 +693,12 @@ class PartitionDataRepository:
             verify_catalog_selection_lookup(connection)
         return forest
 
+    @staticmethod
+    def materialization_catalog_names(connection: sqlite3.Connection) -> frozenset[str]:
+        """The exact manifest catalogs declared by the partition's schema version."""
+        version = PartitionDataRepository.read_schema_version(connection)
+        return frozenset(name for name, _, _ in _MATERIALIZATION_CATALOGS_BY_VERSION[version])
+
     def cache_manifest_accumulator(self, cookie: VerificationCookie, forest: MaterializationForest) -> None:
         self._manifest_cache = (cookie, forest)
 
@@ -709,7 +715,7 @@ class PartitionDataRepository:
 
     @contextmanager
     def capture_materialization(
-        self, connection: sqlite3.Connection, signed_digest: str,
+        self, connection: sqlite3.Connection, signed_digest: str, *, witness_catalogs: frozenset[str] = frozenset(),
     ) -> Iterator[MaterializationCapture | None]:
         from memorii.stores.sqlite.materialization_sql import capture_manifest_changes
 
@@ -719,7 +725,7 @@ class PartitionDataRepository:
         if not connection.in_transaction or not self.has_verified_manifest_base(connection, signed_digest):
             raise sqlite3.DatabaseError("incremental materialization requires the verified signed base")
         assert self._manifest_cache is not None
-        with capture_manifest_changes(connection, self._manifest_cache[1]) as capture:
+        with capture_manifest_changes(connection, self._manifest_cache[1], witness_catalogs=witness_catalogs) as capture:
             yield capture
 
     @staticmethod
@@ -1157,11 +1163,16 @@ class PartitionDataRepository:
         if updated.rowcount != 1:
             raise sqlite3.DatabaseError("runtime source release grant no longer matches its previous state")
 
-    def read_publication_row(self, connection: sqlite3.Connection) -> sqlite3.Row | None:
+    def read_publication_row(self, connection: sqlite3.Connection, *, bounded: bool = False) -> sqlite3.Row | None:
+        bounds = (
+            " AND length(CAST(position_kind AS BLOB))<=8 AND length(CAST(position_digest AS BLOB))=64"
+            " AND length(CAST(tuple_digest AS BLOB))=64 AND length(CAST(generation_id AS BLOB))<=128"
+            " AND length(CAST(vector_json AS BLOB))<=4096 AND length(CAST(manifest_digest AS BLOB))=64"
+        )
         return connection.execute(
             "SELECT ordinal, position_kind, position_sequence, position_digest,"
             " tuple_digest, generation_id, vector_json, manifest_digest"
-            " FROM partition_publication WHERE id = 1"
+            " FROM partition_publication WHERE id = 1" + (bounds if bounded else "")
         ).fetchone()
 
     def write_publication_row(

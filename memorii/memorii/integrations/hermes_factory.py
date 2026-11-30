@@ -121,6 +121,7 @@ from memorii.core.semantic_ingestion.learned_relation_registry import (
     registered_learned_relation,
 )
 from memorii.core.semantic_ingestion.project_assertions_profile import load_project_assertions_bundle
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationError
 from memorii.core.user_context.preference_delegations import PreferenceDelegationRepository
 from memorii.core.user_context.preferences import (
@@ -793,6 +794,11 @@ def _build_local_level2_runtime_binding(
     )
     memory_plane = memory_selection.memory_plane
 
+    def validate_release_scope(revoked: RevokedIdentityView) -> None:
+        if revoked.is_revoked_task(project_task_id):
+            raise LocalLevel2AuthorityError("local Level 2 scope is unavailable")
+        require_current_host_authority()
+
     @contextmanager
     def protected_release():
         if recovered is None:
@@ -802,15 +808,18 @@ def _build_local_level2_runtime_binding(
 
         def require_current() -> None:
             with recovery.administration.publication_release_context(blocking=True) as (state, publication):
-                revoked = recovery.require_active_semantic_in_fence(state, publication)
-                if revoked.is_revoked_task(project_task_id):
-                    raise LocalLevel2AuthorityError("local Level 2 scope is unavailable")
-                require_current_host_authority()
+                validate_release_scope(recovery.require_active_semantic_in_fence(state, publication))
 
         with recovery.semantic_write_lease():
             require_current()
             yield
             require_current()
+
+    def protected_catalog_release():
+        if recovered is None:
+            raise LocalLevel2AuthorityError("recovered catalog release authority is unavailable")
+        return recovered[2].recovered_catalog_release(validate_scope=validate_release_scope)
+
     learned_scope = AgentLocalCatalogAuthorityScope(principal_id=operator_id, agent_id=agent_id)
     catalog_management = CatalogManagementRepository(
         memory_plane, partition_id=f"local:{authorization.installation_id}", scope=learned_scope,
@@ -1611,6 +1620,7 @@ def _build_local_level2_runtime_binding(
             service.verify_retained_observation_ledger if not local_ordinary_extraction_is_configured() else None
         ),
         protected_release=protected_release if recovered is not None else None,
+        protected_catalog_release=protected_catalog_release if recovered is not None else None,
         close_storage=(recovered[1].administration.close if recovered is not None else None),
     )
 
