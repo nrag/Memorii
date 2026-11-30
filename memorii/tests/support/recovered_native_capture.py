@@ -27,11 +27,20 @@ from memorii.core.harness_state.native_sources import (
     NativeSourceRecallRequest,
 )
 from memorii.core.harness_state.sidecar import RuntimeSidecar, SidecarError, serve_loopback
-from memorii.core.harness_state.write_authority import NativeCaptureProfile, NativeSourceScope
-from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+from memorii.core.harness_state.write_authority import (
+    NativeCaptureProfile,
+    NativeLocalProjectProducerProfile,
+    NativeSourceScope,
+)
+from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, SemanticIngestionAtomicStore
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.persistence.runtime_contracts import RuntimeCommandReceipt
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
+from memorii.core.semantic_ingestion.catalog_authority import (
+    StructuredGrantState,
+    ThreePredicateSeedCatalogAuthorityRepository,
+    structured_grant_state_record_id,
+)
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.managed_spool_selection import open_managed_spool
 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
@@ -39,6 +48,9 @@ from memorii.core.storage_administration.native_enrollment_recovery import enrol
 from memorii.core.storage_administration.native_memory_recovery import (
     configure_recovered_native_memory,
     issue_native_memory_recall_with_recovery,
+)
+from memorii.core.storage_administration.native_processing_source_recovery import (
+    issue_recovered_native_processing_source_grant,
 )
 from memorii.core.storage_administration.operator import (
     ModeChangeRequest,
@@ -50,11 +62,13 @@ from memorii.core.storage_administration.read_grant_recovery import ReadGrantRec
 from memorii.core.storage_administration.recovery_authority import (
     IndependentRecoveryCustody,
     PendingRecoveryHead,
+    RecoveryAuthorityError,
     RetainedRecoveryTrust,
     SealedRecoveryHead,
 )
 from memorii.core.storage_administration.replacement_restore import HistoricalReplayConfiguration
 from memorii.core.storage_administration.service import StorageAdministrationService
+from memorii.core.storage_administration.structured_grant_recovery import revoke_structured_grant_with_recovery
 from memorii.core.storage_administration.suppression_journal import read_suppression_records
 from memorii.core.storage_administration.suppression_recovery import (
     apply_suppression_with_recovery,
@@ -95,6 +109,7 @@ def rehearse_recovered_native_capture(
     recovery_key: bytes, historical_replay: HistoricalReplayConfiguration, owner_principal: str, task_id: str,
     before_revocation: Callable[[], None] | None = None, verify_derived_recall: bool = False,
     derived_witness: RecoveredNativeRecallWitness | None = None,
+    verify_processing_source_grant: bool = False,
 ) -> None:
     """Capture both enrolled sources, reopen, suppress one and revoke its reader."""
 
@@ -145,6 +160,15 @@ def rehearse_recovered_native_capture(
         assert task is not None
         capability = mint_owner_capability(administration, owner_principal)
         profile = NativeCaptureProfile(agent_id="agent:local", language="en") if verify_derived_recall else None
+        if verify_processing_source_grant:
+            assert profile is not None
+            profile = NativeCaptureProfile(
+                agent_id=profile.agent_id, language=profile.language,
+                local_producer=NativeLocalProjectProducerProfile(
+                    mode="local_project_assertions_v1",
+                    catalog_digest=ThreePredicateSeedCatalogAuthorityRepository().resolve_base().catalog_digest,
+                ),
+            )
         if profile is not None:
             request = NativeMemoryDeploymentRequest(
                 task_id=task_id, principal=task.principal, agent_id=profile.agent_id,
@@ -221,6 +245,54 @@ def rehearse_recovered_native_capture(
                     "--operation-id", "configure-recovered-native-memory",
                 ], historical_replay=historical_replay)
             assert result == 0 and NativeMemoryDeployment.model_validate_json(output.getvalue()) == deployment
+        if verify_processing_source_grant:
+            recovery = owner(administration)
+            pi_command_id = enrollments[0][1].command_grant_id
+            claw_command_id = enrollments[1][1].command_grant_id
+
+            def provision_source(command_grant_id: str = pi_command_id):
+                return issue_recovered_native_processing_source_grant(
+                    recovery, command_grant_id, operation_id="issue-recovered-processing-source",
+                    capability=capability, historical_replay=historical_replay,
+                )
+
+            original_seal = custody.current_sealed()
+            with (
+                patch.object(administration, "_commit_publication", side_effect=OSError("interrupted source grant publication")),
+                pytest.raises(OSError, match="interrupted source grant publication"),
+            ):
+                provision_source()
+            assert isinstance(custody.current().payload, PendingRecoveryHead)
+            with pytest.raises(RecoveryAuthorityError, match="another native processing command"):
+                provision_source(claw_command_id)
+            with (
+                patch.object(custody, "_seal_locked", side_effect=OSError("interrupted source grant seal")),
+                pytest.raises(OSError, match="interrupted source grant seal"),
+            ):
+                provision_source()
+            assert isinstance(custody.current().payload, PendingRecoveryHead)
+            source_grant = provision_source()
+            assert custody.current_sealed() != original_seal
+            assert provision_source() == source_grant
+            source_id = structured_grant_state_record_id("source", source_grant.grant_id)
+            source_row = administration.memory_plane_store().get_record(source_id)
+            assert source_row is not None
+            assert StructuredGrantState.model_validate(source_row.content["state"]) == StructuredGrantState(
+                schema_version=1, grant_kind="source", grant=source_grant, active=True,
+            )
+            revoke_structured_grant_with_recovery(
+                recovery, grant_kind="source", grant_id=source_grant.grant_id,
+                operation_id="revoke-recovered-processing-source", capability=capability,
+            )
+            assert provision_source() == source_grant
+            source_row = administration.memory_plane_store().get_record(source_id)
+            assert source_row is not None
+            assert not StructuredGrantState.model_validate(source_row.content["state"]).active
+            with pytest.raises(PreplanningStoreError, match="terminally revoked"):
+                issue_recovered_native_processing_source_grant(
+                    recovery, pi_command_id, operation_id="reissue-revoked-processing-source",
+                    capability=capability, historical_replay=historical_replay,
+                )
         change_mode(administration, "active", "enable-recovered-native-actors")
 
     def derived_recall(url: str, scope: NativeSourceScope, secret: str) -> tuple[int, bytes]:

@@ -500,6 +500,22 @@ still denied Pi while preserving the independently granted OpenClaw
 read. Actual model-input and response witnesses on the restored hosts
 remain open.
 
+### Sealed Processing Source On A Replacement
+
+The stopped semantic-replacement owner can seal one exact enrolled
+native processing source without altering the existing canonical fact
+or catalog grants. The typed publication requires the current recovered
+writer, an eligible local producer, and absence from the selected and
+retained provider state. The frozen test passed both interrupted
+publication and interrupted sealing, conflicting operation denial,
+exact retry, terminal revocation, denied reissue, and later active
+socket serving. The focused 27-test selection and the two-case frozen
+rehearsal passed. The source grant alone grants no automatic-processing
+permission. The installed worker needs a separate sealed process
+authorization and current registered writer composition. An original
+registered root also needs an independently bound original writer
+context, since it has no replacement writer proof.
+
 ### Registered Confirmed Preference Recall
 
 A registered active installation can seal a separate read-only

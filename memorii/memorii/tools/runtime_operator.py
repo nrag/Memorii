@@ -350,6 +350,12 @@ def main(
     _recovery_media(recover_native_memory)
     recover_native_memory.add_argument("--deployment-file", type=Path, required=True)
     recover_native_memory.add_argument("--operation-id", required=True)
+    issue_processing_source = maintenance.add_parser(
+        "issue-native-processing-source", help="Seal one canonical processing source on a stopped semantic replacement",
+    )
+    _recovery_media(issue_processing_source)
+    issue_processing_source.add_argument("--command-grant-id", required=True)
+    issue_processing_source.add_argument("--operation-id", required=True)
     revoke_command = maintenance.add_parser("revoke-command-grant", help="Seal one exact command-grant revocation")
     _recovery_media(revoke_command)
     revoke_command.add_argument("--grant-id", required=True)
@@ -1038,6 +1044,19 @@ def _run_recovery_maintenance(
                     capability=capability, historical_replay=historical_replay,
                 )
                 print(deployment.model_dump_json())
+                return 0
+            elif arguments.recovery_command == "issue-native-processing-source":
+                from memorii.core.storage_administration.native_processing_source_recovery import (
+                    issue_recovered_native_processing_source_grant,
+                )
+
+                if historical_replay is None:
+                    raise _CliError("unsupported_configuration: native processing source requires the retained semantic verifier")
+                source_grant = issue_recovered_native_processing_source_grant(
+                    owner, arguments.command_grant_id, operation_id=arguments.operation_id,
+                    capability=capability, historical_replay=historical_replay,
+                )
+                print(source_grant.model_dump_json())
                 return 0
             elif arguments.recovery_command == "change-mode":
                 from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery

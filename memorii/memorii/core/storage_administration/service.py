@@ -78,6 +78,7 @@ from memorii.stores.sqlite.private_storage import (
 
 if TYPE_CHECKING:
     from memorii.core.memory_evolution.atomic_store import (
+        PreparedRecoveredNativeProcessingSourceGrant,
         PreparedRecoveredNativeRecallGrants,
         PreparedStructuredGrantRevocation,
     )
@@ -85,6 +86,9 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.ontology_index import OntologyIndexProjection
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.native_memory_recovery import RecoveredNativeRecallGrantPublication
+    from memorii.core.storage_administration.native_processing_source_recovery import (
+        RecoveredNativeProcessingSourceGrantPublication,
+    )
     from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
     from memorii.core.storage_administration.structured_grant_recovery import StructuredGrantRecoveryPlan
     from memorii.core.storage_administration.suppression_journal import SuppressionRecord
@@ -1057,6 +1061,46 @@ class StorageAdministrationService:
             preconditions=prepared.preconditions, authorization=prepared.authorization, authorize_recovered_native_grants=require_pending,
         )
 
+    def _publish_recovered_native_processing_source_grant_in_fence(
+        self, prepared: PreparedRecoveredNativeProcessingSourceGrant, *, memory_store: SqliteMemoryPlaneStore,
+        custody: IndependentRecoveryCustody,
+        authorize_candidate: Callable[[RuntimePublicationState], RecoveredNativeProcessingSourceGrantPublication],
+    ) -> PublicationOutcome:
+        from memorii.core.storage_administration.native_processing_source_recovery import (
+            NATIVE_PROCESSING_SOURCE_GRANT_PUBLICATION_BINDING,
+        )
+        from memorii.core.storage_administration.provider_authority_recovery import provider_authority_coordinate
+        from memorii.core.storage_administration.recovery_authority import PendingRecoveryHead
+
+        if type(memory_store) is not SqliteMemoryPlaneStore or memory_store.partition is not self.partition():
+            raise StorageAdministrationError("denied: native processing source grant requires its exact managed SQLite partition")
+        source = provider_authority_coordinate(prepared.record)
+        if source.terminally_revoked is not False:
+            raise StorageAdministrationError("denied: native processing source grant must be active")
+        if self._writer_enrollment is not None:
+            self._writer_enrollment.require_enrolled("memory_plane_batch")
+
+        def require_pending(candidate: RuntimePublicationState) -> str:
+            plan = authorize_candidate(candidate)
+            head = custody._read().payload
+            prior = self._control.read_publication_state(candidate.repository_id)
+            if (
+                not isinstance(head, PendingRecoveryHead) or head.operation != "grant"
+                or head.operation_digest != plan.digest() or head.predecessor != plan.predecessor
+                or head.participants != (plan.participant(),) or plan.issued != source
+                or prior != plan.prior_publication or plan.candidate != candidate
+                or head.prior_anchor.publication_digest != plan.prior_publication.payload_digest()
+                or (head.prior_anchor.installation_id, head.prior_anchor.repository_id)
+                != (candidate.installation_id, candidate.repository_id)
+            ):
+                raise StorageAdministrationError("denied: source grant publication lacks its exact independent pending authority")
+            return plan.digest()
+
+        return self._publish_memory_plane_batch_in_fence(
+            (prepared.record,), memory_store=memory_store, operation_binding=NATIVE_PROCESSING_SOURCE_GRANT_PUBLICATION_BINDING,
+            preconditions=prepared.preconditions, authorization=prepared.authorization, authorize_recovered_native_grants=require_pending,
+        )
+
     def _publish_memory_plane_batch_in_fence(
         self, records: tuple[CanonicalMemoryRecord, ...], *,
         memory_store: SqliteMemoryPlaneStore, operation_binding: str,
@@ -1076,10 +1120,16 @@ class StorageAdministrationService:
         # Mode re-checked under the fence: a writer that passed the
         # entry check before an owner flipped read_only cannot commit
         # across the barrier.
-        from memorii.core.memory_evolution.writer_admission import RecoveredNativeRecallGrantWriteAuthorization
+        from memorii.core.memory_evolution.writer_admission import (
+            RecoveredNativeProcessingSourceGrantWriteAuthorization,
+            RecoveredNativeRecallGrantWriteAuthorization,
+        )
 
         fenced_state = self._require_operational()
-        if isinstance(authorization, RecoveredNativeRecallGrantWriteAuthorization) != (authorize_recovered_native_grants is not None):
+        recovered_grant_authorization = isinstance(
+            authorization, (RecoveredNativeRecallGrantWriteAuthorization, RecoveredNativeProcessingSourceGrantWriteAuthorization),
+        )
+        if recovered_grant_authorization != (authorize_recovered_native_grants is not None):
             raise StorageAdministrationError("denied: recovered native grant authorization requires its dedicated publisher")
         authorize_recovery = authorize_suppression or authorize_structured_revocation or authorize_recovered_native_grants
         if fenced_state.mode == "read_only" and operation_binding != "migrate" and authorize_recovery is None:

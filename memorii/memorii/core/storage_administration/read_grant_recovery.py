@@ -329,6 +329,9 @@ class ReadGrantRecoveryOwner:
     ) -> ProviderAuthorityInventory:
         from memorii.core.harness_state.native_memory_authority import NativeMemoryAuthority, NativeMemoryDeployment
         from memorii.core.semantic_ingestion.catalog_authority import structured_grant_state_record_id
+        from memorii.core.storage_administration.provider_authority_recovery import (
+            pin_native_processing_source_grant_coordinates,
+        )
 
         head = self._custody._read(allow_native_enrollment_handoff=native_handoff_head is not None)
         if native_handoff_head is not None and head != native_handoff_head:
@@ -363,7 +366,16 @@ class ReadGrantRecoveryOwner:
             ):
                 raise RecoveryAuthorityError("needs_reconciliation: exact sealed native provider grant is missing or changed")
         if new_rows:
-            raise RecoveryAuthorityError("denied: sealed provider succession contains unrelated grant identities")
+            sources = pin_native_processing_source_grant_coordinates(self._service, publication, deployment)
+            for identity, issued in new_rows.items():
+                actual = sources.get(identity)
+                if (
+                    actual is None or actual != selected.get(identity)
+                    or issued.source_kind != actual.source_kind
+                    or issued.grant_scope_digest != actual.grant_scope_digest
+                    or (actual != issued and (issued.terminally_revoked is not False or actual.terminally_revoked is not True))
+                ):
+                    raise RecoveryAuthorityError("denied: sealed provider succession contains unrelated grant identities")
         sealed.require_historical_coverage(cutover)
         return sealed.merge_verified_terminal_denials(observed)
 

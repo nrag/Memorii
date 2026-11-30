@@ -1338,6 +1338,7 @@ def test_native_structured_recall_survives_older_archive_with_current_suppressio
             query="What are the Atlas and Borealis project owners?", facts=(retained_fact,),
             archived_source=archived_source, archived_bearer=archived_bearer,
         ),
+        verify_processing_source_grant=True,
     )
 
 

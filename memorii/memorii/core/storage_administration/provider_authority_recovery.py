@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -16,6 +17,8 @@ from memorii.core.storage_administration.recovery_authority import RecoveryAutho
 from memorii.stores.sqlite.partition import PartitionDataRepository
 
 if TYPE_CHECKING:
+    from memorii.core.harness_state.native_memory_authority import NativeMemoryDeployment
+    from memorii.core.semantic_ingestion.catalog_authority import SourceScopeGrant
     from memorii.core.storage_administration.service import StorageAdministrationService
 
 LEARNED_CATALOG_AUTHORITY_SOURCE_KINDS = frozenset({
@@ -129,16 +132,54 @@ def require_exact_provider_grant_issuance(
     issued: tuple[ProviderAuthorityCoordinate, ProviderAuthorityCoordinate],
 ) -> ProviderAuthorityInventory:
     """Bind an observed pair of new grants to its complete retained predecessor."""
-    if retained.merge_verified_terminal_denials(before) != retained:
-        raise RecoveryAuthorityError("needs_reconciliation: provider grant issuance has unsealed terminal denials")
-    retained.require_structured_denials_materialized(before)
-    retained.require_learned_catalog_materialized(before)
     issued_ids = {item.record_id_digest for item in issued}
     if len(issued) != 2 or len(issued_ids) != 2 or any(
         item.source_kind != "semantic_ingestion_structured_grant_state" or item.terminally_revoked is not False
         for item in issued
     ):
         raise RecoveryAuthorityError("denied: provider grant issuance requires two distinct active grant rows")
+    return _require_provider_grant_addition(retained, before, after, issued)
+
+
+def require_exact_native_processing_source_grant_issuance(
+    retained: ProviderAuthorityInventory,
+    before: ProviderAuthorityInventory,
+    after: ProviderAuthorityInventory,
+    issued: CanonicalMemoryRecord, *, deployment_digest: str,
+) -> ProviderAuthorityInventory:
+    """Admit exactly one positive typed source grant into an independent successor."""
+    from memorii.core.semantic_ingestion.catalog_authority import SourceScopeGrant, StructuredGrantState
+
+    coordinate = provider_authority_coordinate(issued)
+    state = StructuredGrantState.model_validate(issued.content["state"])
+    if (
+        not isinstance(state.grant, SourceScopeGrant) or not state.active
+        or not _matches_native_processing_scope(state.grant, deployment_digest)
+    ):
+        raise RecoveryAuthorityError("denied: native processing issuance requires one active native source grant")
+    return _require_provider_grant_addition(retained, before, after, (coordinate,))
+
+
+def _matches_native_processing_scope(grant: SourceScopeGrant, deployment_digest: str) -> bool:
+    from memorii.core.persistence.runtime_contracts import canonical_runtime_digest
+
+    return (
+        grant.grant_version == 1 and re.fullmatch(r"session:[0-9a-f]{64}", grant.source_scope) is not None
+        and grant.grant_id == "native-processing-source:" + canonical_runtime_digest((deployment_digest, grant.source_scope))
+    )
+
+
+def _require_provider_grant_addition(
+    retained: ProviderAuthorityInventory,
+    before: ProviderAuthorityInventory,
+    after: ProviderAuthorityInventory,
+    issued: tuple[ProviderAuthorityCoordinate, ...],
+) -> ProviderAuthorityInventory:
+    if retained.merge_verified_terminal_denials(before) != retained:
+        raise RecoveryAuthorityError("needs_reconciliation: provider grant issuance has unsealed terminal denials")
+    retained.require_structured_denials_materialized(before)
+    retained.require_learned_catalog_materialized(before)
+    issued_ids = {item.record_id_digest for item in issued}
     if any(row.record_id_digest in issued_ids for row in (*retained.records, *before.records)):
         raise RecoveryAuthorityError("denied: issued provider grant identities must be absent from retained and selected authority")
     if after.records != tuple(sorted((*before.records, *issued), key=lambda row: row.record_id_digest)):
@@ -276,3 +317,31 @@ def pin_provider_authority_inventory(
     """Capture mutable provider authority under an already-held publication fence."""
     with service._verified_recovery_view(publication) as (partition, connection):
         return read_provider_authority_inventory(connection, partition)
+
+
+def pin_native_processing_source_grant_coordinates(
+    service: StorageAdministrationService, publication: RuntimePublicationState, deployment: NativeMemoryDeployment,
+) -> dict[str, ProviderAuthorityCoordinate]:
+    """Classify exact typed source rows for one current native deployment."""
+    from memorii.core.semantic_ingestion.catalog_authority import (
+        AuthenticatedPrincipalAgent,
+        SourceScopeGrant,
+        StructuredGrantState,
+    )
+
+    authenticated = AuthenticatedPrincipalAgent(principal_id=deployment.principal, agent_id=deployment.agent_id)
+    coordinates = {}
+    with service._verified_recovery_view(publication) as (partition, connection):
+        for record in _read_authority_records(
+            connection, partition, source_kinds=("semantic_ingestion_structured_grant_state",),
+        ):
+            state = StructuredGrantState.model_validate(record.content["state"])
+            grant = state.grant
+            if (
+                not isinstance(grant, SourceScopeGrant) or grant.authenticated != authenticated
+                or not _matches_native_processing_scope(grant, deployment.deployment_id)
+            ):
+                continue
+            coordinate = provider_authority_coordinate(record)
+            coordinates[coordinate.record_id_digest] = coordinate
+    return coordinates

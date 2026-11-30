@@ -95,6 +95,7 @@ from memorii.core.memory_evolution.typed_value_registry_history import (
 )
 from memorii.core.memory_evolution.writer_admission import (
     CatalogBundleLocator,
+    RecoveredNativeProcessingSourceGrantWriteAuthorization,
     RecoveredNativeRecallGrantWriteAuthorization,
     SemanticWriterAdmissionError,
     SemanticWriterAdmissionStore,
@@ -131,7 +132,11 @@ if TYPE_CHECKING:
     from memorii.core.memory_evolution.typed_value_publication import (
         VerifiedTypedValuePublication,
     )
-    from memorii.core.semantic_ingestion.catalog_authority import StructuredFactReadAuthority, StructuredGrantState
+    from memorii.core.semantic_ingestion.catalog_authority import (
+        ResolvedStructuredSubmissionAuthority,
+        StructuredFactReadAuthority,
+        StructuredGrantState,
+    )
     from memorii.core.semantic_ingestion.catalog_capture_pin import CatalogCapturedTurnPin
     from memorii.core.semantic_ingestion.contracts import (
         SemanticArbitrationPolicyBundle,
@@ -1219,6 +1224,15 @@ class PreparedRecoveredNativeRecallGrants:
     records: tuple[CanonicalMemoryRecord, CanonicalMemoryRecord]
     preconditions: tuple[RecordAbsentPrecondition, RecordAbsentPrecondition, RecordDigestPrecondition]
     authorization: RecoveredNativeRecallGrantWriteAuthorization
+
+
+@dataclass(frozen=True)
+class PreparedRecoveredNativeProcessingSourceGrant:
+    record: CanonicalMemoryRecord
+    preconditions: tuple[
+        RecordAbsentPrecondition, RecordDigestPrecondition, RecordDigestPrecondition, RecordDigestPrecondition,
+    ]
+    authorization: RecoveredNativeProcessingSourceGrantWriteAuthorization
 
 
 class SemanticIngestionAtomicStore:
@@ -4066,7 +4080,84 @@ class SemanticIngestionAtomicStore:
         self, prepared: PreparedRecoveredNativeRecallGrants,
     ) -> AbstractContextManager[None]:
         """Arm this writer only for its dedicated maintenance publisher."""
-        return self._writers._arm_recovered_native_recall(prepared.authorization)
+        return self._writers._arm_recovered_native_grant(prepared.authorization)
+
+    def prepare_recovered_native_processing_source_grant(
+        self, authority: ResolvedStructuredSubmissionAuthority, *, task_id: str, deployment_digest: str, timestamp: datetime,
+    ) -> PreparedRecoveredNativeProcessingSourceGrant:
+        """Bind one absent source grant to the exact native scope and unchanged read pair."""
+        from memorii.core.persistence.factory import PublishedMemoryPlaneStore
+        from memorii.core.persistence.runtime_contracts import canonical_runtime_digest
+        from memorii.core.semantic_ingestion.catalog_authority import (
+            ResolvedStructuredSubmissionAuthority,
+            StructuredGrantState,
+        )
+
+        recovery = self._observation_recovery_runtime
+        if (
+            recovery is None or recovery.authority is not None
+            or type(self._memory_plane._records) is not PublishedMemoryPlaneStore
+        ):
+            raise PreplanningStoreError("native processing source issuance requires a verification-only managed recovery writer")
+        if type(authority) is not ResolvedStructuredSubmissionAuthority:
+            raise PreplanningStoreError("native processing source authority has an invalid type")
+        source_grant = authority.source_grant
+        scope_prefix, _, session_digest = source_grant.source_scope.partition(":")
+        if (
+            authority.paired_evaluation_authority is not None or authority.paired_evaluation_bundle is not None
+            or not task_id or len(deployment_digest) != 64 or any(char not in "0123456789abcdef" for char in deployment_digest)
+            or scope_prefix != "session" or len(session_digest) != 64
+            or any(char not in "0123456789abcdef" for char in session_digest)
+            or source_grant.grant_id != "native-processing-source:" + canonical_runtime_digest((deployment_digest, source_grant.source_scope))
+            or authority.fact_grant.grant_id != f"native-fact:{deployment_digest}"
+            or authority.fact_grant.fact_scope != f"task:{task_id}"
+            or authority.catalog_visibility_grant.grant_id != f"native-catalog:{deployment_digest}"
+            or authority.catalog_visibility_grant.catalog_scope.kind != "base" or authority.catalog.catalog_scope.kind != "base"
+            or (source_grant.grant_version, authority.fact_grant.grant_version, authority.catalog_visibility_grant.grant_version)
+            != (1, 1, 1)
+            or any(grant.authenticated != authority.authenticated for grant in (
+                source_grant, authority.fact_grant, authority.catalog_visibility_grant,
+            ))
+            or timestamp.utcoffset() is None
+        ):
+            raise PreplanningStoreError("native processing source differs from the exact enrolled local producer")
+        source = self._structured_grant_state_record(
+            StructuredGrantState(schema_version=1, grant_kind="source", grant=authority.source_grant, active=True),
+            timestamp=timestamp,
+        )
+        if self._memory_plane.get_record(source.memory_id) is not None:
+            raise PreplanningStoreError("native processing source grant is already present or terminally revoked")
+        corroborating = []
+        for state in (
+            StructuredGrantState(schema_version=1, grant_kind="fact", grant=authority.fact_grant, active=True),
+            StructuredGrantState(
+                schema_version=1, grant_kind="catalog_visibility", grant=authority.catalog_visibility_grant, active=True,
+            ),
+        ):
+            expected = self._structured_grant_state_record(state, timestamp=timestamp)
+            current = self._memory_plane.get_record(expected.memory_id)
+            if current is None or current.model_copy(update={"timestamp": timestamp}) != expected:
+                raise PreplanningStoreError("native processing source lacks the exact active fact and catalog grants")
+            corroborating.append(RecordDigestPrecondition(memory_id=current.memory_id, expected_digest=record_digest(current)))
+        fact, catalog = corroborating
+        binding = recovery.governance.writer
+        writer = self._writers.require_current(binding)
+        return PreparedRecoveredNativeProcessingSourceGrant(
+            record=source,
+            preconditions=(
+                RecordAbsentPrecondition(memory_id=source.memory_id), fact, catalog,
+                RecordDigestPrecondition(memory_id=writer.memory_id, expected_digest=record_digest(writer)),
+            ),
+            authorization=self._writers._prepare_recovered_native_processing_source(
+                source, binding, capability=self._write_capability,
+            ),
+        )
+
+    def recovered_native_processing_source_grant_publication(
+        self, prepared: PreparedRecoveredNativeProcessingSourceGrant,
+    ) -> AbstractContextManager[None]:
+        """Arm one prepared grant only for its dedicated maintenance publisher."""
+        return self._writers._arm_recovered_native_grant(prepared.authorization)
 
     def _prepare_structured_grant_revocation(
         self, prior: CanonicalMemoryRecord, state: StructuredGrantState, writer_binding: SemanticWriterCommitBinding,

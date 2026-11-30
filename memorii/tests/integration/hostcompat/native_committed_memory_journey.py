@@ -156,11 +156,15 @@ class ActualHost:
                 )
                 assert result.returncode == 0, (key, result.stdout, result.stderr)
             if automatic:
-                result = subprocess.run(
-                    ["openclaw", "config", "set", "agents.defaults.workspace", json.dumps(str(workspace))],
-                    capture_output=True, text=True, timeout=120,
-                )
-                assert result.returncode == 0, result.stderr
+                for key, value in (
+                    ("agents.defaults.workspace", str(workspace)),
+                    ("tools.toolSearch.enabled", False),
+                    ("tools.codeMode.enabled", False),
+                ):
+                    result = subprocess.run(
+                        ["openclaw", "config", "set", key, json.dumps(value)], capture_output=True, text=True, timeout=120,
+                    )
+                    assert result.returncode == 0, (key, result.stderr)
 
     def bind(self, source, credential):
         self.stop()
