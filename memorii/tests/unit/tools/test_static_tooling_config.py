@@ -347,13 +347,12 @@ def test_pr_unit_gate_is_complete_duration_balanced_and_timeout_bounded() -> Non
         "benchmark-contract-tests",
         "benchmark-artifacts",
         "benchmark-contracts",
-        "scoped-context-integration",
     ]
     assert all(int(jobs[name]["timeout-minutes"]) <= 15 for name in bounded_jobs)
     assert jobs["benchmark-contracts"]["name"] == "Benchmark Contracts"
     assert jobs["benchmark-contracts"]["needs"] == ["benchmark-contract-tests", "benchmark-artifacts"]
     assert scoped_context["name"] == "Scoped Context Integration"
-    assert scoped_context["timeout-minutes"] == "15"
+    assert scoped_context["timeout-minutes"] == "30"
     scoped_run = next(step for step in scoped_context["steps"] if step["name"] == "Run scoped-context composition roots")
     assert "tests/integration/test_scoped_context_production_binding.py" in scoped_run["run"]
     assert "-W error" in scoped_run["run"]

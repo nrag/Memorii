@@ -1,6 +1,6 @@
 {
   "files": {
-    ".github/workflows/pr-gates.yml": "4e0dabab50dcbfecf9dd55df34430f49369ae8fd9dc888a188d83d2b18e10818",
+    ".github/workflows/pr-gates.yml": "17925039a2e79eec9403e66701aaafac078f1a35e448eb8137e119f7925d7f81",
     "acceptance/__init__.py": "adbb769f003c08d46e26ff769de38c76f15e3e09b1bee8cb53e3c3886f8aa91d",
     "acceptance/arithmetic.py": "0958fd3aff008ba15b309bd7f4e037bb4e139672f85b51807bfacc562a0528cd",
     "acceptance/authority_cli.py": "4132ae05df5601c4f0a0098b177291c3dc9b722d9250620de4247bbb763eb135",
@@ -2089,7 +2089,7 @@
     "memorii/memorii/tools/validate_benchmark_artifacts.py": "b70b02871461ba063bff739fe06a75e3b5c17a12d1f557c5b2f33bf7c7ec0ab8",
     "memorii/memorii/tools/validate_live_benchmark_gate.py": "00bd96f7b639b69e7ea33cdd745bc33c8ea80e0a192bacc23b4f9d21ee4f894a",
     "memorii/pyproject.toml": "a3efdede523b4b464ada7b7d6ea44811503cdb2e84a8d5159fb8642ee526888a",
-    "memorii/tests/ci/deterministic-job-owners.json": "fc83fade71fd5bd8e8d8d7db25b474b8480963d136f1ef8591a0b110528d552f",
+    "memorii/tests/ci/deterministic-job-owners.json": "1bff2ccfc240a351b3813d07a19ad5e380fe4f04b06288681f334b0cabf6c6cc",
     "memorii/tests/integration/hostcompat/hermes_certification_journey.py": "1cbc933c8f5b8d91ee5aec4f34a5823626532f244356346326c6e8ec4d4c9aeb",
     "memorii/tests/integration/hostcompat/managed_host_journey.py": "03afb9ae742423f63b73bf125ca076b244a70ec861d86af23af1b1ee10e89be1",
     "memorii/tests/integration/hostcompat/native_committed_memory_journey.py": "d6e48dea69c836a128bd69d0d6f925e628141cc40c4650f35e16771692afe34b",
@@ -2122,11 +2122,12 @@
     "memorii/tests/unit/core/test_storage_administration_operator.py": "371ef01895216a6097bcb5a8d99d8ecce8d2a22cfc50858b3f46aef143dc17cc",
     "memorii/tests/unit/integrations/test_hermes_local_authority.py": "9a6d0592109547bda64473f24b30c59a2c8ef067e476828a2c9ea31c7628e577",
     "memorii/tests/unit/stores/test_materialization_accumulator.py": "dfa810a80fbf1aa5f40d3366208cf04b24f4eeb95fbdca986890dbe9b976cae5",
+    "memorii/tests/unit/tools/test_static_tooling_config.py": "55dd98e48826f6d649b72f8d12ba14a984e938339cd00e8153e95e1102d179ab",
     "sdk/typescript/test/host-transport.test.mjs": "c815147754ab78ad0b9c4263cc5baf65804e6fb1d42edadb34ea29a3089f1cba",
     "tools/observation_activation_bootstrap.py": "96bd964983b87ad98a6aa1840c164abc9d16e9b3dbc09aa8a9b9d820c3f064f9",
     "tools/observation_activation_launch.py": "3e6c5872b06c30bffcc500af09fac5cec65249ebbee6a5441b1c306299281908",
     "tools/observation_activation_prepare.py": "333070a6e3fa8280254cfd3c9f48e05593df1463a5202fa3b947ce290187ecaf"
   },
-  "head": "32e50782fa35b0b9d9f5aad03703144851e3dafc",
+  "head": "bc5f31664ff94631ddf6b22085f5ad234e3cc4ca",
   "scope": "local working-tree package smoke with cached dependencies; full application source plus inherited observation proof inputs"
 }

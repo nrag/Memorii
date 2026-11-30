@@ -76,8 +76,16 @@ socket timeout, elapsed deadline, and operator exit. Workflow comparison
 verified unchanged selectors and aggregate success conditions against the
 original run, and the installable package did not change.
 
+On the corrected `bc5f3166` candidate, [Scoped Context Integration](https://github.com/nrag/Memorii/actions/runs/46510159602/job/142171006564)
+was independently cancelled at its 15-minute job limit. Its 146-case suite
+started after 151 seconds of setup and had about 762 seconds of test time
+before cancellation. The unchanged selection passed on `32e50782` with 603
+seconds of test time and 762 seconds total. Allocate 24 minutes of job work
+and six minutes of headroom. Per-test progress and slow-case durations make
+future interruption diagnosable. Preserve the complete selection, warning
+policy and required aggregate.
+
 ## Next action
 
-Verify the bounded polling behavior and the full automatic replacement
-journey, then confirm the storage and Unit Tests aggregate on the corrected
-candidate's tested merge.
+Confirm the storage and scoped-context jobs and Unit Tests aggregate on the
+corrected candidate's tested merge.

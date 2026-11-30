@@ -91,10 +91,10 @@
       "timing_exemption_reason": "Historical-revision integration recapture requires a dedicated checkout and fetch boundary."
     },
     "scoped-context-integration": {
-      "runtime_budget_seconds": 780,
-      "timeout_headroom_seconds": 120,
-      "timeout_minutes": 15,
-      "timing_exemption_reason": "Real filesystem and Hermes composition, JSONL reopen, and managed v8 bill provisioning and reopen are isolated from duration-balanced unit shards."
+      "runtime_budget_seconds": 1440,
+      "timeout_headroom_seconds": 360,
+      "timeout_minutes": 30,
+      "timing_exemption_reason": "Real filesystem and Hermes composition, JSONL reopen, and managed v8 bill provisioning and reopen run outside the unit shards. The hosted 146-case suite reached the 15-minute job deadline after setup."
     },
     "semantic-ingestion-acceptance": {
       "runtime_budget_seconds": 600,

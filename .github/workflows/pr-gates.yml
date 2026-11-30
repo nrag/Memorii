@@ -412,7 +412,7 @@ jobs:
   scoped-context-integration:
     name: Scoped Context Integration
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -434,7 +434,7 @@ jobs:
       - name: Run scoped-context composition roots
         working-directory: memorii
         run: >-
-          pytest -W error
+          pytest -W error -v --durations=15
           tests/integration/test_scoped_context_production_binding.py
           -p no:cacheprovider
 
