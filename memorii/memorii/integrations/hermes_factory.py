@@ -13,6 +13,7 @@ import os
 import tempfile
 import time
 import unicodedata
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,6 +27,7 @@ from memorii.core.memory_evolution.admission import source_admission_index_recor
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
+    AuthenticatedIngressResolutionError,
     AuthenticatedOriginLineageEvidence,
     AuthenticatedSemanticEgressGovernance,
     AuthenticatedSemanticSourceAuthority,
@@ -140,6 +142,7 @@ from memorii.integrations.hermes_local_authority import (
     LocalLevel2AuthorityError,
     load_local_level2_authority,
     load_local_structured_tool_authority,
+    local_level2_consent_lease,
     local_operator_id,
 )
 from memorii.integrations.hermes_recovery import open_hermes_recovery
@@ -735,6 +738,8 @@ def _build_local_level2_runtime_binding(
         try:
             current_bundle = load_project_assertions_bundle()
             current = load_local_level2_authority(hermes_home=hermes_home)
+            if current["sidecar_digest"] != sidecar["sidecar_digest"]:
+                return False
             current_authorization = local_level2_bootstrap_authorization_from_sidecar(current, now=datetime.now(UTC))
             return current_authorization == authorization and dict(current_bundle.profile_digests) == dict(bundle.profile_digests)
         except (OSError, TypeError, ValueError):
@@ -775,6 +780,8 @@ def _build_local_level2_runtime_binding(
     ingress_resolver = _LocalLevel2IngressResolver(
         installation_id=authorization.installation_id,
         operator_id=operator_id,
+        agent_id=agent_id,
+        authority_is_current=host_authority_is_current,
     )
 
     def authority_is_current() -> bool:
@@ -811,6 +818,17 @@ def _build_local_level2_runtime_binding(
                 validate_release_scope(recovery.require_active_semantic_in_fence(state, publication))
 
         with recovery.semantic_write_lease():
+            require_current()
+            yield
+            require_current()
+
+    @contextmanager
+    def protected_stock_read_release():
+        def require_current() -> None:
+            if not authority_is_current():
+                raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+
+        with local_level2_consent_lease(hermes_home=hermes_home, exclusive=False, blocking=False):
             require_current()
             yield
             require_current()
@@ -869,7 +887,8 @@ def _build_local_level2_runtime_binding(
         now=now,
         authenticated_ingress_resolver=ingress_resolver,
         structured_submission_authority_resolver=structured_resolver,
-        authorization_is_current=authority_is_current,
+        authorization_is_current=host_authority_is_current,
+        normalization_authorization_is_current=authority_is_current,
         paired_evaluation=(
             (_paired_evaluation_authority, _paired_evaluation_bundle)
             if _paired_evaluation_authority is not None and _paired_evaluation_bundle is not None else None
@@ -1622,6 +1641,7 @@ def _build_local_level2_runtime_binding(
         protected_release=protected_release if recovered is not None else None,
         protected_catalog_release=protected_catalog_release if recovered is not None else None,
         close_storage=(recovered[1].administration.close if recovered is not None else None),
+        protected_stock_read_release=protected_stock_read_release if recovered is None else None,
     )
 
 
@@ -1656,6 +1676,7 @@ def revoke_local_level2_structured_grant(*, context: object, grant_kind: str) ->
 
 @dataclass(frozen=True)
 class _LocalLevel2IngressEvidence:
+    issuer: object
     session_id: str
     author_id: str
     agent_id: str
@@ -1888,11 +1909,21 @@ class _LocalLevel2StructuredSubmissionResolver:
 class _LocalLevel2IngressResolver:
     """Translate the authenticated Hermes callback into the local trial authority."""
 
-    def __init__(self, *, installation_id: str, operator_id: str) -> None:
+    def __init__(
+        self, *, installation_id: str, operator_id: str, agent_id: str,
+        authority_is_current: Callable[[], bool],
+    ) -> None:
         self._installation_id = installation_id
         self._operator_id = operator_id
+        self._agent_id = agent_id
+        self._authority_is_current = authority_is_current
+        self._issuer = object()
         self._origin_receipt_lock = RLock()
         self._issued_origin_receipts: dict[str, HermesOriginReceipt] = {}
+
+    def _require_current_authority(self) -> None:
+        if not self._authority_is_current():
+            raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
 
     def issue_origin_receipt(
         self,
@@ -1901,6 +1932,7 @@ class _LocalLevel2IngressResolver:
         author_id: str,
         source_content_digest: str,
     ) -> HermesAuthenticatedOriginReceipt:
+        self._require_current_authority()
         if author_id != self._operator_id:
             raise ValueError("Hermes origin receipt author is substituted")
         receipt = HermesAuthenticatedOriginReceipt.create(
@@ -1919,6 +1951,7 @@ class _LocalLevel2IngressResolver:
         child_session_id: str,
         child_source_content_digest: str,
     ) -> HermesAuthenticatedForwardingReceipt:
+        self._require_current_authority()
         with self._origin_receipt_lock:
             if (
                 self._issued_origin_receipts.get(origin_receipt.receipt_digest)
@@ -1934,6 +1967,7 @@ class _LocalLevel2IngressResolver:
             return receipt
 
     def issue(self, request: object) -> AuthenticatedHostIngress:
+        self._require_current_authority()
         session_id = getattr(request, "session_id", None)
         user_id = getattr(request, "user_id", None)
         received_at = getattr(request, "received_at", None)
@@ -1941,7 +1975,8 @@ class _LocalLevel2IngressResolver:
         hook = getattr(request, "hook", None)
         upstream_origin_receipt = getattr(request, "upstream_origin_receipt", None)
         if agent_id is None:
-            agent_id = _canonical_agent_id(getattr(request, "agent_identity", None))
+            identity = getattr(request, "agent_identity", None)
+            agent_id = self._agent_id if identity is None else _canonical_agent_id(identity)
         if not isinstance(session_id, str) or not session_id.strip() or not isinstance(received_at, datetime):
             raise TypeError("Hermes ingress request is invalid")
         author = user_id.strip() if isinstance(user_id, str) else ""
@@ -1949,6 +1984,8 @@ class _LocalLevel2IngressResolver:
             raise ValueError("Hermes local Level 2 operator identity is substituted")
         if not isinstance(agent_id, str) or not agent_id:
             raise TypeError("Hermes agent identity is invalid")
+        if agent_id != self._agent_id:
+            raise ValueError("Hermes local Level 2 agent identity is substituted")
         origin_lineage_evidence = None
         if upstream_origin_receipt is not None:
             with self._origin_receipt_lock:
@@ -2006,6 +2043,7 @@ class _LocalLevel2IngressResolver:
                 ).hexdigest(),
             )
         evidence = _LocalLevel2IngressEvidence(
+            issuer=self._issuer,
             session_id=session_id,
             author_id=author,
             agent_id=agent_id,
@@ -2019,16 +2057,19 @@ class _LocalLevel2IngressResolver:
         )
 
     def resolve(self, host_ingress: AuthenticatedHostIngress, server_time: datetime) -> AuthenticatedIngressContext:
-        if (
-            host_ingress.provider_identity != "hermes"
-            or not isinstance(host_ingress.principal_handle, _LocalLevel2IngressEvidence)
-            or host_ingress.principal_handle is not host_ingress.session_handle
-            or server_time.tzinfo is None
-        ):
-            raise ValueError("Hermes local Level 2 ingress is invalid")
-        if host_ingress.received_at.tzinfo is None:
-            raise ValueError("Hermes local Level 2 ingress timestamp is invalid")
         evidence = host_ingress.principal_handle
+        if not (
+            host_ingress.provider_identity == "hermes"
+            and isinstance(evidence, _LocalLevel2IngressEvidence)
+            and evidence is host_ingress.session_handle
+            and evidence.issuer is self._issuer
+            and evidence.author_id == self._operator_id
+            and evidence.agent_id == self._agent_id
+            and server_time.tzinfo is not None
+            and host_ingress.received_at.tzinfo is not None
+            and self._authority_is_current()
+        ):
+            raise AuthenticatedIngressResolutionError("Hermes local Level 2 ingress is unavailable")
         scopes = RequiredOutcomeScopeSet.create(
             tenant_partition_id=f"local:{self._installation_id}",
             scopes={

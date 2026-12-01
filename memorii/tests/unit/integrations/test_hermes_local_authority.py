@@ -234,10 +234,11 @@ def test_authorize_issues_an_installed_bundle_bound_sidecar(tmp_path: Path) -> N
     assert (tmp_path / "memorii" / "local-level2.json").is_file()
 
 
-def test_retained_hermes_profile_resolves_only_historical_replay(tmp_path: Path) -> None:
+@pytest.mark.parametrize("microsecond", [0, 1])
+def test_retained_hermes_profile_resolves_only_historical_replay(tmp_path: Path, microsecond: int) -> None:
     home = tmp_path / "hermes"
     root = home / "memorii"
-    issued_at = datetime.now(UTC) - timedelta(days=8)
+    issued_at = datetime.now(UTC).replace(microsecond=microsecond) - timedelta(days=8)
     authorize_local_level2(hermes_home=home, now=issued_at)
     original = root / "local-level2.json"
     media = tmp_path / "retained-profile.json"
@@ -248,7 +249,7 @@ def test_retained_hermes_profile_resolves_only_historical_replay(tmp_path: Path)
     assert not local_level2_status(hermes_home=home).available
     historical = load_historical_hermes_replay(installation_root=root, profile_file=media)
     assert isinstance(historical.activation_target, VerifiedLocalLevel2ObservationActivationTarget)
-    assert historical.activation_target.configuration.now_provider() == issued_at.replace(microsecond=0)
+    assert historical.activation_target.configuration.now_provider() == issued_at
     assert not local_level2_status(hermes_home=home).available
     with pytest.raises(LocalLevel2AuthorityError, match="Hermes-home binding"):
         load_historical_hermes_replay(installation_root=tmp_path / "other" / "memorii", profile_file=media)

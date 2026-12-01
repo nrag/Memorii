@@ -17,6 +17,7 @@ import stat
 import tempfile
 from collections import Counter
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ from types import SimpleNamespace
 from typing import Final, NoReturn, cast
 
 from memorii.core.memory_plane import JsonlMemoryPlaneStore, MemoryPlaneService
+from memorii.core.memory_plane.file_lock import locked_file
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.persistence.factory import open_managed_partition
 
@@ -174,43 +176,76 @@ def _authorize_local_level2_with_profile(
     now: datetime | None,
     profile_digests: Mapping[str, str],
 ) -> LocalLevel2Status:
-    issued_at = _utc_now(now)
     home = _canonical_home(hermes_home)
     authority_root = home / "memorii"
     authority_root.mkdir(parents=True, exist_ok=True)
-    installation_path = authority_root / "installation-id"
-    installation_id = _load_or_create_installation_id(installation_path)
-    home_digest = _home_digest(home, installation_id)
-    authorization = {
-        "schema_id": _AUTHORIZATION_SCHEMA_ID,
-        "schema_version": 1,
-        "authority_kind": "local_level2_operator",
-        "execution_class": "local_level2",
-        "profile_id": _PROFILE_ID,
-        "profile_version": _PROFILE_VERSION,
-        "model_id": _MODEL_ID,
-        **profile_digests,
-        "installation_principal_digest": _installation_digest(installation_id),
-        "hermes_home_digest": home_digest,
-        "issued_at": _format_time(issued_at),
-        "expires_at": _format_time(issued_at + _AUTHORIZATION_LIFETIME),
-        "operator_acknowledgement": _ACKNOWLEDGEMENT,
-    }
-    authorization["authorization_digest"] = _digest(_AUTHORIZATION_DOMAIN, authorization)
-    sidecar = {
-        "schema_id": _SCHEMA_ID,
-        "schema_version": 1,
-        "installation_id": installation_id,
-        "hermes_home_digest": home_digest,
-        "profile_selection": _PROFILE_SELECTION,
-        "local_level2_enabled": True,
-        "authorization": authorization,
-    }
-    sidecar["sidecar_digest"] = _digest(_SIDECAR_DOMAIN, sidecar)
-    sidecar_path = authority_root / "local-level2.json"
-    _atomic_write(sidecar_path, _canonical_json(sidecar) + b"\n")
-    verified = load_local_level2_authority(hermes_home=home, now=issued_at)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        installation_id = _load_or_create_installation_id(authority_root / "installation-id")
+        home_digest = _home_digest(home, installation_id)
+        sidecar_path = authority_root / "local-level2.json"
+        previous_issue = _verified_previous_consent_issue(
+            sidecar_path, home=home, installation_id=installation_id,
+        )
+        issued_at = _utc_now(now)
+        if previous_issue is not None and issued_at <= previous_issue:
+            raise LocalLevel2AuthorityError("local Level 2 reissue requires a fresh authority clock")
+        authorization = {
+            "schema_id": _AUTHORIZATION_SCHEMA_ID,
+            "schema_version": 1,
+            "authority_kind": "local_level2_operator",
+            "execution_class": "local_level2",
+            "profile_id": _PROFILE_ID,
+            "profile_version": _PROFILE_VERSION,
+            "model_id": _MODEL_ID,
+            **profile_digests,
+            "installation_principal_digest": _installation_digest(installation_id),
+            "hermes_home_digest": home_digest,
+            "issued_at": _format_time(issued_at),
+            "expires_at": _format_time(issued_at + _AUTHORIZATION_LIFETIME),
+            "operator_acknowledgement": _ACKNOWLEDGEMENT,
+        }
+        authorization["authorization_digest"] = _digest(_AUTHORIZATION_DOMAIN, authorization)
+        sidecar = {
+            "schema_id": _SCHEMA_ID,
+            "schema_version": 1,
+            "installation_id": installation_id,
+            "hermes_home_digest": home_digest,
+            "profile_selection": _PROFILE_SELECTION,
+            "local_level2_enabled": True,
+            "authorization": authorization,
+        }
+        sidecar["sidecar_digest"] = _digest(_SIDECAR_DOMAIN, sidecar)
+        _atomic_write(sidecar_path, _canonical_json(sidecar) + b"\n")
+        verified = load_local_level2_authority(hermes_home=home, now=issued_at)
     return _status_from_sidecar(verified)
+
+
+def _verified_previous_consent_issue(path: Path, *, home: Path, installation_id: str) -> datetime | None:
+    from memorii.stores.sqlite.private_storage import read_private_file
+
+    try:
+        raw = read_private_file(path, limit=_RETAINED_PROFILE_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    if len(raw) > _RETAINED_PROFILE_MAX_BYTES:
+        return None
+    try:
+        sidecar = _decode_canonical_sidecar(raw)
+        authorization = _mapping(sidecar.get("authorization"), "authorization")
+        issued_at = _parse_time(authorization.get("issued_at"), "issued_at")
+        _validate_sidecar(sidecar, home=home, installation_id=installation_id, now=issued_at)
+    except LocalLevel2AuthorityError:
+        # The owner may repair a malformed sidecar or authorize an updated profile.
+        return None
+    return issued_at
+
+
+def local_level2_consent_lease(
+    *, hermes_home: Path, exclusive: bool, blocking: bool = True,
+) -> AbstractContextManager[None]:
+    """Serialize local consent replacement with protected stock reads."""
+    lock_path = _canonical_home(hermes_home) / "memorii" / ".local-level2-consent.lock"
+    return locked_file(lock_path, exclusive=exclusive, private=True, blocking=blocking)
 
 
 def load_local_level2_authority(*, hermes_home: Path, now: datetime | None = None) -> dict[str, object]:
@@ -662,7 +697,7 @@ def _utc_now(now: datetime | None) -> datetime:
     value = now if now is not None else datetime.now(UTC)
     if value.tzinfo is None or value.utcoffset() is None:
         raise LocalLevel2AuthorityError("authority clock must be timezone-aware")
-    return value.astimezone(UTC).replace(microsecond=0)
+    return value.astimezone(UTC)
 
 
 def _format_time(value: datetime) -> str:

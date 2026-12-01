@@ -758,6 +758,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         authenticated_ingress_resolver: object,
         structured_submission_authority_resolver: object | None = None,
         authorization_is_current: Callable[[], bool] | None = None,
+        normalization_authorization_is_current: Callable[[], bool] | None = None,
         paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
         native_writer_custody: LiveRecoveryAuthority | None = None,
     ) -> tuple[LocalLevel2BootstrapV3HostCapability, LocalLevel2BootstrapV3MaterialVerifier]:
@@ -766,6 +767,8 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         The resolver is supplied by the Hermes factory, where authenticated
         callback evidence is available.  It is retained verbatim in the host
         material and is never rebuilt from a public provider event.
+        Bootstrap checks run under storage locks. A separate normalization
+        check can consult delegation state before remote proposal work.
         """
         if native_writer_custody is not None:
             from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
@@ -810,7 +813,7 @@ class CurrentReleaseBootstrapV3HostMaterialBuilder:
         normalization_builder = _normalization_builder(
             authorization=authorization,
             resource_policy=envelope.resource_policy,
-            authorization_is_current=authorization_is_current,
+            authorization_is_current=normalization_authorization_is_current or authorization_is_current,
             paired_evaluation=paired_evaluation,
         )
         registry_configuration, observation_activation_target_configuration = (
@@ -1128,7 +1131,9 @@ def _is_live_authorization_bytes(value: bytes, now: datetime) -> bool:
 def _native_authority_current(
     authorization: _LocalBootstrapAuthorization, check: Callable[[], bool] | None,
 ) -> bool:
-    return isinstance(authorization, LocalLevel2BootstrapV3Authorization) or (check is not None and check())
+    if check is not None:
+        return check()
+    return isinstance(authorization, LocalLevel2BootstrapV3Authorization)
 
 
 def _local_operator_signer(authorization: _LocalBootstrapAuthorization) -> str:

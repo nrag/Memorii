@@ -163,6 +163,7 @@ class HermesProviderRuntimeBinding:
     protected_release: Callable[[], AbstractContextManager[None]] | None = None
     protected_catalog_release: Callable[[], AbstractContextManager[None]] | None = None
     close_storage: Callable[[], None] | None = None
+    protected_stock_read_release: Callable[[], AbstractContextManager[None]] | None = None
 
 
 __all__ = [

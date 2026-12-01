@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import socket
+import subprocess
 import sys
 import tomllib
 from abc import ABC, abstractmethod
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import EntryPoint
 from pathlib import Path
+from queue import Queue
 from threading import Event, Thread
 from types import ModuleType, SimpleNamespace
 
@@ -318,6 +321,34 @@ def test_protected_prefetch_checks_custody_through_the_hermes_callback(bridge_mo
     assert events == ["drain", "verify", "read", "release"] * 2
 
 
+def test_stock_read_fence_does_not_wrap_mutating_tools(bridge_module) -> None:
+    from contextlib import contextmanager
+
+    calls = []
+
+    @contextmanager
+    def release():
+        calls.append("enter")
+        yield
+        calls.append("exit")
+
+    provider = bridge_module.MemoriiHermesMemoryProvider()
+    provider._protected_stock_read_release = release
+    provider._completed_turn_runtime = SimpleNamespace(
+        handle_tool_call=lambda *, tool_name, arguments: calls.append(tool_name),
+    )
+    provider._review_learned_candidate = lambda proposal_id: calls.append(proposal_id) or proposal_id
+
+    provider.handle_tool_call("memorii_read_fact", {})
+    provider.handle_tool_call("memorii_read_preference", {})
+    provider.handle_tool_call("memorii_submit_fact", {})
+    assert provider.review_learned_candidate("owner-only-review") == "owner-only-review"
+    assert calls == [
+        "enter", "memorii_read_fact", "exit", "enter", "memorii_read_preference", "exit",
+        "memorii_submit_fact", "enter", "owner-only-review", "exit",
+    ]
+
+
 def test_completed_runtime_delegation_refuses_ambiguous_parent_turns(bridge_module) -> None:
     from memorii.integrations.hermes_runtime_binding import (
         HermesAuthenticatedOriginReceipt,
@@ -542,6 +573,14 @@ def test_first_party_factory_initializes_after_authority_validation_without_open
     assert ingress.provider_identity == "hermes"
     assert ingress.principal_handle.author_id == binding.absent_author_id
     assert binding.absent_author_id.startswith("memorii:hermes:operator:")
+    resolved = binding.service._resolve_ingress(ingress)
+    assert resolved is not None
+    assert resolved.authenticated_agent_id == binding.completed_turn_runtime._authenticated_agent_id
+    with pytest.raises(ValueError, match="agent identity is substituted"):
+        binding.issue_ingress(SimpleNamespace(
+            session_id="session:one", user_id=binding.absent_author_id,
+            agent_identity="profile:other", received_at=datetime.now(UTC),
+        ))
     assert len(binding.service._memory_plane.list_records(
         source_kind="semantic_ingestion_catalog_version"
     )) == 2
@@ -567,6 +606,7 @@ def test_first_party_factory_initializes_after_authority_validation_without_open
     assert len(reopened.service._memory_plane.list_records(
         source_kind="semantic_ingestion_catalog_selection_pointer"
     )) == 1
+    assert reopened.service._resolve_ingress(ingress) is None
     reopened_runtime = reopened.completed_turn_runtime
     assert reopened_runtime is not None
     reopened_runtime.close()
@@ -584,6 +624,52 @@ def test_first_party_factory_initializes_after_authority_validation_without_open
                 parent_session_id=None,
             )
         )
+
+
+@pytest.mark.parametrize("consent_change", ["expired", "reissued"])
+def test_installed_ingress_requires_current_consent(
+    bridge_module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, consent_change: str,
+) -> None:
+    from memorii.integrations import hermes_local_authority
+    from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    issued_at = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=1)
+    consent = hermes_local_authority.authorize_local_level2(hermes_home=tmp_path, now=issued_at)
+    binding = build_local_level2_runtime_binding(bridge_module.HermesProviderServiceContext(
+        storage_root=tmp_path / "memorii", hermes_home=tmp_path, session_id="session:one",
+        user_id="user:one", agent_identity="profile:primary", platform="cli",
+        agent_context="primary", agent_workspace="hermes", parent_session_id=None,
+    ))
+    runtime = binding.completed_turn_runtime
+    assert runtime is not None
+    try:
+        request = SimpleNamespace(
+            session_id="session:one", user_id=binding.absent_author_id,
+            agent_identity="profile:primary", received_at=datetime.now(UTC),
+        )
+        ingress = binding.issue_ingress(request)
+        assert binding.service._resolve_ingress(ingress) is not None
+        if consent_change == "expired":
+            assert consent.expires_at is not None
+            expiry = datetime.fromisoformat(consent.expires_at)
+            monkeypatch.setattr(hermes_local_authority, "_utc_now", lambda _now: expiry)
+        else:
+            with pytest.raises(hermes_local_authority.LocalLevel2AuthorityError, match="fresh authority clock"):
+                hermes_local_authority.authorize_local_level2(hermes_home=tmp_path, now=issued_at)
+            assert binding.service._resolve_ingress(ingress) is not None
+            renewed = hermes_local_authority.authorize_local_level2(
+                hermes_home=tmp_path, now=issued_at + timedelta(microseconds=1),
+            )
+            assert renewed.sidecar_digest != consent.sidecar_digest
+            assert binding.service._resolve_ingress(ingress) is None
+            with pytest.raises(hermes_local_authority.LocalLevel2AuthorityError, match="fresh authority clock"):
+                hermes_local_authority.authorize_local_level2(hermes_home=tmp_path, now=issued_at)
+        assert binding.service._resolve_ingress(ingress) is None
+        with pytest.raises(hermes_local_authority.LocalLevel2AuthorityError, match="authority is unavailable"):
+            binding.issue_ingress(request)
+    finally:
+        runtime.close()
 
 
 def test_installed_no_observer_persists_one_pending_coverage_observation_after_reopen(
@@ -3204,6 +3290,162 @@ def test_installed_bridge_release_receipt_linearizes_before_durable_fact_revocat
         assert provider.prefetch("Atlas") == ""
     finally:
         revoker.shutdown()
+        provider.shutdown()
+
+
+def test_stock_prefetch_serializes_against_same_home_consent_reissue(
+    bridge_module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
+    from memorii.integrations.hermes_local_authority import (
+        LocalLevel2AuthorityError,
+        authorize_local_level2,
+        authorize_local_structured_tool,
+    )
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    issued_at = datetime.now(UTC) - timedelta(days=1)
+    original = authorize_local_level2(hermes_home=tmp_path, now=issued_at)
+    authorize_local_structured_tool(hermes_home=tmp_path)
+    monkeypatch.setattr(
+        bridge_module.importlib.metadata,
+        "entry_points",
+        lambda *, group: (_FactoryEntryPoint(build_local_level2_runtime_binding),),
+    )
+    provider = bridge_module.MemoriiHermesMemoryProvider()
+    provider.initialize(
+        "session:consent-race", hermes_home=tmp_path, user_id="raw:user:one",
+        agent_identity="profile:primary", platform="cli", agent_context="primary",
+        agent_workspace="hermes",
+    )
+
+    child = None
+    reader = None
+    try:
+        _persist_installed_protected_claim(provider=provider, storage_root=tmp_path / "memorii")
+        service = provider._provider._service
+        authority = service._scoped_read_authority
+        original_release = authority.authorize_release
+        readiness = Queue()
+        child_code = """
+import sys
+from pathlib import Path
+from memorii.core.memory_plane.file_lock import locked_file
+from memorii.integrations import hermes_local_authority
+
+home = Path(sys.argv[1])
+lock = home / "memorii" / ".local-level2-consent.lock"
+try:
+    with locked_file(lock, exclusive=True, private=True, blocking=False):
+        print("acquired", flush=True)
+except BlockingIOError:
+    print("contended", flush=True)
+
+utc_now = hermes_local_authority._utc_now
+atomic_write = hermes_local_authority._atomic_write
+
+def require_exclusive_consent():
+    try:
+        with locked_file(lock, exclusive=False, private=True, blocking=False):
+            raise AssertionError("consent issuance is missing the exclusive lease")
+    except BlockingIOError:
+        pass
+
+def require_exclusive_issue_time(value):
+    if value is None:
+        require_exclusive_consent()
+    return utc_now(value)
+
+def require_exclusive_switch(path, *args, **kwargs):
+    if path.name == "local-level2.json":
+        require_exclusive_consent()
+    return atomic_write(path, *args, **kwargs)
+
+hermes_local_authority._utc_now = require_exclusive_issue_time
+hermes_local_authority._atomic_write = require_exclusive_switch
+hermes_local_authority.authorize_local_level2(hermes_home=home)
+"""
+
+        def authorize_release(grant):
+            nonlocal child, reader
+            if child is None:
+                child = subprocess.Popen(
+                    [sys.executable, "-c", child_code, str(tmp_path)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+                )
+                child_stdout = child.stdout
+                assert child_stdout is not None
+                reader = Thread(target=lambda: readiness.put(child_stdout.readline()))
+                reader.start()
+                assert readiness.get(timeout=10).strip() == "contended"
+                assert child.poll() is None
+                assert load_local_level2_authority(hermes_home=tmp_path)["sidecar_digest"] == original.sidecar_digest
+            return original_release(grant)
+
+        monkeypatch.setattr(authority, "authorize_release", authorize_release)
+        assert "Atlas project owner is Ada." in provider.prefetch("Atlas")
+        assert child is not None
+        _, stderr = child.communicate(timeout=10)
+        assert child.returncode == 0, stderr
+        assert load_local_level2_authority(hermes_home=tmp_path)["sidecar_digest"] != original.sidecar_digest
+
+        def fail_if_stale_read_runs(*_args, **_kwargs):
+            pytest.fail("stale provider reached retrieval after consent reissue")
+
+        monkeypatch.setattr(service, "retrieve_context", fail_if_stale_read_runs)
+        assert provider.prefetch("Atlas") == ""
+        with pytest.raises(LocalLevel2AuthorityError, match="fresh authority clock"):
+            authorize_local_level2(hermes_home=tmp_path, now=issued_at)
+        assert provider.prefetch("Atlas") == ""
+    finally:
+        if child is not None and child.poll() is None:
+            child.kill()
+            child.communicate(timeout=10)
+        if reader is not None:
+            reader.join(timeout=10)
+        provider.shutdown()
+
+
+def test_stock_prefetch_discards_protected_result_at_consent_expiry(
+    bridge_module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.integrations import hermes_local_authority
+    from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    consent = hermes_local_authority.authorize_local_level2(hermes_home=tmp_path)
+    hermes_local_authority.authorize_local_structured_tool(hermes_home=tmp_path)
+    monkeypatch.setattr(
+        bridge_module.importlib.metadata, "entry_points",
+        lambda *, group: (_FactoryEntryPoint(build_local_level2_runtime_binding),),
+    )
+    provider = bridge_module.MemoriiHermesMemoryProvider()
+    provider.initialize(
+        "session:consent-expiry", hermes_home=tmp_path, user_id="raw:user:one",
+        agent_identity="profile:primary", platform="cli", agent_context="primary", agent_workspace="hermes",
+    )
+    try:
+        _persist_installed_protected_claim(provider=provider, storage_root=tmp_path / "memorii")
+        runtime = provider._completed_turn_runtime
+        prefetch = runtime.prefetch
+        assert consent.expires_at is not None
+        expiry = datetime.fromisoformat(consent.expires_at)
+        completed = []
+
+        def expire_before_release(**kwargs):
+            result = prefetch(**kwargs)
+            completed.append(result)
+            monkeypatch.setattr(hermes_local_authority, "_utc_now", lambda now: expiry)
+            return result
+
+        monkeypatch.setattr(runtime, "prefetch", expire_before_release)
+        with hermes_local_authority.local_level2_consent_lease(hermes_home=tmp_path, exclusive=True):
+            assert provider.prefetch("Atlas") == ""
+            assert completed == []
+        assert provider.prefetch("Atlas") == ""
+        assert len(completed) == 1 and "Atlas project owner is Ada." in completed[0]
+    finally:
         provider.shutdown()
 
 

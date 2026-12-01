@@ -107,6 +107,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._completed_turn_runtime: object | None = None
         self._protected_release: Callable[[], AbstractContextManager[None]] | None = None
         self._protected_catalog_release: Callable[[], AbstractContextManager[None]] | None = None
+        self._protected_stock_read_release: Callable[[], AbstractContextManager[None]] | None = None
         self._close_storage: Callable[[], None] | None = None
         self._catalog_read: CatalogReadBinding | None = None
         self._stock_catalog_read = False
@@ -212,6 +213,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         self._completed_turn_runtime = binding.completed_turn_runtime
         self._protected_release = binding.protected_release
         self._protected_catalog_release = binding.protected_catalog_release
+        self._protected_stock_read_release = binding.protected_stock_read_release
         self._close_storage = binding.close_storage
         self._catalog_read = binding.catalog_read
         self._stock_catalog_read = stock_read
@@ -251,7 +253,9 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         handler = getattr(runtime, "handle_tool_call", None) if runtime is not None else None
         if callable(handler):
             return self._release_read(
-                lambda: handler(tool_name=tool_name, arguments=arguments), {"status": "unavailable"},
+                lambda: handler(tool_name=tool_name, arguments=arguments),
+                {"status": "unavailable"},
+                read_only=tool_name in {"memorii_read_fact", "memorii_read_preference"},
             )
         raise ValueError(f"Memorii does not provide Hermes tool {tool_name!r}")
 
@@ -273,7 +277,10 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         action = self._review_learned_candidate
         if action is None:
             raise RuntimeError("learned ontology review is unavailable")
-        return action(proposal_id)
+        result = self._release_read(lambda: action(proposal_id), None)
+        if result is None:
+            raise RuntimeError("learned ontology review is unavailable")
+        return result
 
     def reject_learned_candidate(self, proposal_id: str) -> Literal["rejected"]:
         action = self._reject_learned_candidate
@@ -411,9 +418,12 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         ), "")
 
     def _release_read(
-        self, read: Callable[[], _ReadResult], unavailable: _ReadResult, *, catalog_metadata: bool = False,
+        self, read: Callable[[], _ReadResult], unavailable: _ReadResult, *,
+        catalog_metadata: bool = False, read_only: bool = True,
     ) -> _ReadResult:
         release = self._protected_catalog_release if catalog_metadata and self._protected_catalog_release else self._protected_release
+        if release is None and read_only:
+            release = self._protected_stock_read_release
         if release is None:
             return read()
         try:
@@ -660,6 +670,7 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
             self._close_storage = None
             self._protected_release = None
             self._protected_catalog_release = None
+            self._protected_stock_read_release = None
             self._provider = None
             self._session_id = ""
             self._default_user_id = None

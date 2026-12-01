@@ -158,7 +158,8 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
     with StorageAdministrationService(source_context.storage_root) as source:
         source.initialize()
         register_managed_spool(source, capability=mint_owner_capability(source, _OWNER), initializing=True)
-    authorize_local_level2(hermes_home=home)
+    issued_at = datetime.now(UTC) - timedelta(days=1)
+    authorize_local_level2(hermes_home=home, now=issued_at)
     authorize_local_structured_tool(hermes_home=home)
     first = build_local_level2_runtime_binding(source_context, enable_ontology_observer=False)
     provider = first.service
@@ -181,7 +182,7 @@ def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkey
         copy_private_restore_media(source_context.storage_root / name, host_media / name)
     profile_file = host_media / "local-level2.json"
     wrong_profile_file = host_media / "different-profile.json"
-    authorize_local_level2(hermes_home=home, now=datetime.now(UTC) - timedelta(days=1))
+    authorize_local_level2(hermes_home=home, now=issued_at + timedelta(seconds=1))
     copy_private_restore_media(restored / "local-level2.json", wrong_profile_file)
     write_private_file(restored / "local-level2.json", profile_file.read_bytes())
     historical = load_historical_hermes_replay(
