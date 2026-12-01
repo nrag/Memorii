@@ -15,6 +15,7 @@ from memorii.core.memory_evolution.bootstrap_group_primary import (
     iter_verified_bootstrap_group_primaries,
 )
 from memorii.core.memory_evolution.graph_planning import PlanningCommitValues, materialize_canonical_planning_payload
+from memorii.core.memory_evolution.ingestion_contracts import canonical_emission_scope
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.persistence.runtime_api import RuntimeCommandError
 from memorii.core.scoped_context.service import record_is_current, verify_structured_catalog_projection_for_read
@@ -233,7 +234,8 @@ def read_native_memory_in_fence(
     if not candidates:
         return NativeMemoryRecall(facts=())
     try:
-        primaries = tuple(iter_verified_bootstrap_group_primaries(records))
+        with canonical_emission_scope():
+            primaries = tuple(iter_verified_bootstrap_group_primaries(records))
     except BootstrapGroupPrimaryVerificationError as exc:
         raise RuntimeCommandError("integrity_error: native semantic recall group primary is inconsistent") from exc
     transitions = lifecycle_transitions_from_verified_primaries(primaries)

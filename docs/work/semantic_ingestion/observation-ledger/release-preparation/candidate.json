@@ -242,7 +242,7 @@
     "memorii/memorii/core/harness_state/managed_spool_store.py": "84bccfecbabdbe82a9868afbf040abb7a0d8ae8967cd117eaaa7aed643500f3d",
     "memorii/memorii/core/harness_state/native_memory_authority.py": "f5347a5dac116da95a0f86cd4274eb54f284e03afcc5fd21e0e8908f9b6178c1",
     "memorii/memorii/core/harness_state/native_memory_preferences.py": "95561df69073405f1b41f78a7ed7fd9e636d650dd9b673b0d3452f802bae37f7",
-    "memorii/memorii/core/harness_state/native_memory_recall.py": "f134f307dc6f71e460105713dd809aa734d7df542268b444e463970d7c92a1fb",
+    "memorii/memorii/core/harness_state/native_memory_recall.py": "870c439ddd7dc97550f224fc2e5faa522e481464d91a6ffa83a39a11a84f46af",
     "memorii/memorii/core/harness_state/native_memory_submission.py": "7b3177432677489c9caf87b84b2e855520e9938bfc6caa1ad367953fa607702c",
     "memorii/memorii/core/harness_state/native_preference_authority.py": "8112805b341c4170ed6c7ea55c336f36fb594d6bb063627d6be00168848be40a",
     "memorii/memorii/core/harness_state/native_processing.py": "6bcb516195337420e1744c17334e52163c3054d7f7fce2ba9c42d9cf4fdb7b94",
@@ -2128,6 +2128,6 @@
     "tools/observation_activation_launch.py": "3e6c5872b06c30bffcc500af09fac5cec65249ebbee6a5441b1c306299281908",
     "tools/observation_activation_prepare.py": "333070a6e3fa8280254cfd3c9f48e05593df1463a5202fa3b947ce290187ecaf"
   },
-  "head": "ff882ca8177937a8d294d2591f6d50729bd67c4d",
+  "head": "a351d418e45c84413a03d368422e6a3704805264",
   "scope": "local working-tree package smoke with cached dependencies; full application source plus inherited observation proof inputs"
 }
