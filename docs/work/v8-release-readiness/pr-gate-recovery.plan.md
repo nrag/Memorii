@@ -151,8 +151,8 @@ the socket deadline and the later strict test assertion in force.
 
 ## Next action
 
-Run the full local Linux Durable Storage gate on the updated collection-pin
-candidate before advancing the draft PR.
+Isolate the exact `60ebb7c2` managed-recovery failure before freezing the
+next candidate and running its full local Linux Durable Storage gate.
 
 ## Local pre-push gate
 
@@ -322,3 +322,32 @@ package and Durable Storage workload are byte-identical to `2aedda05`.
 The follow-up revision still requires a fresh full Linux pass before push.
 [Projection History job](https://github.com/nrag/Memorii/actions/runs/46800937056/job/143186896683)
 [Hermes Level 2 Product job](https://github.com/nrag/Memorii/actions/runs/46800937056/job/143186897108)
+
+Frozen `11a0ba07` passed 113 projection and workflow tests, plus the
+installed controlled directory proof. A four-worker Linux run collected all
+107 Durable Storage cases but ended with 103 passed and four failed. Two
+workers exited during managed-restore tests and one operator subprocess
+returned `-9`. The serial workflow invocation remains the qualification
+path for the next publishable candidate. `11a0ba07` was not pushed.
+[Parallel Linux run](/private/tmp/memorii-governed-v8-durable-11a0ba07.log)
+
+## Publisher candidate pre-push diagnosis
+
+Draft PR #126 remains open at `2aedda05` against `main` at `885c7db7`.
+GitHub run `46800937056` also failed four packaged-catalog tests across
+unit shards 2, 3, and 5. All four reproduce on frozen `60ebb7c2`. The two
+updated project assertion seed resources changed the packaged catalog's
+computed inventory digest. Its release decision still names the old
+digest. Regenerate the package with its existing inert defaults and verify
+the compiled trust root and package pins. No selection change is required.
+
+The serial Linux x64 Python 3.11 gate on final publisher freeze `60ebb7c2`
+collected 107 and recorded a failure in recovered native automatic
+processing. The preserved test fixture reached operator readiness and
+committed the managed drain and the subsequent assertion and correction.
+That excludes the previous 30-second installed-drain timeout on `11a0ba07`.
+The full pytest traceback is pending. Keep the warning policy, Linux test
+selector and read deadline intact. The independent benchmark suite passed
+all 773 tests on this freeze.
+[Serial Linux gate](/private/tmp/memorii-governed-v8-durable-60ebb7c2-py311.log)
+[Benchmark suite](/private/tmp/memorii-publisher-benchmark-60ebb7c2.log)
