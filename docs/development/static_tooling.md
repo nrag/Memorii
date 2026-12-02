@@ -116,7 +116,16 @@ python -m memorii.tools.test_shards run --config tests/ci/semantic-terminal-pers
 
 The dedicated selector pins the exact 156-case collection and uploads a
 separate timing inventory. Its node-level scope is an explicit opt-in; the
-planner defaults to file-level assignment for all other configurations.
+planner defaults to file-level assignment.
+
+`Durable Storage Integration` requires three Linux Python 3.11 shards covering
+the exact 107 storage cases. The measured node inventory balances cases
+across shards with a 45-minute test budget and 60-minute job limit. The
+aggregate requires all shards to pass and merges their timing receipts to
+validate exact, disjoint coverage. From `memorii/`, verify the plan with
+`python -m memorii.tools.test_shards verify --config tests/ci/durable-storage-shards.json`.
+Run each shard with `python -m memorii.tools.test_shards run --config tests/ci/durable-storage-shards.json --index 0`,
+using indices 0 through 2 and `--timing-output` to collect receipts.
 
 Six exhaustive temporal modules are intentionally excluded from those shards
 and run once in the required `Semantic Projection History` job:
@@ -331,7 +340,8 @@ GitHub requires the deterministic `Unit Tests` and `Benchmark Contracts`
 checks on `main`. The v8 review also requires `Semantic Ingestion`. `Unit
 Tests` includes static analysis, installed-package smoke, provider compatibility
 recapture, six file-balanced pytest shards, seven exact-node
-terminal-persistence shards, and both merged timing inventories. `Semantic Ingestion` requires
+terminal-persistence shards, three Durable Storage shards, and all three
+merged timing inventories. `Semantic Ingestion` requires
 its full generation, scenario authority, acceptance, transaction, and
 projection-history jobs. Static Analysis and Semantic Projection History have
 25-minute job budgets for cold dependency installation and their checks.

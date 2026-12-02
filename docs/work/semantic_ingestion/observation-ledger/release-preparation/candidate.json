@@ -1,7 +1,7 @@
 {
   "files": {
     ".github/workflows/benchmark-scheduled.yml": "f68b4bbe4e23657b71675ca94eadedd14fd9a4f3fa5b691240f928292c396b24",
-    ".github/workflows/pr-gates.yml": "46406a1730e8adee2ebd3dba4d3be14abdb571c2c5e610db6c8f5eca8c4224a6",
+    ".github/workflows/pr-gates.yml": "081ebf27dcbf56846e9c9cef9a6d5d2c8b2e60e8f5179fc13c0af69087315e3d",
     "acceptance/__init__.py": "adbb769f003c08d46e26ff769de38c76f15e3e09b1bee8cb53e3c3886f8aa91d",
     "acceptance/arithmetic.py": "0958fd3aff008ba15b309bd7f4e037bb4e139672f85b51807bfacc562a0528cd",
     "acceptance/authority_cli.py": "4132ae05df5601c4f0a0098b177291c3dc9b722d9250620de4247bbb763eb135",
@@ -2120,7 +2120,9 @@
     "memorii/memorii/tools/validate_benchmark_artifacts.py": "b70b02871461ba063bff739fe06a75e3b5c17a12d1f557c5b2f33bf7c7ec0ab8",
     "memorii/memorii/tools/validate_live_benchmark_gate.py": "b624badd65fb6acf985d794de552190599208c0eae1a6f8842f6564c1433e845",
     "memorii/pyproject.toml": "a3efdede523b4b464ada7b7d6ea44811503cdb2e84a8d5159fb8642ee526888a",
-    "memorii/tests/ci/deterministic-job-owners.json": "493d69534d496fa0d08e0dc987f920a580c394657322bc1f6708c101e24f24c2",
+    "memorii/tests/ci/deterministic-job-owners.json": "2f7c9bee788a2347a52ff9a5425a480f43d5e15035ab9eb4053b34ebe8f49e0f",
+    "memorii/tests/ci/durable-storage-shards.json": "fd8d610a25b82098e23c06c225fc808b9e60d547adbea03c78a4627fc2d33341",
+    "memorii/tests/ci/durable-storage-test-durations.json": "edb389ddf4a207f69b6f962b11bb1fbdcb9e785ee91bd68aaa70e5cfe28f564b",
     "memorii/tests/fixtures/semantic_ingestion/current_release_chain.py": "06b0656c3ba0c1f6bdcf837d78cc7f263ca3a4dd02d91a1ccaad3d3f00016354",
     "memorii/tests/fixtures/semantic_ingestion/directory_checkpoint_release.py": "0797a67e3b7b3597f2e4a4ba0e91603dbe9b43a32c25f7b6def4427d4d57a121",
     "memorii/tests/fixtures/semantic_ingestion/host_bootstrap_authority.py": "5f29a4a71bda085f89a907d26d341bbade376ae17419ac9b060cb2359b29bb19",
@@ -2192,7 +2194,7 @@
     "memorii/tests/unit/tools/test_governed_live_certification.py": "de097aa168b4a0e2dc5384208854442580c500a60f115eb0bc2e8d20571c5e3f",
     "memorii/tests/unit/tools/test_live_certification_workflow.py": "f87b931b5da9fe09b5fef5e943d7e0ea862d49c30b9e7dfd0ee8d48e5e76a961",
     "memorii/tests/unit/tools/test_semantic_ingestion_signature_verifier.py": "778f79edbe405a9330a129f20ea8a432abb31734658e67d803200d41682ab5c3",
-    "memorii/tests/unit/tools/test_static_tooling_config.py": "84e6123f46ac17eb928c2374e8538d96d5110d2ebb252c842ecf9cdf3ac719c4",
+    "memorii/tests/unit/tools/test_static_tooling_config.py": "79f1b1b993e1cd5f8aea413064dbefdfe41481fb0adf0817b3b5b68b5c0ea12a",
     "sdk/typescript/test/host-transport.test.mjs": "c815147754ab78ad0b9c4263cc5baf65804e6fb1d42edadb34ea29a3089f1cba",
     "tools/directory_checkpoint_host.py": "5e1d55c06af9eabca73e10355e08e64ff1ab0bd70675a3b9114f02ac8e675300",
     "tools/live_certification_host.py": "ec8882f4ad91f985ddbf736a7232c7d7deea8b0d6a3c10ed768f544cd24b1323",
