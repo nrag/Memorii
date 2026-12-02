@@ -21,6 +21,7 @@ from memorii.core.harness_state.write_authority import (
     NativeLocalProjectProducerProfile,
     NativeSourceScope,
 )
+from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.semantic_ingestion.catalog_authority import ThreePredicateSeedCatalogAuthorityRepository
 from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 from memorii.core.storage_administration.operator import mint_owner_capability
@@ -29,7 +30,12 @@ from memorii.core.storage_administration.service import StorageAdministrationSer
 from memorii.stores.sqlite.private_storage import write_private_file
 
 
-def test_processing_epoch_is_distinct_and_requires_exact_canonical_grants(tmp_path: Path) -> None:
+def test_processing_epoch_is_distinct_and_requires_exact_canonical_grants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reject_history_replay(*_args: object) -> None:
+        pytest.fail("a signed provider-grant lookup must only read its exact current records")
+
     expiry = datetime.now(UTC) + timedelta(hours=1)
     source = NativeSourceScope(kind="pi", session_id="producer")
     profile = NativeCaptureProfile(
@@ -74,7 +80,8 @@ def test_processing_epoch_is_distinct_and_requires_exact_canonical_grants(tmp_pa
             with pytest.raises(NativeMemoryAuthorityError, match="current native processing grant"):
                 processing.resolve_in_fence(command, enrolled.task_id, state, publication)
         activate_native_memory_processing(administration, capability=capability, grant=legacy_grant)
-        with administration.verified_operation_context() as (state, publication):
+        with administration.verified_operation_context() as (state, publication), monkeypatch.context() as lookup:
+            lookup.setattr(SqliteMemoryPlaneStore, "_ensure_validated_chain", reject_history_replay)
             issued = processing._plan_grant(enrolled.command_grant_id, state=state, publication=publication)
             assert issued.grant_id != legacy_grant.grant_id
             write_private_file(processing._root / processing._grant_file(issued.grant_id), processing._signed_payload(issued), exclusive=True)

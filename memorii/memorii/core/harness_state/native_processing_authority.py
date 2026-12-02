@@ -20,6 +20,8 @@ from memorii.core.harness_state.write_authority import (
     NativeSourceScope,
     ResolvedHostCommandAuthority,
 )
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
+from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
 from memorii.core.persistence.key_owner import NATIVE_MEMORY_AUTHORITY_SIGNATURE_PURPOSE
 from memorii.core.persistence.runtime_contracts import canonical_runtime_digest
 from memorii.core.semantic_ingestion.catalog_authority import (
@@ -86,26 +88,32 @@ class _SignedNativeProcessingGrant(BaseModel):
 
 
 def require_native_processing_provider_grants(
-    administration: StorageAdministrationService, submission: ResolvedStructuredSubmissionAuthority,
+    administration: StorageAdministrationService, publication: RuntimePublicationState,
+    submission: ResolvedStructuredSubmissionAuthority,
 ) -> None:
-    """Read only the three exact canonical current grant records."""
-    store = administration.memory_plane_store()
-    for expected in (
+    """Check the three current grants in one signed view under the publication fence."""
+    expected_grants = (
         StructuredGrantState(schema_version=1, grant_kind="source", grant=submission.source_grant, active=True),
         StructuredGrantState(schema_version=1, grant_kind="fact", grant=submission.fact_grant, active=True),
         StructuredGrantState(
             schema_version=1, grant_kind="catalog_visibility", grant=submission.catalog_visibility_grant, active=True,
         ),
-    ):
-        key = structured_grant_state_record_id(expected.grant_kind, expected.grant.grant_id)
-        row = store.get_record(key)
-        if (
-            row is None or row.memory_id != key or row.source_kind != "semantic_ingestion_structured_grant_state"
-            or row.status is not CommitStatus.COMMITTED or row.domain is not MemoryDomain.EXECUTION
-            or row.visibility is not MemoryRecordVisibility.INTERNAL_CONTROL
-            or row.content != {"state": expected.model_dump(mode="json")}
-        ):
-            raise NativeMemoryAuthorityError("denied: exact native processing provider grants are unavailable")
+    )
+    with administration._verified_recovery_view(publication) as (partition, connection):
+        for expected in expected_grants:
+            key = structured_grant_state_record_id(expected.grant_kind, expected.grant.grant_id)
+            row = partition.read_current_record_row(connection, key)
+            try:
+                record = None if row is None else CanonicalMemoryRecord.model_validate_json(row["record_json"])
+            except ValueError as exc:
+                raise MemoryPlaneCorruptionError("invalid native processing provider grant record") from exc
+            if (
+                record is None or record.memory_id != key or record.source_kind != "semantic_ingestion_structured_grant_state"
+                or record.status is not CommitStatus.COMMITTED or record.domain is not MemoryDomain.EXECUTION
+                or record.visibility is not MemoryRecordVisibility.INTERNAL_CONTROL
+                or record.content != {"state": expected.model_dump(mode="json")}
+            ):
+                raise NativeMemoryAuthorityError("denied: exact native processing provider grants are unavailable")
 
 
 class NativeProcessingAuthority:
@@ -136,7 +144,8 @@ class NativeProcessingAuthority:
         if profile is None or profile.local_producer is None or profile.local_producer.catalog_digest != planned.deployment.catalog_digest:
             raise NativeMemoryAuthorityError("denied: native processing requires the enrolled local producer")
         require_native_processing_provider_grants(
-            self._administration, planned.deployment.structured_submission_authority(native_source_ingress(command, task_id)),
+            self._administration, publication,
+            planned.deployment.structured_submission_authority(native_source_ingress(command, task_id)),
         )
         return NativeProcessingGrant(
             grant_id=_grant_id(planned.deployment, planned.credential_id), deployment=planned.deployment,
@@ -159,7 +168,8 @@ class NativeProcessingAuthority:
         if grant is None:
             grant = self.resolve_sealed_scope(command, task_id, state, publication)
         require_native_processing_provider_grants(
-            self._administration, grant.deployment.structured_submission_authority(native_source_ingress(command, task_id)),
+            self._administration, publication,
+            grant.deployment.structured_submission_authority(native_source_ingress(command, task_id)),
         )
         return grant
 

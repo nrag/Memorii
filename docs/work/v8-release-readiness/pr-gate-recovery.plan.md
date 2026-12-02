@@ -151,8 +151,8 @@ the socket deadline and the later strict test assertion in force.
 
 ## Next action
 
-Run the complete serial Linux Durable Storage gate on the frozen candidate
-with regenerated decoder publication evidence before updating draft PR #126.
+Run the full serial Linux Durable Storage gate on the frozen candidate with
+the signed provider-grant lookups before updating draft PR #126.
 
 ## Local pre-push gate
 
@@ -386,3 +386,21 @@ all 58 independent vectors stayed unchanged. The focused registry and
 runtime checks passed 258 tests with one opt-in Docker build skip. The
 complete local Linux run must still verify the actual two-second budget.
 [Linux registry pin failure](/private/tmp/memorii-governed-v8-durable-4ad59ab9-py311.log)
+
+Frozen `6cc5c6911f86f87e55eda7cbf7a2f8fec2ceacfa` verified all 2,200 release
+inputs and 6,516 decoder-source measurements. The exact candidate passed the
+protected activation and signed writer startup regressions. Serial Linux
+x64 with Python 3.11.18 finished with 106 passes and one failure in 39:39.
+The first response to the strict Starling capture returned a retryable 503 at
+`tests/support/recovered_native_capture.py:673`. The intake had committed and
+an exact retry returned the stored receipt.
+[Regenerated candidate Linux gate](/private/tmp/memorii-governed-v8-durable-6cc5c691-py311.log)
+
+A disposable copy of the same recovery fixture showed that provider-grant
+lookups accounted for 1,135 ms of a 1,735 ms capture assembly. The three
+authority samples each checked the exact rows through a new generic store,
+replaying the immutable batch history on each sample. The correction reads
+the same three rows from one signed partition view per sample and retains
+the current deployment, seal, scope, epoch, grant content, and suppression
+checks. The two-second response bound and full Linux selector are unchanged.
+[Retained-fixture phase timings](/private/tmp/memorii-v8-retained-binding-phases-6cc5c691.log)
