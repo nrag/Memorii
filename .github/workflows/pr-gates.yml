@@ -673,10 +673,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: |
-            memorii/pyproject.toml
-            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package and test dependencies
         working-directory: memorii
@@ -731,10 +727,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: |
-            memorii/pyproject.toml
-            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package + test deps
         working-directory: memorii
@@ -1034,10 +1026,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: |
-            memorii/pyproject.toml
-            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package + test deps
         working-directory: memorii
@@ -1353,10 +1341,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: |
-            memorii/pyproject.toml
-            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package + test deps
         working-directory: memorii
