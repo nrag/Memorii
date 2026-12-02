@@ -243,7 +243,7 @@ def test_scenario_preflights_independent_source_and_current_egress_authority(aut
         scenario.verify_source_enrollment(authority=source_authority, ingress=resolver, now=NOW)
 
 
-@pytest.mark.parametrize("reader", ("graph", "continuation"))
+@pytest.mark.parametrize("reader", ("graph", "continuation_missing_axis", "continuation_extra_axis"))
 def test_release_issuer_denies_action_reads_outside_retained_scope(authored, reader):
     entry, visible, ports, _, verify, _, directory_resolver, _, issue = authored
     task_id = entry.inputs.execution_task_id()
@@ -282,9 +282,13 @@ def test_release_issuer_denies_action_reads_outside_retained_scope(authored, rea
 
     if reader == "graph":
         ports = replace(ports, graph=(*ports.graph[:-1], replace(graph, scope=unrelated)))
+        denial = "graph scope does not cover the retained action"
     else:
-        ports = replace(ports, continuations=(replace(continuation, access=replace(continuation.access, task_scope=unrelated)),))
-    with pytest.raises(ValueError, match="scope does not cover the retained action"):
+        wrong_scope = unrelated if reader == "continuation_missing_axis" else allowed.model_copy(update={"session_id": "extra"})
+        bad_continuation = replace(continuation, access=replace(continuation.access, task_scope=wrong_scope))
+        ports = replace(ports, continuations=(bad_continuation,))
+        denial = "continuation scope differs from the retained action"
+    with pytest.raises(ValueError, match=denial):
         issue(ports=ports, visible=visible, ingress=Resolver(), signer=UnreachableSigner())
 
 

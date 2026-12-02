@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -170,6 +170,10 @@ def _ownership_binding(row: CertificationOwnershipGrant) -> tuple[object, ...]:
     )
 
 
+def _scope_coordinates(scopes: Iterable[MemoryScope]) -> frozenset[tuple[int, str]]:
+    return frozenset((axis, value) for scope in scopes for axis, value in enumerate(scope.identity) if value is not None)
+
+
 def certification_ports_digest(ports: CertificationScenarioPorts) -> str:
     """Commit scope, delivery and egress bindings without serializing runtime objects."""
     return contract_digest(b"memorii.benchmark.live-certification.scenario-ports.v1", (
@@ -220,7 +224,7 @@ class VerifiedCertificationScenario:
             )
             contexts[self._source_ids[row.position]] = context
         graph_scopes = {position: row.scope for row in self.ports.graph for position in row.source_positions}
-        continuation_scopes = tuple(row.access.task_scope for row in self.ports.continuations)
+        continuation_scopes = tuple(_scope_coordinates((row.access.task_scope,)) for row in self.ports.continuations)
         for row in self.ports.actions:
             context = ingress.resolve(row.delivery.ingress, now)
             scopes = context.required_outcome_scopes.scopes
@@ -232,11 +236,12 @@ class VerifiedCertificationScenario:
                 raise ValueError("scenario action does not have current production task authority")
             required = semantic_required_outcome_scopes_for_retained_source(context.required_outcome_scopes)
             if required is None or any(
-                not reader_scope.can_read(source_scope)
-                for reader_scope in (graph_scopes[row.position], *continuation_scopes)
-                for source_scope in required.scopes
+                not graph_scopes[row.position].can_read(scope) for scope in required.scopes
             ):
-                raise ValueError("scenario graph or continuation scope does not cover the retained action")
+                raise ValueError("scenario graph scope does not cover the retained action")
+            required_coordinates = _scope_coordinates(required.scopes)
+            if any(scope != required_coordinates for scope in continuation_scopes):
+                raise ValueError("scenario continuation scope differs from the retained action")
             contexts[self._source_ids[row.position]] = context
         for egress in self.egress_sources:
             context = contexts[egress.binding.source_id]
