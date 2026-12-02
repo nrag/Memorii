@@ -21,10 +21,12 @@ import tarfile
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 
 LAUNCHER = "observation_activation_launch.py"
+DEPLOYMENT_SCHEMA = "memorii-live-certification-deployment-v2"
 PINNED_MODULES = {
     "bootstrap": "observation_activation_bootstrap.py",
     "configuration": "deployment_configuration.py",
@@ -92,7 +94,7 @@ def _deployment_manifest(
         "extraction_model_release_sha256",
     }:
         raise ValueError("protected deployment manifest fields are invalid")
-    if data["schema"] != "memorii-live-certification-deployment-v2":
+    if data["schema"] != DEPLOYMENT_SCHEMA:
         raise ValueError("protected deployment manifest schema is invalid")
     if not re.fullmatch(r"[a-f0-9]{40}", args.source_revision) or not re.fullmatch(r"[a-f0-9]{64}", args.wheel_sha256):
         raise ValueError("protected deployment requires exact source and wheel pins")
@@ -149,6 +151,80 @@ def _verify_modules(destination: Path, digests: dict[str, str]) -> None:
                 raise ValueError(f"protected deployment module SHA-256 mismatch: {name}")
 
 
+def _add_payload(archive: tarfile.TarFile, source: Path, name: str) -> None:
+    status = source.lstat()
+    member = tarfile.TarInfo(name)
+    member.mode = stat.S_IMODE(status.st_mode) & 0o700
+    if stat.S_ISDIR(status.st_mode):
+        member.type = tarfile.DIRTYPE
+        archive.addfile(member)
+        for child in sorted(source.iterdir()):
+            _add_payload(archive, child, f"{name}/{child.name}")
+    elif stat.S_ISREG(status.st_mode):
+        with _open_regular(source) as stream:
+            member.size = os.fstat(stream.fileno()).st_size
+            archive.addfile(member, stream)
+    else:
+        raise ValueError(f"protected deployment input is neither a regular file nor a directory: {name!r}")
+
+
+def _pack(args: argparse.Namespace) -> int:
+    """Make the archive from a dedicated tree of already prepared release inputs."""
+    root = args.prepared_root
+    if not root.is_absolute() or root.resolve(strict=True) != root or not root.is_dir():
+        raise ValueError("protected deployment packing requires a canonical prepared directory")
+    if (
+        not args.archive.is_absolute()
+        or args.archive.parent.resolve(strict=True) != args.archive.parent
+        or args.archive.is_relative_to(root)
+    ):
+        raise ValueError("protected deployment archive must be outside the prepared directory at a canonical path")
+    modules = {LAUNCHER, *PINNED_MODULES.values()}
+    required = modules | {"environment", "authority"}
+    if {entry.name for entry in root.iterdir()} != required:
+        raise ValueError("protected deployment input must contain the four host modules, environment and public authority")
+    if any(not stat.S_ISDIR((root / name).lstat().st_mode) for name in ("environment", "authority")):
+        raise ValueError("protected deployment environment and authority must be directories")
+    digests = {}
+    for name in sorted(modules):
+        with _open_regular(root / name) as stream:
+            digests[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    manifest = json.dumps({
+        "schema": DEPLOYMENT_SCHEMA,
+        "repository": args.repository,
+        "source_revision": args.source_revision,
+        "wheel_sha256": args.wheel_sha256,
+        "python_version": args.python_version,
+        "modules": digests,
+        "extraction_model": args.extraction_model,
+        "extraction_model_release_sha256": args.extraction_model_release_sha256,
+    }, sort_keys=True).encode()
+    with tempfile.NamedTemporaryFile(dir=args.archive.parent) as packed:
+        with tarfile.open(fileobj=packed, mode="w") as archive:
+            member = tarfile.TarInfo("launch.json")
+            member.size = len(manifest)
+            archive.addfile(member, BytesIO(manifest))
+            _add_payload(archive, Path(__file__).resolve(), "live_certification_workflow.py")
+            for name in sorted(required):
+                _add_payload(archive, root / name, name)
+        packed.seek(0)
+        with tarfile.open(fileobj=packed, mode="r:") as archive:
+            members = _archive_members(archive)
+            _deployment_manifest(archive, members, args)
+            for name, expected in digests.items():
+                stream = archive.extractfile(members[name])
+                if stream is None:
+                    raise ValueError(f"protected deployment module cannot be read: {name}")
+                with stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                        raise ValueError(f"protected deployment module changed during packing: {name}")
+        packed.seek(0)
+        digest = hashlib.file_digest(packed, "sha256").hexdigest()
+        os.link(packed.name, args.archive)
+    print(f"deployment_sha256={digest}")
+    return 0
+
+
 def _launch(
     args: argparse.Namespace, python_version: str, digests: dict[str, str], extraction_model: str, model_release: str,
 ) -> int:
@@ -185,15 +261,21 @@ def _launch(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="operation", required=True)
+    pack = subparsers.add_parser("pack")
     stage = subparsers.add_parser("stage")
     run = subparsers.add_parser("run")
-    for operation in (stage, run):
+    for operation in (pack, stage, run):
         operation.add_argument("--archive", type=Path, required=True)
-        operation.add_argument("--archive-sha256", required=True)
-        operation.add_argument("--destination", type=Path, required=True)
         operation.add_argument("--repository", required=True)
         operation.add_argument("--source-revision", required=True)
         operation.add_argument("--wheel-sha256", required=True)
+    for operation in (stage, run):
+        operation.add_argument("--archive-sha256", required=True)
+        operation.add_argument("--destination", type=Path, required=True)
+    pack.add_argument("--prepared-root", type=Path, required=True)
+    pack.add_argument("--python-version", required=True)
+    pack.add_argument("--extraction-model", required=True)
+    pack.add_argument("--extraction-model-release-sha256", required=True)
     run.add_argument("--source-checkout", type=Path, required=True)
     run.add_argument("--storage-root", type=Path, required=True)
     run.add_argument("--execution-identity-sha256", required=True)
@@ -201,6 +283,8 @@ def main() -> int:
     run.add_argument("--replicate", type=int, required=True)
     args = parser.parse_args()
     try:
+        if args.operation == "pack":
+            return _pack(args)
         if args.operation == "stage" and "OPENAI_API_KEY" in os.environ:
             raise ValueError("OPENAI_API_KEY must be absent during protected deployment staging")
         with _verified_archive(args.archive, args.archive_sha256) as archive:

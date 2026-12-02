@@ -31,6 +31,7 @@ from memorii.tools.run_benchmark import BenchmarkApplication
 if TYPE_CHECKING:
     from memorii.core.benchmark.directory_checkpoint import DirectoryCheckpointRuntimeInputs
     from memorii.core.benchmark.memory_evolution_runtime.native_session import NativeSessionAccess
+    from memorii.core.benchmark.memory_evolution_runtime.runtime_session import RuntimeScenarioInputs
     from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import DirectoryFixtureArchiveEntry
 
 
@@ -41,7 +42,7 @@ class LiveCertificationRuntimeInputs:
     authority: VerifiedProductionHostAuthority
     supported_families: frozenset[str]
     fixture_enrollment: DirectoryFixtureEnrollment
-    grant_access: Callable[[int, int, Path, int, DirectoryFixtureArchiveEntry], NativeSessionAccess]
+    grant_access: Callable[[int, int, Path, int, DirectoryFixtureArchiveEntry, RuntimeScenarioInputs], NativeSessionAccess]
 
     def bind_replicate(
         self, seed: int, replicate: int, storage: Path, *, query_config: LLMRuntimeConfig,
@@ -52,8 +53,8 @@ class LiveCertificationRuntimeInputs:
         from memorii.core.benchmark.memory_evolution_runtime.native_session import NativeSessionAccess
         from memorii.core.provider.service import ProviderMemoryService
 
-        def open_access(index: int, entry: DirectoryFixtureArchiveEntry) -> NativeSessionAccess:
-            access = self.grant_access(seed, replicate, storage, index, entry)
+        def open_access(index: int, entry: DirectoryFixtureArchiveEntry, visible: RuntimeScenarioInputs) -> NativeSessionAccess:
+            access = self.grant_access(seed, replicate, storage, index, entry, visible)
             if (
                 type(access) is not NativeSessionAccess
                 or type(access.provider) is not ProviderMemoryService

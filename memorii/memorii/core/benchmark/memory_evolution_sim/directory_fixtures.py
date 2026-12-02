@@ -197,7 +197,7 @@ class DirectoryFixtureInvocationReceipt(BaseModel):
         *,
         enrollment_key: Ed25519PublicKey,
         expected: DirectoryFixtureInvocation,
-        observation: SurfaceObservation,
+        observation: VisibleDirectoryObservation,
         observation_index: int,
     ) -> DirectoryFixtureSource:
         source = self.invocation.source

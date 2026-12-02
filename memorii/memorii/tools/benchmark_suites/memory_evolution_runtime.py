@@ -22,7 +22,14 @@ from memorii.core.benchmark.memory_evolution_runtime import (
     runtime_warning_policy,
     write_runtime_artifacts,
 )
-from memorii.core.benchmark.memory_evolution_runtime.runtime_session import RuntimeScenarioSession
+from memorii.core.benchmark.memory_evolution_runtime.runtime_session import (
+    RuntimeScenarioInputs,
+    RuntimeScenarioSession,
+    runtime_checkpoint_batches,
+    runtime_observation,
+    runtime_read_request,
+)
+from memorii.core.benchmark.memory_evolution_sim import LatentGraphScenario
 from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
     DirectoryFixtureArchive,
     DirectoryFixtureArchiveEntry,
@@ -85,7 +92,7 @@ def _run_memory_evolution_runtime_suite(
     for mode in modes:
         session_factory: Callable[[], RuntimeScenarioSession] | None = None
         if factory is not None and directory_archive is not None:
-            indexed_fixtures = iter(enumerate(directory_archive.entries))
+            indexed_fixtures = enumerate(zip(directory_archive.entries, scenarios, strict=True))
             session_factory = _session_factory_for_fixtures(factory, indexed_fixtures)
         runtime_rows = run_runtime_scenarios(
             scenarios=scenarios,
@@ -154,11 +161,19 @@ def _run_memory_evolution_runtime_suite(
 
 
 def _session_factory_for_fixtures(
-    factory: GovernedMemoryEvolutionSessionFactory, fixtures: Iterator[tuple[int, DirectoryFixtureArchiveEntry]],
+    factory: GovernedMemoryEvolutionSessionFactory,
+    fixtures: Iterator[tuple[int, tuple[DirectoryFixtureArchiveEntry, LatentGraphScenario]]],
 ) -> Callable[[], RuntimeScenarioSession]:
     def open_session() -> RuntimeScenarioSession:
-        index, inputs = next(fixtures)
-        return factory(index, inputs)
+        index, (entry, scenario) = next(fixtures)
+        visible = RuntimeScenarioInputs(
+            observations=tuple(runtime_observation(observation) for observation in scenario.observations),
+            checkpoints=tuple(
+                runtime_read_request(batch.checkpoint, checkpoint_index=position)
+                for position, batch in enumerate(runtime_checkpoint_batches(scenario))
+            ),
+        )
+        return factory(index, entry, visible)
 
     return open_session
 

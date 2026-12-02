@@ -35,6 +35,7 @@ from memorii.core.benchmark.memory_evolution_runtime.runtime_session import (
     RuntimeCheckpointRead,
     RuntimeIntakeReceipt,
     RuntimeObservation,
+    RuntimeScenarioInputs,
 )
 from memorii.core.benchmark.reproducibility import (
     LiveInstallationSource,
@@ -184,22 +185,23 @@ def test_run_replicate_binds_complete_production_runtime(monkeypatch, tmp_path, 
     installation = LiveInstallationSource(revision="a" * 40, source_tree_digest="b" * 64, wheel_sha256="c" * 64)
     selected_identity = _governed_execution_identity()
     bound = []
+    visible = RuntimeScenarioInputs((), ())
 
-    def session_factory(_world_index, _fixture):
+    def session_factory(_world_index, _fixture, _visible):
         pytest.fail("dispatch test never opens a scenario")
 
     def collect_evidence() -> GovernedProviderEvidence:
         pytest.fail("dispatch test never evaluates a scenario")
 
-    def grant(seed, replicate, root, index, entry):
-        bound.append((seed, replicate, root, index, entry))
+    def grant(seed, replicate, root, index, entry, inputs):
+        bound.append((seed, replicate, root, index, entry, inputs))
         return object()
 
     def bind_native(open_access, *, execution_identity, production_authority):
         assert execution_identity is selected_identity
         assert production_authority is authority
         with pytest.raises(ValueError, match="lacks the selected governed host authority"):
-            open_access(0, None)
+            open_access(0, None, visible)
         return GovernedMemoryEvolutionReplicate(session_factory, collect_evidence)
 
     def run(application, argv):
@@ -240,23 +242,26 @@ def test_run_replicate_binds_complete_production_runtime(monkeypatch, tmp_path, 
         _replicate_args(root), live_runtime=complete, live_installation_source=installation,
         governed_execution_identity=selected_identity,
     ) == 0
-    assert bound == [(19, 0, root.resolve(), 0, None)]
+    assert bound == [(19, 0, root.resolve(), 0, None, visible)]
 
 
 def test_native_suite_validates_and_records_signed_fixture_before_opening_session(tmp_path):
     key = Ed25519PrivateKey.generate()
     foreign = Ed25519PrivateKey.generate()
     fixture_entries = []
+    visible_inputs = []
 
     class Session:
         def ingest(self, position: int, observation: RuntimeObservation) -> RuntimeIntakeReceipt:
             assert not hasattr(observation, "exposed_claim_ids")
+            assert visible_inputs[0].observations[position] == observation
             return RuntimeIntakeReceipt(source_ids=())
 
         def graph_snapshot(self):
             return MemoryGraphSnapshot(snapshot_id="native-routing-control")
 
         def read_checkpoint(self, request):
+            assert visible_inputs[0].checkpoints[request.checkpoint_index] == request
             return RuntimeCheckpointRead(retrieval_decision=None)
 
         def work_state(self):
@@ -265,10 +270,13 @@ def test_native_suite_validates_and_records_signed_fixture_before_opening_sessio
         def extraction_runs(self):
             return ()
 
-    def factory(index, fixture):
+    def factory(index, fixture, visible):
         fixture_entries.append(fixture)
+        visible_inputs.append(visible)
         assert index == 0
         assert fixture.receipt is not None
+        assert not hasattr(visible, "oracle")
+        assert all(not hasattr(item, "expected_result") for item in visible.checkpoints)
         return Session()
 
     args = [
@@ -281,7 +289,7 @@ def test_native_suite_validates_and_records_signed_fixture_before_opening_sessio
     ))
     with pytest.raises(ValueError, match="unauthenticated"):
         invalid.run(args)
-    assert not fixture_entries and not (tmp_path / "benchmark_runs").exists()
+    assert not fixture_entries and not visible_inputs and not (tmp_path / "benchmark_runs").exists()
 
     valid = BenchmarkApplication(dependencies=BenchmarkRuntimeDependencies(
         memory_evolution_session_factory=factory,

@@ -223,14 +223,14 @@ def build_governed_live_normalization(
     *, resource_policy: VerifiedBootstrapV3ResourcePolicy, extraction_model: str, extraction_model_release_sha256: str,
     egress_policy: EgressPolicyProvider,
     sources: tuple[DirectoryCheckpointEgressSource, ...], credential_resolver: Callable[[], str | None],
-    authorization_is_current: Callable[[], bool], now_provider: Callable[[], datetime],
+    authorization_is_current: Callable[[], bool], now_provider: Callable[[], datetime], policy_at: datetime | None = None,
 ) -> DirectoryCheckpointNormalization:
     """Use the installed SDK with machine credentials and exact protected egress."""
     return _build_governed_normalization(
         resource_policy=resource_policy.for_extraction_model(extraction_model, release_sha256=extraction_model_release_sha256),
         egress_policy=egress_policy, sources=sources,
         sdk_factory=None, credential_resolver=credential_resolver, authorization_is_current=authorization_is_current,
-        now_provider=now_provider, governed_entity_statements=True, governed_branch_actions=True,
+        now_provider=now_provider, governed_entity_statements=True, governed_branch_actions=True, policy_at=policy_at,
     )
 
 
@@ -239,14 +239,15 @@ def _build_governed_normalization(
     sources: tuple[DirectoryCheckpointEgressSource, ...], sdk_factory: OpenAIResponsesSdkFactory | None,
     credential_resolver: Callable[[], str | None] | None,
     authorization_is_current: Callable[[], bool], now_provider: Callable[[], datetime],
-    governed_entity_statements: bool, governed_branch_actions: bool,
+    governed_entity_statements: bool, governed_branch_actions: bool, policy_at: datetime | None = None,
 ) -> DirectoryCheckpointNormalization:
     if any(source.binding.model != (resource_policy.provider_model or OPENAI_PROJECT_ASSERTIONS_MODEL) for source in sources):
         raise ValueError("directory source egress model does not match the installed extraction model")
     telemetry = ProjectAssertionDispatchRecorder()
     lanes = CurrentBootstrapV3InstalledLanes(resource_policy=resource_policy)
     policy = build_directory_checkpoint_arbitration_policy(
-        now_provider(), governed_entity_statements=governed_entity_statements, governed_branch_actions=governed_branch_actions,
+        now_provider() if policy_at is None else policy_at,
+        governed_entity_statements=governed_entity_statements, governed_branch_actions=governed_branch_actions,
     )
 
     def new_builder() -> SourceNormalizationHostBundleBuilder:

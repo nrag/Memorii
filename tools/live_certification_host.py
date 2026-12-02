@@ -5,6 +5,36 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.observation_activation_target import (
+        DeploymentConfiguration,
+        DeploymentVerificationReceipt,
+    )
+    from memorii.tools.live_certification_publisher import (
+        PreparedLiveCertificationPublisher,
+    )
+
+
+def authority(
+    configuration: object, measured_configuration: DeploymentConfiguration, receipt: DeploymentVerificationReceipt, *,
+    extraction_model: str, extraction_model_release_sha256: str,
+) -> PreparedLiveCertificationPublisher:
+    """Use the launcher-pinned module as the only source of machine inputs."""
+    from memorii.tools.live_certification_publisher import (
+        build_live_certification_publisher,
+    )
+
+    module = sys.modules.get("deployment_configuration")
+    load_config = getattr(module, "live_certification", None)
+    if getattr(module, "configuration", None) is not configuration or not callable(load_config):
+        raise TypeError("live_certification_machine_configuration_required")
+    return build_live_certification_publisher(
+        load_config(measured_configuration, receipt), configuration=measured_configuration,
+        receipt=receipt, extraction_model=extraction_model,
+        extraction_model_release_sha256=extraction_model_release_sha256,
+    )
 
 
 def main(configuration: object, facts: object, *, argv: list[str] | None = None) -> int:
@@ -25,10 +55,6 @@ def main(configuration: object, facts: object, *, argv: list[str] | None = None)
         raise ValueError("live_certification_protected_deployment_required")
     if not argv or argv[0] != "run-replicate":
         raise ValueError("live_certification_replicate_command_required")
-    build_authority = globals().get("authority")
-    if not callable(build_authority):
-        raise TypeError("live_certification_production_authority_required")
-
     parser = argparse.ArgumentParser(allow_abbrev=False, add_help=False)
     parser.add_argument("--source-checkout", type=Path, required=True)
     parser.add_argument("--source-revision", required=True)
@@ -38,31 +64,14 @@ def main(configuration: object, facts: object, *, argv: list[str] | None = None)
     parser.add_argument("--extraction-model-release-sha256", required=True)
     source, replicate_argv = parser.parse_known_args(argv)
 
-    import memorii
-    from memorii.core.benchmark.governed_execution_evidence import (
-        governed_execution_identity,
-    )
     from memorii.core.benchmark.reproducibility import verify_live_installation_source
-    from memorii.core.memory_evolution.observation_activation_configuration import (
-        ObservationActivationTargetConfiguration,
-        VerifiedObservationActivationTarget,
-        resolve_verified_observation_activation_target,
-    )
     from memorii.core.memory_evolution.observation_activation_preparation import (
         deployment_configuration_from_bootstrap,
         deployment_verification_receipt_from_bootstrap,
     )
-    from memorii.core.memory_evolution.typed_value_registry_configuration import (
-        verify_configured_typed_value_registry_history,
-    )
-    from memorii.core.semantic_ingestion.capability import (
-        BuiltInLocalHostSemanticIngestionCapability,
-    )
-    from memorii.core.semantic_ingestion.production_authority import (
-        verified_production_authority_inputs,
-    )
-    from memorii.tools.live_certification_policy import LiveCertificationRuntimeInputs
     from memorii.tools.live_certification_policy import main as installed_main
+
+    import memorii
 
     measured_configuration = deployment_configuration_from_bootstrap(configuration)
     receipt = deployment_verification_receipt_from_bootstrap(facts)
@@ -77,39 +86,13 @@ def main(configuration: object, facts: object, *, argv: list[str] | None = None)
         installed_package=Path(memorii.__file__).parent,
         measured_wheel_sha256=wheel.wheel_sha256,
     )
-    inputs = build_authority(
-        measured_configuration, receipt, extraction_model=source.extraction_model,
+    publisher = authority(
+        configuration, measured_configuration, receipt, extraction_model=source.extraction_model,
         extraction_model_release_sha256=source.extraction_model_release_sha256,
     )
-    if type(inputs) is not LiveCertificationRuntimeInputs:
-        raise ValueError("live_certification_production_authority_invalid")
-    capability, material, _ = verified_production_authority_inputs(inputs.authority)
-    ownership = material.ownership_intake_authority
-    if (
-        ownership is None
-        or ownership.extraction_model != source.extraction_model
-        or ownership.extraction_model_release_sha256 != source.extraction_model_release_sha256
-    ):
-        raise ValueError("live_certification_authorized_extraction_model_mismatch")
-    if not isinstance(capability, BuiltInLocalHostSemanticIngestionCapability):
-        raise TypeError("live_certification_observation_capability_unavailable")
-    target = capability.observation_activation_target_configuration
-    registry = capability.typed_value_registry_configuration
-    if (
-        type(target) is not ObservationActivationTargetConfiguration
-        or target.deployment_configuration != measured_configuration
-        or target.deployment_verification_receipt != receipt
-        or registry is None
-    ):
-        raise ValueError("live_certification_protected_deployment_mismatch")
-    history = verify_configured_typed_value_registry_history(registry)
-    selected = resolve_verified_observation_activation_target(target, history)
-    if type(selected) is not VerifiedObservationActivationTarget or selected.manifest.memorii_wheel_sha256 != wheel.wheel_sha256:
-        raise ValueError("live_certification_signed_wheel_mismatch")
-    execution_identity = governed_execution_identity(inputs.authority, selected)
-    if execution_identity.digest() != source.expected_execution_identity_sha256:
+    if publisher.execution_identity.digest() != source.expected_execution_identity_sha256:
         raise ValueError("live_certification_production_execution_identity_mismatch")
     return installed_main(
-        replicate_argv, live_runtime=inputs, live_installation_source=installation_source,
-        governed_execution_identity=execution_identity,
+        replicate_argv, live_runtime=publisher.runtime, live_installation_source=installation_source,
+        governed_execution_identity=publisher.execution_identity,
     )

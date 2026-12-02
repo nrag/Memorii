@@ -145,6 +145,14 @@ class RuntimeCheckpointReadRequest:
 
 
 @dataclass(frozen=True)
+class RuntimeScenarioInputs:
+    """Authored inputs for grant resolution without evaluator expectations."""
+
+    observations: tuple[RuntimeObservation, ...]
+    checkpoints: tuple[RuntimeCheckpointReadRequest, ...]
+
+
+@dataclass(frozen=True)
 class RuntimeCheckpointRead:
     retrieval_decision: ProductionRetrievalDecision | None
     composition_failures: tuple[str, ...] = ()

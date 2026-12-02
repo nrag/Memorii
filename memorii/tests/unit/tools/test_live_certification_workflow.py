@@ -9,8 +9,11 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+from memorii.tools import live_certification_publisher
+from tools.live_certification_host import authority
 
 WORKFLOW_HELPER = Path(__file__).resolve().parents[4] / "tools" / "live_certification_workflow.py"
 REPOSITORY = "example/memorii"
@@ -22,6 +25,31 @@ LAUNCHER = "observation_activation_launch.py"
 BOOTSTRAP = "observation_activation_bootstrap.py"
 CONFIGURATION = "deployment_configuration.py"
 HOST = "live_certification_host.py"
+
+
+def test_checked_in_host_composes_only_from_its_pinned_machine_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = ModuleType("deployment_configuration")
+    bootstrap_configuration, measured, receipt, publisher_inputs, prepared = (object() for _ in range(5))
+    module.configuration = bootstrap_configuration
+    calls = []
+
+    def load_config(configuration, received):
+        assert configuration is measured and received is receipt
+        return publisher_inputs
+
+    def compose(inputs, **kwargs):
+        calls.append((inputs, kwargs))
+        return prepared
+
+    module.live_certification = load_config
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(live_certification_publisher, "build_live_certification_publisher", compose)
+    pin = {"extraction_model": "gpt-6-luna", "extraction_model_release_sha256": MODEL_RELEASE}
+    with pytest.raises(TypeError, match="machine_configuration_required"):
+        authority(object(), measured, receipt, **pin)
+    assert calls == []
+    assert authority(bootstrap_configuration, measured, receipt, **pin) is prepared
+    assert calls == [(publisher_inputs, {"configuration": measured, "receipt": receipt, **pin})]
 
 
 def _write_capsule(
@@ -113,6 +141,65 @@ def _invoke(
             "--replicate", "1",
         ])
     return subprocess.run(command, check=False, capture_output=True, text=True, env=environment)
+
+
+def _invoke_pack(tmp_path: Path, prepared_root: Path, archive: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([
+        sys.executable, "-I", "-S", str(WORKFLOW_HELPER), "pack",
+        "--prepared-root", str(prepared_root), "--archive", str(archive),
+        "--repository", REPOSITORY, "--source-revision", REVISION, "--wheel-sha256", WHEEL,
+        "--python-version", platform.python_version(), "--extraction-model", "gpt-6-luna",
+        "--extraction-model-release-sha256", MODEL_RELEASE,
+    ], check=False, capture_output=True, text=True, cwd=tmp_path)
+
+
+@pytest.fixture
+def pack_inputs(tmp_path: Path) -> Path:
+    source = tmp_path / "known-payload.tar"
+    _write_capsule(source)
+    prepared = tmp_path / "inputs"
+    prepared.mkdir()
+    (prepared / "environment/bin").mkdir(parents=True)
+    (prepared / "authority").mkdir()
+    (prepared / "authority/fixture-receipt.json").write_bytes(b"public test receipt")
+    with tarfile.open(source) as archive:
+        for name in (LAUNCHER, BOOTSTRAP, CONFIGURATION, HOST, "environment/bin/prepared"):
+            member = archive.extractfile(name)
+            assert member is not None
+            with member:
+                (prepared / name).write_bytes(member.read())
+    return prepared
+
+
+def test_publisher_packs_reproducible_archive_for_protected_host(tmp_path: Path, pack_inputs: Path) -> None:
+    candidate = tmp_path / "deployment.tar"
+    packed = _invoke_pack(tmp_path, pack_inputs, candidate)
+    assert packed.returncode == 0, packed.stderr
+    original = candidate.read_bytes()
+    assert packed.stdout == f"deployment_sha256={hashlib.sha256(original).hexdigest()}\n"
+    same = tmp_path / "same-deployment.tar"
+    assert _invoke_pack(tmp_path, pack_inputs, same).returncode == 0
+    assert same.read_bytes() == original
+    assert _invoke_pack(tmp_path, pack_inputs, candidate).returncode == 2
+    assert candidate.read_bytes() == original
+
+    stage = _invoke(tmp_path, "stage")
+    assert stage.returncode == 0, stage.stderr
+    assert (tmp_path / "prepared/authority/fixture-receipt.json").read_bytes() == b"public test receipt"
+    launched = _invoke(tmp_path, "run", credential="fake-test-credential")
+    assert launched.returncode == 0, launched.stderr
+    args = json.loads(launched.stdout)
+    assert args[args.index("--extraction-model") + 1] == "gpt-6-luna"
+    assert args[args.index("--extraction-model-release-sha256") + 1] == MODEL_RELEASE
+
+
+def test_publisher_rejects_nonregular_payload_without_publishing(tmp_path: Path, pack_inputs: Path) -> None:
+    (pack_inputs / "authority/linked").symlink_to(pack_inputs / HOST)
+    candidate = tmp_path / "deployment.tar"
+    packed = _invoke_pack(tmp_path, pack_inputs, candidate)
+    assert packed.returncode == 2
+    assert "neither a regular file nor a directory" in packed.stderr
+    assert not candidate.exists()
 
 
 @pytest.mark.parametrize("extraction_model", ["gpt-6-luna", "gpt-5.6-luna"])

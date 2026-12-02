@@ -25,7 +25,10 @@ from memorii.core.benchmark.memory_evolution_runtime.native_session import (
     NativeCertificationSession,
     NativeSessionAccess,
 )
-from memorii.core.benchmark.memory_evolution_runtime.runtime_session import RuntimeScenarioSession
+from memorii.core.benchmark.memory_evolution_runtime.runtime_session import (
+    RuntimeScenarioInputs,
+    RuntimeScenarioSession,
+)
 from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
     DirectoryFixtureArchiveEntry,
     DirectoryFixtureInvocation,
@@ -75,7 +78,7 @@ class LLMClientBinding:
 FakeClientBindingFactory = Callable[[], LLMClientBinding]
 LiveClientBindingFactory = Callable[[LLMRuntimeConfig], LLMClientBinding]
 MemoryEvolutionProviderFactory = Callable[..., ProviderMemoryService]
-GovernedMemoryEvolutionSessionFactory = Callable[[int, DirectoryFixtureArchiveEntry], RuntimeScenarioSession]
+GovernedMemoryEvolutionSessionFactory = Callable[[int, DirectoryFixtureArchiveEntry, RuntimeScenarioInputs], RuntimeScenarioSession]
 
 
 @dataclass(frozen=True)
@@ -86,7 +89,7 @@ class GovernedMemoryEvolutionReplicate:
 
     @classmethod
     def bind_native(
-        cls, grant_access: Callable[[int, DirectoryFixtureArchiveEntry], NativeSessionAccess],
+        cls, grant_access: Callable[[int, DirectoryFixtureArchiveEntry, RuntimeScenarioInputs], NativeSessionAccess],
         *, execution_identity: GovernedExecutionIdentity | None = None,
         production_authority: VerifiedProductionHostAuthority | None = None,
     ) -> GovernedMemoryEvolutionReplicate:
@@ -95,10 +98,12 @@ class GovernedMemoryEvolutionReplicate:
             raise ValueError("governed execution evidence requires the selected production authority")
         sessions: dict[int, tuple[NativeCertificationSession, ProviderMemoryService]] = {}
 
-        def open_session(index: int, entry: DirectoryFixtureArchiveEntry) -> NativeCertificationSession:
+        def open_session(
+            index: int, entry: DirectoryFixtureArchiveEntry, visible: RuntimeScenarioInputs,
+        ) -> NativeCertificationSession:
             if index in sessions:
                 raise ValueError("a governed scenario cannot open twice in one replicate")
-            access = grant_access(index, entry)
+            access = grant_access(index, entry, visible)
             if access.fixture != entry.inputs or entry.receipt is None:
                 raise ValueError("native session access did not bind the certified fixture")
             session = NativeCertificationSession(index, access)
