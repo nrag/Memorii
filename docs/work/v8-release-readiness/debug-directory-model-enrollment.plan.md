@@ -3,7 +3,7 @@
 - Work ID: directory-model-enrollment
 - Work type: debugging
 - Delivery fidelity: Level 3, first production release
-- Status: active
+- Status: complete
 - Coordinator: Codex
 - Created: 2026-12-01
 - Parent WorkPlan: [Governed live certification](governed-live-certification-implementation.plan.md)
@@ -37,7 +37,18 @@ policy. Its legacy builders and source-only verification keep their previous
 behavior. The production publisher uses the existing signed monitoring path
 and must enroll the fingerprint of the selected model-bound policy.
 
-## Next action
+## Closure
 
-Rerun the corrected exact wheel through the unchanged judge, read citation,
-contradiction, replay and dispatch accounting checks.
+Frozen `2aedda05eb68d21f3506113664a7c46a0de50f1b` passed from its installed
+wheel `f556db3e7971a8049b75360e2939df2e460713813cff162cb68a94de8487923f`.
+The active Luna capability matches both normalized graph authorities. Both
+sources published terminals. Exact replay added neither writes nor calls.
+The unchanged judge selected Owen with the exact directory citation and kept
+Iris as an unverified contradiction. Three physical attempts, including one
+SDK failure and its retry, reconcile to two independently reloaded terminals.
+The six signed diagnostic tests passed for both configured Luna and stock
+policy with warnings treated as errors.
+[Installed proof](/private/tmp/memorii-directory-startup-0N2Djw/frozen-2aedda05/host/verified-installed-luna-directory.json)
+[Signed diagnostic tests](/private/tmp/memorii-directory-authority-2aedda05.log)
+
+`remaining_validated_p1_p2: []`

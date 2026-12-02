@@ -1,7 +1,7 @@
 {
   "files": {
     ".github/workflows/benchmark-scheduled.yml": "f68b4bbe4e23657b71675ca94eadedd14fd9a4f3fa5b691240f928292c396b24",
-    ".github/workflows/pr-gates.yml": "17925039a2e79eec9403e66701aaafac078f1a35e448eb8137e119f7925d7f81",
+    ".github/workflows/pr-gates.yml": "21dd21426561bfb897b2132a2006628cfd1b205ef7452d25e664353f19ef1d2a",
     "acceptance/__init__.py": "adbb769f003c08d46e26ff769de38c76f15e3e09b1bee8cb53e3c3886f8aa91d",
     "acceptance/arithmetic.py": "0958fd3aff008ba15b309bd7f4e037bb4e139672f85b51807bfacc562a0528cd",
     "acceptance/authority_cli.py": "4132ae05df5601c4f0a0098b177291c3dc9b722d9250620de4247bbb763eb135",
@@ -2186,7 +2186,7 @@
     "memorii/tests/unit/tools/test_governed_live_certification.py": "3d082d0ea05cccef4db85342df7a79f365dbd9c9077add9361a9455e1891f93c",
     "memorii/tests/unit/tools/test_live_certification_workflow.py": "16f9dc147d712460b62179183f721110e6b045e28b6cfdb948b60a7dcc9dbce0",
     "memorii/tests/unit/tools/test_semantic_ingestion_signature_verifier.py": "778f79edbe405a9330a129f20ea8a432abb31734658e67d803200d41682ab5c3",
-    "memorii/tests/unit/tools/test_static_tooling_config.py": "3be40905fd15ac6643ebdc8086a11efa57eaf970719894900fa0f3f2897c56c8",
+    "memorii/tests/unit/tools/test_static_tooling_config.py": "137b127974cad9b48568d26cab9360be5e2cb63e81014120713e4905482a87b7",
     "sdk/typescript/test/host-transport.test.mjs": "c815147754ab78ad0b9c4263cc5baf65804e6fb1d42edadb34ea29a3089f1cba",
     "tools/directory_checkpoint_host.py": "5e1d55c06af9eabca73e10355e08e64ff1ab0bd70675a3b9114f02ac8e675300",
     "tools/live_certification_host.py": "8900b82a4de076b05e9e6adb1a3db027bc3f2bcc1e7e308580e9d44be23015c6",

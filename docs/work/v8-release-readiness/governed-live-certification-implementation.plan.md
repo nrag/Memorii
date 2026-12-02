@@ -28,18 +28,33 @@ evidence during implementation.
 | --- | --- | --- |
 | [Shared governed evaluation](milestones/governed-certification-runtime.plan.md) | Real installed directory and belief checkpoints use shared scheduling, verified structure, separately retained reports and the unchanged judges. Extraction and structured-query SDK observations record physical dispatches. | Controlled installed checkpoint proofs passed. A complete original 25-observation scenario passed the shared runner and reconciled actual dispatches to independently reloaded terminal evidence. |
 | Family-complete installed sessions | Task-scoped ownership, belief ranking, identity lineage and execution continuation through their native authorized owners, plus all original scenario controls. | All ten families passed representative controlled protected checkpoints using their original queries and judges. The exact wheel passed the directory checkpoint, guarded Hermes controls and 15 installed native tests, and the independent frozen delta review is closed. |
-| Configurable extraction model | Protected launch config, verified ownership and egress, installed SDK, provider evidence and aggregation share the exact provider release. | GPT-6 Luna approved on 2026-12-01. The two contract findings on `b23e0742` were corrected. Local launch, transport, receipt and aggregation regressions passed. Exact installed and review confirmation are pending. |
-| Production launch and exact qualification | Publish the protected deployment, verify a real provider checkpoint, run the full local Linux gate before push, monitor PR Gates, complete the 80 live runs and sign only after qualification. | All 107 corrected Linux cases passed on frozen `945b06ba61b17f8142b29296134ecc2520808dce` before the model change. No new revision was pushed. New exact-revision evidence and publisher-provisioned deployment are pending. |
+| Configurable extraction model | Protected launch config, verified ownership and egress, installed SDK, provider evidence and aggregation share the exact provider release. | Implemented. `2aedda05` passed the controlled installed Luna checkpoint, exact replay, three installed Hermes regressions, 135 focused tests, six signed diagnostic tests, all eight offline artifact build and validation jobs, and statistical preflight. Ruff and Pyright passed. |
+| Production launch and exact qualification | Publish the protected deployment, verify a real provider checkpoint, run the full local Linux gate before push, monitor PR Gates, complete the 80 live runs and sign only after qualification. | The full local Linux gate passed all 107 cases on `2aedda05eb68d21f3506113664a7c46a0de50f1b` before push. Draft PR #126 now contains that exact revision. Hosted run `46800937056` uses the same tree. The protected Luna deployment and live evidence are pending. |
 
 ## Next action
 
-Run the corrected diagnostic capability enrollment through the exact
-installed entrypoint and Linux Durable Storage job. The
+Verify the collection-pin correction through the full exact Linux gate before
+advancing the hosted PR. The [PR gate recovery plan](pr-gate-recovery.plan.md)
+records both hosted collection failures and the measured counts. The
 [runtime milestone](milestones/governed-certification-runtime.plan.md)
 records the previous evidence and release conditions.
 
-GitHub has the provider secret and the configured `gpt-5.4-nano` query
-model. It lacks the hosted deployment run ID, archive, wheel and execution
-identity pins, and directory enrollment public key. The machine publisher
-must provide these for the reviewed revision and verify the exact Luna
-release identifier before paid dispatch.
+## Remaining release work
+
+The repository's governed runner and configurable extraction path are
+implemented. An assembled local deployment on `16905853` reached the installed live-replicate
+entrypoint with matching fixture authority and denied altered model, release,
+and execution pins. Its fixture publisher stopped before granting scenarios.
+The real deployment still needs the machine publisher's `authority` integration
+and a published archive for the reviewed revision. GitHub already has the
+provider credential and the `gpt-5.4-nano` query setting. It lacks the deployment
+run ID, archive, wheel and execution identity pins, and directory enrollment
+public key. The publisher also needs provider-backed evidence of the exact
+immutable Luna identifier before paid dispatch.
+
+After hosted PR Gates pass, use the published deployment for measured live
+verification and all 80 replicates on the same revision. Release signing
+follows qualification.
+[Exact Linux log](/private/tmp/memorii-governed-v8-durable-2aedda05.log)
+[Hosted PR Gates](https://github.com/nrag/Memorii/actions/runs/46800937056)
+[Installed Luna proof](/private/tmp/memorii-directory-startup-0N2Djw/frozen-2aedda05/host/verified-installed-luna-directory.json)

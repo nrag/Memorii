@@ -654,7 +654,7 @@ def test_hermes_level2_product_gate_is_exact_and_required_by_semantic_ingestion(
     count_command = next(
         step["run"] for step in steps if step["name"] == "Verify exact Hermes product collection count"
     )
-    assert '"6 tests collected in "*' in count_command
+    assert '"7 tests collected in "*' in count_command
     assert count_command.count("tests/integration/test_hermes_bootstrap_v3_product.py") == 1
 
     aggregate = config["jobs"]["semantic-ingestion"]
@@ -699,7 +699,7 @@ def test_projection_history_job_is_exact_and_disjoint_from_broad_unit_shards() -
     count_command = next(
         step["run"] for step in steps if step["name"] == "Verify exact projection-history collection count"
     )
-    assert '"90 tests collected in "*' in count_command
+    assert '"92 tests collected in "*' in count_command
     assert all(count_command.count(path) == 1 for path in expected_files)
 
     shard_config = json.loads((PROJECT_ROOT / "tests" / "ci" / "unit-shards.json").read_text())

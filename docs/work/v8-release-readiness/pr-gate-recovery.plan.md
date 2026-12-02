@@ -151,8 +151,8 @@ the socket deadline and the later strict test assertion in force.
 
 ## Next action
 
-Continue the dedicated native reference workload and the startup-proof
-diagnostic if the intermittent deadline path recurs.
+Run the full local Linux Durable Storage gate on the updated collection-pin
+candidate before advancing the draft PR.
 
 ## Local pre-push gate
 
@@ -306,3 +306,19 @@ authority and the first protected write each took under 6 ms.
 The content-free trace separates the measured local success from
 the uninstrumented prior hosted failure.
 [Linux trace](/private/tmp/memorii-native-recall-diag.VSJhexPB/c0c3cc46-linux.jsonl)
+
+## Hosted collection pins on 2aedda05
+
+The frozen Luna candidate passed all 107 Linux Durable Storage cases before
+push. Hosted PR Gates run `46800937056` used the same source tree. Semantic
+Projection History and Hermes Level 2 Product stopped in collection guards
+before running their tests. Local collection reproduced 92 projection cases
+against a pin of 90 and seven Hermes cases against a pin of six. The semantic
+integration and terminal persistence pins still match at 10 and 224.
+
+Update the two counts and their static workflow assertions. Preserve the
+selectors, warning settings and aggregate requirements. The installed
+package and Durable Storage workload are byte-identical to `2aedda05`.
+The follow-up revision still requires a fresh full Linux pass before push.
+[Projection History job](https://github.com/nrag/Memorii/actions/runs/46800937056/job/143186896683)
+[Hermes Level 2 Product job](https://github.com/nrag/Memorii/actions/runs/46800937056/job/143186897108)
