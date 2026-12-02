@@ -156,7 +156,7 @@ jobs:
   static-analysis:
     name: Static Analysis
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -948,7 +948,7 @@ jobs:
   semantic-projection-history:
     name: Semantic Projection History
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout

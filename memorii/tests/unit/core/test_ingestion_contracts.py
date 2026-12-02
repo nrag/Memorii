@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-
 from memorii.core.memory_evolution import ingestion_contracts
 from memorii.core.memory_evolution.ingestion_contracts import (
     CanonicalEmissionScope,

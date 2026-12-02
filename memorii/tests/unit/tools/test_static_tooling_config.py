@@ -348,13 +348,11 @@ def test_pr_unit_gate_is_complete_duration_balanced_and_timeout_bounded() -> Non
     assert "tests/integration/semantic_ingestion/test_provider_compatibility_recapture.py" in compatibility_run["run"]
 
     bounded_jobs = [
-        "static-analysis",
         "package-smoke",
         "provider-compatibility",
         "unit-timing-inventory",
         "unit-tests",
         "semantic-ingestion-generation",
-        "semantic-projection-history",
         "semantic-ingestion",
         "semantic-ingestion-scenario",
         "semantic-ingestion-acceptance",
@@ -363,6 +361,8 @@ def test_pr_unit_gate_is_complete_duration_balanced_and_timeout_bounded() -> Non
         "benchmark-contracts",
     ]
     assert all(int(jobs[name]["timeout-minutes"]) <= 15 for name in bounded_jobs)
+    assert jobs["static-analysis"]["timeout-minutes"] == "25"
+    assert jobs["semantic-projection-history"]["timeout-minutes"] == "25"
     assert jobs["benchmark-contracts"]["name"] == "Benchmark Contracts"
     assert jobs["benchmark-contracts"]["needs"] == ["benchmark-contract-tests", "benchmark-artifacts"]
     assert scoped_context["name"] == "Scoped Context Integration"

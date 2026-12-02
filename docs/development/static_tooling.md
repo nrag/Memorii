@@ -321,26 +321,22 @@ provider credits or treat fake-oracle output as live success.
 The scheduled workflow runs production-composable simulator plumbing checks
 and has a separate live gate. Explicitly test-composed runtime artifacts remain
 PR evidence until production runtime composition is authorized. Manual dispatch
-runs the live matrix for a designated candidate; scheduled
-execution is independently opt-in through the repository variable
-`MEMORII_RUN_LIVE_GATES=true`. The gate runs ten generator seeds with 25 scenarios per
-seed and two inference replicates. It requires `execution_source=live_llm`,
-provider calls, one seed-invariant run configuration fingerprint, one source
-revision, and one clean source-tree digest. Dirty or mixed source states cannot
-produce a certification.
+runs the live matrix for a designated candidate. Scheduled execution is
+independently opt-in through `MEMORII_RUN_LIVE_GATES=true`. The gate uses 40
+generator seeds, 25 scenarios per seed, and two inference replicates. It
+requires observed provider dispatches, one source revision and source-tree
+digest, and a verified production execution identity.
 
-Repository rules require the deterministic `Unit Tests`, `Semantic Ingestion`,
-and `Benchmark Contracts` checks for normal pull requests. `Unit Tests` is a stable umbrella check over
-separate static-analysis, installed-package smoke, provider compatibility
-recapture, four complete file-balanced pytest shards, seven exact-node
-terminal-persistence shards, and both merged timing inventories. `Semantic
-Ingestion` is a fail-closed umbrella over the
-generation integration closure, scenario authority, public acceptance, and
-projection-history closure; each dependency retains its own 15-minute timeout.
-`Live Runtime Statistical Gate` is deliberately not
-a permanent required check because it is a manually dispatched, three-hour candidate
-acceptance run. A designated merge candidate is merge-ready only after that manual gate
-passes on the exact unchanged PR head SHA.
+GitHub requires the deterministic `Unit Tests` and `Benchmark Contracts`
+checks on `main`. The v8 review also requires `Semantic Ingestion`. `Unit
+Tests` includes static analysis, installed-package smoke, provider compatibility
+recapture, six file-balanced pytest shards, seven exact-node
+terminal-persistence shards, and both merged timing inventories. `Semantic Ingestion` requires
+its full generation, scenario authority, acceptance, transaction, and
+projection-history jobs. Static Analysis and Semantic Projection History have
+25-minute job budgets for cold dependency installation and their checks.
+For v8, run the live statistical gate on the exact merged `main` revision
+before release signing, as specified in the [benchmark runbook](benchmark_certification.md).
 
 The observed aggregate and family endpoints use exact one-sided beta-binomial
 seed-cluster bounds under the declared intraseed-correlation assumption. Their

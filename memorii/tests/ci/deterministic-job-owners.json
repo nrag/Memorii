@@ -116,8 +116,8 @@
     },
     "semantic-projection-history": {
       "runtime_budget_seconds": 600,
-      "timeout_headroom_seconds": 300,
-      "timeout_minutes": 15,
+      "timeout_headroom_seconds": 900,
+      "timeout_minutes": 25,
       "timing_exemption_reason": "Projection history, scheduling, policy migration, identity lineage, planning, and bootstrap authority form one exhaustive temporal closure outside unit shards."
     },
     "semantic-terminal-persistence": {

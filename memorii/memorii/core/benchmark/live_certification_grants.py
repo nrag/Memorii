@@ -44,6 +44,7 @@ from memorii.core.memory_evolution.ingestion_contracts import (
 )
 from memorii.core.memory_evolution.models import MemoryScope
 from memorii.core.memory_evolution.source_admission import step_one_source_digest
+from memorii.core.memory_evolution.source_governance import semantic_required_outcome_scopes_for_retained_source
 from memorii.core.provider.service import OwnershipEvidenceReadIngress, ProviderMemoryService
 from memorii.core.semantic_ingestion.catalog_authority import ResolvedStructuredSubmissionAuthority
 from memorii.core.semantic_ingestion.contracts import contract_digest
@@ -218,6 +219,8 @@ class VerifiedCertificationScenario:
                 ingress=context, server_time=now,
             )
             contexts[self._source_ids[row.position]] = context
+        graph_scopes = {position: row.scope for row in self.ports.graph for position in row.source_positions}
+        continuation_scopes = tuple(row.access.task_scope for row in self.ports.continuations)
         for row in self.ports.actions:
             context = ingress.resolve(row.delivery.ingress, now)
             scopes = context.required_outcome_scopes.scopes
@@ -227,6 +230,13 @@ class VerifiedCertificationScenario:
                 or not set(scopes).issubset(context.current_authorized_scopes.scopes)
             ):
                 raise ValueError("scenario action does not have current production task authority")
+            required = semantic_required_outcome_scopes_for_retained_source(context.required_outcome_scopes)
+            if required is None or any(
+                not reader_scope.can_read(source_scope)
+                for reader_scope in (graph_scopes[row.position], *continuation_scopes)
+                for source_scope in required.scopes
+            ):
+                raise ValueError("scenario graph or continuation scope does not cover the retained action")
             contexts[self._source_ids[row.position]] = context
         for egress in self.egress_sources:
             context = contexts[egress.binding.source_id]

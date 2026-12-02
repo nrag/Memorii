@@ -54,6 +54,15 @@ matrix. It must be included in the exact candidate before the branch is pushed.
 
 ## Decision and next action
 
-Approval remains open. Complete the full local Linux run on the exact updated
-candidate before updating the draft PR. Record the GitHub merge ref, all
-required jobs and review state on that exact head before merging.
+The tested `9560602b` head passed all 107 local Linux storage tests, 324
+benchmark contract and source-fingerprint tests, three installed Hermes tests,
+and the exact controlled directory checkpoint. It is on PR #126 and ready for
+review. GitHub created synthetic merge `d61d982fa859b2f792bf782138c16443f43563e4`
+and started PR Gates run `46914203268`. Static import order and the cold
+projection job timeout require correction. The [gate investigation](pr-gate-recovery.plan.md)
+owns both results. The [continuation scope investigation](debug-live-continuation-scope.plan.md)
+owns the controlled runtime correction.
+
+Approval remains open. Complete the full local Linux run on the follow-up
+candidate before updating the PR. Verify the GitHub merge ref, all required
+jobs and current review state on that exact head before merging.

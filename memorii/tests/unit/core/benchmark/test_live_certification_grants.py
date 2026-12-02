@@ -9,6 +9,8 @@ from memorii.core.benchmark.directory_checkpoint_transport import (
     build_directory_checkpoint_arbitration_policy,
 )
 from memorii.core.benchmark.live_certification_grants import (
+    CertificationActionGrant,
+    CertificationContinuationGrant,
     CertificationGraphGrant,
     CertificationScenarioGrantBody,
     CertificationScenarioPorts,
@@ -18,6 +20,10 @@ from memorii.core.benchmark.live_certification_grants import (
     certification_visible_digest,
     issue_scenario_grant,
     verify_scenario_grant,
+)
+from memorii.core.benchmark.memory_evolution_runtime.native_session import (
+    NativeActionDelivery,
+    NativeContinuationAccess,
 )
 from memorii.core.benchmark.memory_evolution_runtime.runtime_session import (
     RuntimeCheckpointReadRequest,
@@ -235,6 +241,51 @@ def test_scenario_preflights_independent_source_and_current_egress_authority(aut
     egress.open = False
     with pytest.raises(ValueError, match="egress does not have current production authority"):
         scenario.verify_source_enrollment(authority=source_authority, ingress=resolver, now=NOW)
+
+
+@pytest.mark.parametrize("reader", ("graph", "continuation"))
+def test_release_issuer_denies_action_reads_outside_retained_scope(authored, reader):
+    entry, visible, ports, _, verify, _, directory_resolver, _, issue = authored
+    task_id = entry.inputs.execution_task_id()
+    source = RuntimeObservation(NOW, "Atlas cleanup status is started.", "user", "assertion", None, None, None)
+    visible = replace(visible, observations=(*visible.observations, source))
+    action_ingress = ports.sources[0].ingress.model_copy(update={"principal_handle": "action-participant"})
+    principal = DeliveryPrincipalBinding.create(
+        principal_subject_id="action-participant", tenant_partition_id="tenant-a", provider_identity=action_ingress.provider_identity,
+    )
+    scopes = RequiredOutcomeScopeSet.create(tenant_partition_id="tenant-a", scopes=(f"task:{task_id}", "user:alice"))
+    context = AuthenticatedIngressContext(
+        delivery_principal_binding=principal, required_outcome_scopes=scopes, current_authorized_scopes=scopes,
+    )
+    delivery = NativeActionDelivery(
+        action_ingress, DeliveryIdentity.create(principal, entry.inputs.action_delivery_reference(1)), task_id,
+    )
+
+    class Resolver:
+        def resolve(self, host_ingress, server_time):
+            if host_ingress == action_ingress:
+                return context
+            return directory_resolver.resolve(host_ingress, server_time)
+
+    class UnreachableSigner:
+        def sign(self, _preimage: bytes) -> str:
+            pytest.fail("issuer called signer for an action outside its read scope")
+
+    allowed = MemoryScope(task_id=task_id, user_id="alice")
+    unrelated = MemoryScope(task_id=task_id)
+    graph = CertificationGraphGrant(allowed, action_ingress, (1,), 20)
+    continuation = CertificationContinuationGrant(0, NativeContinuationAccess(action_ingress, allowed))
+    ports = replace(ports, actions=(CertificationActionGrant(1, delivery),),
+                    graph=(*ports.graph, graph), continuations=(continuation,))
+    grant = issue(ports=ports, visible=visible, ingress=Resolver())
+    assert verify(grant, ports=ports, visible=visible).body.ports_digest == certification_ports_digest(ports)
+
+    if reader == "graph":
+        ports = replace(ports, graph=(*ports.graph[:-1], replace(graph, scope=unrelated)))
+    else:
+        ports = replace(ports, continuations=(replace(continuation, access=replace(continuation.access, task_scope=unrelated)),))
+    with pytest.raises(ValueError, match="scope does not cover the retained action"):
+        issue(ports=ports, visible=visible, ingress=Resolver(), signer=UnreachableSigner())
 
 
 def test_release_issuer_seals_only_current_enrolled_inputs(authored):

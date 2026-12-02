@@ -151,8 +151,8 @@ the socket deadline and the later strict test assertion in force.
 
 ## Next action
 
-Run the full serial Linux Durable Storage gate on the frozen candidate with
-the signed provider-grant lookups before updating draft PR #126.
+Run the complete local Linux Durable Storage gate on the next frozen revision
+before pushing the follow-up to PR #126.
 
 ## Local pre-push gate
 
@@ -404,3 +404,36 @@ the same three rows from one signed partition view per sample and retains
 the current deployment, seal, scope, epoch, grant content, and suppression
 checks. The two-second response bound and full Linux selector are unchanged.
 [Retained-fixture phase timings](/private/tmp/memorii-v8-retained-binding-phases-6cc5c691.log)
+
+The indexed lookup and existing scope and epoch denials passed 26 focused
+tests. Independent review confirmed that grant issuance and each capture
+sample use the already-fenced signed tuple and verify the three canonical
+current rows. The in-transaction structured callback retains its existing
+control-only check. The v8 runbook correction produced `9560602b` after the
+initial `60d4304d` freeze. That first run was stopped so the complete selector
+could run on the exact proposed PR head. The package and workflows have
+identical bytes on the two freezes.
+[Current full Linux run](/private/tmp/memorii-governed-v8-durable-9560602b-py311.log)
+
+The complete `9560602b` Linux x64 gate passed all 107 tests in 46:32 with
+Python 3.11.18 and exit status zero. It passed the strict recovered capture,
+corrected-owner replay, exact receipt, and revocation assertions under the
+existing two-second response bound. The same candidate passed 324 benchmark
+contract and source-fingerprint tests, three installed Hermes tests and the
+live policy preflight. The candidate was then pushed to PR #126.
+
+Hosted run `46914203268` reproduced an import-order failure in the new codec
+regression. Full Ruff passes after sorting that import. Static identity
+hygiene and Pyright passed locally. Semantic Projection History verified
+the 92-test count but was cancelled at its 15-minute job limit. Cache restore
+logged an account egress limit. The cold install and collection consumed
+approximately 13 minutes and 30 seconds, leaving about 87 seconds for
+tests. The earlier hosted projection selector completed in about two minutes.
+The current 92-case selector passed locally in 70.82 seconds. Budget 25
+minutes for Static Analysis and Projection History, which share the same
+dependency install. The dedicated projection ledger retains its ten-minute
+runtime budget and assigns the additional time to setup headroom. Test
+selection, warning policy and aggregate success checks are unchanged.
+[Hosted run](https://github.com/nrag/Memorii/actions/runs/46914203268)
+[Projection timeout](https://github.com/nrag/Memorii/actions/runs/46914203268/job/143577539964)
+[Local projection result](/private/tmp/memorii-v8-projection-9560602b.log)
