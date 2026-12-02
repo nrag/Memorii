@@ -338,16 +338,32 @@ GitHub run `46800937056` also failed four packaged-catalog tests across
 unit shards 2, 3, and 5. All four reproduce on frozen `60ebb7c2`. The two
 updated project assertion seed resources changed the packaged catalog's
 computed inventory digest. Its release decision still names the old
-digest. Regenerate the package with its existing inert defaults and verify
-the compiled trust root and package pins. No selection change is required.
+digest. The existing generator refreshed the release manifest and its
+compiled trust root with the same inert defaults. The package manifest
+refreshed the two changed pins. The frozen correction passed 72
+catalog, capture, and workflow configuration tests with warnings as errors.
 
-The serial Linux x64 Python 3.11 gate on final publisher freeze `60ebb7c2`
-collected 107 and recorded a failure in recovered native automatic
-processing. The preserved test fixture reached operator readiness and
-committed the managed drain and the subsequent assertion and correction.
-That excludes the previous 30-second installed-drain timeout on `11a0ba07`.
-The full pytest traceback is pending. Keep the warning policy, Linux test
-selector and read deadline intact. The independent benchmark suite passed
-all 773 tests on this freeze.
+The serial Linux x64 Python 3.11 gate on publisher freeze `60ebb7c2`
+finished with 106 passes and one failure. The managed drain, assertion,
+correction, and both subsequent owner recalls completed. The later capture
+immediately before source revocation returned a protected, retryable 503,
+and its exact receipt had already been durably committed. The tentative
+drain-timeout and negative-read explanations are excluded. A single-case
+rerun on the same Linux image traces authority, assembly, and release
+timings without altering the two-second budget or strict assertions. The
+independent benchmark suite passed all 773 tests on this freeze.
 [Serial Linux gate](/private/tmp/memorii-governed-v8-durable-60ebb7c2-py311.log)
+[Capture timing investigation](/private/tmp/memorii-durable-capture-trace-60ebb7c2.log)
 [Benchmark suite](/private/tmp/memorii-publisher-benchmark-60ebb7c2.log)
+
+The isolated rerun hit the same two-second budget at a different point:
+post-replay recall assembled the authorized result in 2,491 ms. Sharing the
+digest scope across the four retained group primaries produced equal results
+but did not improve time. Keeping strict parsing and one complete typed
+byte-equality check removed a redundant full JSON re-encoding. The exact
+retained primaries produced equal proof outputs and took 621 ms versus 762 ms
+at the median on native macOS. All 121 focused codec and group-recovery tests
+passed with warnings as errors. The isolated reference comparison matched
+4,400 accepted or rejected inputs and decoded values. The full Linux proof
+still owns the socket timing claim. The capture and recall assertions and
+budget remain unchanged.

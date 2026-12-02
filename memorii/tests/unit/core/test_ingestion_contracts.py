@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from memorii.core.memory_evolution import ingestion_contracts
 from memorii.core.memory_evolution.ingestion_contracts import (
     CanonicalEmissionScope,
@@ -171,7 +172,7 @@ def test_local_emission_scope_reuses_only_verified_unlimited_raw(monkeypatch) ->
     changed_raw = encode_typed_value({"bytes": b"changed", "when": "2026-09-13T00:00:00Z"})
     strict_parse_calls = 0
     reencode_calls = 0
-    original_parse = ingestion_contracts._strict_json
+    original_parse = ingestion_contracts._parse_strict_json
     original_normalize = ingestion_contracts._normalized_typed_json
 
     def count_parse(*args, **kwargs):
@@ -188,7 +189,7 @@ def test_local_emission_scope_reuses_only_verified_unlimited_raw(monkeypatch) ->
             reencode_calls += 1
         return original_normalize(*args, **kwargs)
 
-    monkeypatch.setattr(ingestion_contracts, "_strict_json", count_parse)
+    monkeypatch.setattr(ingestion_contracts, "_parse_strict_json", count_parse)
     monkeypatch.setattr(ingestion_contracts, "_normalized_typed_json", count_normalize)
 
     with canonical_emission_scope():
@@ -199,6 +200,29 @@ def test_local_emission_scope_reuses_only_verified_unlimited_raw(monkeypatch) ->
     # byte-identical unlimited replay skipped its final canonical comparison.
     assert strict_parse_calls == 4
     assert reencode_calls == 3
+
+
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    (
+        (b'{"entries":[["a","\xc3\xa9"]],"$type":"map"}', "canonical_reencode_mismatch"),
+        (b'{"$type":"map","entries":[["a","\\u00e9"]]}', "canonical_reencode_mismatch"),
+        (b'{"$type":"map","entries":[["a","\\ud800"]]}', "canonical_unicode_scalar_invalid"),
+        (b'{"$type":"map","$type":"map","entries":[]}', "canonical_duplicate_key"),
+        (b'{"$type":"map","entries":[["a",1.0]]}', "canonical_float_forbidden"),
+        (b'{"$type":"map","entries":[["a",NaN]]}', "canonical_json_value_invalid"),
+    ),
+)
+def test_ctv_strict_decode_rejects_noncanonical_bytes_in_emission_scope(
+    raw: bytes, reason: str
+) -> None:
+    canonical = b'{"$type":"map","entries":[["a","\xc3\xa9"]]}'
+    with canonical_emission_scope() as scope:
+        assert decode_typed_value(canonical) == {"a": "\u00e9"}
+        with pytest.raises(CanonicalTypedValueError, match=reason):
+            decode_typed_value(raw)
+        assert scope.canonicity_verified(canonical)
+        assert not scope.canonicity_verified(raw)
 
 
 def test_local_emission_scope_purges_and_reuses_enclosing_scope() -> None:

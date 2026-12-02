@@ -32,7 +32,7 @@ evidence during implementation.
 | Family-complete installed sessions | Task-scoped ownership, belief ranking, identity lineage and execution continuation through their native authorized owners, plus all original scenario controls. | All ten families passed representative controlled protected checkpoints using their original queries and judges. The exact wheel passed the directory checkpoint, guarded Hermes controls and 15 installed native tests, and the independent frozen delta review is closed. |
 | Configurable extraction model | Protected launch config, verified ownership and egress, installed SDK, provider evidence and aggregation share the exact provider release. | Implemented. `2aedda05` passed the controlled installed Luna checkpoint, exact replay, three installed Hermes regressions, 135 focused tests, six signed diagnostic tests, all eight offline artifact build and validation jobs, and statistical preflight. Ruff and Pyright passed. |
 | [Machine publisher](milestones/governed-live-machine-publisher.plan.md) | Issue signed scenario grants, verify the configured activation and model release, and open verified scenario stores through the protected launcher. | The checked-in launcher completed one controlled installed scenario. A focused installed source-trust checkpoint returned the exact directory citation and preserved the unverified report. Repository issuance and read-release freshness checks passed focused tests. |
-| PR and production qualification | Pass local Linux before push. Complete PR review and hosted gates before merge. Publish the protected deployment and complete all 80 live runs on the exact merged `main` revision. | `2aedda05` passed 107 local cases. Hosted run `46800937056` failed on that older head. The exact `60ebb7c2` candidate passed 773 benchmark tests. Its local Linux suite has recorded a managed-recovery failure and is still running. Production deployment is pending. |
+| PR and production qualification | Pass local Linux before push. Complete PR review and hosted gates before merge. Publish the protected deployment and complete all 80 live runs on the exact merged `main` revision. | `2aedda05` passed 107 local cases. Hosted run `46800937056` failed on that older head. The exact `60ebb7c2` candidate passed 773 benchmark tests. Its local Linux suite finished with 106 passes and one managed-recovery capture failure. Production deployment is pending. |
 
 ## Next action
 
@@ -48,6 +48,11 @@ provider credential and the `gpt-5.4-nano` query setting. It lacks the deploymen
 run ID, archive, wheel and execution identity pins, and directory enrollment
 public key. The publisher also needs provider-backed evidence of the exact
 immutable Luna identifier before paid dispatch.
+
+GitHub metadata on 2026-12-01 showed no matching deployment artifact, release
+publisher workflow, or registered self-hosted runner. The repository workflow
+downloads the deployment from its producing Actions run. The packer creates
+the archive on the release machine from already prepared inputs.
 
 After the PR is merged, publish the deployment for the exact merged `main`
 revision. Use that deployment for measured live verification and all 80
