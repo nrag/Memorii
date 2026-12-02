@@ -27,22 +27,26 @@ command arguments and the protected runtime inputs within that process.
 
 ## Governed Live Replicates
 
-`tools/live_certification_host.py` is the protected host template for
-`run-replicate`. The pinned machine provisioner exposes
-`authority(configuration, receipt, *, extraction_model, extraction_model_release_sha256)` and returns
-`LiveCertificationRuntimeInputs`, including production ownership intake
-authority, fixture enrollment and scenario access for every policy family.
+`tools/live_certification_host.py` runs the installed publisher for
+`run-replicate`. In the pinned `deployment_configuration.py`, define
+`live_certification(configuration, receipt)` with lazy imports. The launcher
+calls it after measuring the installation and enabling the import-origin
+guard. Its `LiveCertificationPublisherConfiguration` supplies the production
+bootstrap capability and verifier, directory enrollment, scenario grant
+verification key, and a resolver for signed scenario inputs. The installed
+publisher verifies that material and constructs `LiveCertificationRuntimeInputs`.
 The selected model and provider release SHA-256 must be present in the verified
 ownership authority. The machine publisher verifies that the provider advertises
 the selected identifier as an immutable release, retains the evidence it checked,
 and uses its SHA-256 in the release material. The exact identifier is used in
 egress grants and SDK requests. The response must identify that same model.
-Each access supplies an isolated `ProviderMemoryService` built with the same
-verified production authority, exact source admission grants, protected graph
-and scoped read grants, current authorization for the exact belief query and
-selected query model, and the installed extraction SDK attempt recorder. The
-installed package builds the scenario sessions, runs the evaluator and reloads
-native terminal evidence for provider accounting.
+The publisher verifies each scenario signature before opening storage. The
+signature binds the measured execution identity, replicate and scenario,
+visible observations and queries, grants and model release. The publisher
+activates a verified writer for each isolated `ProviderMemoryService` and
+uses the signed source, graph, scoped read, and query egress grants. The
+installed package runs the evaluator and reloads native terminal evidence for
+provider accounting.
 The launcher compares the independently configured wheel hash with the measured
 installed distribution before building authority. It also verifies the exact
 clean Git revision against the installed package bytes and requires the signed
@@ -81,12 +85,26 @@ The manifest schema identifier is `memorii-live-certification-deployment-v2`. Ar
 members must use canonical relative paths and be regular files or directories.
 The provider key is supplied only to the final protected launch step.
 
-The machine publisher supplies the signed activation material and per-scenario
-grants, including the fixture's action task and delivery coordinates. Its live
-normalizer uses `build_governed_live_normalization` and the installed SDK.
-Enroll the proposal capability fingerprint derived from the same model-bound
-resource policy. The directory diagnostic uses isolated scenario credentials
-and controlled provider transport.
+Use `tools/live_certification_workflow.py pack` to assemble the archive once
+the protected host is provisioned. `--prepared-root` names the publishable
+installation tree containing the four pinned host modules, `environment/`,
+and `authority/`. Include signed public authority artifacts in that last
+directory. Keep signing keys with the machine issuer. The packer computes the
+module and archive SHA-256 pins, validates the completed archive, and writes a
+new archive at the supplied `--archive` path.
+
+The release machine supplies signed activation material and issues scenario
+grants with `issue_scenario_grant` in
+`memorii.core.benchmark.live_certification_grants`. The issuer verifies the
+directory invocation, exact visible inputs and scenario ports, and current
+source and provider egress authority before asking its enrolled signer for a
+signature. Publish the returned grant and public authority material with the
+archive. The protected runner verifies that data and checks current consent
+at checkpoint release and across graph pages. Its live normalizer uses
+`build_governed_live_normalization` and the installed SDK. Enroll the proposal
+capability fingerprint derived from the same model-bound resource policy.
+The directory diagnostic uses isolated scenario credentials and controlled
+provider transport.
 
 ## Bootstrap Verification
 

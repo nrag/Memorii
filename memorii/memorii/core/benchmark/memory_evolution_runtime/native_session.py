@@ -105,6 +105,7 @@ class NativeSessionAccess:
     extraction_attempts: Callable[[], tuple[ProjectAssertionDispatch, ...]]
     authorize_query_egress: Callable[[RuntimeCheckpointReadRequest, str], bool] | None = None
     belief_query_runtime: GovernedBeliefQueryRuntime | None = None
+    require_current_grant: Callable[[], None] | None = None
 
 
 class NativeCertificationSession:
@@ -121,6 +122,10 @@ class NativeCertificationSession:
         self._query_invocations: dict[int, ObservedQueryInvocation] = {}
         self._last_graph_release: _ObservedGraph | None = None
         self._reference_time: datetime | None = None
+
+    def _require_current_grant(self) -> None:
+        if self._access.require_current_grant is not None:
+            self._access.require_current_grant()
 
     def ingest(self, position: int, observation: RuntimeObservation, /) -> RuntimeIntakeReceipt:
         self._reference_time = observation.timestamp
@@ -194,6 +199,7 @@ class NativeCertificationSession:
     def _read_intake_evidence(
         self, source_id: str, observation: RuntimeObservation | None = None,
     ) -> RuntimeIntakeReceipt:
+        self._require_current_grant()
         provider = self._access.provider
         delivery, host_ingress = self._members[source_id]
         current = provider._resolve_ingress(host_ingress)
@@ -244,9 +250,11 @@ class NativeCertificationSession:
         receipt = provider._memory_plane.read_verified_write_snapshot_linearized(read)
         if not isinstance(receipt, RuntimeIntakeReceipt) or provider._resolve_ingress(host_ingress) != current:
             raise ValueError("native source evidence changed before release")
+        self._require_current_grant()
         return receipt
 
     def read_checkpoint(self, request: RuntimeCheckpointReadRequest) -> RuntimeCheckpointRead:
+        self._require_current_grant()
         self._reference_time = request.reference_time
         query_invocation: ObservedQueryInvocation | None = None
         query_denied = False
@@ -277,6 +285,7 @@ class NativeCertificationSession:
                 () if ownership is not None or structural is not None else ("governed_checkpoint_unavailable",)
             ),
         )
+        self._require_current_grant()
         return read
 
     def _read_structural(
@@ -430,6 +439,7 @@ class NativeCertificationSession:
         )
 
     def graph_snapshot(self) -> MemoryGraphSnapshot:
+        self._require_current_grant()
         if not self._graph_sources:
             return MemoryGraphSnapshot(snapshot_id=f"native-empty:{self._access.fixture.partition}")
         authority = self._capture_graph_authority()
@@ -438,11 +448,13 @@ class NativeCertificationSession:
         if len(set(source_ids)) != len(source_ids) or set(source_ids) != set(self._graph_sources):
             raise ValueError("native graph observation did not request the complete admitted source cohort")
         release = _ObservedGraph(authority, tuple(self._observe_graph(ingress, request) for ingress, request in requests))
+        snapshot = self._project_graph(release)
         self._last_graph_release = release
-        return self._project_graph(release)
+        return snapshot
 
     def audit_graph_snapshot(self) -> MemoryGraphSnapshot:
         """Reproject evidence already observed after this scenario's latest admission."""
+        self._require_current_grant()
         if self._last_graph_release is None:
             return self.graph_snapshot()
         return self._project_graph(self._last_graph_release)
@@ -460,11 +472,13 @@ class NativeCertificationSession:
             for edge in snapshot.edges:
                 if edges.setdefault(edge.edge_id, edge) != edge:
                     raise ValueError("native graph scopes disagree on the same relation")
-        return MemoryGraphSnapshot(
+        snapshot = MemoryGraphSnapshot(
             snapshot_id=release.authority.observation.head.observation_revision,
             nodes=sorted(nodes.values(), key=lambda item: item.node_id),
             edges=sorted(edges.values(), key=lambda item: item.edge_id),
         )
+        self._require_current_grant()
+        return snapshot
 
     def _observe_graph(
         self, ingress: AuthenticatedHostIngress, request: GraphObservationRequest,
@@ -474,7 +488,9 @@ class NativeCertificationSession:
         provider = self._access.provider
         pages: list[GraphObservationPage] = []
         while True:
+            self._require_current_grant()
             page = provider.observe_graph(host_ingress=ingress, request=request)
+            self._require_current_grant()
             if not isinstance(page, GraphObservationPage):
                 raise ValueError("native graph observation is unavailable")
             pages.append(page)
@@ -494,13 +510,16 @@ class NativeCertificationSession:
         return ()
 
     def provider_evidence(self) -> ObservedScenarioProviderEvidence:
+        self._require_current_grant()
         receipts = [self._read_intake_evidence(source_id) for source_id in self._members]
-        return ObservedScenarioProviderEvidence(
+        evidence = ObservedScenarioProviderEvidence(
             scenario_index=self._scenario_index, extraction_attempts=self._access.extraction_attempts(),
             terminals=tuple(terminal for receipt in receipts for terminal in receipt.verified_extraction_terminals),
             pending=tuple((item.prepared_source, item.operation) for receipt in receipts for item in receipt.verified_pending_extractions),
             queries=tuple(self._query_invocations[index] for index in sorted(self._query_invocations)),
         )
+        self._require_current_grant()
+        return evidence
 
 
 def _matches_ranked_source(source_id: str, proof: OwnershipSourceProof, raw: bytes, evidence: OwnershipClaimEvidenceV1) -> bool:

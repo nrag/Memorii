@@ -27,6 +27,7 @@ from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
     DirectoryFixtureSource,
 )
 from memorii.core.memory_evolution.atomic_store import DetachedSemanticObservationAuthority
+from memorii.core.memory_evolution.deployment_authorization import DeploymentAuthorizationSigner
 from memorii.core.memory_evolution.directory_source import (
     HostOwnershipIntakeAuthority,
     OwnershipSourceProof,
@@ -339,7 +340,7 @@ class VerifiedCertificationScenario:
             provider=provider, fixture=fixture, observe_source=observe_source, directory_connector=directory_connector,
             admit_action=admit_action, graph_requests=graph_requests, ownership_access=ownership_access,
             continuation_access=continuation_access, extraction_attempts=extraction_attempts,
-            authorize_query_egress=authorize_query_egress,
+            authorize_query_egress=authorize_query_egress, require_current_grant=require_current,
         )
 
 
@@ -367,6 +368,46 @@ def verify_scenario_grant(
     if entry.receipt is None or entry.receipt.invocation != entry.inputs.invocation():
         raise ValueError("scenario grant requires the enrolled directory invocation receipt")
     return VerifiedCertificationScenario(body, entry, visible, ports, _verify_ports(body, entry, visible, ports), _VERIFICATION)
+
+
+def issue_scenario_grant(
+    *, signer: DeploymentAuthorizationSigner, verification_key: Ed25519PublicKey,
+    fixture_key: Ed25519PublicKey, source_authority: HostOwnershipIntakeAuthority,
+    ingress: AuthenticatedIngressContextResolver, entry: DirectoryFixtureArchiveEntry, visible: RuntimeScenarioInputs,
+    ports: CertificationScenarioPorts, seed: int, replicate: int, index: int, execution_identity_digest: str,
+    extraction_model: str, extraction_model_release_sha256: str, issued_at: datetime, expires_at: datetime,
+    query_model: str | None = None, query_checkpoint_indices: tuple[int, ...] = (),
+) -> SignedCertificationScenarioGrant:
+    """Issue one public grant on the release machine using its protected signer."""
+    invocation = entry.inputs.invocation()
+    position = invocation.source.observation_index
+    if entry.receipt is None:
+        raise ValueError("scenario issuance requires the enrolled directory invocation receipt")
+    entry.receipt.verify(
+        enrollment_key=fixture_key, expected=invocation, observation=_observation_at(visible, position),
+        observation_index=position,
+    )
+    if (source_authority.extraction_model, source_authority.extraction_model_release_sha256) != (
+        extraction_model, extraction_model_release_sha256,
+    ):
+        raise ValueError("scenario issuance model differs from the enrolled source authority")
+    body = CertificationScenarioGrantBody(
+        seed=seed, replicate=replicate, scenario_index=index, partition=entry.inputs.partition,
+        visible_inputs_digest=certification_visible_digest(entry, visible), ports_digest=certification_ports_digest(ports),
+        execution_identity_digest=execution_identity_digest, extraction_model=extraction_model,
+        extraction_model_release_sha256=extraction_model_release_sha256, issued_at=issued_at, expires_at=expires_at,
+        query_model=query_model, query_checkpoint_indices=query_checkpoint_indices,
+    )
+    source_ids = _verify_ports(body, entry, visible, ports)
+    scenario = VerifiedCertificationScenario(body, entry, visible, ports, source_ids, _VERIFICATION)
+    scenario.verify_source_enrollment(authority=source_authority, ingress=ingress, now=issued_at)
+    preimage = body.signed_bytes()
+    grant = SignedCertificationScenarioGrant(body=body, signature=signer.sign(preimage))
+    try:
+        verification_key.verify(bytes.fromhex(grant.signature), preimage)
+    except InvalidSignature as error:
+        raise ValueError("scenario issuer signer differs from its enrolled verification key") from error
+    return grant
 
 
 def _verify_ports(

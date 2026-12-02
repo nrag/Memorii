@@ -175,7 +175,7 @@ def test_belief_query_revoked_during_response_keeps_dispatch_evidence(
     assert attempt.provider_status is ProviderAttemptStatus.SUCCEEDED
 
 
-@pytest.mark.parametrize("path", ["confirmed", "abstained", "egress-denied", "scope-denied"])
+@pytest.mark.parametrize("path", ["confirmed", "abstained", "egress-denied", "scope-denied", "expires-during-read"])
 def test_native_session_gates_the_protected_belief_read_on_the_observed_query(
     monkeypatch: pytest.MonkeyPatch,
     path: str,
@@ -186,7 +186,9 @@ def test_native_session_gates_the_protected_belief_read_on_the_observed_query(
     _, calls = _install_sdk(monkeypatch, lambda: json.dumps(proposal))
     request = _request()
     confirmed = path == "confirmed"
-    dispatched = path in {"confirmed", "abstained"}
+    expires_during_read = path == "expires-during-read"
+    dispatched = path in {"confirmed", "abstained"} or expires_during_read
+    grant_current = True
     fixture, _ = directory_checkpoint_fixture("belief_dependency_and_reranking")
     subject = OwnershipSubjectV1(
         connector_namespace="org_directory",
@@ -226,9 +228,15 @@ def test_native_session_gates_the_protected_belief_read_on_the_observed_query(
         *,
         opaque_host_ingress: object,
     ) -> RankedOwnershipEvidenceResponseV1:
+        nonlocal grant_current
         assert len(calls) == 1
         assert candidate == protected_request and opaque_host_ingress is protected_access
+        grant_current = not expires_during_read
         return RankedOwnershipEvidenceResponseV1(status="empty")
+
+    def require_current_grant() -> None:
+        if not grant_current:
+            raise ValueError("scenario grant is no longer current")
 
     provider.retrieve_context.side_effect = retrieve
     scope = Mock(return_value=None if path == "scope-denied" else protected_access)
@@ -247,10 +255,19 @@ def test_native_session_gates_the_protected_belief_read_on_the_observed_query(
             extraction_attempts=tuple,
             authorize_query_egress=lambda *_: path != "egress-denied",
             belief_query_runtime=_runtime(),
+            require_current_grant=require_current_grant,
         ),
     )
     # Seed the post-intake binding. Durable intake is exercised by the directory checkpoint tests.
     native._ownership_sources["retained-source"] = (retained, source_text)
+
+    if expires_during_read:
+        with pytest.raises(ValueError, match="scenario grant is no longer current"):
+            native.read_checkpoint(request)
+        with pytest.raises(ValueError, match="scenario grant is no longer current"):
+            native.provider_evidence()
+        provider.retrieve_context.assert_called_once_with(protected_request, opaque_host_ingress=protected_access)
+        return
 
     read = native.read_checkpoint(request)
 

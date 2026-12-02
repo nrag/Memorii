@@ -16,6 +16,7 @@ from memorii.core.benchmark.live_certification_grants import (
     SignedCertificationScenarioGrant,
     certification_ports_digest,
     certification_visible_digest,
+    issue_scenario_grant,
     verify_scenario_grant,
 )
 from memorii.core.benchmark.memory_evolution_runtime.runtime_session import (
@@ -135,6 +136,7 @@ def authored():
             enrollment if enrollment_id == enrollment.enrollment_id else None
         )), egress_policy=egress_policy, trust_policy=build_directory_checkpoint_arbitration_policy(NOW).trust_policy,
         enrollment_authority_digest="c" * 64, egress_authority_digest="d" * 64, report_policy_digest="e" * 64,
+        extraction_model=MODEL, extraction_model_release_sha256=RELEASE_SHA,
     )
 
     def sign(*, selected_ports=ports):
@@ -154,7 +156,21 @@ def authored():
         )
         return verify_scenario_grant(grant if grant is not None else sign(), **(expected | overrides))
 
-    return entry, visible, ports, sign, verify, source_authority, Resolver(), egress_policy
+    def issue(**overrides):
+        class Signer:
+            def sign(self, preimage: bytes) -> str:
+                return signer_key.sign(preimage).hex()
+
+        expected = dict(
+            signer=Signer(), verification_key=signer_key.public_key(), fixture_key=fixture_key.public_key(),
+            source_authority=source_authority, ingress=Resolver(), entry=entry, visible=visible, ports=ports,
+            seed=7, replicate=1, index=0, execution_identity_digest=EXECUTION_SHA, extraction_model=MODEL,
+            extraction_model_release_sha256=RELEASE_SHA, issued_at=NOW, expires_at=NOW + timedelta(minutes=1),
+            query_model=MODEL, query_checkpoint_indices=(0,),
+        )
+        return issue_scenario_grant(**(expected | overrides))
+
+    return entry, visible, ports, sign, verify, source_authority, Resolver(), egress_policy, issue
 
 
 def test_signed_scenario_binds_exact_source_and_current_query(authored):
@@ -213,9 +229,26 @@ def test_signed_foreign_graph_or_egress_scope_still_fails_closed(authored):
 
 
 def test_scenario_preflights_independent_source_and_current_egress_authority(authored):
-    _, _, _, _, verify, source_authority, resolver, egress = authored
+    _, _, _, _, verify, source_authority, resolver, egress, _ = authored
     scenario = verify()
     scenario.verify_source_enrollment(authority=source_authority, ingress=resolver, now=NOW)
     egress.open = False
     with pytest.raises(ValueError, match="egress does not have current production authority"):
         scenario.verify_source_enrollment(authority=source_authority, ingress=resolver, now=NOW)
+
+
+def test_release_issuer_seals_only_current_enrolled_inputs(authored):
+    entry, _, _, _, verify, _, _, egress, issue = authored
+    assert verify(issue()).body.issued_at == NOW
+    with pytest.raises(ValueError, match="issuer signer differs"):
+        issue(verification_key=Ed25519PrivateKey.generate().public_key())
+
+    class UnreachableSigner:
+        def sign(self, _preimage: bytes) -> str:
+            pytest.fail("issuer called signer for an unauthorized scenario")
+
+    with pytest.raises(ValueError, match="enrolled directory invocation"):
+        issue(entry=entry.model_copy(update={"receipt": None}), signer=UnreachableSigner())
+    egress.open = False
+    with pytest.raises(ValueError, match="egress does not have current production authority"):
+        issue(signer=UnreachableSigner())
