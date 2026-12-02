@@ -36,15 +36,20 @@ production, benchmark, prompt, and policy changes. Once it is merged, a dispatch
 `--ref <pr-branch>` runs the complete workflow definition from that branch. This setup is needed
 only once; the complete workflow replaces the placeholder when the hardening PR merges.
 
-For a merge candidate, dispatch the workflow on the PR branch itself, for example
-`gh workflow run benchmark-scheduled.yml --ref <pr-branch>`. Manual dispatch always runs the live
-matrix; it cannot be disabled by a repository variable. The workflow binds checkout, reports, and
-the certificate to `github.sha`, so GitHub associates `Live Runtime Statistical Gate` with the
-same commit being reviewed. This costly live check is a candidate acceptance gate, not a permanent
-required check for every pull request. Configure `Unit Tests` and `Benchmark Contracts` as the
-normal required checks for `main`. Before merging a designated candidate, require a successful
-manual live run on its exact head SHA; if the branch advances, dispatch it again. Scheduled runs
-certify the scheduled default-branch revision only when `MEMORII_RUN_LIVE_GATES` is `true`.
+For v8, pass the full local Linux Durable Storage job before pushing the PR.
+Then complete the PR review and require `Unit Tests` and `Benchmark Contracts`
+on GitHub before merging. Select the exact merged `main` commit for live
+qualification. Prepare its protected deployment, dispatch
+`gh workflow run benchmark-scheduled.yml --ref main`, and verify that the run
+and certificate both name the selected SHA. Release signing follows a passing
+certificate for that commit.
+
+When a release explicitly requires pre-merge qualification, dispatch on the
+designated PR branch and require a passing certificate for its exact head SHA.
+Dispatch again if the head advances. Manual dispatch always runs the live
+matrix. The workflow binds checkout, reports, and the certificate to
+`github.sha`. Scheduled runs certify the scheduled default-branch revision
+only when `MEMORII_RUN_LIVE_GATES` is `true`.
 
 The matrix jobs upload source-bound reports. The aggregation job rejects mixed revisions,
 dirty or unversioned source states, insufficient seeds or replicates, provider/fallback
@@ -95,10 +100,9 @@ Pull-request-triggered gates remain deterministic and credential-free. They run 
 and benchmark artifact-contract checks against `${{ github.sha }}`. Simulator and runtime
 fake-oracle runs are semantic gates. The runtime control uses production retrieval defaults
 and requires every deterministic checkpoint to pass; a complete artifact containing semantic
-failures is not acceptance evidence. Runtime provider quality is enforced separately by the
-revision-bound live statistical gate. Live certification is an explicit pre-merge check launched
-against the committed PR SHA because a statistically meaningful run is costly and requires
-provider credentials; it must never execute unreviewed pull-request code with secrets or be
-inferred from a developer's dirty working tree. Each live matrix job has a three-hour operational
+failures is not acceptance evidence. The revision-bound live statistical gate
+enforces provider quality. Run it with provider credentials only on a clean,
+committed, reviewed revision and its exact protected deployment. Each live
+matrix job has a three-hour operational
 ceiling so provider latency cannot censor an otherwise valid replicate near its normal runtime;
 timeouts still fail closed as missing certification evidence.
