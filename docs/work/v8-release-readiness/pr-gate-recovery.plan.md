@@ -151,8 +151,8 @@ the socket deadline and the later strict test assertion in force.
 
 ## Next action
 
-Isolate the exact `60ebb7c2` managed-recovery failure before freezing the
-next candidate and running its full local Linux Durable Storage gate.
+Run the complete serial Linux Durable Storage gate on the frozen candidate
+with regenerated decoder publication evidence before updating draft PR #126.
 
 ## Local pre-push gate
 
@@ -367,3 +367,22 @@ passed with warnings as errors. The isolated reference comparison matched
 4,400 accepted or rejected inputs and decoded values. The full Linux proof
 still owns the socket timing claim. The capture and recall assertions and
 budget remain unchanged.
+
+The preserved pre-fix fixture gave the original capture's exact committed
+receipt on replay in 0.53 seconds. A fresh capture on a disposable copy
+assembled a successful receipt in 2.14 seconds and exhausted the deadline
+before the second authority sample. It returned a retryable 503. The exact
+retry returned that committed receipt in 0.74 seconds. This confirms the
+failure mode on a causal slice without changing the durable effect.
+[Retained fixture probe](/private/tmp/memorii-v8-retained-capture-60ebb7c2.log)
+
+The Linux run on `4ad59ab97433d9981e9cf000089d4c3174e8ce25` passed 103
+and failed four before timed recovery, because the separate protected
+decoder registry still measured the old implementation file. The official
+source generator refreshed 181 decoder declarations and their three
+manifests for the unissued v8 candidate. The same profile and all 181
+schema bindings stayed byte-identical. Independent compilation matched and
+all 58 independent vectors stayed unchanged. The focused registry and
+runtime checks passed 258 tests with one opt-in Docker build skip. The
+complete local Linux run must still verify the actual two-second budget.
+[Linux registry pin failure](/private/tmp/memorii-governed-v8-durable-4ad59ab9-py311.log)

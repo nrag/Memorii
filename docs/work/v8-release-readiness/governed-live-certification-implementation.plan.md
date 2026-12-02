@@ -54,6 +54,23 @@ publisher workflow, or registered self-hosted runner. The repository workflow
 downloads the deployment from its producing Actions run. The packer creates
 the archive on the release machine from already prepared inputs.
 
+The release owner confirmed this Mac is the release machine. The existing
+Ed25519 preparation and signing interfaces support a dedicated qualification
+key. A scratch verifier passed the installed composition check with a
+controlled key and rejected a substituted signature or wheel, another trust
+domain, an expired authorization, and a withdrawn lifecycle. Its production
+trust inputs still need to be configured. The release-product signature is
+after qualification.
+
+A scratch uploader renders a one-commit GitHub workflow to fetch the exact
+archive from a same-repository draft release asset, validate its digest, and
+upload the expected Actions artifact for the merged revision. Local rendering
+and invalid-input checks passed. The Mac retains signing keys. Live upload
+permissions and the production archive remain to be exercised after merge.
+OpenAI lists `gpt-6-luna` as the available Luna identifier. The public model
+page alone does not establish an immutable provider release for qualification.
+[OpenAI GPT-6 Luna model reference](https://developers.openai.com/api/docs/models/gpt-6-luna)
+
 After the PR is merged, publish the deployment for the exact merged `main`
 revision. Use that deployment for measured live verification and all 80
 replicates. Release signing follows qualification.

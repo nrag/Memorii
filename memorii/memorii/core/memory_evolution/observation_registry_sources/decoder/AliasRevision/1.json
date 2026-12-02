@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.AliasRevision.v1","implementation_source_digest":"cd9e2a0fedd146a3c042f27dce0bc3547fb2b5a04c2a0c0e01038a5313e683ab","role":"decoder","schema_id":"AliasRevision","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.AliasRevision.v1","implementation_source_digest":"9567a48201a7418cff126b34135281d1f3d553cf34a53f2e3c37fd87568a90fe","role":"decoder","schema_id":"AliasRevision","schema_version":"1","typed_root_kind":"model"}

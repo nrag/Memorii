@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.PredicateStateRule.v1","implementation_source_digest":"3f078d120a4536ff0585ecc5f2157cb65c2a7b9138ccb00621cf084848cad485","role":"decoder","schema_id":"PredicateStateRule","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.PredicateStateRule.v1","implementation_source_digest":"601a99ecd707184f6576df5bef9327468cd8a1ca095aa0742f44f9d551ae72ad","role":"decoder","schema_id":"PredicateStateRule","schema_version":"1","typed_root_kind":"model"}

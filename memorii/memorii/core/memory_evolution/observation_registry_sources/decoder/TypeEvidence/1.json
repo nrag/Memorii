@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.TypeEvidence.v1","implementation_source_digest":"c209d55a6ebb1c2754b8f9b21fc307292bd23aff247e8f364dfba67d2ea836d1","role":"decoder","schema_id":"TypeEvidence","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.TypeEvidence.v1","implementation_source_digest":"bfb0aa6f5d1a2503ad18d3c59c4e33cbadb0c283abc14233c5b2d5baeed8552d","role":"decoder","schema_id":"TypeEvidence","schema_version":"1","typed_root_kind":"model"}

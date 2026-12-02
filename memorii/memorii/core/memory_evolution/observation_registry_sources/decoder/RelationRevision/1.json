@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.RelationRevision.v1","implementation_source_digest":"82ba56361c0c894b3c50a2b62fc5f26a6e101f074378ef7b2219db8aed3aa9a8","role":"decoder","schema_id":"RelationRevision","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.RelationRevision.v1","implementation_source_digest":"d47e7b48427c497cc53e4798261db6575a28ce43ba6044e9cde95d439fb559ca","role":"decoder","schema_id":"RelationRevision","schema_version":"1","typed_root_kind":"model"}

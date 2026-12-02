@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.CitationStreamRecord.v1","implementation_source_digest":"da5bfc80f58ba22e64abd1f3e88b49f27bc5de199d886717d33490531f6b0a0e","role":"decoder","schema_id":"CitationStreamRecord","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.CitationStreamRecord.v1","implementation_source_digest":"c075e7eb71ad2a59eb18a8be69a8324840905fe19391fc4ba7da12f2a99c3a9b","role":"decoder","schema_id":"CitationStreamRecord","schema_version":"1","typed_root_kind":"model"}

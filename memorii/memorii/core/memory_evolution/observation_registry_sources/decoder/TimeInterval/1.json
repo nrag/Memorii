@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.TimeInterval.v1","implementation_source_digest":"851ddc7d579da958b124b33a201a424ee88109dcde82acc04e48d2b416ff5964","role":"decoder","schema_id":"TimeInterval","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.TimeInterval.v1","implementation_source_digest":"b5f56af10d5d8b6a00ef0d40aa28d7e9f67e2ce84d3751f86b7a0d2c94720b56","role":"decoder","schema_id":"TimeInterval","schema_version":"1","typed_root_kind":"model"}

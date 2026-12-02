@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ClaimProjection.v1","implementation_source_digest":"3effe77e7e5f1f83235336df71bdb90b7b333573f9d135fa04d7d330f499319a","role":"decoder","schema_id":"ClaimProjection","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ClaimProjection.v1","implementation_source_digest":"051eda6f40046171d25e566edd611be96fd91d7b825ddc5b0675cb6c7451789f","role":"decoder","schema_id":"ClaimProjection","schema_version":"1","typed_root_kind":"model"}

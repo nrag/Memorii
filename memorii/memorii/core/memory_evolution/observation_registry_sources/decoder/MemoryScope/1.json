@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.MemoryScope.v1","implementation_source_digest":"31f9bd724ba8a3b85c9d7257cd650aa334bff20064216eca6853c551d91ae694","role":"decoder","schema_id":"MemoryScope","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.MemoryScope.v1","implementation_source_digest":"9c8199f20bee34ce4b915149e0365a154e43eabc095c79cc84a844829541554c","role":"decoder","schema_id":"MemoryScope","schema_version":"1","typed_root_kind":"model"}
