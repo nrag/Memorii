@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 
+from memorii.core.memory_evolution.action_policy import (
+    BRANCH_ACTION_POLICY_FINGERPRINT,
+    BRANCH_STATE_PREDICATE,
+    authorize_branch_source,
+)
 from memorii.core.memory_evolution.atomic_store import (
     AtomicGenerationMember,
     OperationLeaseBinding,
@@ -31,6 +36,9 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapNativeTemporalConstructionV3,
     BootstrapNormalizationRequestCoreV3,
     BootstrapOperationCoverageBindingV3,
+    BootstrapProposalActionStateV3,
+    BootstrapProposalFactV3,
+    BootstrapProposalOperationMemberV3,
     BootstrapProposalRunPayloadV3,
     BootstrapRecoveryClaimV3,
     BootstrapRecoveryKeyV3,
@@ -41,6 +49,7 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapSourceNormalizationRequestV3,
     BootstrapSourceNormalizationResultV3,
     BootstrapSourceProposalAlignmentV3,
+    BootstrapTemporalAttachmentConsensusV3,
     BootstrapV3PayloadLimitAuthority,
     OperationTemporalAttachmentBinding,
     OperationTemporalDecisionBinding,
@@ -51,6 +60,7 @@ from memorii.core.semantic_ingestion.contracts import (
     SourceSpanReference,
     SystemRecordedEffectiveTime,
     TemporalEvidenceCandidate,
+    TemporalRole,
     bootstrap_v3_atomic_request_digest,
     canonical_contract_value,
     contract_digest,
@@ -63,6 +73,7 @@ from memorii.core.semantic_ingestion.source_normalization_authority import (
 )
 from memorii.core.semantic_ingestion.source_normalization_repository import SourceNormalizationStage
 from memorii.core.semantic_ingestion.temporal_evidence_resolution import TemporalEvidenceResolver
+from memorii.domain.enums import SourceModality
 
 
 def _source_span_from_reference(reference: SourceSpanReference) -> SourceSpan:
@@ -89,13 +100,15 @@ def _source_span_from_reference(reference: SourceSpanReference) -> SourceSpan:
 
 def _lifecycle_temporal_consensus_by_construction_role(
     *, core: BootstrapNormalizationRequestCoreV3, operation_id: str, kind: str,
-) -> tuple[tuple[str, object], ...]:
+) -> tuple[tuple[TemporalRole, BootstrapTemporalAttachmentConsensusV3], ...]:
     """Bind native construction roles to the analyzer's operation-local roles."""
-    requested = (
+    requested: tuple[tuple[str, TemporalRole], ...] = (
         (("replacement", "replacement"), ("corrected", "transition"))
         if kind == "correction"
         else (("retracted", "transition"),)
         if kind == "retraction"
+        else (("action_state", "assertion"),)
+        if kind == "action_state"
         else (("assertion", "assertion"),)
     )
     selected = []
@@ -113,13 +126,13 @@ def _lifecycle_temporal_consensus_by_construction_role(
 
 def _planning_construction_authority_for_operation(
     *, core: BootstrapNormalizationRequestCoreV3, operation_id: str,
-    operation_execution_id: str, member: object, segment_id: str,
+    operation_execution_id: str, member: BootstrapProposalOperationMemberV3, segment_id: str,
     dependency_group_id: str, prepared_source: PreparedSource,
     source_authority_evidence: SourceAuthorityEvidence,
     source_interval_evidence: AuthenticatedSourceIntervalEvidence | None,
     policy_bundle: SemanticArbitrationPolicyBundle,
     planning_policy_authority: BootstrapPlanningPolicyAuthority,
-) -> BootstrapNativePlanningConstructionAuthorityV3:
+) -> BootstrapNativePlanningConstructionAuthorityV3 | None:
     """Seal the fact-path construction inputs while all host authority is live."""
     route = next(item for item in prepared_source.segment_language_routes.routes if item.segment_id == segment_id)
     binding = next(
@@ -129,27 +142,50 @@ def _planning_construction_authority_for_operation(
     admissions = tuple(item for item in prepared_source.message_admission_carriers.identities if item.segment_governance_binding_digest == binding.binding_digest)
     artifact = prepared_source.governance_carrier_artifact
     routes = (route.route_digest,)
-    kind = getattr(member, "kind", None)
-    fact = (
+    kind = member.kind
+    action = member if isinstance(member, BootstrapProposalActionStateV3) else None
+    fact: BootstrapProposalFactV3 | None = (
         member
-        if kind == "fact"
+        if member.kind == "fact"
         else member.replacement_fact
-        if kind == "correction"
+        if member.kind == "correction"
         else member.retracted_fact
-        if kind == "retraction"
+        if member.kind == "retraction"
         else None
     )
     if (
-        not admissions or not routes or fact is None
+        not admissions or not routes or (fact is None and action is None)
         or binding not in artifact.segment_governance.bindings
         or any(item not in artifact.message_admissions.identities for item in admissions)
     ):
         raise ValueError("bootstrap native planning construction input is unavailable")
+    action_transition = None
+    if action is not None:
+        if (
+            planning_policy_authority.action_policy_fingerprint != BRANCH_ACTION_POLICY_FINGERPRINT
+            or source_interval_evidence is None
+            or source_authority_evidence.authority.authority_class != "authenticated_participant"
+            or binding.modality is not SourceModality.ASSERTION
+        ):
+            return None
+        action_transition = authorize_branch_source(action, prepared_source.semantic_text, artifact.required_outcome_scopes)
+        if action_transition is None:
+            return None
+        predicate_id = BRANCH_STATE_PREDICATE
+        mention_digests: set[str] = set()
+        primary_evidence = (action.assertion,)
+    else:
+        assert fact is not None
+        predicate_id = fact.predicate_id
+        mention_digests = {fact.subject_mention_digest}
+        if fact.object.kind == "entity":
+            mention_digests.add(fact.object.mention_digest)
+        primary_evidence = (fact.assertion, fact.predicate_anchor, *fact.temporal_qualifiers)
     try:
-        rule = policy_bundle.trust_policy.rule_for(fact.predicate_id)
+        rule = policy_bundle.trust_policy.rule_for(predicate_id)
     except ValueError as exc:
         raise ValueError(
-            f"predicate {fact.predicate_id!r} has no trust rule; available predicates are "
+            f"predicate {predicate_id!r} has no trust rule; available predicates are "
             f"{tuple(item.predicate_id for item in policy_bundle.trust_policy.rules)!r}"
         ) from exc
     candidates = () if source_interval_evidence is None else (TemporalEvidenceCandidate.create(
@@ -194,7 +230,7 @@ def _planning_construction_authority_for_operation(
         for construction_role, consensus in role_consensuses
         for closure in (
             TemporalEvidenceResolver().resolve(
-                predicate_id=fact.predicate_id,
+                predicate_id=predicate_id,
                 candidates=candidates,
                 trust_policy=policy_bundle.trust_policy,
                 temporal_policy=policy_bundle.temporal_policy,
@@ -206,16 +242,13 @@ def _planning_construction_authority_for_operation(
     )
     if len(temporal) != len(role_consensuses):
         raise ValueError("bootstrap native planning temporal authority is unavailable")
-    mention_digests = {fact.subject_mention_digest}
-    if fact.object.kind == "entity":
-        mention_digests.add(fact.object.mention_digest)
     cluster_evidence = tuple(
         item for cluster in core.source_alignment.source_local_identity.clusters
         if mention_digests.intersection(cluster.mention_digests)
         for item in cluster.source_evidence
     )
     evidence_items = tuple(sorted(
-        {item.item_digest: item for item in (fact.assertion, fact.predicate_anchor, *fact.temporal_qualifiers, *cluster_evidence)}.values(),
+        {item.item_digest: item for item in (*primary_evidence, *cluster_evidence)}.values(),
         key=lambda item: item.item_digest,
     ))
     evidence = tuple(BootstrapNativeEvidenceConstructionV3.create(evidence_item_digest=item.item_digest, source_span=item.span,
@@ -232,9 +265,9 @@ def _planning_construction_authority_for_operation(
         required_scope_set_digest=prepared_source.governance_carrier_artifact.required_outcome_scopes.required_scope_set_digest,
         predicate_registry_fingerprint=planning_policy_authority.predicate_registry_fingerprint, predicate_trust_rule=rule,
         arbitration_policy_bundle=policy_bundle,
-        predicate_state_rule=planning_policy_authority.rule_for(fact.predicate_id),
+        predicate_state_rule=planning_policy_authority.rule_for(predicate_id),
         source_authority_evidence=source_authority_evidence,
-        action_policy_fingerprint=planning_policy_authority.action_policy_fingerprint, action_transition=None,
+        action_policy_fingerprint=planning_policy_authority.action_policy_fingerprint, action_transition=action_transition,
         planning_codec_entries=canonical_graph_codec_manifest().entries, temporal_constructions=temporal, evidence_constructions=evidence,
         identity_construction=None)
 
@@ -361,7 +394,7 @@ def _native_reduction_inputs(
                     policy_bundle=policy_bundle,
                     planning_policy_authority=planning_policy_authority,
                 )
-                if member.kind in {"fact", "correction", "retraction"}
+                if member.kind in {"fact", "correction", "retraction", "action_state"}
                 else None
             )
             inputs.append(BootstrapNativeOperationReductionInputV3.create(
@@ -388,7 +421,7 @@ def _native_reduction_inputs(
     return tuple(sorted(inputs, key=lambda item: (item.dependency_group.group_id, item.operation_id)))
 
 
-def _operation_member_digest(member: object) -> str:
+def _operation_member_digest(member: BootstrapProposalOperationMemberV3) -> str:
     for name in type(member).model_fields:
         if name.endswith("_digest") and name not in {"logical_action_digest", "execution_branch_digest"}:
             value = getattr(member, name)

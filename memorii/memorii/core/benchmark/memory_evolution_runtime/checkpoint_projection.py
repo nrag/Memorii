@@ -36,6 +36,7 @@ from memorii.core.benchmark.memory_evolution_runtime.semantic_comparison import 
 from memorii.core.benchmark.memory_evolution_runtime.utils import claim_by_id, ordered_unique
 from memorii.core.benchmark.memory_evolution_sim import (
     LatentGraphScenario,
+    ObservabilityLabel,
     OracleCheckpoint,
     SimSystemOutput,
 )
@@ -59,6 +60,9 @@ def project_runtime_checkpoint(
     selected_runtime_actions = _runtime_actions_for_decision(
         decision=retrieval_decision,
         graph_items=graph_items,
+    )
+    rejected_runtime_actions = _runtime_actions_for_decision(
+        decision=retrieval_decision, graph_items=graph_items, rejected=True,
     )
     context_claim_items = _runtime_claim_items_for_claim_ids(
         claim_ids=retrieval_decision.context_record_ids if retrieval_decision else [],
@@ -128,8 +132,8 @@ def project_runtime_checkpoint(
         item_type="claim",
     )
     selected_claim_ids.extend(
-        _oracle_claim_ids_for_selected_actions(
-            selected_runtime_actions=selected_runtime_actions,
+        _oracle_claim_ids_for_actions(
+            runtime_actions=selected_runtime_actions,
             action_alignment_rows=action_alignment_rows,
         )
     )
@@ -176,6 +180,24 @@ def project_runtime_checkpoint(
         alignments=alignments,
         item_type="claim",
     )
+    rejection_citation_event_ids: list[str] = []
+    if checkpoint.checkpoint_type == "execution_continuation" and rejected_runtime_actions:
+        rejected_action_rows = expected_action_alignment_rows(
+            scenario=scenario,
+            expected_action_ids=[
+                f"action:{claim.claim_id}" for claim in scenario.claims
+                if claim.claim_kind == "action_state" and claim.observability is not ObservabilityLabel.HIDDEN
+            ],
+            graph_items=[*(item for item in graph_items if item.item_type == "entity"), *rejected_runtime_actions],
+            runtime_claim_by_oracle={}, entity_alignments=alignments,
+        )
+        rejected_claim_ids.extend(_oracle_claim_ids_for_actions(
+            runtime_actions=rejected_runtime_actions, action_alignment_rows=rejected_action_rows,
+        ))
+        rejection_citation_event_ids = _runtime_action_evidence_events(
+            action_alignment_rows=[row for row in rejected_action_rows if row.verdict == "aligned"],
+            item_by_id=item_by_id,
+        )
     context_claim_ids = _oracle_ids_for_runtime_claim_ids(
         claim_ids=retrieval_decision.context_record_ids if retrieval_decision else [],
         graph_items=graph_items,
@@ -241,6 +263,7 @@ def project_runtime_checkpoint(
         rejected_entity_ids=ordered_unique(rejected_entity_ids),
         rejected_claim_ids=ordered_unique(rejected_claim_ids),
         rejected_relation_ids=[],
+        rejection_citation_event_ids=ordered_unique(rejection_citation_event_ids),
         context_entity_ids=ordered_unique(context_entity_ids),
         context_claim_ids=ordered_unique(context_claim_ids),
         context_relation_ids=ordered_unique(context_relation_ids),
@@ -296,10 +319,11 @@ def _runtime_actions_for_decision(
     *,
     decision: ProductionRetrievalDecision | None,
     graph_items: list[RuntimeGraphItem],
+    rejected: bool = False,
 ) -> list[RuntimeActionGraphItemRow]:
     if decision is None:
         return []
-    selected_ids = set(decision.selected_record_ids)
+    selected_ids = set(decision.rejected_record_ids if rejected else decision.selected_record_ids)
     return [
         item
         for item in graph_items
@@ -312,13 +336,13 @@ def _runtime_actions_for_decision(
     ]
 
 
-def _oracle_claim_ids_for_selected_actions(
+def _oracle_claim_ids_for_actions(
     *,
-    selected_runtime_actions: list[RuntimeActionGraphItemRow],
+    runtime_actions: list[RuntimeActionGraphItemRow],
     action_alignment_rows: list[RuntimeActionAlignmentRow],
 ) -> list[str]:
     selected_runtime_ids = {
-        value for item in selected_runtime_actions for value in (item.action_id, item.runtime_item_id) if value
+        value for item in runtime_actions for value in (item.action_id, item.runtime_item_id) if value
     }
     claim_ids: list[str] = []
     for row in action_alignment_rows:

@@ -22,6 +22,7 @@ from memorii.core.memory_plane.store import (
     CheckpointSignatureAuthority,
     GovernedWritePolicy,
     InMemoryMemoryPlaneStore,
+    JsonlMemoryPlaneStore,
     ManagedCatalogMetadataStore,
     MemoryPlanePrecondition,
     MemoryPlaneStore,
@@ -226,6 +227,10 @@ class MemoryPlaneService:
 
         return self._record_store().read_snapshot()
 
+    @property
+    def uses_jsonl_store(self) -> bool:
+        return isinstance(self._records, JsonlMemoryPlaneStore)
+
     def read_snapshot_linearized(
         self,
         callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
@@ -258,6 +263,21 @@ class MemoryPlaneService:
         if isinstance(self._records, ManagedCatalogMetadataStore):
             return self._records.read_exact_catalog_snapshot(callback)
         return self.read_snapshot_linearized(callback)
+
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Release the exact full-write revision under the backend's read fence.
+
+        Managed backends must authenticate their publication before invoking
+        the callback; an unsupported backend is never read through a fallback.
+        """
+        if self._active_unit_of_work.get() is not None:
+            raise RuntimeError("linearized reads require the root memory-plane store")
+        reader = getattr(self._records, "read_verified_write_snapshot_linearized", None)
+        if not callable(reader):
+            raise RuntimeError("verified full-write snapshot is unavailable")
+        return reader(callback)
 
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         """Return one detached full-write snapshot for a conditional writer."""

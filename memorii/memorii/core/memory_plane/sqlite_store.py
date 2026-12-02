@@ -418,6 +418,21 @@ class SqliteMemoryPlaneStore:
                 clone_record(record) for record in current_records.values()
             )
 
+    def read_verified_write_snapshot_linearized(
+        self,
+        callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+        *,
+        signed_manifest_digest: str | None = None,
+    ) -> object:
+        """Hold the validated full-write snapshot through the callback."""
+        with self._partition.transaction(write=False) as connection:
+            if signed_manifest_digest is not None and not self._partition.has_verified_manifest_base(
+                connection, signed_manifest_digest,
+            ):
+                raise MemoryPlaneCorruptionError("memory snapshot differs from its verified manifest")
+            write_revision, _, current_records = self._validated_state(connection)
+            return callback(write_revision, tuple(clone_record(record) for record in current_records.values()))
+
     def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
         with self._partition.transaction(write=False) as connection:
             self._ensure_validated_chain(connection)

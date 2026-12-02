@@ -4286,7 +4286,14 @@ def _validate_atomic_admission_records(
     binding: SemanticWriterCommitBinding,
     *,
     require_exact_members: bool = False,
+    allow_checked_source_variant: bool = False,
 ) -> None:
+    from memorii.core.memory_evolution.directory_source import (
+        DIRECTORY_INVOCATION_RECORD_KIND,
+        DirectoryInvocationBindingV1,
+        read_ownership_source,
+    )
+
     sources = [
         record
         for record in records
@@ -4304,6 +4311,7 @@ def _validate_atomic_admission_records(
         for record in records
         if record.source_kind == "semantic_ingestion_source_retention_attestation"
     ]
+    invocations = [record for record in records if record.source_kind == DIRECTORY_INVOCATION_RECORD_KIND]
     source_count = len(sources)
     if (
         source_count not in {1, 2}
@@ -4316,10 +4324,11 @@ def _validate_atomic_admission_records(
     # seal-minting store writes in the same admission CAS. The member's
     # registered artifact is verified by the atomic store; this authorization
     # boundary pins only its identity, shape and fence binding.
+    ordinary_count = len(records) - len(invocations)
     if (
-        len(records) not in (5 * source_count, 6 * source_count)
+        ordinary_count not in (5 * source_count, 6 * source_count)
         or len(seals) not in {0, source_count}
-        or (require_exact_members and len(records) != len(sources) + len(indexes) + len(profiles) + len(seals))
+        or (require_exact_members and ordinary_count != len(sources) + len(indexes) + len(profiles) + len(seals))
         or not any(source.memory_id == fence.source_id for source in sources)
     ):
         raise SemanticWriterAdmissionError("atomic admission source binding is mismatched")
@@ -4335,7 +4344,7 @@ def _validate_atomic_admission_records(
             ):
                 raise SemanticWriterAdmissionError("atomic admission seal member is malformed")
     source_ids = {source.memory_id for source in sources}
-    indexed_source_ids: set[str] = set()
+    source_fences: dict[str, OperationFenceBinding] = {}
     for index in indexes:
         try:
             index_fence = OperationFenceBinding.model_validate(index.content.get("operation_fence_binding"))
@@ -4347,9 +4356,50 @@ def _validate_atomic_admission_records(
             or index.content.get("writer_admission_digest") != binding.admission_digest
         ):
             raise SemanticWriterAdmissionError("atomic admission index binding is mismatched")
-        indexed_source_ids.add(index_fence.source_id)
-    if indexed_source_ids != source_ids:
+        source_fences[index_fence.source_id] = index_fence
+    if source_fences.keys() != source_ids:
         raise SemanticWriterAdmissionError("atomic admission indexes must cover every source")
+    expected_invocations = []
+    ownership_sources = []
+    for source in sources:
+        ownership = read_ownership_source(source)
+        if ownership is None:
+            continue
+        ownership_sources.append(ownership)
+        invocation = DirectoryInvocationBindingV1.from_source(source, source_fences[source.memory_id])
+        if invocation is not None:
+            expected_invocations.append(invocation.record(timestamp=source.timestamp))
+    if invocations != expected_invocations:
+        raise SemanticWriterAdmissionError("atomic directory invocation member is mismatched")
+    if not ownership_sources:
+        return
+    ownership = ownership_sources[0]
+    report = ownership.kind == "anonymous_report"
+    if (
+        not allow_checked_source_variant
+        or source_count != 1
+        or ((report or invocations) and len(seals) != 1)
+        or ordinary_count != 5 + len(seals)
+    ):
+        raise SemanticWriterAdmissionError("checked source admission must be isolated and sealed")
+    index = indexes[0]
+    index_id = f"semantic_ingestion:admission:{fence.delivery_key_digest}"
+    if (
+        index.memory_id != index_id
+        or source_fences[fence.source_id] != fence
+        or ownership.delivery_identity != fence.delivery_identity
+        or ownership.required_scope_set_digest != index.content.get("required_scope_set_digest")
+        or (seals and seals[0].memory_id != f"{index_id}:retention_attestation")
+        or any(record.memory_id != f"{index_id}:{record.source_kind.rsplit('_', 1)[-1]}" for record in profiles)
+    ):
+        raise SemanticWriterAdmissionError("checked source admission evidence is mismatched")
+    if report and not any(
+        record.source_kind == "semantic_ingestion_profile_outcome"
+        and record.content.get("kind") == "unsupported_input"
+        and record.content.get("reason") == "unsupported_grammar"
+        for record in profiles
+    ):
+        raise SemanticWriterAdmissionError("ownership report cannot promote")
 
 
 def _is_retained_source_operation_link(
@@ -4709,6 +4759,7 @@ def _is_atomic_admission_only_write(
     binding: SemanticWriterCommitBinding,
     *,
     require_exact_members: bool = False,
+    allow_checked_source_variant: bool = True,
 ) -> bool:
     """Permit exactly the five retained Step-1 records before bootstrap handoff."""
     index = next(
@@ -4725,7 +4776,11 @@ def _is_atomic_admission_only_write(
         fence = OperationFenceBinding.model_validate(
             index.content["operation_fence_binding"]
         )
-        _validate_atomic_admission_records(records, fence, binding, require_exact_members=require_exact_members)
+        _validate_atomic_admission_records(
+            records, fence, binding,
+            require_exact_members=require_exact_members,
+            allow_checked_source_variant=allow_checked_source_variant,
+        )
     except (KeyError, TypeError, ValueError, SemanticWriterAdmissionError):
         return False
     return True
@@ -4756,7 +4811,11 @@ def _is_hermes_captured_turn_atomic_write(
         record for record in records
         if record is not prepared_records[0] and record is not ledgers[0] and record is not coordinations[0]
     ]
-    if not _is_atomic_admission_only_write(base, binding, require_exact_members=require_exact_members):
+    if not _is_atomic_admission_only_write(
+        base, binding,
+        require_exact_members=require_exact_members,
+        allow_checked_source_variant=False,
+    ):
         return False
     prepared = prepared_records[0]
     ledger_record = ledgers[0]
@@ -5178,7 +5237,7 @@ def _is_hermes_captured_turn_completion_write(
         or not coordination.assistant_source_digest
     ):
         return False
-    if not _is_atomic_admission_only_write(assistant_records, binding):
+    if not _is_atomic_admission_only_write(assistant_records, binding, allow_checked_source_variant=False):
         return False
     source = next((r for r in assistant_records if r.memory_id == coordination.assistant_source_id), None)
     if source is None:
@@ -5945,6 +6004,7 @@ def _is_bootstrap_graph_v3_group_commit_write(
     governed: list[CanonicalMemoryRecord], current: tuple[CanonicalMemoryRecord, ...],
 ) -> bool:
     """Admit only the complete native group-commit CAS closure."""
+    from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, scoped_alias_winner_record
     from memorii.core.semantic_ingestion.contracts import (
         BootstrapGraphGroupCommitReloadV3,
         BootstrapGraphGroupCommitRequestV3,
@@ -5972,6 +6032,7 @@ def _is_bootstrap_graph_v3_group_commit_write(
                 "reference_integrity_ledger",
                 "transaction_group_commit_attestation",
                 "structured_claim_catalog_binding",
+                "scoped_external_alias_winner",
             }
             for kind in kinds
         )
@@ -6125,10 +6186,15 @@ def _is_bootstrap_graph_v3_group_commit_write(
             == "reference_integrity_ledger"
         ]
         committed = reload.persisted_result.core.disposition == "committed"
+        scoped_alias_winners = [
+            item for item in governed
+            if item.content.get("semantic_ingestion_kind") == "scoped_external_alias_winner"
+        ]
         if (
             len(canonical_event_records) != (1 if committed else 0)
             or len(canonical_replay_records) != (1 if committed else 0)
             or len(canonical_reference_records) != (1 if committed else 0)
+            or (scoped_alias_winners and not committed)
         ):
             return False
         for operation_id in operation_ids:
@@ -6217,6 +6283,21 @@ def _is_bootstrap_graph_v3_group_commit_write(
             batch = SemanticMemoryEventBatch.model_validate(
                 batch_envelope.get("payload")
             )
+            try:
+                expected_winner = scoped_alias_winner_record(
+                    request=request, batch=batch,
+                    source=next((item for item in current if item.memory_id == batch.source_id), None),
+                    admission_index=next((
+                        item for item in current
+                        if item.memory_id == f"semantic_ingestion:admission:{request.operation_fence_binding.delivery_key_digest}"
+                    ), None),
+                )
+            except PreplanningStoreError:
+                return False
+            if scoped_alias_winners != ([] if expected_winner is None else [expected_winner]) or (
+                expected_winner is not None and any(item.memory_id == expected_winner.memory_id for item in current)
+            ):
+                return False
             state = decode_semantic_replay_state(state_raw)
             from memorii.core.memory_evolution.reference_integrity import (
                 ReferenceEdgeLedgerSnapshot,

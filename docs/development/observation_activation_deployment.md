@@ -1,5 +1,95 @@
 # Observation Activation Deployment Bootstrap
 
+## Installed Directory Checkpoint
+
+Use `tools/directory_checkpoint_host.py` as the template for a protected
+diagnostic host. Provision its `authority(configuration, receipt)` callable
+in the host source before reviewing and pinning that source. The callable
+returns the installed `DirectoryCheckpointRuntimeInputs` from operator-owned
+authority. Keep issuer private keys in the external provisioner. Keep the
+authority tree read-only and separate from the scratch store and mutable
+release watermark.
+
+Run `tools/observation_activation_launch.py` with the isolated interpreter and
+protected bootstrap, deployment configuration, and provisioned host pins
+described in the [preparation guide](observation_activation_preparation.md).
+Append the installed command arguments after the launcher's module pins.
+
+```text
+-- prove-directory-checkpoint --storage-root /absolute/scratch --authority-root /absolute/authority
+```
+
+The host supplies the measured installation configuration and verification
+receipt to provisioning, checks that the returned activation target carries
+the same configuration and receipt, and matches the authority's wheel hash
+to the measured Memorii distribution. The installed CLI receives the actual
+command arguments and the protected runtime inputs within that process.
+
+## Governed Live Replicates
+
+`tools/live_certification_host.py` is the protected host template for
+`run-replicate`. The pinned machine provisioner exposes
+`authority(configuration, receipt, *, extraction_model, extraction_model_release_sha256)` and returns
+`LiveCertificationRuntimeInputs`, including production ownership intake
+authority, fixture enrollment and scenario access for every policy family.
+The selected model and provider release SHA-256 must be present in the verified
+ownership authority. The machine publisher verifies that the provider advertises
+the selected identifier as an immutable release, retains the evidence it checked,
+and uses its SHA-256 in the release material. The exact identifier is used in
+egress grants and SDK requests. The response must identify that same model.
+Each access supplies an isolated `ProviderMemoryService` built with the same
+verified production authority, exact source admission grants, protected graph
+and scoped read grants, current authorization for the exact belief query and
+selected query model, and the installed extraction SDK attempt recorder. The
+installed package builds the scenario sessions, runs the evaluator and reloads
+native terminal evidence for provider accounting.
+The launcher compares the independently configured wheel hash with the measured
+installed distribution before building authority. It also verifies the exact
+clean Git revision against the installed package bytes and requires the signed
+activation target to name the same wheel. The artifact manifest covers
+`installation_source.json`.
+
+The statistical job gets the release wheel SHA-256 and directory enrollment
+public key from trusted release configuration. The publisher also pins
+`MEMORII_LIVE_EXECUTION_IDENTITY_SHA256` to the verified signed activation and
+installed production policy. The statistical job matches these pins to each
+replicate and independently regenerates the policy corpus and complete fixture
+declarations. The enrolled machine signs directory invocations. Fixture trust
+scores stay with the evaluator.
+
+The publisher derives `governed_execution_identity(authority, target).digest()`
+with the exact installed candidate after verifying production authority and the
+signed activation target. Configure that digest as
+`MEMORII_LIVE_EXECUTION_IDENTITY_SHA256` for the protected run and statistical
+gate. The installed reducer supplies the actual writer mode and linked
+operation evidence after each scenario.
+
+The scheduled job downloads `live-certification-deployment-<revision>` from
+the same repository's Actions run named by `MEMORII_LIVE_DEPLOYMENT_RUN_ID`.
+`MEMORII_LIVE_DEPLOYMENT_SHA256` independently pins its `deployment.tar`.
+Prepare the offline installation and activation paths under
+`/tmp/memorii-live-certification/<revision>`. The archive includes
+`live_certification_workflow.py` and a root `launch.json` naming the
+repository, Git revision, exact Python version, wheel hash, `extraction_model`,
+`extraction_model_release_sha256` and SHA-256 pins for the protected launcher,
+bootstrap, configuration and provisioned host. For v8 qualification, use the
+publisher-verified GPT-6 Luna release identifier. A mutable provider alias
+cannot authorize a call. Change models by publishing a new archive and issuing
+matching authority, egress grants and execution identity. The installed wheel
+can be reused.
+The manifest schema identifier is `memorii-live-certification-deployment-v2`. Archive
+members must use canonical relative paths and be regular files or directories.
+The provider key is supplied only to the final protected launch step.
+
+The machine publisher supplies the signed activation material and per-scenario
+grants, including the fixture's action task and delivery coordinates. Its live
+normalizer uses `build_governed_live_normalization` and the installed SDK.
+Enroll the proposal capability fingerprint derived from the same model-bound
+resource policy. The directory diagnostic uses isolated scenario credentials
+and controlled provider transport.
+
+## Bootstrap Verification
+
 `tools/observation_activation_bootstrap.py` is the trusted launcher-side
 pre-import verifier for the Observation Activation target.  It is standard
 library only and must be pinned independently by release/deployment tooling.

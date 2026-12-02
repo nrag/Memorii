@@ -160,12 +160,31 @@ def test_scheduled_workflow_requires_manual_live_certification_and_opt_in_schedu
     assert isinstance(live_smoke, dict)
     assert live_smoke["needs"] == "live-certification-policy"
     assert live_smoke["timeout-minutes"] == "180"
+    assert live_smoke["strategy"]["matrix"] == "${{ fromJSON(needs.live-certification-policy.outputs.matrix) }}"
     live_environment = live_smoke["env"]
     assert isinstance(live_environment, dict)
-    assert live_environment["MEMORII_LLM_PROVIDER"] == "openai"
-    assert live_environment["MEMORII_LLM_MODEL"] == "${{ vars.MEMORII_LLM_MODEL }}"
-    assert live_environment["MEMORII_ENABLE_LIVE_LLM_TESTS"] == "true"
-    assert live_environment["OPENAI_API_KEY"] == "${{ secrets.OPENAI_API_KEY }}"
+    assert "OPENAI_API_KEY" not in live_environment
+    steps = {step["name"]: step for step in live_smoke["steps"]}
+    assert steps["Checkout"]["with"]["persist-credentials"] == "false"
+    download = steps["Download the protected candidate deployment"]
+    assert download["with"]["repository"] == "${{ github.repository }}"
+    assert download["with"]["name"] == "live-certification-deployment-${{ env.MEMORII_SOURCE_REVISION }}"
+    assert download["with"]["run-id"] == "${{ env.MEMORII_LIVE_DEPLOYMENT_RUN_ID }}"
+    stage = steps["Stage the pinned protected deployment"]
+    launch = steps["Run protected live runtime smoke"]
+    assert [step for step in steps.values() if "OPENAI_API_KEY" in step.get("env", {})] == [launch]
+    assert launch["env"]["OPENAI_API_KEY"] == "${{ secrets.OPENAI_API_KEY }}"
+    assert launch["env"]["MEMORII_LLM_PROVIDER"] == "openai"
+    assert launch["env"]["MEMORII_LLM_MODEL"] == "${{ vars.MEMORII_LLM_MODEL }}"
+    assert launch["env"]["MEMORII_ENABLE_LIVE_LLM_TESTS"] == "true"
+    assert launch["env"]["MEMORII_LLM_MAX_RETRIES"] == "0"
+    for step in (stage, launch):
+        script = step["run"]
+        assert script.index("sha256sum -c") < script.index("tar -xOf") < script.index(' -I -S "$helper"')
+        assert ' --archive-sha256 "$MEMORII_LIVE_DEPLOYMENT_SHA256"' in script
+        assert '--source-revision "$MEMORII_SOURCE_REVISION"' in script
+        assert '--wheel-sha256 "$MEMORII_LIVE_WHEEL_SHA256"' in script
+    assert not any("pip install" in step.get("run", "") for step in steps.values())
     live_gate = jobs["live-runtime-gate"]
     assert isinstance(live_gate, dict)
     assert live_gate["name"] == "Live Runtime Statistical Gate"
@@ -177,15 +196,10 @@ def test_scheduled_workflow_requires_manual_live_certification_and_opt_in_schedu
     assert "github.event_name == 'workflow_dispatch' ||" in workflow
     assert "live_certification_policy github-matrix" in workflow
     assert "live_certification_policy preflight" in workflow
-    assert "live_certification_policy run-replicate" in workflow
+    assert "live_certification_policy run-replicate" not in workflow
     assert "--minimum-seed-count" not in workflow
     assert "--minimum-scenarios-per-replicate" not in workflow
     assert "--minimum-replicates-per-seed" not in workflow
-    assert "Verify live provider configuration" in workflow
-    assert "runtime.has_live_provider()" in workflow
-    assert "assert runtime.model" in workflow
-    assert "live.should_run_live_llm_tests(runtime)" in workflow
-    assert "LLMDecisionRuntimeConfig(mode='hybrid').resolve(runtime) == 'hybrid'" in workflow
     assert "ref: ${{ env.MEMORII_SOURCE_REVISION }}" in workflow
     assert 'test "$(git rev-parse HEAD)" = "$MEMORII_SOURCE_REVISION"' in workflow
     assert "Verify source-bound gate certificate" in workflow

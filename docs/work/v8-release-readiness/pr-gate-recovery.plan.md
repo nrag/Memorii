@@ -151,5 +151,158 @@ the socket deadline and the later strict test assertion in force.
 
 ## Next action
 
-Verify the complete corrected fixture on native macOS and on the hosted
-Linux gate before determining whether the later recall needs a product fix.
+Continue the dedicated native reference workload and the startup-proof
+diagnostic if the intermittent deadline path recurs.
+
+## Local pre-push gate
+
+The release owner requires a full local Durable Storage Integration pass
+before any update to PR #126 or dispatch of a PR check. Reuse the complete
+workflow selector, `-W error`, and the strict recovery assertions. Record the
+executed revision, environment, collected cases, exit status, and log. Use
+local Linux x64/Python 3.11 for the Linux regression and full gate where
+available. Native macOS is supplementary evidence for the Linux defect.
+
+The macOS corrected fixture passed in both source and installed-wheel runs.
+The hosted exact candidate `a351d418` still failed at the later strict read
+of the corrected claim, with 106 of 107 storage cases passing. The local
+Linux x64 trace for the comparative fixture put assembly at 2,062.1 ms and
+showed a protected 503 at the two-second boundary. The hosted 503 does not
+identify its internal phase. [Candidate evidence](candidate-a351d418-qualification.plan.md)
+
+The affected workflow is a supported Linux replacement after a missed signed
+correction acknowledgement. The regression demonstrates an important
+recovery workflow failure. It is P2, changes required, runtime operability.
+The remedy must preserve the exact accepted replacement fact, lifecycle,
+scope, provenance, suppression, and the release deadline. The broad browse
+and inspection proof cannot discharge those fact proofs.
+
+Measure the exact cold corrected read and sample authority, primary
+verification, catalog validation and total socket time. Prefer using existing
+byte-equivalent bounded canonical emission if digest assembly dominates.
+Retain the exact primary, grant, lifecycle and suppression inputs. Budget one
+profile and matched before/after targeted runs before deciding whether larger
+read proof design is necessary. Use the complete local gate for any candidate
+advanced to the PR.
+
+Local diagnostics run on the saved Linux x64 image with Python 3.11.18 and
+pytest 9.2.0. Initial protected reads spent 702–756 ms decoding and verifying
+group primaries in the 713–769 ms recall core. Snapshot, catalog, lifecycle
+and label work combined took under 13 ms in those samples. The read-only
+mapper identified existing `canonical_emission_scope()` as the earliest
+measurable candidate. Its byte-equivalence, scope purge, and negative digest
+checks passed locally in a six-test focused suite. The isolated writer
+prepared a one-path change for the A/B comparison. The full gate still
+executes the strict corrected recall assertion.
+
+The complete instrumented baseline recovery journey passed in 958.52 seconds
+on the current local Linux x64 image. The cold corrected recall assembled at
+1,671.1 ms, with 1,516.87 ms spent on group-primary verification. A later
+authorized recall reached 1,883.0 ms. This local reproduction shows limited
+headroom and does not reproduce the earlier hosted failure on every run.
+The isolated A/B check on the same four retained synthetic primaries produced
+equal verified outputs, with medians of 1,830.57 ms and 1,093.26 ms with the
+existing bounded emission scope enabled. This is diagnostic speed evidence.
+
+Local candidate `c0c3cc460e90d0d5b64ff361bc38841c9cd215a9` has tree
+`4908b39198a931a349c8e246f8a13e21b700a4d7` and contains the bounded scope
+in native group-primary validation and the refreshed source pin. The complete
+frozen Git manifest verifies 2,127 entries with digest
+`1cbb603da968d360032c22d7547f2035c43d2af0e27c51f3810c684db61ac948`.
+The offline locked builder produced a [local unsigned wheel](/private/tmp/memorii-v8-local-pre-push.g9QqIXI6/recall-build-wheel/memorii-0.1.0-py3-none-any.whl)
+with SHA-256
+`b8fbefa85d9c9282482f27712a66cb0402dde672f07b67f19be02120f2b24b86`.
+Its member inventory matches the reconstructed exact baseline wheel. The
+only changed member payloads are the native recall module and its `RECORD`.
+Native macOS canonical evidence and protected socket checks passed 76 tests.
+The two deterministic Benchmark Contracts test selections passed 303 and 9
+tests on the same local candidate. The full benchmark artifact matrix and
+live certification have their own evidence lanes.
+Independent specification, correctness and test reviews of the exact scope
+found no new P1/P2 or weakened verification. The strict Linux x64 pre-push
+run uses Python 3.11.18 and pytest 9.2.0, parses the original workflow
+selector, and collected all 107 tests. The previously failing native
+automatic replacement case passed on the reviewed local candidate. Preserve
+the exact commit on local branch `codex/v8-durable-storage-local`.
+
+The complete local gate exited zero with 107 passed in 2,593.41 seconds.
+The two benchmark-contract test selections and all 76 focused checks
+passed on the same code. The complete local result preceded any hosted
+PR trigger. The [local test log](/private/tmp/memorii-v8-local-pre-push.g9QqIXI6/durable-storage-c0c3cc46.log)
+SHA-256 is
+`5528af917dfeb59a4f8b595a46677e6da1cd0c4a12369aa3ec69a304ecc0d04f`.
+The local success covers the exact storage revision. The Hermes renewal,
+live certification, native capacity and long-running release evidence
+remain separate dependencies for release approval.
+
+After the local exit-zero result, the same commit was pushed to the existing
+[draft PR #126](https://github.com/nrag/Memorii/pull/126). GitHub reports the
+same head and synthetic merge `6be9453d924f6265dc3c1283e85ca52f5e5498a0`.
+[PR Gates run 46567917634](https://github.com/nrag/Memorii/actions/runs/46567917634)
+was queued on a `pull_request` event for that head. The GitHub merge tree
+exactly matches `4908b39198a931a349c8e246f8a13e21b700a4d7`; its parents are
+the reviewed base and the locally verified commit. The local result is
+recorded separately from the required hosted outcome.
+
+## Hosted result on c0c3cc46
+
+Run 46567917634 finished with 60 jobs. Durable Storage Integration
+failed with 106 passed and one failure in 3,713.89 seconds. The
+corrected claim in the strict native automatic replacement case
+returned a retryable 503 at `recovered_native_capture.py:661`.
+The aggregate Unit Tests job failed solely because its Durable Storage
+dependency failed. Package Smoke, Host Container Certification,
+Benchmark Contracts, Static Analysis, and all unit shards passed.
+The separate exact-head CodeQL workflow passed. The hosted log
+records the external response but no internal phase. The local 107
+pass and synthetic four-primary speedup did not remove the hosted
+failure. Do not repeat the same optimization or weaken the correction
+assertion without discriminating evidence.
+[Hosted run](https://github.com/nrag/Memorii/actions/runs/46567917634)
+[Failure excerpt](/private/tmp/memorii-v8-local-pre-push.g9QqIXI6/hosted-durable-c0c3cc46-excerpt.log)
+
+The same complete 503 envelope can follow assembly exceeding the
+deadline, failed verification during an authority sample, a detected
+publication advance, or failed authority before the first byte.
+Backpressure ordinarily produces an incomplete frame. After correction
+the listener must verify the new signed journal suffix and provider
+inventory before reusing its warm publication path. A content-free
+diagnostic separates that work from primary decoding and records
+only fixed timings and outcomes at the lost-acknowledgement cut. Five
+real-loopback synthetic cases verified the diagnostic classifications.
+[Diagnostic](/private/tmp/memorii-native-recall-diag.VSJhexPB/native_recall_diagnostic.py)
+
+Sharing a bounded digest scope across retained primaries produced
+equal verification, with 775.16 ms and 753.68 ms native medians and
+overlapping samples. A separate codec variant accelerated the final
+normalized typed emission while keeping lexical validation and the
+full raw comparison. It gained 6.3% in the implemented A/B, changed
+184 generated authority files, and changed retained registry
+coordinates. Leave it in scratch. The existing catalog point proof
+also cannot attest complete native group inventory, lifecycle
+closure or the request-backed endpoint labels.
+
+A separate [startup read proof design](native-recall-startup-proof.plan.md)
+records the alternative and the bounded immutable-evidence experiment.
+It changes no production code in the Hermes candidate.
+
+## Hosted result on a3d18a5f
+
+After the full fresh local pass, the reviewed Hermes delta advanced
+draft PR #126 to `a3d18a5f343bbb1878ef9f88e5d71c74ba9e9a0c`.
+The next hosted workflow succeeded, including 107 of 107 Durable
+Storage cases in 3,725.57 seconds. The strict correction recall
+passed. All 60 PR Gates jobs completed with no failures, and CodeQL
+passed separately. The prior hosted 503 remains an intermittent
+observation on `c0c3cc46`.
+[Hosted PR Gates](https://github.com/nrag/Memorii/actions/runs/46583950302)
+
+The single-case Linux x64 diagnostic ran against the exact earlier
+`c0c3cc46` source and passed. The strict corrected recall returned
+200 in 1,110.74 ms, of which 947.93 ms was group decoding and
+verification. The pre-assembly authority sample took 118.46 ms,
+including about 105 ms of verified materialization. Post-assembly
+authority and the first protected write each took under 6 ms.
+The content-free trace separates the measured local success from
+the uninstrumented prior hosted failure.
+[Linux trace](/private/tmp/memorii-native-recall-diag.VSJhexPB/c0c3cc46-linux.jsonl)

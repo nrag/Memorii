@@ -15,7 +15,7 @@ _BOOTSTRAP = Path(__file__).resolve().parents[3] / "tools/observation_activation
 _LAUNCHER = _BOOTSTRAP.with_name("observation_activation_launch.py")
 
 
-def _fixture_configuration(tmp_path: Path) -> str:
+def _fixture_configuration(tmp_path: Path, *, additional_package_files: dict[str, bytes] | None = None) -> str:
     site, scripts = tmp_path / "site", tmp_path / "scripts"
     site.mkdir(parents=True)
     scripts.mkdir()
@@ -24,6 +24,8 @@ def _fixture_configuration(tmp_path: Path) -> str:
         ("dependency", {"dep.py": b"VALUE = 7\n", "ns/child.py": b"VALUE = 9\n", "../scripts/helper": b"do not execute\n"}, ("dep.py", "ns")),
         ("memorii", {"memorii/__init__.py": b"import dep\nfrom ns import child\nVALUE = dep.VALUE + child.VALUE\n", "memorii/empty.py": b""}, ("memorii",)),
     ):
+        if name == "memorii" and additional_package_files:
+            payload.update(additional_package_files)
         metadata = f"{name}-1.0.dist-info"
         payload[f"{metadata}/METADATA"] = f"Name: {name}\nVersion: 1.0\n".encode()
         buffer = io.StringIO()
@@ -200,3 +202,99 @@ def main(configuration, facts, *, retained_configuration, retained_facts, argv):
     else:
         assert result.returncode == 0, result.stderr
     assert (tmp_path / "host-opened").exists() is not tampered
+
+
+@pytest.mark.parametrize("failure", [
+    None, "changed_install", "wrong_host_pin", "wrong_command", "missing_authority", "wrong_receipt", "wrong_wheel",
+])
+def test_protected_directory_checkpoint_host_hands_off_measured_inputs(tmp_path: Path, failure: str | None) -> None:
+    live, cache = (tmp_path / name for name in ("live", "cache"))
+    cache.mkdir(mode=0o700)
+    sentinel = tmp_path / "checkpoint-invoked"
+    cli = f"""
+from pathlib import Path
+
+def main(argv, *, directory_checkpoint):
+    assert argv == ["prove-directory-checkpoint", "--storage-root", "scratch", "--authority-root", "authority"]
+    assert directory_checkpoint.capability.observation_activation_target_configuration.deployment_configuration == Path({str(live / 'site')!r})
+    Path({str(sentinel)!r}).touch()
+    return 0
+"""
+    conversion = """
+def deployment_configuration_from_bootstrap(configuration):
+    return configuration.installation_root
+
+def deployment_verification_receipt_from_bootstrap(facts):
+    assert type(facts).__name__ == "DeploymentVerificationFacts"
+    assert facts.distributions[-1].normalized_name == "memorii"
+    return facts
+"""
+    runtime = """
+from dataclasses import dataclass
+
+@dataclass
+class DirectoryCheckpointRuntimeInputs:
+    authority: object
+    capability: object
+"""
+    target = """
+from dataclasses import dataclass
+
+@dataclass
+class ObservationActivationTargetConfiguration:
+    deployment_configuration: object
+    deployment_verification_receipt: object
+"""
+    preamble = "import pathlib, platform, sysconfig\nimport observation_activation_bootstrap as bootstrap\n"
+    deployment = tmp_path / "deployment.py"
+    deployment.write_text(preamble + _fixture_configuration(live, additional_package_files={
+        "memorii/tools/live_certification_policy.py": cli.encode(),
+        "memorii/core/benchmark/directory_checkpoint.py": runtime.encode(),
+        "memorii/core/memory_evolution/observation_activation_configuration.py": target.encode(),
+        "memorii/core/memory_evolution/observation_activation_preparation.py": conversion.encode(),
+    }))
+    host_template = _BOOTSTRAP.with_name("directory_checkpoint_host.py")
+    host = tmp_path / "host.py"
+    provision = f"""
+
+def authority(configuration, receipt):
+    from types import SimpleNamespace
+    from memorii.core.benchmark.directory_checkpoint import DirectoryCheckpointRuntimeInputs
+    from memorii.core.memory_evolution.observation_activation_configuration import ObservationActivationTargetConfiguration
+
+    assert len(receipt.configuration_identity_digest) == 64
+    target = ObservationActivationTargetConfiguration(configuration, {'None' if failure == 'wrong_receipt' else 'receipt'})
+    return DirectoryCheckpointRuntimeInputs(
+        SimpleNamespace(verified_wheel_sha256={'"b"' if failure == 'wrong_wheel' else '"a"'} * 64),
+        SimpleNamespace(observation_activation_target_configuration=target),
+    )
+"""
+    host.write_text(host_template.read_text() + ("" if failure == "missing_authority" else provision))
+    options = []
+    for name, path in (("bootstrap", _BOOTSTRAP), ("configuration", deployment), ("host", host)):
+        digest = sha256(path.read_bytes()).hexdigest()
+        if name == "host" and failure == "wrong_host_pin":
+            digest = "0" * 64
+        options.extend((f"--{name}", str(path), f"--{name}-sha256", digest))
+    if failure == "changed_install":
+        (live / "site" / "memorii" / "tools" / "live_certification_policy.py").write_text("raise RuntimeError()")
+    command = "run-replicate" if failure == "wrong_command" else "prove-directory-checkpoint"
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-X", f"pycache_prefix={cache}", str(_LAUNCHER), *options,
+         "--", command, "--storage-root", "scratch", "--authority-root", "authority"],
+        cwd=tmp_path, capture_output=True, text=True, timeout=30, check=False,
+    )
+    if failure is None:
+        assert result.returncode == 0, result.stderr
+        assert sentinel.is_file()
+    else:
+        expected = {
+            "changed_install": "bootstrap.file_size_mismatch",
+            "wrong_host_pin": "protected_module_digest_mismatch",
+            "wrong_command": "directory_checkpoint_command_required",
+            "missing_authority": "directory_checkpoint_protected_authority_required",
+            "wrong_receipt": "directory_checkpoint_protected_deployment_mismatch",
+            "wrong_wheel": "directory_checkpoint_protected_deployment_mismatch",
+        }
+        assert result.returncode != 0 and expected[failure] in result.stderr, result.stderr
+        assert not sentinel.exists()

@@ -2011,10 +2011,24 @@ class HermesCompletedTurnRuntime:
                 failure = self._failures[0]
                 raise RuntimeError("Hermes semantic worker failed") from failure
 
-    def prefetch(self, *, query: str, session_id: str, authenticated_author_id: str, now: datetime) -> str:
-        """Read committed semantic context through one fresh host-bound grant."""
+    def prefetch(
+        self,
+        *,
+        query: str,
+        session_id: str,
+        authenticated_author_id: str,
+        now: datetime,
+        reference_time: datetime | None = None,
+    ) -> str:
+        """Read at a timezone-aware reference time with a grant timed by the host clock."""
         author = authenticated_author_id.strip()
-        if not query.strip() or author != self._authenticated_author_id or now.tzinfo is None:
+        reference_time = now if reference_time is None else reference_time
+        if (
+            not query.strip()
+            or author != self._authenticated_author_id
+            or now.utcoffset() is None
+            or reference_time.utcoffset() is None
+        ):
             return ""
         self._require_current_authority()
         task_id = self._project_task_id
@@ -2061,7 +2075,7 @@ class HermesCompletedTurnRuntime:
                         max_optional_omission_ids=8,
                         max_rendered_utf8_bytes=4096,
                     ),
-                    reference_time=now,
+                    reference_time=reference_time.astimezone(UTC),
                 ),
                 opaque_host_ingress=handle,
             )

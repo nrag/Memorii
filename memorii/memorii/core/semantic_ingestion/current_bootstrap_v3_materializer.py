@@ -109,7 +109,10 @@ class CurrentBootstrapV3Materialization:
 class CurrentBootstrapV3RequestMaterializer:
     """Build V3 request material solely from current installed policy bytes."""
 
-    def __init__(self, *, resource_policy: VerifiedBootstrapV3ResourcePolicy) -> None:
+    def __init__(
+        self, *, resource_policy: VerifiedBootstrapV3ResourcePolicy,
+        governed_entity_statements: bool = False, governed_branch_actions: bool = False,
+    ) -> None:
         self._policy = resource_policy
         self._lanes = CurrentBootstrapV3InstalledLanes(resource_policy=resource_policy)
         self._stanza = self._lanes.stanza_manifest
@@ -160,6 +163,32 @@ class CurrentBootstrapV3RequestMaterializer:
             ),),
             catalog_schema_fingerprint="0fb700ec5d56481e582f70d89a66627708cd95ad2393e9df78559e0f1f0b16fe",
         )
+        if governed_entity_statements or governed_branch_actions:
+            from memorii.core.memory_evolution.action_policy import BRANCH_STATE_PREDICATE, branch_action_catalog
+
+            additional: list[tuple[str, str, ClaimValueType | None]] = []
+            if governed_entity_statements:
+                additional.extend((
+                    ("entity_type", "source-backed project or service definition", ClaimValueType.TEXT),
+                    ("service_owner", "service owner", None),
+                    ("split_from", "service originated from the parent project", None),
+                ))
+            if governed_branch_actions:
+                additional.append((BRANCH_STATE_PREDICATE, "named task branch state", ClaimValueType.TEXT))
+                self._action_catalog = branch_action_catalog(self._capability)
+            self._predicate_catalog = PredicateProposalCatalog.create(
+                vocabulary_namespace="memorii.governed_semantic_inputs",
+                proposal_capability_fingerprint=self._capability,
+                predicates=tuple(sorted((
+                    *self._predicate_catalog.predicates,
+                    *(PredicatePromptContract.create(
+                        predicate_id=predicate, description=description, subject_value_kind="entity",
+                        object_value_kind="entity" if literal is None else "literal", object_literal_type=literal,
+                        supported_commitments=("asserted",),
+                    ) for predicate, description, literal in additional),
+                ), key=lambda item: item.predicate_id)),
+                catalog_schema_fingerprint=self._predicate_catalog.catalog_schema_fingerprint,
+            )
         self._prompt = RegisteredSemanticPromptBinding(
             prompt_ref="memorii.project_assertions@1",
             prompt_registration_digest=self._policy.prompt_schema_digest,

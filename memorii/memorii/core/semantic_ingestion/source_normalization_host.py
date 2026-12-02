@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
 from memorii.core.semantic_ingestion.bootstrap_v3_evidence import (
@@ -47,6 +48,9 @@ from memorii.core.semantic_ingestion.source_normalization_repository import (
     AtomicStoreSourceNormalizationRepository,
 )
 
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import VerifiedBootstrapV3ResourcePolicy
+
 
 @dataclass(frozen=True)
 class SourceNormalizationHostBundle:
@@ -58,6 +62,7 @@ class SourceNormalizationHostBundle:
     trusted_time: InjectedSourceNormalizationTrustedTime
     resolve_quote: SpanResolver | None = None
     projection_quote_verifier: ProjectionQuoteVerificationAuthority | None = None
+    bootstrap_v3_resource_policy: VerifiedBootstrapV3ResourcePolicy | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +86,7 @@ class SourceNormalizationHostBundleBuilder:
     bootstrap_v3_predicate_request: Callable[[BootstrapSemanticProposalRequestV3], BootstrapPredicateEventDetectionRequestV3] | None = None
     bootstrap_v3_temporal_request: Callable[[BootstrapSemanticProposalRequestV3], BootstrapTemporalResolutionRequestV3] | None = None
     authorization_is_current: Callable[[], bool] | None = None
+    bootstrap_v3_resource_policy: VerifiedBootstrapV3ResourcePolicy | None = None
 
     def build(self, *, atomic_store: SemanticIngestionAtomicStore) -> SourceNormalizationHostBundle:
         """Build the only concrete path from host authority to atomic reload."""
@@ -107,6 +113,7 @@ class SourceNormalizationHostBundleBuilder:
             trusted_time=trusted_time,
             resolve_quote=self.resolve_quote,
             projection_quote_verifier=self.projection_quote_verifier,
+            bootstrap_v3_resource_policy=self.bootstrap_v3_resource_policy,
             execution_owner=SourceNormalizationExecutionOwner(
                 trusted_time=trusted_time,
                 recovery_repository=recovery_repository,

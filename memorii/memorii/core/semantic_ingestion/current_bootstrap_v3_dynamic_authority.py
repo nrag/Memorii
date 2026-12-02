@@ -10,6 +10,7 @@ from memorii.core.memory_evolution.atomic_store import (
     BootstrapWriterHandoffResult,
     SemanticIngestionAtomicStore,
 )
+from memorii.core.memory_evolution.directory_source import VerifiedOwnershipSource
 from memorii.core.memory_evolution.semantic_state import PredicateStateRule
 from memorii.core.memory_evolution.writer_admission import SemanticWriterCommitBinding
 from memorii.core.semantic_ingestion.catalog_authority import (
@@ -20,6 +21,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
 from memorii.core.semantic_ingestion.catalog_capture_pin import PackageIndexedCatalogBundleLocator
 from memorii.core.semantic_ingestion.contracts import (
     BootstrapRecoveryClaimV3,
+    BootstrapSemanticProposalRequestV3,
     LanguageConstructionPolicyAuthorityBundle,
     ParserConsensusPolicy,
     PredicateTemporalRule,
@@ -132,16 +134,26 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         authorization_is_current: Callable[[], bool],
         now: Callable[[], datetime],
         paired_evaluation: tuple[PairedEvaluationAuthority, PairedEvaluationCatalogBundle] | None = None,
+        arbitration_policy: SemanticArbitrationPolicyBundle | None = None,
+        governed_entity_statements: bool = False,
+        governed_branch_actions: bool = False,
     ) -> None:
         if (atomic_store is None) != (writer_binding is None):
             raise ValueError("Bootstrap V3 dynamic authority store binding is incomplete")
         self._store = atomic_store
         self._writer = writer_binding
-        self._materializer = CurrentBootstrapV3RequestMaterializer(resource_policy=resource_policy)
+        self._materializer = CurrentBootstrapV3RequestMaterializer(
+            resource_policy=resource_policy,
+            governed_entity_statements=governed_entity_statements, governed_branch_actions=governed_branch_actions,
+        )
         self._resource_policy = resource_policy
         self._authorization_is_current = authorization_is_current
         self._now = now
         self._paired_evaluation = paired_evaluation
+        self._arbitration_policy = arbitration_policy
+        self._governed_entity_statements = governed_entity_statements
+        self._governed_branch_actions = governed_branch_actions
+        self._governed_sources: dict[str, VerifiedOwnershipSource] = {}
         self._materials: dict[str, CurrentBootstrapV3Materialization] = {}
         self.quote_authority = CurrentBootstrapV3QuoteAuthority()
 
@@ -171,6 +183,11 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
     def temporal_request(self, request: object):
         return self.materialization_for(request).temporal_request(request)
 
+    def governed_entity_source_for(self, request: BootstrapSemanticProposalRequestV3) -> VerifiedOwnershipSource | None:
+        """Only the exact enrolled request may deliver the sealed source bytes."""
+        self.materialization_for(request)
+        return self._governed_sources.get(request.request_digest)
+
     def build(
         self,
         *,
@@ -191,6 +208,8 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         ):
             return None
         coordinate = invocation.catalog_runtime_coordinate
+        if coordinate is not None and self._arbitration_policy is not None:
+            return None
         learned_relation_id: LearnedRelationId | None = None
         if coordinate is not None:
             try:
@@ -286,6 +305,14 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 ),
                 learned_relation_id=learned_relation_id,
             )
+            direct_source = None
+            if self._governed_entity_statements:
+                retained_source = self._store.reload_ownership_source_with_text_for_graph(
+                    operation_fence=invocation.operation_fence_binding,
+                    required_scope_set_digest=invocation.source.governance_carrier_artifact.required_outcome_scopes.required_scope_set_digest,
+                )
+                if retained_source is not None and retained_source.text == invocation.source.semantic_text:
+                    direct_source = retained_source
         except (TypeError, ValueError):
             return None
         if (
@@ -297,6 +324,8 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
             return None
         for request in material.runtime_authority.proposal_requests:
             self._materials[request.request_digest] = material
+            if direct_source is not None:
+                self._governed_sources[request.request_digest] = direct_source
         self.quote_authority.register(material)
         proposal = material.runtime_authority.proposal_requests[0]
         proposal_body = {
@@ -330,7 +359,10 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 b"memorii.semantic-ingestion.consensus-policy-authority.v1", consensus_body
             ),
         )
-        policy = build_project_assertions_arbitration_policy(at=self._now())
+        policy = (
+            build_project_assertions_arbitration_policy(at=self._now())
+            if self._arbitration_policy is None else self._arbitration_policy
+        )
         if coordinate is not None and coordinate.selected_version_id == "default-catalog-v1":
             from memorii.core.semantic_ingestion.default_catalog_capability import (
                 selected_default_catalog_temporal_rules,
@@ -446,11 +478,20 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 predicate_id=predicate_id, cardinality="single", conflict_behavior="compete_within_slot",
                 qualifier_partition_fields=(), value_identity_policy_id="memorii.project-assertions.value.v1",
                 policy_fingerprint=self._digest(f"predicate-state:{predicate_id}"),
-            ) for predicate_id in ("project_deadline", "project_owner", "project_status"))
+            ) for predicate_id in (item.predicate_id for item in proposal.predicate_catalog.predicates))
+        action_policy_fingerprint = self._digest("action-policy")
+        if self._governed_branch_actions:
+            from memorii.core.memory_evolution.action_policy import BRANCH_ACTION_POLICY_FINGERPRINT
+
+            action_policy_fingerprint = BRANCH_ACTION_POLICY_FINGERPRINT
         planning_body = {
-            "predicate_registry_fingerprint": self._resource_policy.catalog_digest,
+            "predicate_registry_fingerprint": (
+                proposal.predicate_catalog.catalog_fingerprint
+                if self._governed_entity_statements or self._governed_branch_actions
+                else self._resource_policy.catalog_digest
+            ),
             "predicate_state_rules": state_rules,
-            "action_policy_fingerprint": self._digest("action-policy"),
+            "action_policy_fingerprint": action_policy_fingerprint,
         }
         planning = BootstrapPlanningPolicyAuthority(
             **planning_body,

@@ -908,6 +908,7 @@ def _build_local_level2_runtime_binding(
         host_bootstrap_material_verifier=verifier,
         revoked_view=revoked_view,
         catalog_read_suppression_view=revoked_view.sample_snapshot,
+        semantic_outcome_read_release=protected_stock_read_release if recovered is None else None,
         scoped_read_authority=scoped_read_authority,
         ontology_observer_capability=observer,
         ontology_observer_authorizer=(lambda ingress, binding: (

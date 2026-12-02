@@ -31,7 +31,7 @@ def execution_source_from_counts(counts: Mapping[str, int]) -> FinalOutputSource
     if len(sources) != 1:
         return "mixed"
     source = next(iter(sources))
-    if source not in {"rule", "fake_oracle", "live_llm", "reused_runtime_state"}:
+    if source not in {"rule", "fake_oracle", "live_llm", "reused_runtime_state", "mixed"}:
         raise ValueError(f"unknown final output source: {source}")
     return cast(FinalOutputSource, source)
 ActionSupportMode: TypeAlias = Literal[

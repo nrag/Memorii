@@ -180,6 +180,30 @@ and renewal slice. The installed revocation regression and the nonempty
 suffix timing are separate witnesses. The final candidate still needs
 installed host timing and publication evidence under the required native load.
 
+The pre-push [Linux recovery gate](../pr-gate-recovery.plan.md)
+owns the required complete local Durable Storage pass before remote PR
+activity. The [Hermes renewal design](../hermes-consent-renewal-design.plan.md)
+owns activation and current consent, and the [governed live
+certification design](../governed-live-certification-design.plan.md) owns
+the production input, terminal output, and certification proof. At this
+preflight the repository has zero registered and zero online Actions
+runners, and `reference-capacity.yml` is absent from the locally tracked
+default branch. Native SSD capacity consequently requires an available
+dedicated runner or the documented native local measurement path. The
+completed x64 Docker run supplies local integration evidence on this host.
+Long-running evaluation still requires the frozen driver, sealed corpus,
+and calibrated jurors from the governing evaluation design.
+
+The reviewed draft candidate `a3d18a5f` passed 107 complete local
+Durable Storage cases before push and all hosted PR Gates on the
+identical merge tree. The hosted run also passed the previously
+intermittent correction recall case. CodeQL passed. The updated
+Hermes read and ingress boundary is verified. Automatic renewal of
+an initialized store, final publication authority, and the governed
+live certification run remain outside this exact commit.
+[Reviewed Hermes evidence](../hermes-consent-renewal-implementation.plan.md)
+[Hosted PR Gates](https://github.com/nrag/Memorii/actions/runs/46583950302)
+
 ## Next action
 
 Freeze the final clean candidate after product remediation and bind all

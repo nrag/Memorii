@@ -8,6 +8,7 @@ second semantic profile, a test authority, or a production certificate.
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -217,6 +218,8 @@ class VerifiedBootstrapV3ResourcePolicy:
     egress_policy_digest: str
     component_fingerprint_digest: str
     policy_digest: str
+    provider_model: str | None = None
+    provider_model_release_sha256: str | None = None
 
     @classmethod
     def from_bundle(cls, bundle: ProjectAssertionsProfileBundle) -> VerifiedBootstrapV3ResourcePolicy:
@@ -243,6 +246,37 @@ class VerifiedBootstrapV3ResourcePolicy:
         return cls(
             **body,
             policy_digest=contract_digest(b"memorii.semantic-ingestion.bootstrap-v3-resource-policy.v1", body),
+        )
+
+    def for_extraction_model(self, model: str, *, release_sha256: str) -> VerifiedBootstrapV3ResourcePolicy:
+        """Bind the publisher-attested provider release to the installed profile."""
+        if (
+            not isinstance(model, str) or re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}", model) is None
+            or not isinstance(release_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", release_sha256) is None
+        ):
+            raise CurrentBootstrapV3AuthorityError("governed Bootstrap V3 extraction model release identity is invalid")
+        if (self.provider_model, self.provider_model_release_sha256) == (model, release_sha256):
+            return self
+        if self.provider_model is not None:
+            raise CurrentBootstrapV3AuthorityError("governed Bootstrap V3 extraction model release is already bound")
+        provider_binding_digest = contract_digest(
+            b"memorii.semantic-ingestion.governed-bootstrap-v3-model.v1",
+            {
+                "installed_provider_binding_digest": self.provider_binding_digest,
+                "model": model,
+                "model_release_sha256": release_sha256,
+            },
+        )
+        policy_digest = contract_digest(b"memorii.semantic-ingestion.bootstrap-v3-resource-policy.v1", {
+            "catalog_digest": self.catalog_digest,
+            "prompt_schema_digest": self.prompt_schema_digest,
+            "provider_binding_digest": provider_binding_digest,
+            "egress_policy_digest": self.egress_policy_digest,
+            "component_fingerprint_digest": self.component_fingerprint_digest,
+        })
+        return replace(
+            self, provider_binding_digest=provider_binding_digest, policy_digest=policy_digest,
+            provider_model=model, provider_model_release_sha256=release_sha256,
         )
 
 

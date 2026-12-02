@@ -29,11 +29,13 @@ from memorii.core.memory_evolution.graph_ingestion_time_contracts import (
     SourceRetentionTimeAttestation,
     TransactionGroupCommitTimeAttestation,
 )
+from memorii.core.memory_evolution.graph_observation_cohort import resolve_observation_membership
 from memorii.core.memory_evolution.graph_observation_contracts import (
     GraphObservationCohortSelector,
 )
 from memorii.core.memory_evolution.graph_observation_materialization import (
     AtomicStoreGraphObservationCohortProvider,
+    _authorized_projection_digests,
     _merge_observation_streams,
 )
 from memorii.core.memory_evolution.graph_observation_paging import (
@@ -55,6 +57,7 @@ from memorii.core.memory_evolution.graph_observation_snapshot_contracts import (
 from memorii.core.memory_evolution.graph_records import EntityRevision
 from memorii.core.memory_evolution.ingestion_contracts import AuthenticatedHostIngress
 from memorii.core.memory_evolution.models import MemoryScope
+from memorii.core.memory_evolution.semantic_state import TemporalProjectionRecord
 from memorii.core.memory_evolution.time_contracts import TimeInterval
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.store import JsonlMemoryPlaneStore, record_digest
@@ -149,6 +152,7 @@ def backend(tmp_path_factory, request):
         registry_history=runtime.typed_value_registry_history,
         registry_publication=runtime.observation_activation_target.publication,
         limits=runtime.atomic_store._observation_artifact_limits,
+        revoked_view=empty_revoked_view(),
     )
     grant = MemoryScope(user_id="user:alice", task_id="task:one")
     context = AuthenticatedGraphObservationContext(
@@ -219,6 +223,26 @@ def _time_input(backend, **overrides):
     )
     values.update(overrides)
     return backend.provider.ingestion_time_input(**values)
+
+
+def test_execution_visibility_requires_every_real_task_source(backend):
+    partial = _cohort_input(backend)
+    assert partial.resolve_task_execution_visibility() is None
+
+    source_ids = tuple(sorted(
+        entry.delta.source_id for entry in backend.authority.observation.entries
+        if isinstance(entry.delta, SourceFinalizationObservationDelta)
+    ))
+    assert len(source_ids) == 2
+    full = _cohort_input(backend, request=backend.coordinates.model_copy(update={
+        "cohort_selector": GraphObservationCohortSelector(
+            seed_source_ids=source_ids, seed_operation_ids=(), include_referenced_boundary_entities=True,
+        ),
+    }))
+    visibility = full.resolve_task_execution_visibility()
+    assert visibility is not None
+    assert visibility.source_ids == frozenset(source_ids)
+    assert visibility.is_current(backend.snapshot.records)
 
 
 def _substitute_authority(backend, monkeypatch, **substitutions):
@@ -376,6 +400,9 @@ def test_merged_stream_contains_ingestion_and_native_records(backend):
             assert payload.boundary is True
             assert payload.successor_publication_pointer is None
             assert item.primary_key == payload.observation_id
+            assert {evidence.source_id for evidence in payload.projection.evidence} == {
+                backend.finalization_entry.delta.source_id,
+            }
     assert len(preimage.graph_revision_delta_ids) == 1
     assert preimage.graph_revision_delta_digests == (backend.selected_delta.delta_digest,)
     assert preimage.graph_revision == backend.authority.graph.graph_revision
@@ -383,6 +410,48 @@ def test_merged_stream_contains_ingestion_and_native_records(backend):
     assert preimage.memory_plane_write_revision == backend.snapshot.memory_plane_write_revision
     assert preimage.authorization_decision_digest == backend.decision.decision_digest
     assert preimage.authorized_scope_identity == backend.decision.authorized_scope_identity
+
+
+def test_projection_scope_requires_every_related_boundary_source(backend):
+    authority = backend.authority
+    membership = resolve_observation_membership(authority, backend.context, backend.grant, backend.coordinates.cohort_selector)
+    active = authority.projection_history.active_temporal_authority()
+    selected_id = backend.finalization_entry.delta.source_id
+    selected, = (row for row in active.projections if any(item.source_id == selected_id for item in row.evidence))
+    other, = (row for row in active.projections if row != selected)
+    selected_item, = selected.evidence
+    other_item, = other.evidence
+    assert selected_item.assertion_key is not None and other_item.assertion_key is not None
+    boundary_item = other_item.model_copy(update={
+        "assertion_key": other_item.assertion_key.model_copy(update={"slot": selected_item.assertion_key.slot}),
+        "authority_relation": "retained_noncurrent",
+    })
+    related = TemporalProjectionRecord.create(**{
+        **selected.model_dump(mode="python", exclude={"projection_digest"}),
+        "evidence": tuple(sorted((selected_item, boundary_item), key=lambda item: item.candidate_id)),
+        "retained_assertion_ids": (boundary_item.candidate_id,),
+    })
+
+    def allowed(image, rows):
+        return _authorized_projection_digests(
+            rows, authority=image, membership=membership,
+            tenant_partition_id=backend.context.tenant_partition_id, authorized_scope=backend.grant,
+        )
+
+    assert allowed(authority, (selected, other)) == frozenset({selected.projection_digest})
+    assert allowed(authority, (related, other)) == frozenset({related.projection_digest})
+
+    entries = []
+    for entry in authority.observation.entries:
+        final = entry.delta
+        if isinstance(final, SourceFinalizationObservationDelta) and final.source_id == other_item.source_id:
+            scopes = final.required_outcome_scopes.model_copy(update={"scopes": (MemoryScope(task_id="task:foreign"),)})
+            entry = entry.model_copy(update={"delta": final.model_copy(update={"required_outcome_scopes": scopes})})
+        entries.append(entry)
+    foreign = dataclasses.replace(authority, observation=authority.observation.model_copy(update={"entries": tuple(entries)}))
+    assert allowed(foreign, (selected, other)) == frozenset({selected.projection_digest})
+    with pytest.raises(ObservationCohortUnavailableError, match="projection boundary scope is unavailable"):
+        allowed(foreign, (related, other))
 
 
 def test_identical_authority_at_different_snapshot_times_is_deterministic(backend):

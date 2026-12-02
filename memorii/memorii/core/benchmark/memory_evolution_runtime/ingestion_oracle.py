@@ -22,6 +22,7 @@ from memorii.core.memory_evolution.models import (
     MemoryGraphNode,
     MemoryGraphNodeType,
     MemoryGraphSnapshot,
+    MemoryScope,
     RecordLifecycleState,
 )
 
@@ -75,6 +76,7 @@ class _ExpectedPrefix:
     visible_claim_ids: frozenset[str]
     rejected_claim_events: frozenset[tuple[str, str]]
     timestamp: datetime
+    native_action_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,14 +107,39 @@ def audit_ingestion_prefix(
     observations: Sequence[SurfaceObservation],
     snapshot: MemoryGraphSnapshot,
     source_id_to_event_id: dict[str, str],
+    retained_source_only_ids: frozenset[str] | None = None,
+    authenticated_action_task_id: str | None = None,
 ) -> IngestionPrefixAuditRow:
     """Compare one persisted prefix to independently reconstructed expectations."""
 
     if not observations:
         raise ValueError("ingestion prefix requires at least one observation")
-    prefix = _expected_prefix(scenario=scenario, observations=observations)
     observed = _observed_index(snapshot)
     issues: list[IngestionPrefixIssue] = []
+    retained_events = frozenset()
+    if retained_source_only_ids is not None:
+        retained_events = frozenset(source_id_to_event_id[source] for source in retained_source_only_ids)
+        missing_retention = {
+            observation.event_id for observation in observations
+            if (
+                (observation.source_type, observation.modality) == ("transcript", "third_party_claim")
+                or (observation.source_type, observation.modality) == ("user", "quoted_or_pasted")
+            )
+        } - retained_events
+        for event_id in sorted(missing_retention):
+            _issue(issues, "ingestion_missing_source_only_retention", "provenance", event_id, "")
+        for node in (*observed.entities, *observed.claims, *observed.actions):
+            if forbidden := retained_source_only_ids.intersection(node.source_record_ids):
+                _issue(issues, "ingestion_source_only_graph_effect", "provenance", "", ",".join(sorted(forbidden)))
+        for edge in snapshot.edges:
+            if forbidden := retained_source_only_ids.intersection(edge.source_record_ids):
+                _issue(issues, "ingestion_source_only_graph_effect", "provenance", "", ",".join(sorted(forbidden)))
+    prefix = _expected_prefix(
+        scenario=scenario, observations=observations, source_only_event_ids=retained_events,
+        native_action_scope=(
+            MemoryScope(task_id=authenticated_action_task_id).scope_key if authenticated_action_task_id is not None else None
+        ),
+    )
     entity_nodes = _compare_entities(
         prefix=prefix,
         observed=observed,
@@ -166,7 +193,7 @@ def audit_ingestion_prefix(
         first_divergent_stage=None if not issues else _first_divergent_stage(issues),
         issues=issues,
         expected_entity_count=sum(len(_expected_entity_scopes(prefix, entity)) for entity in prefix.entities),
-        expected_claim_count=len(prefix.claims),
+        expected_claim_count=sum(claim.claim_kind != "action_state" or prefix.native_action_scope is None for claim in prefix.claims),
         expected_action_count=len(expected_actions),
         expected_relation_count=len(prefix.relations),
         observed_entity_count=len(observed.entities),
@@ -179,13 +206,16 @@ def _expected_prefix(
     *,
     scenario: LatentGraphScenario,
     observations: Sequence[SurfaceObservation],
+    source_only_event_ids: frozenset[str] = frozenset(),
+    native_action_scope: str | None = None,
 ) -> _ExpectedPrefix:
-    visible_entity_ids = {entity_id for observation in observations for entity_id in observation.exposed_entity_ids}
-    visible_claim_ids = {claim_id for observation in observations for claim_id in observation.exposed_claim_ids}
+    graph_observations = tuple(observation for observation in observations if observation.event_id not in source_only_event_ids)
+    visible_entity_ids = {entity_id for observation in graph_observations for entity_id in observation.exposed_entity_ids}
+    visible_claim_ids = {claim_id for observation in graph_observations for claim_id in observation.exposed_claim_ids}
     visible_relation_ids = {
-        relation_id for observation in observations for relation_id in observation.exposed_relation_ids
+        relation_id for observation in graph_observations for relation_id in observation.exposed_relation_ids
     }
-    visible_event_ids = frozenset(observation.event_id for observation in observations)
+    visible_event_ids = frozenset(observation.event_id for observation in graph_observations)
     claim_by_id = {claim.claim_id: claim for claim in scenario.claims}
     rejected_claim_events = frozenset(
         (claim_id, observation.event_id)
@@ -221,6 +251,7 @@ def _expected_prefix(
         visible_claim_ids=frozenset(visible_claim_ids),
         rejected_claim_events=rejected_claim_events,
         timestamp=observations[-1].timestamp,
+        native_action_scope=native_action_scope,
     )
 
 
@@ -352,6 +383,8 @@ def _compare_claims(
 ) -> dict[str, str]:
     matched: dict[str, str] = {}
     for claim in prefix.claims:
+        if prefix.native_action_scope is not None and claim.claim_kind == "action_state":
+            continue
         subject_node_id = entity_nodes.get((claim.subject.entity_id, claim.scope.scope_key))
         if subject_node_id is None:
             continue
@@ -476,7 +509,7 @@ def _compare_actions(
     matched: set[str] = set()
     expected_actions = [claim for claim in prefix.claims if claim.claim_kind == "action_state"]
     for claim in expected_actions:
-        target_node_id = entity_nodes.get((claim.subject.entity_id, claim.scope.scope_key))
+        target_node_id = entity_nodes.get((claim.subject.entity_id, prefix.native_action_scope or claim.scope.scope_key))
         if target_node_id is None:
             continue
         expected_status = _normalize(claim.object.normalized_value or claim.object.value)
@@ -1078,7 +1111,7 @@ def _expected_entity_scopes(
     entity: LatentEntity,
 ) -> set[str]:
     scopes = {
-        claim.scope.scope_key
+        (prefix.native_action_scope or claim.scope.scope_key) if claim.claim_kind == "action_state" else claim.scope.scope_key
         for claim in prefix.claims
         if claim.subject.entity_id == entity.entity_id or claim.object.entity_id == entity.entity_id
     }

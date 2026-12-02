@@ -308,6 +308,10 @@ class MemoryPlaneStore(Protocol):
         callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
     ) -> object: ...
 
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object: ...
+
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]: ...
 
     def read_timed_write_snapshot(
@@ -484,6 +488,12 @@ class InMemoryMemoryPlaneStore:
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         with self._lock:
             return self._write_revision, tuple(clone_record(record) for record in self._records.values())
+
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        with self._lock:
+            return callback(self._write_revision, tuple(clone_record(record) for record in self._records.values()))
 
     def read_timed_write_snapshot(self, *, now: Callable[[], datetime]) -> MemoryPlaneTimedWriteSnapshot:
         with self._lock:
@@ -772,6 +782,15 @@ class JsonlMemoryPlaneStore:
             batches, latest_by_id = self._current_records_unlocked()
             revision = batches[-1].revision if batches else 0
             return revision, tuple(clone_record(record) for record in latest_by_id.values())
+
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Validate the JSONL chain and hold its lock through the release."""
+        with self._locked(exclusive=False):
+            batches, latest_by_id = self._current_records_unlocked()
+            revision = batches[-1].revision if batches else 0
+            return callback(revision, tuple(clone_record(record) for record in latest_by_id.values()))
 
     def read_timed_write_snapshot(self, *, now: Callable[[], datetime]) -> MemoryPlaneTimedWriteSnapshot:
         with self._locked(exclusive=False):

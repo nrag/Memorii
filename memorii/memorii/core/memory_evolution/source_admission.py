@@ -35,7 +35,8 @@ from memorii.core.provider.models import ProviderEvent
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility, SourceModality
 
 SourceKind = Literal[
-    "conversation_turn", "conversation_snapshot", "explicit_memory_write", "delegation_result"
+    "conversation_turn", "conversation_snapshot", "explicit_memory_write", "delegation_result",
+    "directory_tool_result", "host_observed_source",
 ]
 
 if TYPE_CHECKING:

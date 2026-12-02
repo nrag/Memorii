@@ -12,7 +12,7 @@ never derived from graph deltas.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal, TypeAlias, TypeVar
@@ -53,6 +53,7 @@ from memorii.core.memory_evolution.graph_observation_paging import (
     GraphObservationCohortInput,
     IngestionTimeObservationCohortInput,
     ObservationCohortUnavailableError,
+    TaskExecutionObservationVisibility,
 )
 from memorii.core.memory_evolution.graph_observation_public_contracts import (
     AuthenticatedGraphObservationContext,
@@ -70,7 +71,10 @@ from memorii.core.memory_evolution.graph_observation_snapshot_contracts import (
     GraphObservationRecordKey,
 )
 from memorii.core.memory_evolution.graph_observation_streams import (
+    ActionRevisionStreamRecord,
+    CitationStreamRecord,
     GraphObservationStreamRecord,
+    ProvenanceStreamRecord,
     TemporalClaimProjectionStreamRecord,
     TrustClaimProjectionStreamRecord,
 )
@@ -128,7 +132,10 @@ from memorii.core.semantic_ingestion.contracts import (
     decode_semantic_contract,
 )
 from memorii.core.storage_administration.revoked_identity_view import (
+    RefreshingRevokedIdentityView,
     RevokedIdentityServingGate,
+    RevokedIdentityView,
+    identities_from_directive_records,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
@@ -183,7 +190,9 @@ class AtomicStoreGraphObservationCohortProvider:
         self._limits = limits
         self._revoked_view = revoked_view
 
-    def _revocation_keeps(self, records: tuple) -> tuple:
+    def _revocation_keeps(
+        self, records: tuple, *, view: RevokedIdentityServingGate | None = None,
+    ) -> tuple:
         """Observation streams exclude revoked identities (design 6.2.1).
 
         The exclusion is a deterministic identity-set filter applied to
@@ -192,9 +201,9 @@ class AtomicStoreGraphObservationCohortProvider:
         owner forensic surface.
         """
 
-        if self._revoked_view is None:
+        view = self._revoked_view if view is None else view
+        if view is None:
             return records
-        view = self._revoked_view
 
         def walk(value: object) -> bool:
             if isinstance(value, str):
@@ -234,6 +243,7 @@ class AtomicStoreGraphObservationCohortProvider:
         native = self._native_projection_records(
             authority=authority, membership=membership,
         )
+        retained_native = native
         boundary = self._boundary_stream_records(authority=authority, membership=membership)
         projections = project_observed_claim_projections(
             projection_history=authority.projection_history,
@@ -241,6 +251,10 @@ class AtomicStoreGraphObservationCohortProvider:
             system_as_of=request.system_as_of,
             graph_revision=authority.graph.graph_revision,
             history=self._history, publication=self._publication, limits=self._limits,
+            authorize_records=lambda records: _authorized_projection_digests(
+                records, authority=authority, membership=membership,
+                tenant_partition_id=context.tenant_partition_id, authorized_scope=authorized_scope,
+            ),
         )
         ingestion = self._revocation_keeps(ingestion)
         native = self._revocation_keeps(native)
@@ -262,7 +276,81 @@ class AtomicStoreGraphObservationCohortProvider:
             (*boundary, *kept_projections),
             kept_projection_view,
         )
-        return GraphObservationCohortInput(cohort_preimage=preimage, stream=stream)
+        def resolve_task_execution_visibility() -> TaskExecutionObservationVisibility | None:
+            return self._task_execution_visibility(
+                authority=authority, membership=membership, native=retained_native,
+                tenant_partition_id=context.tenant_partition_id, task_scope=request.scope_constraint,
+            )
+
+        return GraphObservationCohortInput(
+            cohort_preimage=preimage, stream=stream, resolve_task_execution_visibility=resolve_task_execution_visibility,
+        )
+
+    def _task_execution_visibility(
+        self, *, authority: DetachedSemanticObservationAuthority,
+        membership: ResolvedObservationMembership, native: tuple[GraphObservationStreamRecord, ...],
+        tenant_partition_id: str, task_scope: MemoryScope,
+    ) -> TaskExecutionObservationVisibility | None:
+        task_id, view = task_scope.task_id, self._revoked_view
+        if not task_id or view is None:
+            return None
+
+        # A caller-chosen seed subset cannot omit a task's newer terminal state.
+        task_coordinates = {
+            (axis, value) for axis, value in enumerate(task_scope.identity) if value is not None
+        }
+        task_sources: set[str] = set()
+        sources_with_terminal_groups: set[str] = set()
+        for entry in authority.observation.entries:
+            delta = entry.delta
+            scopes = delta.governance_carrier_artifact.required_outcome_scopes
+            if scopes.tenant_partition_id != tenant_partition_id:
+                continue
+            source_coordinates = {
+                (axis, value) for scope in scopes.scopes
+                for axis, value in enumerate(scope.identity) if value is not None
+            }
+            if source_coordinates != task_coordinates:
+                continue
+            if isinstance(delta, SourceFinalizationObservationDelta):
+                task_sources.add(delta.source_id)
+            else:
+                sources_with_terminal_groups.add(delta.source_id)
+        if not sources_with_terminal_groups.issubset(task_sources) or not task_sources.issubset(membership.source_ids):
+            return None
+
+        action_ids = {
+            row.primary_key for row in native
+            if isinstance(row, ActionRevisionStreamRecord) and task_sources.intersection(row.payload.source_ids)
+        }
+        action_rows = tuple(
+            row for row in native
+            if (isinstance(row, ActionRevisionStreamRecord) and row.primary_key in action_ids)
+            or (isinstance(row, CitationStreamRecord) and row.payload.cited_record_id in action_ids)
+            or (isinstance(row, ProvenanceStreamRecord) and row.payload.record_id in action_ids)
+        )
+
+        def current(records: tuple[CanonicalMemoryRecord, ...]) -> bool:
+            try:
+                if isinstance(view, RefreshingRevokedIdentityView):
+                    views = (view.sample_snapshot(records),)
+                else:
+                    views = (
+                        view, RevokedIdentityView(identities_from_directive_records(records, verify=True)),
+                    )
+                return all(
+                    not current_view.is_revoked_task(task_id)
+                    and not any(current_view.is_revoked_source(source_id) for source_id in task_sources)
+                    and self._revocation_keeps(action_rows, view=current_view) == action_rows
+                    for current_view in views
+                )
+            except (OSError, ValueError):
+                return False
+
+        # A revoked terminal revision must never make its predecessor the active branch again.
+        if not current(authority.records):
+            return None
+        return TaskExecutionObservationVisibility(source_ids=frozenset(task_sources), is_current=current)
 
     def ingestion_time_input(
         self, *, snapshot: DetachedGraphObservationRecords,
@@ -991,6 +1079,71 @@ class ObservedProjectionPublicationSelection:
     records: tuple[GraphObservationStreamRecord, ...]
 
 
+def _authorized_projection_digests(
+    projections: tuple[TemporalProjectionRecord | TrustProjectionRecord, ...],
+    *,
+    authority: DetachedSemanticObservationAuthority,
+    membership: ResolvedObservationMembership,
+    tenant_partition_id: str,
+    authorized_scope: MemoryScope,
+) -> frozenset[str]:
+    """Authorize related native projections as whole versions, including boundary evidence."""
+    changes = {(change.record_kind, change.record_id) for delta in membership.graph_deltas for change in delta.record_changes}
+    selected_claims = {record_id for kind, record_id in changes if kind == "claim_assertion"}
+    related_slots = {
+        slot.model_dump_json() for row in projections if (slot := row.claim_slot_key) is not None
+        and any(evidence.candidate_id in selected_claims for evidence in row.evidence)
+    }
+    relevant = [
+        row for row in projections
+        if (row.claim_slot_key is not None and row.claim_slot_key.model_dump_json() in related_slots)
+        or (row.claim_slot_key is None and (row.source_record_kind, row.source_record_id) in changes)
+    ]
+    if not relevant:
+        return frozenset()
+
+    events: dict[tuple[str, str, str], list[SemanticMemoryEvent]] = {}
+    for batch in authority.event_batches:
+        for event in batch.events:
+            payload = event.payload
+            events.setdefault((payload.record_kind, payload.record_id, payload.record_digest), []).append(event)
+
+    finals: dict[str, list[SourceFinalizationObservationDelta]] = {}
+    for entry in authority.observation.entries:
+        if isinstance(entry.delta, SourceFinalizationObservationDelta):
+            finals.setdefault(entry.delta.source_id, []).append(entry.delta)
+    retained = {
+        record.memory_id for record in authority.records if record.source_kind == "semantic_ingestion_source"
+        and record.domain == MemoryDomain.TRANSCRIPT and record.status == CommitStatus.COMMITTED
+    }
+
+    def exact_source(key: tuple[str, str, str]) -> SemanticMemoryEvent:
+        matches = events.get(key, ())
+        if len(matches) != 1:
+            raise ObservationCohortUnavailableError("projection evidence has no exact retained event")
+        event = matches[0]
+        origins = finals.get(event.provenance.source_id, ())
+        if len(origins) != 1 or event.provenance.source_id not in retained:
+            raise ObservationCohortUnavailableError("projection evidence has no retained terminal source")
+        scopes = origins[0].required_outcome_scopes
+        if scopes.tenant_partition_id != tenant_partition_id or any(not authorized_scope.can_read(scope) for scope in scopes.scopes):
+            raise ObservationCohortUnavailableError("projection boundary scope is unavailable")
+        return event
+
+    for row in relevant:
+        if row.claim_slot_key is None:
+            exact_source((row.source_record_kind, row.source_record_id, row.source_record_digest))
+            continue
+        for item in row.evidence:
+            event = exact_source(("claim_assertion", item.candidate_id, item.candidate_digest))
+            if (
+                item.source_id != event.provenance.source_id or item.source_event_id != event.source_event_id
+                or item.source_event_digest != event.source_event_digest or item.transaction_group_id != event.transaction_group_id
+            ):
+                raise ObservationCohortUnavailableError("projection evidence differs from its retained event")
+    return frozenset(row.projection_digest for row in relevant)
+
+
 def project_observed_claim_projections(
     *,
     projection_history: ProjectionHistoryRepository,
@@ -1001,6 +1154,7 @@ def project_observed_claim_projections(
     history: ProtectedTypedValueRegistryHistory,
     publication: VerifiedTypedValuePublication,
     limits: ProtectedTypedValueArtifactReaderLimits,
+    authorize_records: Callable[[tuple[TemporalProjectionRecord | TrustProjectionRecord, ...]], frozenset[str]] | None = None,
 ) -> ObservedProjectionPublicationSelection:
     """Emit the observed temporal/trust claim projections of one cohort.
 
@@ -1026,14 +1180,15 @@ def project_observed_claim_projections(
         raise ObservationCohortUnavailableError(
             "projection observation identity root is not selected"
         )
+    allowed = authorize_records((*temporal.projections, *trust.projections)) if authorize_records is not None else None
     records = (
         *_temporal_projection_records(
             temporal, projection_history=projection_history, history=history,
-            publication=publication, limits=limits,
+            publication=publication, limits=limits, authorized_digests=allowed,
         ),
         *_trust_projection_records(
             trust, projection_history=projection_history, history=history,
-            publication=publication, limits=limits,
+            publication=publication, limits=limits, authorized_digests=allowed,
         ),
     )
     return ObservedProjectionPublicationSelection(
@@ -1113,6 +1268,7 @@ def _temporal_projection_records(
     history: ProtectedTypedValueRegistryHistory,
     publication: VerifiedTypedValuePublication,
     limits: ProtectedTypedValueArtifactReaderLimits,
+    authorized_digests: frozenset[str] | None,
 ) -> tuple[GraphObservationStreamRecord, ...]:
     """Emit one observed temporal record per native projection of a publication."""
     successor = projection_history.publication_successor(
@@ -1124,6 +1280,8 @@ def _temporal_projection_records(
         )
     emitted: list[GraphObservationStreamRecord] = []
     for projection in selected.projections:
+        if authorized_digests is not None and projection.projection_digest not in authorized_digests:
+            continue
         payload = _emit_observed_projection(
             ObservedTemporalClaimProjection(
                 observation_id=_derived_projection_identity(
@@ -1152,6 +1310,7 @@ def _trust_projection_records(
     history: ProtectedTypedValueRegistryHistory,
     publication: VerifiedTypedValuePublication,
     limits: ProtectedTypedValueArtifactReaderLimits,
+    authorized_digests: frozenset[str] | None,
 ) -> tuple[GraphObservationStreamRecord, ...]:
     """Emit one observed trust record per native projection of a publication."""
     successor = projection_history.publication_successor(
@@ -1163,6 +1322,8 @@ def _trust_projection_records(
         )
     emitted: list[GraphObservationStreamRecord] = []
     for projection in selected.projections:
+        if authorized_digests is not None and projection.projection_digest not in authorized_digests:
+            continue
         payload = _emit_observed_projection(
             ObservedTrustClaimProjection(
                 observation_id=_derived_projection_identity(

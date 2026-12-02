@@ -33,7 +33,17 @@ from memorii.core.benchmark.artifact_rows import (
     execution_source_from_counts,
 )
 from memorii.core.benchmark.calibration.models import CalibrationEvent, CalibrationReport, DecisionCostReport
-from memorii.core.benchmark.reproducibility import file_sha256
+from memorii.core.benchmark.governed_execution_evidence import (
+    GOVERNED_EXECUTION_EVIDENCE_FILENAME,
+    GovernedExecutionEvidence,
+)
+from memorii.core.benchmark.governed_provider_evidence import (
+    GOVERNED_PROVIDER_EVIDENCE_FILENAME,
+    GOVERNED_RUNTIME_RECEIPTS_FILENAME,
+    GovernedProviderEvidence,
+    GovernedRuntimeReceipts,
+)
+from memorii.core.benchmark.reproducibility import LiveInstallationSource, file_sha256
 
 T = TypeVar("T", bound=BaseModel)
 U = TypeVar("U")
@@ -562,6 +572,8 @@ def validate_memory_evolution_run(run_dir: Path, *, suite: str) -> BenchmarkRepo
         RuntimeGraphSnapshotRow,
         RuntimeIngestionTraceRow,
     )
+    from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import DirectoryFixtureArchive
+    from memorii.core.benchmark.memory_evolution_sim.schemas import LatentGraphScenario
 
     report_path = run_dir / "report.json"
     if not report_path.exists():
@@ -575,6 +587,63 @@ def validate_memory_evolution_run(run_dir: Path, *, suite: str) -> BenchmarkRepo
     if not report.has_valid_content_digest():
         raise ArtifactValidationError("report content digest does not match report.json")
     _validate_artifact_manifest(run_dir, report)
+    directory_path = run_dir / "directory_inputs.json"
+    directory_digest = report.fixture_hashes.get("directory_inputs")
+    installation_source = _validate_json_object(run_dir / "installation_source.json", LiveInstallationSource)
+    if installation_source is not None and (
+        suite != "memory_evolution_runtime_v1"
+        or report.dry_run
+        or directory_digest is None
+        or report.source_state != "clean"
+        or report.source_revision != installation_source.revision
+        or report.source_tree_digest != installation_source.source_tree_digest
+    ):
+        raise ArtifactValidationError("installed live source evidence does not match the report")
+    provider_evidence = _validate_json_object(
+        run_dir / GOVERNED_PROVIDER_EVIDENCE_FILENAME, GovernedProviderEvidence, required=installation_source is not None,
+    )
+    execution_evidence = _validate_json_object(
+        run_dir / GOVERNED_EXECUTION_EVIDENCE_FILENAME, GovernedExecutionEvidence, required=installation_source is not None,
+    )
+    if execution_evidence is not None and installation_source is None:
+        raise ArtifactValidationError("governed execution evidence requires an installed live runtime report")
+    if provider_evidence is not None:
+        health = report.runtime_provider_health
+        if installation_source is None or health is None or execution_evidence is None:
+            raise ArtifactValidationError("governed dispatch evidence requires an installed live runtime report with execution evidence")
+        receipts = _validate_json_object(run_dir / GOVERNED_RUNTIME_RECEIPTS_FILENAME, GovernedRuntimeReceipts, required=True)
+        assert receipts is not None
+        try:
+            receipts.verify_checkpoint_order(
+                tuple(row.scenario_id for row in report.scenario_results),
+                tuple((row.scenario_id, row.checkpoint_id) for row in report.checkpoint_results),
+            )
+            provider_evidence.verify_runtime_receipts(receipts)
+            execution_evidence.verify_receipts(receipts, scenario_count=len(report.scenario_results))
+            actual = provider_evidence.runtime_health(
+                mode=health.effective_decision_mode, execution_source=report.execution_source, metadata=health.provider_metadata,
+                extraction_model=execution_evidence.identity.extraction_model,
+            )
+        except ValueError as exc:
+            raise ArtifactValidationError("governed dispatch evidence does not cover the report") from exc
+        if actual != health or report.llm_calls != actual.attempted_calls:
+            raise ArtifactValidationError("governed dispatch evidence disagrees with the provider report")
+    if directory_digest is not None or directory_path.exists():
+        if (
+            suite != "memory_evolution_runtime_v1"
+            or directory_digest is None
+            or not directory_path.is_file()
+            or file_sha256(directory_path) != directory_digest
+        ):
+            raise ArtifactValidationError("directory fixture archive does not match the report")
+        directory_archive = _validate_json_object(directory_path, DirectoryFixtureArchive, required=True)
+        originals = _validate_json_array(run_dir / "latent_graphs.json", LatentGraphScenario, required=True)
+        if directory_archive is None or len(originals) != report.scenario_count:
+            raise ArtifactValidationError("directory fixture archive does not cover the report scenarios")
+        try:
+            directory_archive.verify(tuple(tuple(world.observations) for world in originals), require_signatures=not report.dry_run)
+        except ValueError as exc:
+            raise ArtifactValidationError("directory fixture archive failed verification") from exc
 
     if suite == "memory_evolution_sim_v1":
         sim_checkpoint_rows = _validate_jsonl(
@@ -755,6 +824,8 @@ def validate_memory_evolution_run(run_dir: Path, *, suite: str) -> BenchmarkRepo
         for artifact_row in checkpoint_rows:
             key = (artifact_row.scenario_id, artifact_row.checkpoint_id)
             report_row = report_rows_by_key[key]
+            if execution_evidence is not None and report_row != artifact_row:
+                raise ArtifactValidationError(f"governed report checkpoint row {key} differs from its runtime artifact")
             if (
                 report_row.verdict != artifact_row.verdict
                 or report_row.score != artifact_row.score

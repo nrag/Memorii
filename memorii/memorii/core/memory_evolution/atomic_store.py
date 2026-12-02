@@ -30,6 +30,7 @@ from memorii.core.memory_evolution.bootstrap_profile import (
     CurrentBootstrapReleaseAssertion,
     CurrentBootstrapReleaseVerifier,
     HostVerifiedBootstrapReleaseEvidence,
+    VerifiedBootstrapProfile,
 )
 from memorii.core.memory_evolution.conflict_attention import (
     ActiveSemanticConflict,
@@ -67,11 +68,13 @@ from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedIngressContext,
     DeliveryIdentity,
     OperationFenceBinding,
-    RequiredOutcomeScopeSet,
     SemanticWriterCommitBinding,
     canonical_emission_scope,
     decode_typed_value,
     encode_typed_value,
+)
+from memorii.core.memory_evolution.ingestion_contracts import (
+    RequiredOutcomeScopeSet as AdmissionRequiredOutcomeScopeSet,
 )
 from memorii.core.memory_evolution.observation_activation_configuration import (
     ObservationActivationTargetConfigurationError,
@@ -121,6 +124,12 @@ from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibil
 
 if TYPE_CHECKING:
     from memorii.core.memory_evolution.capability_monitoring import CapabilityStatus
+    from memorii.core.memory_evolution.directory_source import (
+        OwnershipAliasEvidenceV1,
+        OwnershipSourceProof,
+        OwnershipSubjectV1,
+        VerifiedOwnershipSource,
+    )
     from memorii.core.memory_evolution.graph_ingestion_time_contracts import (
         TransactionGroupCommitTimeAttestation,
     )
@@ -190,7 +199,11 @@ if TYPE_CHECKING:
         GraphRevisionDelta,
         SourceFinalizationObservationDelta,
     )
-    from memorii.core.memory_evolution.graph_records import CanonicalGraphRecord, GraphStateSnapshot
+    from memorii.core.memory_evolution.graph_records import (
+        CanonicalGraphRecord,
+        GraphStateSnapshot,
+        SnapshotGraphRecord,
+    )
     from memorii.core.memory_evolution.observation_ledger_contracts import (
         ObservationLedgerActivation,
         ObservationLedgerEntry,
@@ -306,6 +319,247 @@ class DetachedSemanticObservationAuthority:
     graph_deltas: tuple[GraphRevisionDelta, ...]
     group_requests: tuple[BootstrapGraphGroupCommitRequestV3, ...]
     projection_history: ProjectionHistoryRepository
+
+
+def ownership_alias_evidence_from_detached(
+    authority: DetachedSemanticObservationAuthority, *, subject: OwnershipSubjectV1,
+) -> OwnershipAliasEvidenceV1 | None:
+    """Join scoped alias and active entity to their exact canonical store anchors."""
+    from memorii.core.memory_evolution.bootstrap_graph_planning import resolve_scoped_ownership_alias
+    from memorii.core.memory_evolution.directory_source import OwnershipAliasEvidenceV1
+    from memorii.core.memory_evolution.graph_records import EntityRevision
+    from memorii.core.memory_evolution.identity_lineage import replay_identity_lineage
+
+    resolved = resolve_scoped_ownership_alias(subject=subject, snapshot=authority.graph)
+    if resolved is None:
+        return None
+    alias, target = resolved
+    if not isinstance(target.payload, EntityRevision):
+        raise PreplanningStoreError("ownership alias target is unavailable")
+    records = {record.memory_id: record for record in authority.records}
+    state = authority.semantic_state
+    if not _scoped_alias_winner_matches(subject=subject, records=records, state=state, resolved=resolved):
+        return None
+    replay_identity_lineage(state)
+    lineage = records.get(_semantic_replay_state_id())
+    if lineage is None or lineage.content.get("state_digest") != state.state_digest:
+        raise PreplanningStoreError("ownership alias lineage is unavailable")
+
+    def batch_pin(kind: str, record_id: str, digest: str) -> RecordDigestPrecondition:
+        row = next((
+            item for item in state.materialized_records
+            if (item.record_kind, item.record_id, item.record_digest) == (kind, record_id, digest)
+        ), None)
+        binding = next((
+            item for item in state.event_bindings
+            if row is not None and (item.event_id, item.event_digest) == (row.source_event_id, row.source_event_digest)
+        ), None)
+        if binding is None:
+            raise PreplanningStoreError("ownership alias event authority is unavailable")
+        batch = records.get(semantic_event_batch_record_id(binding.batch_sequence))
+        if batch is None or batch.source_kind != "semantic_ingestion_event_batch":
+            raise PreplanningStoreError("ownership alias event authority is unavailable")
+        return RecordDigestPrecondition(memory_id=batch.memory_id, expected_digest=record_digest(batch))
+
+    return OwnershipAliasEvidenceV1(
+        subject=subject,
+        logical_entity_id=target.payload.logical_entity_id,
+        alias_revision=batch_pin("alias_revision", alias.record_id, alias.record_digest),
+        target_revision=batch_pin("entity_revision", target.record_id, target.record_digest),
+        lineage_head=RecordDigestPrecondition(memory_id=lineage.memory_id, expected_digest=record_digest(lineage)),
+    )
+
+
+def _scoped_alias_winner_matches(
+    *, subject: OwnershipSubjectV1, records: dict[str, CanonicalMemoryRecord],
+    state: SemanticReplayState, resolved: tuple[SnapshotGraphRecord, SnapshotGraphRecord],
+) -> bool:
+    from memorii.core.memory_evolution.scoped_alias_reservation import ScopedExternalAliasReservationV1
+
+    winner = records.get("semantic_ingestion:scoped-external-alias:" + subject.binding_digest())
+    if (
+        winner is None
+        or winner.source_kind != "semantic_ingestion_scoped_external_alias_winner"
+        or winner.domain != MemoryDomain.EXECUTION or winner.status != CommitStatus.COMMITTED
+        or winner.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
+    ):
+        return False
+    try:
+        reservation = ScopedExternalAliasReservationV1.decode(bytes.fromhex(winner.content["reservation_hex"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if reservation.subject != subject or (reservation.alias_revision_id, reservation.entity_revision_id) != (
+        resolved[0].record_id, resolved[1].record_id,
+    ):
+        return False
+    for snapshot_record, name in zip(resolved, ("alias_event_digest", "entity_event_digest"), strict=True):
+        if not any(
+            row.record_id == snapshot_record.record_id
+            and row.record_kind == snapshot_record.payload_record_kind
+            and row.record_digest == snapshot_record.record_digest
+            and row.source_event_digest == winner.content.get(name)
+            and row.transaction_group_id == reservation.transaction_group_id
+            for row in state.materialized_records
+        ):
+            return False
+    return True
+
+
+def _ownership_scope_matches_graph(
+    proof: OwnershipSourceProof, index: CanonicalMemoryRecord | None, semantic_scope_digest: str,
+) -> bool:
+    from memorii.core.memory_evolution.source_governance import semantic_required_outcome_scopes_for_retained_source
+
+    if (
+        index is None or index.source_kind != "semantic_ingestion_admission_index"
+        or index.content.get("principal_binding_digest") != proof.delivery_identity.delivery_principal_binding_digest
+        or index.content.get("delivery_key_digest") != proof.delivery_identity.delivery_key_digest
+        or index.content.get("tenant_partition_id") != proof.subject.subject.tenant_partition_id
+    ):
+        return False
+    try:
+        scopes = AdmissionRequiredOutcomeScopeSet.create(
+            tenant_partition_id=index.content["tenant_partition_id"], scopes=tuple(index.content["required_scopes"]),
+        )
+        semantic_scopes = semantic_required_outcome_scopes_for_retained_source(scopes)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (
+        proof.required_scope_set_digest == index.content.get("required_scope_set_digest") == scopes.required_scope_set_digest
+        and semantic_scopes is not None and semantic_scopes.required_scope_set_digest == semantic_scope_digest
+    )
+
+
+def scoped_alias_winner_record(
+    *, request: BootstrapGraphGroupCommitRequestV3, batch: SemanticMemoryEventBatch,
+    source: CanonicalMemoryRecord | None, admission_index: CanonicalMemoryRecord | None,
+) -> CanonicalMemoryRecord | None:
+    from memorii.core.memory_evolution.bootstrap_graph_planning import scoped_ownership_subject_cluster
+    from memorii.core.memory_evolution.directory_source import read_ownership_source
+    from memorii.core.memory_evolution.graph_records import AliasRevision, EntityRevision
+    from memorii.core.memory_evolution.scoped_alias_reservation import (
+        SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE,
+        ScopedExternalAliasReservationV1,
+        scoped_ownership_allocation_key,
+    )
+    from memorii.core.memory_evolution.semantic_state import LineageEvidenceReference
+    from memorii.core.semantic_ingestion.contracts import BootstrapIdentityReservationUseSetV3, contract_digest
+
+    alias_events = tuple(
+        event for event in batch.events
+        if isinstance(event.payload.entity.record, AliasRevision)
+        and event.payload.entity.record.alias_namespace == SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE
+    )
+    if not alias_events:
+        return None
+    if len(alias_events) != 1 or source is None or request.writer_commit_binding.activation_digest is None:
+        raise PreplanningStoreError("scoped alias reservation materialization is incomplete")
+    alias_event = alias_events[0]
+    alias = alias_event.payload.entity.record
+    assert isinstance(alias, AliasRevision)
+    use = request.planning_authorization.reservation_use_authority
+    proof = read_ownership_source(source)
+    if (
+        proof is None or proof.kind == "anonymous_report"
+        or not isinstance(use, BootstrapIdentityReservationUseSetV3)
+        or len(use.reservation_use_authorizations) != 1
+        or proof.delivery_identity != request.operation_fence_binding.delivery_identity
+        or not _ownership_scope_matches_graph(proof, admission_index, request.required_outcome_scopes.required_scope_set_digest)
+        or proof.subject.subject.tenant_partition_id != request.required_outcome_scopes.tenant_partition_id
+        or source.memory_id != request.operation_fence_binding.source_id
+        or source_admission_source_digest(source) != request.operation_fence_binding.source_digest
+    ):
+        raise PreplanningStoreError("scoped alias reservation source is substituted")
+    owners = tuple(
+        item for item in request.ordered_operation_inputs if item.operation_id == alias.operation_id
+        and any(intent.record_kind == "alias_revision" and intent.record_id == alias.alias_revision_id
+                and intent.mutation_kind == "create" for intent in item.reduction.effect_materialization.record_intents)
+    )
+    if len(owners) != 1:
+        raise PreplanningStoreError("scoped alias reservation has no materialization owner")
+    owner = owners[0]
+    operation = owner.reduction.native_compilation.operation_input
+    if scoped_ownership_subject_cluster((operation,), proof, source.text) is None:
+        raise PreplanningStoreError("scoped alias reservation does not bind the exact ownership subject")
+    predicate = operation.operation_member
+    if predicate.kind != "fact":
+        raise PreplanningStoreError("scoped alias reservation owner has no fact predicate")
+    subject = proof.subject.subject
+    key = scoped_ownership_allocation_key(subject)
+    evidence = LineageEvidenceReference(
+        source_id=source.memory_id, start=proof.subject.start, end=proof.subject.end, evidence_digest=proof.receipt_digest(),
+    )
+    reservation = ScopedExternalAliasReservationV1.create(
+        transaction_group_id=request.transaction_group_id, operation_execution_id=owner.operation_execution_id,
+        subject=subject, source_evidence=evidence, alias_revision_id=alias.alias_revision_id,
+        logical_entity_id=contract_digest(b"memorii.bootstrap-graph.canonical-logical-entity.v3", key),
+        entity_revision_id=contract_digest(b"memorii.bootstrap-graph.canonical-entity-revision.v3", key),
+    )
+    grant = use.reservation_use_authorizations[0]
+    if (
+        request.group_plan_member.required_reservation_digests != (reservation.reservation_digest,)
+        or grant.reservation_digest != reservation.reservation_digest
+        or grant.operation_fence_binding_digest != request.operation_fence_binding.binding_digest
+        or owner.reservation_use_authority != use
+    ):
+        raise PreplanningStoreError("scoped alias reservation grant is substituted")
+    entity_events = tuple(
+        event for event in batch.events
+        if isinstance(event.payload.entity.record, EntityRevision)
+        and event.payload.record_id == reservation.entity_revision_id
+    )
+    if len(entity_events) != 1:
+        raise PreplanningStoreError("scoped alias reservation materialization is incomplete")
+    entity_event = entity_events[0]
+    entity = entity_event.payload.entity.record
+    assert isinstance(entity, EntityRevision)
+    if (
+        alias_event.payload.operation != "create" or entity_event.payload.operation != "create"
+        or alias.operation_id != owner.operation_id or entity.operation_id != owner.operation_id
+        or alias.alias_revision_id != reservation.alias_revision_id
+        or alias.normalized_alias_key != reservation.subject.binding_digest()
+        or alias.source_evidence != (evidence,) or evidence not in entity.source_evidence
+        or alias.entity_revision_id != entity.entity_revision_id
+        or alias.logical_entity_id != reservation.logical_entity_id
+        or entity.logical_entity_id != reservation.logical_entity_id
+        or entity.lifecycle != "active"
+        or not _batch_has_scoped_claim_target(
+            batch, entity_revision_id=entity.entity_revision_id, logical_entity_id=entity.logical_entity_id,
+            operation_id=owner.operation_id, predicate_id=predicate.predicate_id,
+        )
+    ):
+        raise PreplanningStoreError("scoped alias reservation materialization is substituted")
+    return CanonicalMemoryRecord(
+        memory_id=reservation.winner_id,
+        domain=MemoryDomain.EXECUTION, text="", timestamp=alias_event.timestamp,
+        source_kind="semantic_ingestion_scoped_external_alias_winner",
+        status=CommitStatus.COMMITTED, visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
+        content={
+            "semantic_ingestion_kind": "scoped_external_alias_winner",
+            "reservation_hex": reservation.encode().hex(),
+            "request_ctv_digest": request.request_ctv_digest,
+            "alias_event_digest": alias_event.source_event_digest,
+            "entity_event_digest": entity_event.source_event_digest,
+        },
+    )
+
+
+def _batch_has_scoped_claim_target(
+    batch: SemanticMemoryEventBatch, *, entity_revision_id: str, logical_entity_id: str,
+    operation_id: str, predicate_id: str,
+) -> bool:
+    from memorii.core.semantic_ingestion.contracts import ClaimAssertion
+
+    claims = tuple(
+        event.payload.entity.record for event in batch.events
+        if isinstance(event.payload.entity.record, ClaimAssertion)
+        and event.payload.entity.record.operation_id == operation_id
+    )
+    identity = claims[0].claim_identity if len(claims) == 1 else None
+    return identity is not None and identity.assertion_key_at_recording.slot.predicate_id == predicate_id and (
+        identity.subject_assertion_ref.entity_revision_id,
+        identity.subject_assertion_ref.logical_entity_id_at_assertion,
+    ) == (entity_revision_id, logical_entity_id)
 
 
 @dataclass(frozen=True)
@@ -2420,7 +2674,7 @@ class SemanticIngestionAtomicStore:
         self, source_id: str, operation_fence_binding: OperationFenceBinding,
     ) -> str:
         """Keep a later retained-source operation from replacing its first preparation."""
-        base = "semantic_ingestion:prepared_source:" + sha256(source_id.encode("utf-8")).hexdigest()
+        base = _primary_prepared_source_record_id(source_id)
         link = self._memory_plane.get_record(
             "semantic_ingestion:retained-source-operation:"
             + operation_fence_binding.operation_fence_id
@@ -3044,17 +3298,27 @@ class SemanticIngestionAtomicStore:
         later graph revision cannot break an exact redelivery.
         """
 
-        if existing is None:
-            return False
+        retained = next(
+            record for record in prepared.records
+            if record.memory_id == prepared.accepted.source_id
+        )
+        return self._verified_retention_seal_member_digest(
+            existing, retained=retained, fence=prepared.accepted.operation_fence_binding,
+        ) is not None
+
+    def _verified_retention_seal_member_digest(
+        self,
+        existing: CanonicalMemoryRecord | None,
+        *,
+        retained: CanonicalMemoryRecord,
+        fence: OperationFenceBinding,
+    ) -> str | None:
         authority = self._ingestion_time_seal_authority()
-        if authority is None:
-            return False
+        if existing is None or authority is None:
+            return None
         history, _publication = authority
         if (
-            existing.memory_id
-            != source_retention_seal_member_id(
-                prepared.accepted.delivery_identity.delivery_key_digest
-            )
+            existing.memory_id != source_retention_seal_member_id(fence.delivery_key_digest)
             or existing.source_kind != "semantic_ingestion_source_retention_attestation"
             or existing.domain != MemoryDomain.EXECUTION
             or existing.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
@@ -3063,7 +3327,7 @@ class SemanticIngestionAtomicStore:
             or existing.content.get("semantic_ingestion_kind") != "source_retention_attestation"
             or not isinstance(existing.content.get("artifact"), str)
         ):
-            return False
+            return None
         from memorii.core.memory_evolution.graph_ingestion_time_contracts import (
             SourceRetentionTimeAttestation,
         )
@@ -3078,22 +3342,20 @@ class SemanticIngestionAtomicStore:
                 limits=self._observation_artifact_limits,
             )
         except ValueError:
-            return False
+            return None
         if type(value) is not SourceRetentionTimeAttestation:
-            return False
-        retained = next(
-            record for record in prepared.records
-            if record.memory_id == prepared.accepted.source_id
-        )
-        fence = prepared.accepted.operation_fence_binding
-        return (
-            value.attestation_id == existing.memory_id
+            return None
+        if (
+            retained.memory_id == fence.source_id
+            and value.attestation_id == existing.memory_id
             and value.source_id == fence.source_id
             and value.operation_fence_id == fence.operation_fence_id
             and value.retained_at == retained.timestamp
             and value.clock_identity == self._ingestion_time_clock_identity
             and value.source_record_digest == record_digest(retained)
-        )
+        ):
+            return value.attestation_digest
+        return None
 
     def ingestion_time_seal_reader_authority(
         self,
@@ -3170,6 +3432,94 @@ class SemanticIngestionAtomicStore:
             raise PreplanningStoreError("retention seal member is substituted")
         return value.attestation_digest
 
+    def reload_ownership_source_for_graph(
+        self, *, operation_fence: OperationFenceBinding, required_scope_set_digest: str,
+    ) -> OwnershipSourceProof | None:
+        """Reload the host subject from detached, sealed source evidence."""
+        verified = self.reload_ownership_source_with_text_for_graph(
+            operation_fence=operation_fence, required_scope_set_digest=required_scope_set_digest,
+        )
+        return None if verified is None else verified.proof
+
+    def reload_ownership_source_with_text_for_graph(
+        self, *, operation_fence: OperationFenceBinding, required_scope_set_digest: str,
+    ) -> VerifiedOwnershipSource | None:
+        """Return one retention-sealed source and its exact original bytes."""
+        from memorii.core.memory_evolution.directory_source import (
+            DirectoryInvocationBindingV1,
+            VerifiedOwnershipSource,
+            read_ownership_source,
+        )
+
+        source = self._memory_plane.get_record(operation_fence.source_id)
+        seal_id = source_retention_seal_member_id(operation_fence.delivery_key_digest)
+        if source is None or read_ownership_source(source) is None:
+            return None
+        if self._ingestion_time_seal_authority() is None:
+            raise PreplanningStoreError("ownership source retention authority is unavailable")
+
+        def check(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> VerifiedOwnershipSource:
+            current = {record.memory_id: record for record in records}
+            retained = current.get(operation_fence.source_id)
+            if retained is None or source_admission_source_digest(retained) != operation_fence.source_digest:
+                raise PreplanningStoreError("ownership source evidence is unavailable")
+            capture_fence = self._retention_seal_fence(
+                delivery_key_digest=operation_fence.delivery_key_digest,
+                operation_fence=operation_fence, get_record=current.get,
+            )
+            seal = current.get(seal_id)
+            if self._verified_retention_seal_member_digest(seal, retained=retained, fence=capture_fence) is None:
+                raise PreplanningStoreError("ownership source evidence is unavailable")
+            proof = read_ownership_source(retained)
+            if (
+                proof is None
+                or proof.kind == "anonymous_report"
+                or proof.delivery_identity != operation_fence.delivery_identity
+                or not _ownership_scope_matches_graph(
+                    proof, current.get(f"semantic_ingestion:admission:{operation_fence.delivery_key_digest}"),
+                    required_scope_set_digest,
+                )
+            ):
+                raise PreplanningStoreError("ownership source evidence is unavailable")
+            invocation = DirectoryInvocationBindingV1.from_source(retained, capture_fence)
+            if invocation is not None:
+                expected = invocation.record(timestamp=retained.timestamp)
+                if current.get(expected.memory_id) != expected:
+                    raise PreplanningStoreError("ownership source evidence is unavailable")
+            return VerifiedOwnershipSource(proof, retained.text)
+
+        return cast("VerifiedOwnershipSource", self._memory_plane.read_exact_catalog_snapshot(check))
+
+    def verify_existing_scoped_alias_winner(self, *, subject: OwnershipSubjectV1, graph: GraphStateSnapshot) -> bool:
+        """Verify that any exact graph alias has its sealed first-use authority."""
+        from memorii.core.memory_evolution.bootstrap_graph_planning import resolve_scoped_ownership_alias
+        from memorii.core.semantic_ingestion.event_replay import decode_semantic_replay_state
+
+        resolved = resolve_scoped_ownership_alias(subject=subject, snapshot=graph)
+        if resolved is None:
+            return True
+
+        def check(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> bool:
+            by_id = {record.memory_id: record for record in records}
+            replay = by_id.get(_semantic_replay_state_id())
+            raw = None if replay is None else replay.content.get("canonical_hex")
+            if not isinstance(raw, str):
+                return False
+            try:
+                state = decode_semantic_replay_state(bytes.fromhex(raw))
+            except ValueError:
+                return False
+            return (
+                state.graph_revision == graph.graph_revision
+                and any(
+                    partition.partition_id == "canonical_graph" and partition.version == state.state_digest
+                    for partition in graph.read_set.partition_versions
+                )
+                and _scoped_alias_winner_matches(subject=subject, records=by_id, state=state, resolved=resolved)
+            )
+
+        return self._memory_plane.read_exact_catalog_snapshot(check) is True
+
     def _retention_seal_fence(
         self,
         *,
@@ -3217,7 +3567,7 @@ class SemanticIngestionAtomicStore:
         ):
             raise PreplanningStoreError("retention seal member is substituted")
         try:
-            scopes = RequiredOutcomeScopeSet.create(
+            scopes = AdmissionRequiredOutcomeScopeSet.create(
                 tenant_partition_id=index.content["tenant_partition_id"],
                 scopes=tuple(index.content["required_scopes"]),
             )
@@ -3255,6 +3605,9 @@ class SemanticIngestionAtomicStore:
         Bootstrap preparation owns the next source-only CAS.  In particular,
         this boundary must not allocate a preplanning control, lease, or
         writer-bound generation; those begin at ``bootstrap_writer_handoff``.
+
+        The optional precondition runs under the record store lock. It must
+        use externally ordered host authority and must not reenter that store.
         """
         linearization = self._semantic_integrity_linearization
         if linearization is None:
@@ -3417,8 +3770,34 @@ class SemanticIngestionAtomicStore:
         transaction_precondition: Callable[[], None] | None = None,
         graph_revision: str | None = None,
     ) -> SourceAdmissionAccepted:
+        from memorii.core.memory_evolution.directory_source import (
+            DIRECTORY_INVOCATION_RECORD_KIND,
+            DirectoryInvocationBindingV1,
+            ownership_report_preconditions,
+            read_ownership_source,
+        )
+
         admission = prepared.accepted
+        source = next((record for record in prepared.records if record.memory_id == admission.source_id), None)
+        if source is None:
+            raise PreplanningStoreError("atomic admission source is unavailable")
+        ownership = read_ownership_source(source)
+        checked_source = ownership is not None
+        invocation = DirectoryInvocationBindingV1.from_source(source, admission.operation_fence_binding)
+        invocation_records = tuple(record for record in prepared.records if record.source_kind == DIRECTORY_INVOCATION_RECORD_KIND)
+        if invocation_records != (() if invocation is None else (invocation.record(timestamp=source.timestamp),)):
+            raise PreplanningStoreError("atomic directory invocation member is mismatched")
+        if checked_source and transaction_precondition is None:
+            raise PreplanningStoreError("checked source admission requires current authority")
+        if checked_source and (
+            len(prepared.records) != 5 + len(invocation_records)
+            or len({record.memory_id for record in prepared.records}) != len(prepared.records)
+        ):
+            raise PreplanningStoreError("checked source admission closure is mismatched")
         seal_member = self._mint_source_retention_seal_member(prepared, graph_revision=graph_revision)
+        if seal_member is None and (invocation is not None or (ownership is not None and ownership.kind == "anonymous_report")):
+            raise PreplanningStoreError("checked source admission requires a retention seal")
+        report_preconditions = ownership_report_preconditions(source)
         admission_records = (
             prepared.records if seal_member is None else (*prepared.records, seal_member)
         )
@@ -3427,6 +3806,13 @@ class SemanticIngestionAtomicStore:
             for record in admission_records
         )
         if any(record is not None for record in existing_records):
+            if transaction_precondition is not None:
+                self._check_admission_replay(
+                    prepared, seal_member, transaction_precondition,
+                    error="atomic admission evidence is partial or mismatched",
+                    report_preconditions=report_preconditions, exact=checked_source,
+                )
+                return admission
             if not all(
                 _same_admission_record(existing, expected)
                 for existing, expected in zip(
@@ -3456,11 +3842,19 @@ class SemanticIngestionAtomicStore:
                         memory_id=writer_record.memory_id,
                         expected_digest=record_digest(writer_record),
                     ),
+                    *report_preconditions,
                 ),
                 authorization=authorization,
                 transaction_precondition=transaction_precondition,
             )
         except MemoryPlaneRevisionConflictError as exc:
+            if transaction_precondition is not None:
+                self._check_admission_replay(
+                    prepared, seal_member, transaction_precondition,
+                    error="atomic admission conflict is not an exact committed retry",
+                    report_preconditions=report_preconditions, exact=checked_source,
+                )
+                return admission
             if not all(
                 _same_admission_record(
                     self._memory_plane.get_record(record.memory_id), record
@@ -3476,6 +3870,37 @@ class SemanticIngestionAtomicStore:
                     "atomic admission conflict is not an exact committed retry"
                 ) from exc
         return admission
+
+    def _check_admission_replay(
+        self,
+        prepared: PreparedSourceAdmission,
+        seal_member: CanonicalMemoryRecord | None,
+        transaction_precondition: Callable[[], None],
+        *,
+        error: str,
+        report_preconditions: tuple[RecordDigestPrecondition, ...],
+        exact: bool,
+    ) -> None:
+        def check(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> None:
+            transaction_precondition()
+            current = {record.memory_id: record for record in records}
+            if not all(
+                current.get(record.memory_id) == record if exact
+                else _same_admission_record(current.get(record.memory_id), record)
+                for record in prepared.records
+            ) or (
+                seal_member is not None
+                and not self._validate_retention_seal_member(
+                    current.get(seal_member.memory_id), prepared,
+                )
+            ) or any(
+                (retained := current.get(precondition.memory_id)) is None
+                or record_digest(retained) != precondition.expected_digest
+                for precondition in report_preconditions
+            ):
+                raise PreplanningStoreError(error)
+
+        self._memory_plane.read_exact_catalog_snapshot(check)
 
     def publish_retained_source_operation(
         self,
@@ -6073,6 +6498,8 @@ class SemanticIngestionAtomicStore:
     def _validate_retained_source_operation(
         self, accepted: RetainedSourceOperationAccepted
     ) -> None:
+        from memorii.core.memory_evolution.directory_source import has_ownership_report
+
         fence = accepted.operation_fence_binding
         source = self._memory_plane.get_record(accepted.source_id)
         index = self._memory_plane.get_record(
@@ -6080,6 +6507,7 @@ class SemanticIngestionAtomicStore:
         )
         if (
             source is None
+            or has_ownership_report(source)
             or index is None
             or source_admission_source_digest(source) != accepted.source_digest
             or index.source_kind != "semantic_ingestion_admission_index"
@@ -9253,6 +9681,7 @@ class SemanticIngestionAtomicStore:
         live graph state: the retained core bytes are the authority boundary.
         """
         from memorii.core.semantic_ingestion.contracts import (
+            BootstrapGraphNormalizationAuthorityMemberV3,
             BootstrapNormalizationRequestCoreV3,
             BootstrapRecoveryReplayRecordV3,
             BootstrapSemanticReductionAuthorityMemberV3,
@@ -9260,6 +9689,10 @@ class SemanticIngestionAtomicStore:
             canonical_contract_value,
             decode_semantic_contract,
             encode_semantic_contract,
+        )
+        from memorii.core.semantic_ingestion.source_normalization_repository import (
+            BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
+            BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
         )
 
         if not isinstance(normalization_replay, BootstrapRecoveryReplayRecordV3):
@@ -9279,17 +9712,26 @@ class SemanticIngestionAtomicStore:
                 item for item in members
                 if item.kind == "bootstrap_semantic_reduction_authority"
             )
+            policy_member = next(item for item in members if item.kind == "bootstrap_graph_normalization_authority")
+            policy = decode_semantic_contract(
+                policy_member.canonical_payload, BootstrapGraphNormalizationAuthorityMemberV3,
+                max_nodes=20_000, max_depth=128,
+            )
+            if policy.recovery_key_digest != normalization_replay.recovery_key_digest:
+                return None
+            # Use the same codec limits as the recovery that verified these members.
+            # The typed reduction contract joins inputs to the complete dependency groups.
             core = decode_semantic_contract(
                 core_member.canonical_payload,
                 BootstrapNormalizationRequestCoreV3,
-                max_nodes=20_000,
-                max_depth=128,
+                max_nodes=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
+                max_depth=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
             )
             authority = decode_semantic_contract(
                 authority_member.canonical_payload,
                 BootstrapSemanticReductionAuthorityMemberV3,
-                max_nodes=20_000,
-                max_depth=128,
+                max_nodes=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
+                max_depth=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
             )
             core_payload = encode_semantic_contract(core)
             if (
@@ -9308,6 +9750,7 @@ class SemanticIngestionAtomicStore:
                 or authority_member.payload_digest
                 != sha256(authority_member.canonical_payload).hexdigest()
                 or authority.normalization_request_core != core
+                or authority.execution_policy != policy.execution_policy
                 or core.recovery_key.recovery_key_digest
                 != normalization_replay.recovery_key_digest
                 or core.source_alignment
@@ -15748,6 +16191,243 @@ class SemanticIngestionAtomicStore:
                 encoder=encode_semantic_contract,
             )
 
+    def selects_source_terminal_v3(
+        self, *, operation_fence: OperationFenceBinding, snapshot: dict[str, CanonicalMemoryRecord],
+    ) -> bool:
+        """Use only preparation and publication records for this operation."""
+        prepared = snapshot.get(_primary_prepared_source_record_id(operation_fence.source_id))
+        if prepared is not None and "bootstrap_authority_pin" in prepared.content:
+            return True
+        if self._bootstrap_authority_terminal_record_id(operation_fence.source_id) in snapshot:
+            return True
+        if _source_v3_manifests(operation_fence, snapshot):
+            return True
+        if _source_v3_members(operation_fence, snapshot):
+            return True
+        if _has_source_v3_terminal_marker(operation_fence, snapshot):
+            return True
+
+        control = _source_outcome_control(operation_fence, snapshot)
+        if control is not None and control.state == "terminal":
+            # An absent V3 coordinate does not authorize legacy interpretation.
+            # The exact legacy generation must account for the control digest.
+            legacy = snapshot.get(_generation_manifest_id(_control_namespace(control), control.generation))
+            if (
+                legacy is None
+                or legacy.source_kind != "semantic_ingestion_generation_manifest"
+                or legacy.content.get("semantic_ingestion_kind") != "generation_manifest"
+                or legacy.content.get("request_digest") != control.last_request_digest
+                or legacy.content.get("generation") != control.generation
+            ):
+                raise PreplanningStoreError("source terminal generation is unaccounted for")
+        return False
+
+    def observe_admitted_source_outcome_v3(
+        self,
+        *,
+        operation_fence: OperationFenceBinding,
+        source: CanonicalMemoryRecord,
+        required_scopes: AdmissionRequiredOutcomeScopeSet,
+        snapshot: dict[str, CanonicalMemoryRecord],
+        verified_profile: VerifiedBootstrapProfile,
+        require_prepared_source: bool,
+    ) -> BootstrapGraphTerminalReloadV3 | tuple[PreparedSource, PreplanningOperationControl] | None:
+        """Release the exact verified V3 result or its existing pending preparation."""
+        prepared_row = snapshot.get(_primary_prepared_source_record_id(source.memory_id))
+        if prepared_row is None and not require_prepared_source:
+            if (
+                _source_outcome_control(operation_fence, snapshot) is not None
+                or _source_v3_manifests(operation_fence, snapshot)
+                or _has_source_v3_terminal_marker(operation_fence, snapshot)
+            ):
+                raise PreplanningStoreError("native operation evidence is missing its source preparation")
+            return None
+        terminal = self.reload_admitted_source_terminal_v3(
+            operation_fence=operation_fence, source=source, required_scopes=required_scopes,
+            snapshot=snapshot, verified_profile=verified_profile,
+        )
+        if terminal is not None:
+            return terminal
+        operation = _source_outcome_control(operation_fence, snapshot)
+        if prepared_row is None or operation is None or operation.state == "terminal":
+            raise PreplanningStoreError("native pending source evidence is incomplete")
+        return self._load_prepared_source_record(prepared_row, source.memory_id, operation_fence.source_digest), operation
+
+    def reload_admitted_source_terminal_v3(
+        self,
+        *,
+        operation_fence: OperationFenceBinding,
+        source: CanonicalMemoryRecord,
+        required_scopes: AdmissionRequiredOutcomeScopeSet,
+        snapshot: dict[str, CanonicalMemoryRecord],
+        verified_profile: VerifiedBootstrapProfile,
+    ) -> BootstrapGraphTerminalReloadV3 | None:
+        """Verify the source and return its terminal, or prove it is pending."""
+        from memorii.core.memory_evolution.record_projection import source_observation_from_record
+        from memorii.core.memory_evolution.source_governance import (
+            AdmissionScopeAuthorizationProof,
+            semantic_required_outcome_scopes_for_retained_source,
+        )
+        from memorii.core.semantic_ingestion.contracts import (
+            SegmentGovernanceCarrierSet,
+            SourceSemanticContext,
+            SourceSemanticTextProjection,
+            contract_digest,
+        )
+        from memorii.core.semantic_ingestion.source_authority_retention import retain_source_authority_evidence
+
+        if self._bootstrap_authority_terminal_record_id(source.memory_id) in snapshot:
+            raise PreplanningStoreError("source preparation authority terminated")
+        retention_digest = self._verified_retention_seal_member_digest(
+            snapshot.get(source_retention_seal_member_id(operation_fence.delivery_key_digest)),
+            retained=source,
+            fence=operation_fence,
+        )
+        if retention_digest is None:
+            raise PreplanningStoreError("source retention seal is absent or inconsistent")
+        control = _source_outcome_control(operation_fence, snapshot)
+        prepared_record = snapshot.get(_primary_prepared_source_record_id(source.memory_id))
+        if prepared_record is None:
+            raise PreplanningStoreError("source preparation authority is absent")
+        pin = BootstrapAdmissionPin.model_validate(prepared_record.content.get("bootstrap_authority_pin"))
+        release = HostVerifiedBootstrapReleaseEvidence.model_validate(prepared_record.content.get("bootstrap_release_evidence"))
+        prepared = self._load_prepared_source_record(prepared_record, source.memory_id, operation_fence.source_digest)
+
+        scope_projection = semantic_required_outcome_scopes_for_retained_source(required_scopes)
+        principal = operation_fence.delivery_principal_binding_digest
+        admission = source.content.get("source_admission")
+        if (
+            source.memory_id != operation_fence.source_id
+            or source.source_kind != "semantic_ingestion_source"
+            or source.domain is not MemoryDomain.TRANSCRIPT
+            or source.status is not CommitStatus.COMMITTED
+            or source.visibility is not MemoryRecordVisibility.INTERNAL_CONTROL
+            or not source.is_raw_event
+            or not isinstance(admission, dict)
+            or scope_projection is None
+            or pin.source_id != source.memory_id
+            or pin.source_digest != operation_fence.source_digest
+            or pin.operation_fence_binding_digest != operation_fence.binding_digest
+            or pin.coordinate != release.coordinate
+            or pin.coordinate != verified_profile.coordinate
+            or pin.profile_digest != verified_profile.artifacts.profile_manifest.profile_digest
+            or pin.release_evidence_digest != release.evidence_digest
+            or release.signed_release_digest != verified_profile.verification_digest
+        ):
+            raise PreplanningStoreError("source preparation and admission are substituted")
+        observation = source_observation_from_record(source)
+        retained_ingress = AuthenticatedIngressContext.model_validate(admission.get("retained_authenticated_ingress"))
+        authority = retained_ingress.semantic_source_authority
+        context = observation.semantic_context
+        projection = observation.semantic_text_projection
+        carriers = observation.segment_governance_carriers
+        proof = observation.admission_scope_authorization_proof
+        if (
+            not observation.is_step_one_admitted
+            or admission.get("delivery_key_digest") != operation_fence.delivery_key_digest
+            or DeliveryIdentity.model_validate(admission.get("delivery_identity")) != operation_fence.delivery_identity
+            or observation.delivery_key_digest != operation_fence.delivery_key_digest
+            or observation.source_digest != operation_fence.source_digest
+            or observation.required_outcome_scopes != scope_projection
+            or observation.bootstrap_language_evidence is None
+            or observation.bootstrap_language_evidence.evidence_digest != pin.bootstrap_language_evidence_digest
+            or prepared_record.content.get("bootstrap_language_evidence") != observation.bootstrap_language_evidence.model_dump(mode="json")
+            or prepared.semantic_context != context
+            or prepared.semantic_text_projection != projection
+            or prepared.governance_carrier_artifact != observation.governance_carrier_artifact
+            or not isinstance(projection, SourceSemanticTextProjection)
+            or projection.required_outcome_scopes != scope_projection
+            or projection.segment_governance_carriers != carriers
+            or projection.message_admission_carriers != observation.message_admission_carriers
+            or not isinstance(carriers, SegmentGovernanceCarrierSet)
+            or any(binding.effective_scope_digest != scope_projection.required_scope_set_digest for binding in carriers.bindings)
+            or any(identity.delivery_principal_binding_digest != principal for identity in projection.message_admission_carriers.identities)
+            or retained_ingress.delivery_principal_binding.binding_digest != principal
+            or retained_ingress.required_outcome_scopes != required_scopes
+            or not set(required_scopes.scopes).issubset(retained_ingress.current_authorized_scopes.scopes)
+            or not isinstance(proof, AdmissionScopeAuthorizationProof)
+            or proof.delivery_principal_binding_digest != principal
+            or proof.required_outcome_scope_set_digest != required_scopes.required_scope_set_digest
+            or proof.current_authorized_scope_set_digest != retained_ingress.current_authorized_scopes.required_scope_set_digest
+            or proof.session_authorization_evidence_digest != contract_digest(
+                b"memorii.semantic-ingestion.authenticated-session-authorization.v1",
+                retained_ingress.model_dump(mode="python"),
+            )
+            or authority is None
+            or not isinstance(context, SourceSemanticContext)
+            or context.provenance_digest != authority.provenance_digest
+            or (admission.get("source_kind") == "conversation_turn" and any(
+                binding.message_semantic_context_digest != context.context_digest
+                or binding.authority_digest != contract_digest(
+                    b"memorii.semantic-ingestion.authenticated-source-authority.v1",
+                    authority.model_dump(mode="python"),
+                )
+                for binding in carriers.bindings
+            ))
+            or retain_source_authority_evidence(
+                source=source, source_id=source.memory_id, source_digest=operation_fence.source_digest,
+                ingress=retained_ingress,
+            ) != source
+        ):
+            raise PreplanningStoreError("retained source scope or provenance is substituted")
+        if control is None:
+            raise PreplanningStoreError("source operation control is absent")
+        if control.state in {"preplanning", "planned"}:
+            manifests = _source_v3_manifests(operation_fence, snapshot)
+            if (
+                any(row.content.get("semantic_ingestion_kind") == "bootstrap_graph_v3_terminal_manifest" for row in manifests)
+                or _has_source_v3_terminal_marker(operation_fence, snapshot)
+                or control.last_completed_lease_binding_digest is not None
+            ):
+                raise PreplanningStoreError("source pending and terminal evidence disagree")
+            return None
+        if control.state != "terminal":
+            raise PreplanningStoreError("source has no releasable disposition")
+
+        manifest_id = _bootstrap_graph_v3_manifest_id(_control_namespace(control), control.generation)
+        manifest = snapshot.get(manifest_id)
+        if manifest is None:
+            raise PreplanningStoreError("source terminal manifest is absent")
+        locator = manifest.content.get("locator_digest")
+        if (
+            manifest.source_kind != "semantic_ingestion_bootstrap_graph_v3_manifest"
+            or manifest.content.get("semantic_ingestion_kind") != "bootstrap_graph_v3_terminal_manifest"
+            or manifest.content.get("publication_request_digest") != control.last_request_digest
+            or control.last_completed_lease_binding_digest is None
+            or not isinstance(locator, str)
+        ):
+            raise PreplanningStoreError("source terminal manifest is substituted")
+        reload = self._reload_bootstrap_graph_terminal_exact_v3(
+            locator_digest=locator,
+            expected_delivery_principal_binding_digest=principal,
+            expected_required_scope_set_digest=scope_projection.required_scope_set_digest,
+            expected_operation_fence_binding=operation_fence,
+            expected_operation_lease_binding_digest=control.last_completed_lease_binding_digest,
+            snapshot_records=snapshot,
+        )
+        identity = reload.final_write_identity
+        result = reload.canonical_source_result.canonical_source_result
+        if (
+            identity.member_manifest_id != manifest_id
+            or identity.preparation_fingerprint != prepared.preparation_fingerprint
+            or identity.publication_operation_generation != control.generation
+            or identity.publication_artifact_generation != control.generation
+            or identity.atomic_write_digest != control.last_request_digest
+            or reload.terminal_control.writer_commit_binding_digest != control.writer_binding.binding_digest
+            or result.source_id != operation_fence.source_id
+            or result.source_digest != operation_fence.source_digest
+            or result.source_retention_attestation_digest != retention_digest
+            or result.delivery_principal_binding_digest != principal
+            or result.delivery_key_digest != operation_fence.delivery_key_digest
+            or result.operation_fence_id != operation_fence.operation_fence_id
+            or result.required_outcome_scopes != scope_projection
+            or result.segment_governance_carriers != observation.segment_governance_carriers
+            or result.message_admission_carriers != observation.message_admission_carriers
+            or result.governance_carrier_artifact != observation.governance_carrier_artifact
+        ):
+            raise PreplanningStoreError("source terminal result is substituted")
+        return reload
+
     def reload_bootstrap_graph_terminal_by_request_v3(
         self, *, request: BootstrapGraphDependentCoordinatorRequestV3
     ) -> BootstrapGraphTerminalReloadV3 | None:
@@ -17550,6 +18230,12 @@ class SemanticIngestionAtomicStore:
                 receipt=receipt, receipt_id=receipt_id, authority_evidence=authority, checkpoint_evidence=checkpoint,
             )
             batch = receipt.canonical_event_batch
+            expected_winner = scoped_alias_winner_record(
+                request=request, batch=batch, source=snapshot_records.get(request.operation_fence_binding.source_id),
+                admission_index=snapshot_records.get(f"semantic_ingestion:admission:{request.operation_fence_binding.delivery_key_digest}"),
+            )
+            if expected_winner is not None and snapshot_records.get(expected_winner.memory_id) != expected_winner:
+                raise PreplanningStoreError("scoped alias reservation winner is unavailable")
             native_event_record = snapshot_records.get(semantic_event_batch_record_id(batch.log_position.sequence))
             expected_event_record = _semantic_event_batch_record(batch, batch.events[0].timestamp)
             if (native_event_record is None or native_event_record.content != expected_event_record.content
@@ -18124,6 +18810,8 @@ class SemanticIngestionAtomicStore:
                 ))
             canonical_event_records: tuple[CanonicalMemoryRecord, ...] = ()
             canonical_event_preconditions: tuple[MemoryPlanePrecondition, ...] = ()
+            scoped_alias_winner = None
+            scoped_alias_reuse_preconditions: tuple[RecordDigestPrecondition, ...] = ()
             native_projection_records: tuple[CanonicalMemoryRecord, ...] = ()
             native_projection_preconditions: tuple[MemoryPlanePrecondition, ...] = ()
             group_seal_record: CanonicalMemoryRecord | None = None
@@ -18195,6 +18883,20 @@ class SemanticIngestionAtomicStore:
                         expected_graph_revision=before_graph,
                         observed_graph_revision=observed,
                     ) from exc
+                ownership_source_record = self._memory_plane.get_record(request.operation_fence_binding.source_id)
+                scoped_alias_winner = scoped_alias_winner_record(
+                    request=request, batch=canonical_event_batch,
+                    source=ownership_source_record,
+                    admission_index=self._memory_plane.get_record(
+                        f"semantic_ingestion:admission:{request.operation_fence_binding.delivery_key_digest}",
+                    ),
+                )
+                if ownership_source_record is not None:
+                    scoped_alias_reuse_preconditions = self._scoped_alias_reuse_preconditions(
+                        source=ownership_source_record, graph=current_snapshot,
+                        state=prior_replay_state, batch=canonical_event_batch,
+                        require_primary=scoped_alias_winner is None,
+                    )
                 # Dependency order inside the winning CAS: canonical delta ->
                 # canonical event batch -> group time attestation -> core ->
                 # receipt -> result -> ledger. The seal binds the batch digest
@@ -18627,6 +19329,7 @@ class SemanticIngestionAtomicStore:
                 ) for operation_id in request.operation_ids),
                 *effect_records,
                 *canonical_event_records,
+                *((scoped_alias_winner,) if scoped_alias_winner is not None else ()),
                 *((group_seal_record,) if group_seal_record is not None else ()),
                 *native_projection_records,
                 *native_audit_records,
@@ -18662,6 +19365,7 @@ class SemanticIngestionAtomicStore:
                             *(RecordAbsentPrecondition(memory_id=record.memory_id) for record in records[1:]
                               if record not in (*canonical_event_records, *native_projection_records, *ledger_records)),
                             *canonical_event_preconditions,
+                            *scoped_alias_reuse_preconditions,
                             *native_projection_preconditions,
                             *ledger_preconditions,
                             *runtime_context_preconditions,
@@ -18688,6 +19392,56 @@ class SemanticIngestionAtomicStore:
             return write()
         with self._semantic_integrity_linearization.exclusive():
             return write()
+
+    def _scoped_alias_reuse_preconditions(
+        self, *, source: CanonicalMemoryRecord, graph: GraphStateSnapshot,
+        state: SemanticReplayState, batch: SemanticMemoryEventBatch, require_primary: bool,
+    ) -> tuple[RecordDigestPrecondition, ...]:
+        from memorii.core.memory_evolution.bootstrap_graph_planning import resolve_scoped_ownership_alias
+        from memorii.core.memory_evolution.directory_source import HostObservedSourceV1, read_ownership_source
+        from memorii.core.memory_evolution.graph_records import EntityRevision
+        from memorii.core.semantic_ingestion.contracts import ClaimAssertion
+
+        proof = read_ownership_source(source)
+        if proof is None:
+            return ()
+        claims = tuple(
+            row.claim_identity
+            for event in batch.events
+            if isinstance(row := event.payload.entity.record, ClaimAssertion)
+        )
+        if not claims or any(identity is None for identity in claims):
+            raise PreplanningStoreError("scoped alias reuse has no exact claim identity")
+        conditions = []
+        related = proof.split_from_project if isinstance(proof, HostObservedSourceV1) else None
+        references = (
+            (proof.subject.subject, tuple(item.subject_assertion_ref for item in claims if item is not None)),
+        ) if require_primary else ()
+        if related is not None:
+            split_objects = tuple(
+                item.object_assertion_ref for item in claims if item is not None
+                and item.assertion_key_at_recording.slot.predicate_id == "split_from"
+            )
+            if split_objects:
+                references += ((related.subject, split_objects),)
+        for subject, expected_refs in references:
+            resolved = resolve_scoped_ownership_alias(subject=subject, snapshot=graph)
+            winner = self._memory_plane.get_record("semantic_ingestion:scoped-external-alias:" + subject.binding_digest())
+            if (
+                proof.kind == "anonymous_report" or resolved is None or winner is None
+                or not _scoped_alias_winner_matches(
+                    subject=subject, records={winner.memory_id: winner}, state=state, resolved=resolved,
+                )
+            ):
+                raise PreplanningStoreError("scoped alias reuse authority is unavailable")
+            target = resolved[1].payload
+            assert isinstance(target, EntityRevision)
+            if any(ref is None or (
+                ref.entity_revision_id, ref.logical_entity_id_at_assertion,
+            ) != (target.entity_revision_id, target.logical_entity_id) for ref in expected_refs):
+                raise PreplanningStoreError("scoped alias reuse target is substituted")
+            conditions.append(RecordDigestPrecondition(memory_id=winner.memory_id, expected_digest=record_digest(winner)))
+        return tuple(conditions)
 
     def install_capability_authorization_guard(
         self, guard: Callable[[tuple[str, ...]], AbstractContextManager[None]]
@@ -20878,6 +21632,8 @@ class SemanticIngestionAtomicStore:
         )
 
     def _validate_handoff(self, admission: SourceAdmissionAccepted, fence: OperationFenceBinding) -> None:
+        from memorii.core.memory_evolution.directory_source import has_ownership_report
+
         if (
             admission.source_id != fence.source_id
             or admission.source_digest != fence.source_digest
@@ -20890,6 +21646,7 @@ class SemanticIngestionAtomicStore:
         )
         if (
             source is None
+            or has_ownership_report(source)
             or index is None
             or source_admission_source_digest(source) != admission.source_digest
             or index.source_kind != "semantic_ingestion_admission_index"
@@ -20985,6 +21742,68 @@ class SemanticIngestionAtomicStore:
         if operation_id is None:
             raise PreplanningStoreError("operation fence is required")
         return self._required_control_record_by_operation_id(operation_id)
+
+
+def _primary_prepared_source_record_id(source_id: str) -> str:
+    return "semantic_ingestion:prepared_source:" + sha256(source_id.encode("utf-8")).hexdigest()
+
+
+def _source_outcome_control(
+    fence: OperationFenceBinding, snapshot: dict[str, CanonicalMemoryRecord],
+) -> PreplanningOperationControl | None:
+    records = tuple(snapshot[key] for key in {_control_id(fence), _legacy_control_id(fence)} if key in snapshot)
+    if not records:
+        return None
+    if len(records) != 1:
+        raise PreplanningStoreError("source control is ambiguous")
+    control = _control_from_record(records[0])
+    if control.operation_fence != fence:
+        raise PreplanningStoreError("source control fence is substituted")
+    return control
+
+
+def _source_v3_manifests(
+    fence: OperationFenceBinding, snapshot: dict[str, CanonicalMemoryRecord],
+) -> tuple[CanonicalMemoryRecord, ...]:
+    prefix = _bootstrap_graph_v3_manifest_id(_operation_namespace(fence), 1).rsplit(":", 1)[0] + ":"
+    return tuple(row for key, row in snapshot.items() if key.startswith(prefix))
+
+
+def _has_source_v3_terminal_marker(
+    fence: OperationFenceBinding, snapshot: dict[str, CanonicalMemoryRecord],
+) -> bool:
+    # Compare only coordinates here. Exact release still requires the complete typed closure.
+    payload_names = {
+        "semantic_ingestion_bootstrap_graph_v3_terminal_control": "terminal_control",
+        "semantic_ingestion_bootstrap_graph_v3_terminal_identity": "identity",
+        "semantic_ingestion_bootstrap_graph_v3_terminal_locator": "reload",
+    }
+    for record in snapshot.values():
+        payload_name = payload_names.get(record.source_kind)
+        if payload_name is None:
+            continue
+        payload = record.content.get(payload_name)
+        if isinstance(payload, dict) and payload.get("operation_fence_binding_digest") == fence.binding_digest:
+            return True
+    terminal_member_kinds = (
+        "bootstrap_graph_terminal_handoff",
+        "bootstrap_graph_canonical_source_result",
+        "bootstrap_graph_pre_group_noncommit",
+        "bootstrap_graph_source_finalization_observation_delta",
+        "source_observation_intent",
+    )
+    for record in _source_v3_members(fence, snapshot):
+        member = record.content.get("member")
+        if isinstance(member, dict) and member.get("kind") in terminal_member_kinds:
+            return True
+    return False
+
+
+def _source_v3_members(
+    fence: OperationFenceBinding, snapshot: dict[str, CanonicalMemoryRecord],
+) -> tuple[CanonicalMemoryRecord, ...]:
+    prefix = _bootstrap_graph_v3_member_id(_operation_namespace(fence), 1, "").rsplit(":", 2)[0] + ":"
+    return tuple(record for record_id, record in snapshot.items() if record_id.startswith(prefix))
 
 
 def _operation_namespace(operation_fence: OperationFenceBinding) -> str:

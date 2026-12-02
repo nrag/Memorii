@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -133,11 +133,20 @@ class SemanticComparisonResult:
 
 
 @dataclass(frozen=True)
+class ReleasedReportContext:
+    """Evaluator bindings for source-only reports and their directed conflicts."""
+
+    claim_ids: tuple[str, ...]
+    relation_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class _ExpectedView:
     selected_entities: frozenset[CanonicalEntity]
     selected_claims: frozenset[CanonicalClaim]
     supporting_claims: frozenset[CanonicalClaim]
     excluded_claims: frozenset[CanonicalClaim]
+    excluded_action_claims: frozenset[tuple[CanonicalClaim, CanonicalAction]]
     visible_claims: frozenset[CanonicalClaim]
     visible_event_ids: frozenset[str]
     relations: frozenset[CanonicalRelation]
@@ -154,6 +163,7 @@ class _ObservedView:
     supporting_claims: frozenset[CanonicalClaim]
     context_claims: frozenset[CanonicalClaim]
     rejected_claims: frozenset[CanonicalClaim]
+    rejected_actions: frozenset[CanonicalAction]
     relations: frozenset[CanonicalRelation]
     actions: frozenset[CanonicalAction]
     citations: frozenset[str]
@@ -169,6 +179,8 @@ def compare_checkpoint_semantics(
     graph_items: list[RuntimeGraphItem],
     decision: ProductionRetrievalDecision,
     source_id_to_event_id: dict[str, str] | None = None,
+    selected_relation_ids: tuple[str, ...] | None = None,
+    released_reports: ReleasedReportContext | None = None,
 ) -> SemanticComparisonResult:
     """Compare independent expected and observed views without oracle-ID alignment."""
 
@@ -177,7 +189,10 @@ def compare_checkpoint_semantics(
         graph_items=graph_items,
         decision=decision,
         source_id_to_event_id=source_id_to_event_id or {},
+        selected_relation_ids=selected_relation_ids,
     )
+    if released_reports is not None:
+        observed = _include_released_reports(observed, scenario, released_reports)
     issues: list[SemanticComparisonIssue] = []
     _compare_exact(
         issues,
@@ -203,10 +218,13 @@ def compare_checkpoint_semantics(
         extra_code="production_retrieval_unexpected_supporting_claim",
         channel="supporting",
     )
+    rejected_action_claims = frozenset(
+        claim for claim, action in expected.excluded_action_claims if action in observed.rejected_actions
+    )
     _compare_required(
         issues,
         expected.excluded_claims,
-        observed.rejected_claims | observed.context_claims,
+        observed.rejected_claims | observed.context_claims | rejected_action_claims,
         code="production_retrieval_missing_expected_rejection",
         channel="rejected",
     )
@@ -288,6 +306,24 @@ def compare_checkpoint_semantics(
         + 1
     )
     return SemanticComparisonResult(tuple(issues), requirement_count)
+
+
+def _include_released_reports(
+    observed: _ObservedView, scenario: LatentGraphScenario, released: ReleasedReportContext,
+) -> _ObservedView:
+    """Read-side report evidence supplies context without adding graph items."""
+    entities = {item.entity_id: item for item in scenario.entities}
+    claims = {item.claim_id: item for item in scenario.claims}
+    relations = {item.relation_id: item for item in scenario.relations}
+    return replace(
+        observed,
+        context_claims=observed.context_claims | frozenset(
+            _expected_claim(claims[item_id], entities) for item_id in released.claim_ids
+        ),
+        relations=observed.relations | frozenset(
+            _expected_relation(relations[item_id], entities, claims) for item_id in released.relation_ids
+        ),
+    )
 
 
 def _compare_exact(
@@ -379,6 +415,15 @@ def _expected_view(*, scenario: LatentGraphScenario, checkpoint: OracleCheckpoin
             for claim_id in checkpoint.expected_excluded_claim_ids
             if checkpoint.task_contract.excluded_ids_must_be_rejected_or_contextualized
         ),
+        excluded_action_claims=frozenset(
+            (
+                _expected_claim(claim_by_id[claim_id], entity_by_id),
+                _expected_action(f"action:{claim_id}", claim_by_id, entity_by_id),
+            )
+            for claim_id in checkpoint.expected_excluded_claim_ids
+            if checkpoint.checkpoint_type == "execution_continuation"
+            and claim_by_id[claim_id].claim_kind == "action_state"
+        ),
         visible_claims=frozenset(
             _expected_claim(claim, entity_by_id) for claim in scenario.claims if claim.observability.value != "hidden"
         ),
@@ -409,6 +454,7 @@ def _observed_view(
     graph_items: list[RuntimeGraphItem],
     decision: ProductionRetrievalDecision,
     source_id_to_event_id: dict[str, str],
+    selected_relation_ids: tuple[str, ...] | None = None,
 ) -> _ObservedView:
     entities = [item for item in graph_items if isinstance(item, RuntimeEntityGraphItemRow)]
     claims = [item for item in graph_items if isinstance(item, RuntimeClaimGraphItemRow)]
@@ -498,6 +544,10 @@ def _observed_view(
         rejected_claims=frozenset(
             _observed_claim(claim, entity_by_ref, source_id_to_event_id) for claim in rejected_claims
         ),
+        rejected_actions=frozenset(
+            _observed_action(action_by_ref[record_id], entity_by_ref, source_id_to_event_id)
+            for record_id in decision.rejected_record_ids if record_id in action_by_ref
+        ),
         relations=frozenset(
             _observed_relation(
                 relation,
@@ -506,7 +556,9 @@ def _observed_view(
                 source_id_to_event_id,
             )
             for relation in relations
-            if relation.source != relation.target
+            if relation.source != relation.target and (
+                selected_relation_ids is None or relation.runtime_item_id in selected_relation_ids
+            )
         ),
         actions=frozenset(
             _observed_action(action, entity_by_ref, source_id_to_event_id) for action in selected_actions

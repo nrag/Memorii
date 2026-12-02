@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from memorii.core.memory_evolution.directory_source import VerifiedOwnershipSource
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedIngressContext,
     RequiredOutcomeScopeSet,
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.contracts import (
         RequiredOutcomeScopeSet as SemanticRequiredOutcomeScopeSet,
     )
+    from memorii.core.semantic_ingestion.egress import ProviderEgressDecision
 
 
 class SourceGovernanceError(ValueError):
@@ -128,7 +130,9 @@ def require_complete_scope_authorization(
 def derive_source_governance_material(
     *,
     ingress: AuthenticatedIngressContext,
-    event: ProviderEvent,
+    event: ProviderEvent | None = None,
+    ownership_source: VerifiedOwnershipSource | None = None,
+    ownership_egress: ProviderEgressDecision | None = None,
     source_id: str,
     source_digest: str,
     received_at: datetime,
@@ -144,16 +148,35 @@ def derive_source_governance_material(
         raise ValueError("server receive and retain times must be timezone-aware")
     if retained_at < received_at:
         raise ValueError("retained time cannot precede server receive time")
+    if event is not None and ownership_source is None:
+        if ownership_egress is not None:
+            raise ValueError("public provider sources cannot supply ownership egress")
+        operation, reference, content = event.operation.value, event.event_id, event.content
+        modality = _server_modality(event)
+        disposition: Literal["allow_verbatim", "deny"] = "allow_verbatim"
+    elif ownership_source is not None and event is None:
+        proof = ownership_source.proof
+        operation, reference, content = proof.kind, proof.retained_message_reference, ownership_source.text
+        modality = {
+            "directory_tool_completion": SourceModality.TOOL_RESULT,
+            "participant_assertion": SourceModality.ASSERTION,
+            "anonymous_report": SourceModality.THIRD_PARTY_CLAIM,
+        }[operation]
+        disposition = "deny"
+        if ingress.structured_source_envelope is not None:
+            raise ValueError("ownership source cannot use a structured provider envelope")
+    else:
+        raise ValueError("source governance requires exactly one input")
     missing: list[str] = []
     if ingress.semantic_egress_governance is None:
         missing.append("semantic_egress_governance_unavailable")
     if ingress.semantic_source_authority is None:
         missing.append("semantic_source_authority_unavailable")
-    if event.content is None:
+    if content is None:
         missing.append("content_unavailable")
     if missing:
         return SourceGovernanceMaterialResult(kind="nonpromoting", reason_codes=tuple(missing))
-    if event.operation.value in {"delegation_result", "session_end", "pre_compress"} and ingress.structured_source_envelope is None:
+    if operation in {"delegation_result", "session_end", "pre_compress"} and ingress.structured_source_envelope is None:
         # Structured content is semantic only after its distinct authenticated
         # envelope is available; a verbatim public event is not a substitute.
         return SourceGovernanceMaterialResult(
@@ -183,6 +206,18 @@ def derive_source_governance_material(
     egress = ingress.semantic_egress_governance
     authority = ingress.semantic_source_authority
     assert egress is not None and authority is not None
+    if ownership_egress is not None:
+        from memorii.core.semantic_ingestion.egress import ProviderEgressBinding, ProviderEgressDecision
+
+        decision = ProviderEgressDecision.model_validate(ownership_egress.model_dump(mode="python"))
+        expected = ProviderEgressBinding(
+            tenant_id=ingress.delivery_principal_binding.tenant_partition_id,
+            source_id=source_id, source_digest=source_digest, segment_id="segment-0",
+            **egress.model_dump(mode="python"),
+        )
+        if operation == "anonymous_report" or decision.binding != expected or decision.expires_at <= retained_at:
+            raise ValueError("ownership source egress is unavailable")
+        disposition = "allow_verbatim"
     if (
         ingress.semantic_source_interval is not None
         and ingress.semantic_source_interval.policy_revision != authority.policy_revision
@@ -208,7 +243,7 @@ def derive_source_governance_material(
     governance_policy_fingerprint = contract_digest(
         b"memorii.semantic-ingestion.source-governance-policy.v1",
         {
-            "operation": event.operation.value,
+            "operation": operation,
             "required_scope_set_digest": scopes.required_scope_set_digest,
             "classification": egress.classification,
             "authority_digest": authority_digest,
@@ -267,8 +302,8 @@ def derive_source_governance_material(
         effective_scope_digest=scopes.required_scope_set_digest,
         authority_digest=authority_digest,
         data_classification=egress.classification,
-        modality=_server_modality(event),
-        provider_egress_decision_digest=contract_digest(
+        modality=modality,
+        provider_egress_decision_digest=ownership_egress.decision_digest if ownership_egress is not None else contract_digest(
             b"memorii.semantic-ingestion.source-egress-decision.v1",
             {
                 "source_id": source_id,
@@ -277,18 +312,18 @@ def derive_source_governance_material(
                 "policy_fingerprint": egress_policy_fingerprint,
             },
         ),
-        egress_disposition="allow_verbatim",
+        egress_disposition=disposition,
     )
     carriers = SegmentGovernanceCarrierSet.create(source_id=source_id, bindings=(binding,))
     # The nonpromoting guard above already rejected missing content.
-    assert event.content is not None
+    assert content is not None
     admission = MessageAdmissionIdentity.create(
         delivery_principal_binding_digest=ingress.delivery_principal_binding.binding_digest,
-        authenticated_source_reference=event.event_id,
+        authenticated_source_reference=reference,
         authenticated_source_reference_key_digest=contract_digest(
-            b"memorii.semantic-ingestion.authenticated-source-reference.v1", event.event_id
+            b"memorii.semantic-ingestion.authenticated-source-reference.v1", reference
         ),
-        message_bytes_digest=sha256(event.content.encode("utf-8")).hexdigest(),
+        message_bytes_digest=sha256(content.encode("utf-8")).hexdigest(),
         segment_governance_binding_digest=binding.binding_digest,
     )
     admissions = MessageAdmissionCarrierSet.create(source_id=source_id, identities=(admission,))

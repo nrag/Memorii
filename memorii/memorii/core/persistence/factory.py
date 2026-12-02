@@ -252,6 +252,15 @@ class PublishedMemoryPlaneStore:
         with self._administration.verified_operation_context() as (_, finalized):
             return self._inner.read_snapshot_linearized(callback, signed_manifest_digest=finalized.manifest_digest)
 
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Release only a full snapshot bound to the signed publication."""
+        with self._administration.verified_operation_context() as (_, finalized):
+            return self._inner.read_verified_write_snapshot_linearized(
+                callback, signed_manifest_digest=finalized.manifest_digest,
+            )
+
     def read_catalog_metadata_linearized(
         self, callback: Callable[[int, CatalogMetadataSnapshot], object],
     ) -> object:

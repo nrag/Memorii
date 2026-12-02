@@ -75,9 +75,7 @@ def align_entity_by_fields(
         matched.append("canonical_name_or_alias")
     if type_match:
         matched.append("entity_type")
-    if evidence_match:
-        matched.append("alias_evidence")
-    return _alignment_from_matches(
+    alignment = _alignment_from_matches(
         runtime_item_id=runtime_item_id,
         oracle_item_id=oracle_item_id,
         item_type="entity",
@@ -85,6 +83,9 @@ def align_entity_by_fields(
         required_count=2,
         rationale="entity alignment uses canonical/alias identity plus entity type; evidence overlap is supporting signal",
     )
+    if evidence_match:
+        alignment = alignment.model_copy(update={"matched_on": [*matched, "alias_evidence"]})
+    return alignment
 
 
 def align_claim_by_fields(

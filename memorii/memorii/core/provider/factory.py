@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -91,6 +92,7 @@ def build_provider_memory_service_from_env(
     ontology_observer_authorizer: Callable[[AuthenticatedIngressContext, ObserverBindingIdentity], bool] | None = None,
     revoked_view: RevokedIdentityServingGate,
     catalog_read_suppression_view: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
+    semantic_outcome_read_release: Callable[[], AbstractContextManager[None]] | None = None,
 ) -> ProviderMemoryService:
     """Build the source-only governed-source admission provider composition without ambient model dependencies.
 
@@ -180,6 +182,7 @@ def build_provider_memory_service_from_env(
         ontology_observer_authorizer=ontology_observer_authorizer,
         revoked_view=revoked_view,
         catalog_read_suppression_view=catalog_read_suppression_view,
+        semantic_outcome_read_release=semantic_outcome_read_release,
     )
 
 

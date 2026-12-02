@@ -37,6 +37,16 @@ from memorii.core.memory_evolution.bootstrap_profile import (
     HostVerifiedBootstrapReleaseEvidence,
     VerifiedBootstrapProfile,
 )
+from memorii.core.memory_evolution.directory_report import classify_ownership_report, pack_ownership_report
+from memorii.core.memory_evolution.directory_source import (
+    OWNERSHIP_REPORT_FIELD,
+    OWNERSHIP_SOURCE_FIELD,
+    OwnershipAliasEvidenceV1,
+    VerifiedOwnershipSource,
+    ownership_assertion_spans,
+    pack_ownership_source,
+    read_ownership_source,
+)
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedIngressContext,
     DeliveryIdentity,
@@ -50,6 +60,7 @@ from memorii.core.memory_evolution.record_projection import source_observation_f
 from memorii.core.memory_evolution.source_admission import (
     DeliveryAuthorizationRequest,
     ProviderEventNormalizer,
+    SourceAdmissionRequest,
     build_admitted_source_record,
     build_step_one_material_from_governance,
     build_structured_step_one_material_from_governance,
@@ -117,6 +128,7 @@ from memorii.core.semantic_ingestion.contracts import (
     SourceAuthority,
     SourceAuthorityEvidence,
     SourceSemanticContext,
+    SourceSemanticTextProjection,
     SourceSpanReference,
     TextPreparationRequest,
     TimeInterval,
@@ -137,6 +149,7 @@ from memorii.core.semantic_ingestion.coverage_observation import (
 from memorii.core.semantic_ingestion.coverage_observer import CoverageObserverRunner
 from memorii.core.semantic_ingestion.coverage_recurrence import CoverageEvidenceIdentity
 from memorii.core.semantic_ingestion.coverage_validation import pinned_coverage_relations, selected_coverage_catalog
+from memorii.core.semantic_ingestion.egress import ProviderEgressDecision
 from memorii.core.semantic_ingestion.event_replay import SemanticEventReplayError
 from memorii.core.semantic_ingestion.persistence import (
     SemanticAuthorizationReadSetError,
@@ -784,10 +797,16 @@ class ProviderIngestionCoordinator:
     def _ingest_semantic_source(
         self,
         result: ProviderSyncResult,
-        pipeline_event: ProviderEvent,
+        pipeline_event: ProviderEvent | VerifiedOwnershipSource,
         *,
         authenticated_ingress: AuthenticatedIngressContext,
         canonical_evidence_arena: CanonicalEvidenceArena,
+        transaction_precondition: Callable[[], None] | None = None,
+        report_alias: OwnershipAliasEvidenceV1 | None = None,
+        report_policy_digest: str | None = None,
+        stop_after_admission: bool = False,
+        ownership_egress: ProviderEgressDecision | None = None,
+        governed_entity_ingestion: bool = False,
     ) -> tuple[ProviderSyncResult, None, None]:
         """Run the governed semantic-source pipeline for one delivery.
 
@@ -800,9 +819,31 @@ class ProviderIngestionCoordinator:
             # This is intentionally a single provider pass. V3 group-CAS
             # recovery never loops back into normalization or admission.
             if True:
-                delivery_event = pipeline_event
+                delivery_event = pipeline_event if isinstance(pipeline_event, ProviderEvent) else None
+                ownership = pipeline_event if isinstance(pipeline_event, VerifiedOwnershipSource) else None
                 try:
-                    request = ProviderEventNormalizer(authenticated_ingress).normalize(delivery_event)
+                    if delivery_event is not None:
+                        request = ProviderEventNormalizer(authenticated_ingress).normalize(delivery_event)
+                        operation_id = delivery_event.event_id
+                        source_reference = operation_id
+                    else:
+                        if ownership is None or transaction_precondition is None:
+                            raise ValueError("ownership source requires current host authorization")
+                        proof = ownership.proof
+                        identity = proof.delivery_identity
+                        operation_id = identity.normalized_delivery_id.value
+                        source_reference = proof.retained_message_reference
+                        request = SourceAdmissionRequest(
+                            delivery_identity=identity,
+                            delivery_key_digest=identity.delivery_key_digest,
+                            required_outcome_scopes=authenticated_ingress.required_outcome_scopes,
+                            source_kind=(
+                                "directory_tool_result" if proof.kind == "directory_tool_completion"
+                                else "host_observed_source"
+                            ),
+                            original_text=ownership.text,
+                            declared_language=authenticated_ingress.language_declaration,
+                        )
                 except ValueError as exc:
                     # A snapshot/delegation event without its host-authenticated
                     # envelope is retained only as provider evidence, never guessed
@@ -821,6 +862,8 @@ class ProviderIngestionCoordinator:
                     )
                 identity = request.delivery_identity
                 source_id = f"semantic_ingestion:source:{identity.delivery_key_digest}"
+                is_report = ownership is not None and ownership.proof.kind == "anonymous_report"
+                is_chat_user_turn = delivery_event is not None and delivery_event.operation.value == "chat_user_turn"
                 # Recovery precedes derivation.  Retained governance material
                 # embeds the winner's retention time, so an exact redelivery
                 # must reuse the winner's retained record and Step-1 material
@@ -839,7 +882,10 @@ class ProviderIngestionCoordinator:
                     # delivery identity alone does not bind the event bytes, so
                     # a substituted delivery must never silently inherit the
                     # winner's retained admission evidence.
-                    if retained_source.text != request.original_text:
+                    if (
+                        retained_source.text != request.original_text
+                        or read_ownership_source(retained_source) != (ownership.proof if ownership is not None else None)
+                    ):
                         raise PreplanningStoreError("atomic admission evidence is partial or mismatched")
                     recovered_observation = source_observation_from_record(retained_source)
                     governed_source = retained_source
@@ -860,6 +906,8 @@ class ProviderIngestionCoordinator:
                     governance_result = derive_source_governance_material(
                         ingress=authenticated_ingress,
                         event=delivery_event,
+                        ownership_source=ownership,
+                        ownership_egress=ownership_egress,
                         source_id=source_id,
                         source_digest=source_digest,
                         received_at=retained_at,
@@ -927,18 +975,23 @@ class ProviderIngestionCoordinator:
                             source_id=source_id,
                             source_digest=source_digest,
                             original_text=request.original_text,
-                            source_reference=delivery_event.event_id,
+                            source_reference=source_reference,
                             governance=governance_result.material,
                         )
                     )
+                    task_id = delivery_event.task_id if delivery_event is not None else None
+                    if ownership is not None:
+                        task_id = ownership.proof.subject.subject.task_id
                     governed_source = build_admitted_source_record(
                         request=request,
                         source_id=source_id,
                         retained_at=retained_at,
                         material=step_one_material,
-                        session_id=delivery_event.session_id,
-                        task_id=delivery_event.task_id,
-                        user_id=delivery_event.user_id,
+                        session_id=delivery_event.session_id if delivery_event is not None else None,
+                        task_id=task_id,
+                        user_id=delivery_event.user_id if delivery_event is not None else (
+                            authenticated_ingress.delivery_principal_binding.principal_subject_id
+                        ),
                         agent_id=authenticated_ingress.authenticated_agent_id,
                     )
                     governed_source = retain_source_authority_evidence(
@@ -949,10 +1002,29 @@ class ProviderIngestionCoordinator:
                     )
                     bootstrap_language_evidence = request.bootstrap_language_evidence
                     projection = step_one_material.semantic_text_projection
+                    if ownership is not None:
+                        envelope = governed_source.content["source_admission"]
+                        if not isinstance(envelope, dict):
+                            raise RuntimeError("governed source admission envelope is unavailable")
+                        envelope = {**envelope, OWNERSHIP_SOURCE_FIELD: pack_ownership_source(ownership.proof)}
+                        if is_report and report_alias is not None and report_policy_digest is not None:
+                            if not isinstance(projection, SourceSemanticTextProjection):
+                                raise PreplanningStoreError("ownership report has no governed text projection")
+                            report = classify_ownership_report(
+                                ownership,
+                                retained=projection.retained_text_artifact,
+                                alias=report_alias,
+                                policy_digest=report_policy_digest,
+                            )
+                            if report is not None:
+                                envelope[OWNERSHIP_REPORT_FIELD] = pack_ownership_report(report)
+                        governed_source = governed_source.model_copy(update={
+                            "content": {**governed_source.content, "source_admission": envelope},
+                        })
                 def build_coverage_observation(
                     source: CanonicalMemoryRecord,
                 ) -> CoverageObservation | None:
-                    if delivery_event.operation.value != "chat_user_turn" or source.source_kind != "semantic_ingestion_source":
+                    if not is_chat_user_turn or delivery_event is None or source.source_kind != "semantic_ingestion_source":
                         return None
                     return self.prepare_retained_coverage_observation(
                         source_id=source.memory_id,
@@ -970,7 +1042,11 @@ class ProviderIngestionCoordinator:
                 outcome = "unavailable"
                 reason = self._bootstrap_unavailable_reason
                 matched_case_id = None
-                if self._bootstrap_profile is not None:
+                if ownership is not None and (
+                    is_report or (ownership_assertion_spans(ownership) is None and not governed_entity_ingestion)
+                ):
+                    outcome, reason = "unsupported_input", "unsupported_grammar"
+                elif self._bootstrap_profile is not None:
                     outcome, reason, matched_case_id = BootstrapTextPreparationProducer.classify_projection_eligibility(
                         profile=self._bootstrap_profile,
                         ingress=authenticated_ingress,
@@ -979,8 +1055,8 @@ class ProviderIngestionCoordinator:
 
                 def prepare(
                     *,
-                    operation_id: str = delivery_event.event_id,
-                    normalized_input: bytes = (delivery_event.content or "").encode("utf-8"),
+                    operation_id: str = operation_id,
+                    normalized_input: bytes = request.original_text.encode("utf-8"),
                     source: CanonicalMemoryRecord = governed_source,
                     delivery_identity: DeliveryIdentity = identity,
                     outcome_kind: str = outcome,
@@ -1019,7 +1095,9 @@ class ProviderIngestionCoordinator:
                     )
 
                 try:
-                    prepared_admission = self._admit_with_writer_retry(prepare)
+                    prepared_admission = self._admit_with_writer_retry(
+                        prepare, transaction_precondition=transaction_precondition,
+                    )
                 except PreplanningStoreError as exc:
                     if (
                         not include_initial_coverage
@@ -1043,6 +1121,7 @@ class ProviderIngestionCoordinator:
                     if (
                         recovered_source is None
                         or recovered_source.text != request.original_text
+                        or read_ownership_source(recovered_source) != (ownership.proof if ownership is not None else None)
                     ):
                         raise
                     recovered_observation = source_observation_from_record(
@@ -1062,7 +1141,8 @@ class ProviderIngestionCoordinator:
                             source=recovered_source,
                             bootstrap_language_evidence=bootstrap_language_evidence,
                             coverage_record=None,
-                        )
+                        ),
+                        transaction_precondition=transaction_precondition,
                     )
                     if coverage_observation is not None:
                         CoverageObservationRepository(self._memory_plane).create(
@@ -1071,14 +1151,18 @@ class ProviderIngestionCoordinator:
                                 source_digest=source_admission_source_digest(recovered_source), retained_at=recovered_source.timestamp,
                             )
                         )
-                if delivery_event.operation.value == "chat_user_turn" and governed_source.source_kind == "semantic_ingestion_source":
+                if is_chat_user_turn and governed_source.source_kind == "semantic_ingestion_source":
                     if not include_initial_coverage and (current_observation := build_coverage_observation(governed_source)) is not None:
                         CoverageObservationRepository(self._memory_plane).create(current_observation)
                     self.run_retained_coverage(
                         source_id=governed_source.memory_id,
                         source_digest=source_admission_source_digest(governed_source),
                     )
-                if outcome == "selected_pipeline_pending":
+                if (
+                    outcome == "selected_pipeline_pending"
+                    and not stop_after_admission
+                    and (ownership is None or ownership_egress is not None or governed_entity_ingestion)
+                ):
                     handoff_with_lease = self._bootstrap_prepare_and_handoff(
                         prepared_admission=prepared_admission,
                         authenticated_ingress=authenticated_ingress,
@@ -1462,13 +1546,20 @@ class ProviderIngestionCoordinator:
     def _current_writer_binding(self):
         return self._writer_admission.commit_binding(self._writer_admission.current())
 
-    def _admit_with_writer_retry(self, prepare: Callable[[], PreparedSourceAdmission]):
+    def _admit_with_writer_retry(
+        self, prepare: Callable[[], PreparedSourceAdmission], *,
+        transaction_precondition: Callable[[], None] | None = None,
+    ):
         for attempt in range(2):
             prepared = prepare()
             try:
+                kwargs = {} if transaction_precondition is None else {
+                    "transaction_precondition": transaction_precondition,
+                }
                 return self._atomic_store.publish_admitted_source(
                     prepared=prepared,
                     writer_binding=self._current_writer_binding(),
+                    **kwargs,
                 )
             except SemanticWriterAdmissionError as exc:
                 if attempt or "atomic admission index binding is mismatched" not in str(exc):

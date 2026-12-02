@@ -4,15 +4,40 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cache
 from importlib.resources import as_file, files
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
 from memorii.core.benchmark.artifact_rows import FinalOutputSource
+from memorii.core.benchmark.governed_execution_evidence import (
+    GovernedExecutionEvidence,
+    GovernedExecutionIdentity,
+    observe_governed_writer,
+)
+from memorii.core.benchmark.governed_provider_evidence import (
+    GovernedProviderEvidence,
+    ObservedScenarioProviderEvidence,
+    collect_measured_provider_evidence,
+)
+from memorii.core.benchmark.memory_evolution_runtime.native_session import (
+    NativeCertificationSession,
+    NativeSessionAccess,
+)
+from memorii.core.benchmark.memory_evolution_runtime.runtime_session import RuntimeScenarioSession
+from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
+    DirectoryFixtureArchiveEntry,
+    DirectoryFixtureInvocation,
+    DirectoryFixtureInvocationReceipt,
+)
+from memorii.core.benchmark.reproducibility import LiveInstallationSource
 from memorii.core.llm_config import LLMRuntimeConfig
 from memorii.core.llm_eval.fake_client import EvalFakeClient
 from memorii.core.llm_provider.base import LLMStructuredClient
 from memorii.core.llm_provider.factory import LLMClientFactory
 from memorii.core.provider.service import ProviderMemoryService
+from memorii.core.semantic_ingestion.production_authority import VerifiedProductionHostAuthority
 
 _DEFAULT_HOTPOTQA_DATASET = files("memorii.core.benchmark.fixture_sets").joinpath("hotpotqa_sample.json")
 
@@ -50,6 +75,60 @@ class LLMClientBinding:
 FakeClientBindingFactory = Callable[[], LLMClientBinding]
 LiveClientBindingFactory = Callable[[LLMRuntimeConfig], LLMClientBinding]
 MemoryEvolutionProviderFactory = Callable[..., ProviderMemoryService]
+GovernedMemoryEvolutionSessionFactory = Callable[[int, DirectoryFixtureArchiveEntry], RuntimeScenarioSession]
+
+
+@dataclass(frozen=True)
+class GovernedMemoryEvolutionReplicate:
+    open_session: GovernedMemoryEvolutionSessionFactory
+    collect_provider_evidence: Callable[[], GovernedProviderEvidence]
+    collect_governed_execution_evidence: Callable[[], GovernedExecutionEvidence] | None = None
+
+    @classmethod
+    def bind_native(
+        cls, grant_access: Callable[[int, DirectoryFixtureArchiveEntry], NativeSessionAccess],
+        *, execution_identity: GovernedExecutionIdentity | None = None,
+        production_authority: VerifiedProductionHostAuthority | None = None,
+    ) -> GovernedMemoryEvolutionReplicate:
+        """Build scenario sessions from machine-owned ports and collect actual SDK evidence."""
+        if (execution_identity is None) != (production_authority is None):
+            raise ValueError("governed execution evidence requires the selected production authority")
+        sessions: dict[int, tuple[NativeCertificationSession, ProviderMemoryService]] = {}
+
+        def open_session(index: int, entry: DirectoryFixtureArchiveEntry) -> NativeCertificationSession:
+            if index in sessions:
+                raise ValueError("a governed scenario cannot open twice in one replicate")
+            access = grant_access(index, entry)
+            if access.fixture != entry.inputs or entry.receipt is None:
+                raise ValueError("native session access did not bind the certified fixture")
+            session = NativeCertificationSession(index, access)
+            sessions[index] = (session, access.provider)
+            return session
+
+        @cache
+        def finalized_observations() -> tuple[ObservedScenarioProviderEvidence, ...]:
+            return tuple(sessions[index][0].provider_evidence() for index in sorted(sessions))
+
+        def collect() -> GovernedProviderEvidence:
+            return collect_measured_provider_evidence(finalized_observations())
+
+        def collect_execution() -> GovernedExecutionEvidence:
+            assert execution_identity is not None and production_authority is not None
+            return GovernedExecutionEvidence(
+                identity=execution_identity,
+                writers=tuple(observe_governed_writer(
+                    scenario_index=row.scenario_index, provider=sessions[row.scenario_index][1],
+                    authority=production_authority, terminals=row.terminals,
+                ) for row in finalized_observations()),
+            )
+
+        return cls(open_session, collect, collect_execution if execution_identity is not None else None)
+
+
+@dataclass(frozen=True)
+class DirectoryFixtureEnrollment:
+    verification_key: Ed25519PublicKey
+    authorize: Callable[[DirectoryFixtureInvocation], DirectoryFixtureInvocationReceipt]
 
 
 def default_fake_client_binding() -> LLMClientBinding:
@@ -86,6 +165,12 @@ class BenchmarkRuntimeDependencies:
     live_client_binding_factory: LiveClientBindingFactory = default_live_client_binding
     dry_run_decision_strategy: DryRunDecisionStrategy = DryRunDecisionStrategy.ORACLE_ADAPTERS
     memory_evolution_provider_factory: MemoryEvolutionProviderFactory | None = None
+    memory_evolution_session_factory: GovernedMemoryEvolutionSessionFactory | None = None
+    directory_fixture_enrollment: DirectoryFixtureEnrollment | None = None
+    live_installation_source: LiveInstallationSource | None = None
+    collect_governed_provider_evidence: Callable[[], GovernedProviderEvidence] | None = None
+    governed_execution_identity: GovernedExecutionIdentity | None = None
+    collect_governed_execution_evidence: Callable[[], GovernedExecutionEvidence] | None = None
 
     def bind_llm_client(
         self,

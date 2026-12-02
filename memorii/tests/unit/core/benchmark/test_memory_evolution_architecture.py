@@ -749,16 +749,22 @@ def test_default_provider_composition_has_no_memory_evolution_feature_flag() -> 
 
 
 def test_runtime_benchmark_uses_production_prefetch_composition() -> None:
-    path = PACKAGE_ROOT / "benchmark" / "memory_evolution_runtime" / "runner.py"
-    tree = ast.parse(path.read_text(), filename=str(path))
-    calls = {
-        attribute
-        for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call))
-        if (attribute := _call_attribute(call)) is not None
-    }
+    root = PACKAGE_ROOT / "benchmark" / "memory_evolution_runtime"
+    calls: dict[str, set[str]] = {}
+    for name in ("runner.py", "runtime_session.py", "native_session.py"):
+        tree = ast.parse((root / name).read_text(), filename=str(root / name))
+        calls[name] = {
+            attribute
+            for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call))
+            if (attribute := _call_attribute(call)) is not None
+        }
 
-    assert "prefetch_result" in calls
-    assert "retrieve_evolution_decision" not in calls
+    assert "read_checkpoint" in calls["runner.py"]
+    assert "prefetch_result" in calls["runtime_session.py"]
+    assert {
+        "submit_tool_result", "submit_observed_source", "observe_graph", "retrieve_context", "resolve_execution_continuation",
+    } <= calls["native_session.py"]
+    assert all("retrieve_evolution_decision" not in names for names in calls.values())
 
 
 def test_checkpoint_diagnostics_aggregator_copies_every_typed_field() -> None:

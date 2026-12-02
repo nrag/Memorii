@@ -33,8 +33,8 @@ from memorii.core.semantic_ingestion.contracts import (
     encode_semantic_contract,
 )
 
-_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES = 200_000
-_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH = 128
+BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES = 200_000
+BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH = 128
 
 
 class _AtomicSourceNormalizationStore(Protocol):
@@ -133,8 +133,8 @@ class AtomicStoreSourceNormalizationRepository:
                 value = decode_semantic_contract(
                     member.canonical_payload,
                     model,
-                    max_nodes=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
-                    max_depth=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
+                    max_nodes=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
+                    max_depth=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
                 )
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"bootstrap V3 {kind} bytes are invalid") from exc
@@ -151,8 +151,8 @@ class AtomicStoreSourceNormalizationRepository:
                 decode_semantic_contract(
                     member.canonical_payload,
                     BootstrapAnalysisLaneResultV3,
-                    max_nodes=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
-                    max_depth=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
+                    max_nodes=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
+                    max_depth=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
                 )
                 for member in lane_members
             )
@@ -215,8 +215,8 @@ class AtomicStoreSourceNormalizationRepository:
             return decode_semantic_contract(
                 one(kind).canonical_payload,
                 model,
-                max_nodes=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
-                max_depth=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
+                max_nodes=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
+                max_depth=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
             )
 
         try:
@@ -246,8 +246,8 @@ class AtomicStoreSourceNormalizationRepository:
                 decode_semantic_contract(
                     member.canonical_payload,
                     BootstrapAnalysisLaneResultV3,
-                    max_nodes=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
-                    max_depth=_BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
+                    max_nodes=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES,
+                    max_depth=BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH,
                 )
                 for member in members if member.kind == "bootstrap_analysis_lane_result"
             )

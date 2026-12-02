@@ -62,6 +62,8 @@ def _proof_payload(material: HostVerifiedBootstrapMaterial) -> bytes:
         payload["structured_submission_authority_resolver_binding_digest"] = (
             material.structured_submission_authority_resolver_binding_digest
         )
+    if material.ownership_intake_authority is not None:
+        payload["ownership_intake_authority_binding_digest"] = material.ownership_intake_authority.binding_digest()
     return encode_typed_value(payload)
 
 

@@ -7,7 +7,8 @@ import os
 import subprocess
 import sys
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
+from importlib.metadata import entry_points
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -68,6 +69,196 @@ def _response(_: object, **kwargs: object) -> str:
         '"predicate_anchor_quote":"owner",'
         '"value_quote":"Ada"}]}'
     )
+
+
+def test_installed_hermes_outcome_lookup_joins_the_governed_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.core.memory_evolution.admission import (
+        SemanticIngestionOutcomeLookupRequest,
+        SemanticIngestionOutcomeLookupResponse,
+    )
+    from memorii.core.memory_evolution.ingestion_contracts import DeliveryIdentity
+    from memorii.core.provider.models import ProviderOperation
+    from memorii.core.semantic_ingestion.openai_responses_project_assertions import OpenAIResponsesApiClient
+    from memorii.core.storage_administration.revoked_identity_view import RevokedIdentities, RevokedIdentityView
+    from memorii.domain.enums import SourceModality
+    from memorii.integrations.authenticated_source import AuthenticatedSourceAdapter, AuthenticatedSourceSubmission
+    from memorii.integrations.hermes_provider import HermesMemoryProvider
+
+    assertion = "Mars Venus 001 project owner is Ada."
+    calls: list[str] = []
+
+    def complete(client: object, **kwargs: object) -> str:
+        calls.append(str(kwargs["source_segment"]))
+        return _response(client, **kwargs)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(OpenAIResponsesApiClient, "complete", complete)
+    authorize_local_level2(hermes_home=tmp_path)
+    factory, = entry_points(group="memorii.hermes.provider_service", name="installed")
+    binding = factory.load()(_context(tmp_path, session_id="session:owner"), enable_ontology_observer=False)
+    runtime = binding.completed_turn_runtime
+    assert runtime is not None
+    try:
+        service = binding.service
+        provider = HermesMemoryProvider(service=service)
+        plane = service._memory_plane
+        atomic = service._semantic_atomic_store
+        now = datetime.now(UTC)
+
+        def issue_ingress(session_id: str):
+            return binding.issue_ingress(SimpleNamespace(
+                hook="sync_turn", session_id=session_id, user_id=binding.absent_author_id,
+                received_at=now, agent_identity="profile:primary",
+            ))
+
+        owner_ingress = issue_ingress("session:owner")
+        publish_terminal = atomic.persist_bootstrap_graph_terminal_v3
+        pending_responses = []
+        pending_snapshots = []
+
+        def inspect_pending(*, request):
+            pending_responses.append(provider.lookup_semantic_ingestion_outcome(
+                SemanticIngestionOutcomeLookupRequest(
+                    delivery_identity=request.operation_fence_binding.delivery_identity,
+                ),
+                authenticated_host_ingress=owner_ingress,
+            ))
+            pending_snapshots.append(plane.read_snapshot())
+            return publish_terminal(request=request)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(atomic, "persist_bootstrap_graph_terminal_v3", inspect_pending)
+            result = AuthenticatedSourceAdapter(service).submit(
+                AuthenticatedSourceSubmission(
+                    operation=ProviderOperation.CHAT_USER_TURN,
+                    content=assertion,
+                    operation_id="test:owner-assertion",
+                    role="user",
+                    session_id="session:owner",
+                    user_id=binding.absent_author_id,
+                    task_id=runtime._project_task_id,
+                    timestamp=now,
+                    source_modality=SourceModality.ASSERTION,
+                ),
+                authenticated_host_ingress=owner_ingress,
+            )
+        pending, = pending_responses
+        assert pending.available and pending.outcome is not None
+        assert pending.outcome.kind == "selected_pipeline_pending"
+        source_id, = result.transcript_ids
+        source = plane.get_record(source_id)
+        assert source is not None
+        request = SemanticIngestionOutcomeLookupRequest(
+            delivery_identity=DeliveryIdentity.model_validate(source.content["source_admission"]["delivery_identity"]),
+        )
+        revision, records = plane.read_snapshot()
+        before_reads = plane.read_write_snapshot()
+        manifest, = (
+            record for record in records
+            if record.content.get("semantic_ingestion_kind") == "bootstrap_graph_v3_terminal_manifest"
+        )
+        locator, = (
+            record for record in records
+            if record.source_kind == "semantic_ingestion_bootstrap_graph_v3_terminal_locator"
+            and record.memory_id.endswith(manifest.content["locator_digest"])
+        )
+        durable_digest = locator.content["reload"]["canonical_source_result"]["result_digest"]
+        terminal = provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress)
+        assert terminal.available and terminal.outcome is not None
+        assert terminal.outcome.kind == "committed_terminal"
+        assert terminal.outcome.source_admission == pending.outcome.source_admission
+        assert terminal.outcome.source_admission.source_id == source_id
+        assert terminal.outcome.source_admission.source_digest == source_admission_source_digest(source)
+        assert terminal.outcome.terminal_result_digest == durable_digest
+        unavailable = SemanticIngestionOutcomeLookupResponse()
+        foreign_ingress = issue_ingress("session:foreign")
+        with monkeypatch.context() as patch:
+            def reject_snapshot(_callback):
+                pytest.fail("foreign ingress opened the outcome snapshot")
+
+            patch.setattr(plane, "read_snapshot_linearized", reject_snapshot)
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=foreign_ingress) == unavailable
+
+        with monkeypatch.context() as patch:
+            revoked = RevokedIdentityView(RevokedIdentities(sources={source_id}))
+            patch.setattr(service, "_catalog_read_suppression_view", lambda _records: revoked)
+
+            def reject_terminal(**_kwargs):
+                pytest.fail("suppressed source opened the terminal")
+
+            patch.setattr(atomic, "reload_admitted_source_terminal_v3", reject_terminal)
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        with monkeypatch.context() as patch:
+            incomplete = tuple(record for record in records if record.memory_id != manifest.memory_id)
+            patch.setattr(plane, "read_snapshot_linearized", lambda callback: callback(revision, incomplete))
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        with monkeypatch.context() as patch:
+            unsealed = tuple(
+                record for record in records if record.source_kind != "semantic_ingestion_source_retention_attestation"
+            )
+            patch.setattr(plane, "read_snapshot_linearized", lambda callback: callback(revision, unsealed))
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        assert source.task_id is not None
+        revoked_task = RevokedIdentityView(RevokedIdentities(tasks={source.task_id}))
+        substituted = tuple(
+            record.model_copy(update={"task_id": None}) if record.memory_id == source_id else record
+            for record in records
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_catalog_read_suppression_view", lambda _records: revoked_task)
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+            patch.setattr(plane, "read_snapshot_linearized", lambda callback: callback(revision, substituted))
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        terminal_kinds = {
+            "semantic_ingestion_bootstrap_graph_v3_terminal_control",
+            "semantic_ingestion_bootstrap_graph_v3_terminal_identity",
+            "semantic_ingestion_bootstrap_graph_v3_terminal_locator",
+            "semantic_ingestion_bootstrap_graph_v3_member",
+        }
+        base_records = tuple(
+            record for record in records
+            if record.source_kind not in terminal_kinds | {
+                "semantic_ingestion_bootstrap_graph_v3_manifest",
+                "semantic_ingestion_prepared_source",
+                "semantic_ingestion_preplanning_control",
+            }
+        )
+        for terminal_kind in sorted(terminal_kinds):
+            incomplete = base_records + (
+                next(record for record in records if record.source_kind == terminal_kind),
+            )
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    plane, "read_snapshot_linearized",
+                    lambda callback, selected=incomplete: callback(revision, selected),
+                )
+                assert provider.lookup_semantic_ingestion_outcome(
+                    request, authenticated_host_ingress=owner_ingress,
+                ) == unavailable, terminal_kind
+        terminal_member, = (
+            record for record in records
+            if record.source_kind == "semantic_ingestion_bootstrap_graph_v3_member"
+            and record.content["member"]["kind"] == "bootstrap_graph_canonical_source_result"
+        )
+        (pending_revision, pending_records), = pending_snapshots
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                plane, "read_snapshot_linearized",
+                lambda callback: callback(pending_revision, (*pending_records, terminal_member)),
+            )
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == terminal
+        assert plane.read_write_snapshot() == before_reads
+        assert calls == [assertion]
+    finally:
+        runtime.close()
 
 
 def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkeypatch, bridge_module) -> None:  # noqa: F811
@@ -781,15 +972,51 @@ def test_installed_hermes_completed_turn_commits_and_recalls_after_reopen(
     )
     assert "Mars Venus 001 project owner is Ada." in owner_recall
     assert "Mars Venus 001 project status is active." in status_recall
-    assert (
-        runtime.prefetch(
+    grant_now = datetime.now(UTC)
+    owner_asserted_at = datetime.fromisoformat(first_turn_messages[0]["timestamp"])
+    before_assertion = owner_asserted_at - timedelta(seconds=1)
+    after_assertion = owner_asserted_at + timedelta(seconds=1)
+    extraction_calls = tuple(calls)
+    assert not runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id=operator_id,
+        now=grant_now,
+        reference_time=before_assertion,
+    )
+    assert "Mars Venus 001 project owner is Ada." in runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id=operator_id,
+        now=grant_now,
+        reference_time=after_assertion.astimezone(timezone(timedelta(hours=-8))),
+    )
+    assert not runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id="user:other",
+        now=grant_now,
+        reference_time=after_assertion,
+    )
+    assert not runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id=operator_id,
+        now=grant_now - timedelta(minutes=2),
+        reference_time=after_assertion,
+    )
+    for invalid_now, invalid_reference_time in (
+        (grant_now.replace(tzinfo=None), after_assertion),
+        (grant_now, after_assertion.replace(tzinfo=None)),
+    ):
+        assert not runtime.prefetch(
             query="Who owns Mars Venus 001?",
             session_id="session:two",
-            authenticated_author_id="user:other",
-            now=datetime.now(UTC),
+            authenticated_author_id=operator_id,
+            now=invalid_now,
+            reference_time=invalid_reference_time,
         )
-        == ""
-    )
+    assert tuple(calls) == extraction_calls
     before_denials = tuple(record.memory_id for record in first.service._memory_plane.list_records())
     with pytest.raises(ValueError, match="does not end"):
         runtime.sync_completed_turn(

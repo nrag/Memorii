@@ -167,7 +167,7 @@ def resolve_query_temporal_frame(
             None,
             "query asks for execution continuation",
         )
-    elif any(contains_query_phrase(normalized, token) for token in ("belief", "hypothesis", "should rank")):
+    elif any(contains_query_phrase(normalized, token) for token in ("belief", "hypothesis", "should rank", "rank the competing")):
         kind, valid_from, valid_to, rationale = QueryTemporalKind.BELIEF, None, None, "query asks for belief ranking"
     else:
         kind, valid_from, valid_to, rationale = (

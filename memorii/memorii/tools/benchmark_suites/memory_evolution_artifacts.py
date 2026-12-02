@@ -46,8 +46,10 @@ from memorii.core.benchmark.memory_evolution_sim import (
     sim_metrics_from_rows,
     sim_reconstruction_context_for_checkpoint,
 )
+from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import DirectoryFixtureArchive
 from memorii.core.benchmark.models import BenchmarkRunConfig
 from memorii.core.benchmark.reproducibility import (
+    LiveInstallationSource,
     build_benchmark_fingerprint,
     build_installable_package_fingerprint,
     build_run_id,
@@ -84,12 +86,15 @@ def _system_fingerprint_config(
     source_tree_digest: str,
     llm_rows: Sequence[LLMArtifactRow],
     runtime_provider_metadata: Mapping[str, str] | None,
+    governed_execution_identity_digest: str | None = None,
 ) -> dict[str, object]:
     config: dict[str, object] = {
         "mode": mode,
         "source_revision": source_revision,
         "source_hash": source_tree_digest,
     }
+    if governed_execution_identity_digest is not None:
+        config["governed_execution_identity_digest"] = governed_execution_identity_digest
     if runtime_provider_metadata is not None:
         config["provider_metadata"] = dict(sorted(runtime_provider_metadata.items()))
         return config
@@ -118,6 +123,9 @@ def write_memory_evolution_artifacts(
     args: argparse.Namespace,
     runtime_report: RuntimeReportSummary | None = None,
     warning_policy: Mapping[str, WarningPolicyEntry] | None = None,
+    directory_archive: DirectoryFixtureArchive | None = None,
+    installation_source: LiveInstallationSource | None = None,
+    governed_execution_identity_digest: str | None = None,
 ) -> Path:
     """Persist the common memory-evolution artifact contract for both suites."""
     benchmark_key = build_run_id(
@@ -242,6 +250,11 @@ def write_memory_evolution_artifacts(
         "fixture_contract": "memory_evolution_surface_contract_v1",
         "source_hash": source_tree_digest,
     }
+    directory_inputs = None
+    if directory_archive is not None:
+        directory_inputs = directory_archive.model_dump_json()
+        fixture_hashes["directory_inputs"] = hashlib.sha256(directory_inputs.encode("utf-8")).hexdigest()
+        fixture_fingerprint_config["directory_fixture_version"] = directory_archive.version
     evaluation_fingerprint_config: dict[str, object] = {
         "suite": suite,
         "evaluation_contract": "memory_evolution_judges_v1",
@@ -249,8 +262,13 @@ def write_memory_evolution_artifacts(
         "artifact_contract": 1,
         "source_hash": source_tree_digest,
     }
-    source_revision = resolve_source_revision(root=_PACKAGE_ROOT, dry_run=args.dry_run)
-    source_state = resolve_source_state(root=_PACKAGE_ROOT)
+    if installation_source is None:
+        source_revision = resolve_source_revision(root=_PACKAGE_ROOT, dry_run=args.dry_run)
+        source_state = resolve_source_state(root=_PACKAGE_ROOT)
+    else:
+        if args.dry_run or directory_archive is None or installation_source.source_tree_digest != source_tree_digest:
+            raise ValueError("installed live source evidence does not match the executing package")
+        source_revision, source_state = installation_source.revision, "clean"
     system_fingerprint_config = _system_fingerprint_config(
         mode=mode,
         source_revision=source_revision,
@@ -259,6 +277,7 @@ def write_memory_evolution_artifacts(
         runtime_provider_metadata=(
             runtime_report.runtime_provider_health.provider_metadata if runtime_report is not None else None
         ),
+        governed_execution_identity_digest=governed_execution_identity_digest,
     )
     final_output_source_counts = Counter(row.final_output_source for row in checkpoint_rows)
     provider_statuses = [
@@ -267,6 +286,10 @@ def write_memory_evolution_artifacts(
         for status in _provider_attempt_statuses(row)
     ]
     llm_call_count = len(provider_statuses)
+    if installation_source is not None:
+        if runtime_report is None:
+            raise ValueError("installed live source evidence requires a runtime report")
+        llm_call_count = runtime_report.runtime_provider_health.attempted_calls
     llm_successes = sum(
         status == ProviderAttemptStatus.SUCCEEDED for status in provider_statuses
     )
@@ -417,6 +440,10 @@ def write_memory_evolution_artifacts(
         f"passed={passed} failed={failed} llm_calls={llm_call_count}\n"
     )
     write_json_atomic(run_dir / "report.json", report)
+    if directory_inputs is not None:
+        write_text_atomic(run_dir / "directory_inputs.json", directory_inputs)
+    if installation_source is not None:
+        write_json_atomic(run_dir / "installation_source.json", installation_source)
     write_text_atomic(run_dir / "report.md", report_md)
     latent_graph_payload = json.loads(latent_graph_json)
     write_json_atomic(run_dir / "fixtures.json", latent_graph_payload)

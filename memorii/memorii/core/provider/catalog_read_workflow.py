@@ -70,7 +70,7 @@ class CatalogReadHostRequest:
     binding_is_current: Callable[[], bool]
 
 
-def _current_grant_states(
+def current_catalog_grant_states(
     by_id: dict[str, CanonicalMemoryRecord],
     authorities: tuple[StructuredFactReadAuthority, ...],
 ) -> dict[tuple[str, str], StructuredGrantState]:
@@ -220,7 +220,7 @@ def read_catalog_workflow(
                     memory_id = structured_grant_state_record_id(kind, grant_id)
                     if (record := metadata.record(memory_id)) is not None:
                         by_id[memory_id] = record
-        states = _current_grant_states(by_id, authorities)
+        states = current_catalog_grant_states(by_id, authorities)
         current = {
             authority.catalog_visibility_grant.catalog_scope: authority for authority in authorities
             if (fact_state := states.get(("fact", authority.fact_grant.grant_id))) is not None

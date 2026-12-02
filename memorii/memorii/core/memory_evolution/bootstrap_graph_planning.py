@@ -9,30 +9,55 @@ reconstructing a target later in the reducer.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from hashlib import sha256
+from typing import TYPE_CHECKING
 
+from memorii.core.memory_evolution.directory_source import (
+    HostObservedSourceV1,
+    OwnershipSourceProof,
+    OwnershipSubjectMentionV1,
+    OwnershipSubjectV1,
+    VerifiedOwnershipSource,
+)
+from memorii.core.memory_evolution.governed_entity_statements import governed_entity_statements
 from memorii.core.memory_evolution.graph_planning import (
     AbsentPlanningPrecondition,
     DurablePlanningStateRecord,
     GraphPlanningDelta,
     GraphPlanningState,
     PendingPlanningStateRecord,
+    PlanningAliasRevision,
     PlanningGraphRecordMutation,
     PlanningSnapshotGraphRecord,
+    PlanningTypeEvidence,
     canonical_planning_payload_from_record,
 )
 from memorii.core.memory_evolution.graph_records import (
+    AliasRevision,
+    CanonicalEntityRevisionRef,
     CitationRecord,
     ClaimProjection,
     EntityRevision,
     GraphReadSet,
     GraphReadSetExtension,
     GraphRecordKind,
+    GraphStateSnapshot,
     GraphWriteIntent,
     PlannedEntityIdentity,
     PlannedIdentityReservation,
     ProvenanceRecord,
     RelationRevision,
+    SnapshotGraphRecord,
+    SourceGroundedAliasPayload,
+    TypeEvidence,
     graph_record_id,
+)
+from memorii.core.memory_evolution.query_text import normalize_query_text
+from memorii.core.memory_evolution.scoped_alias_reservation import (
+    SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE,
+    ScopedExternalAliasReservationV1,
+    scoped_ownership_alias_revision_id,
+    scoped_ownership_allocation_key,
 )
 from memorii.core.memory_evolution.semantic_state import (
     AcceptedClaimIdentity,
@@ -84,9 +109,185 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapSourceLocalIdentityResolutionV3,
     BootstrapSourceOperationMembershipV3,
     ClaimAssertion,
+    IdentityLineageRecord,
     TemporalTransitionRecord,
+    VerbatimTextArtifactMappingProof,
     contract_digest,
 )
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.graph_records import CanonicalGraphRecord
+
+
+def scoped_alias_reservation_for_decision(
+    *, decision: BootstrapNewCanonicalIdentityAllocationV3,
+    source: OwnershipSourceProof | None, transaction_group_id: str,
+) -> ScopedExternalAliasReservationV1 | None:
+    if source is None or decision.allocation_key != scoped_ownership_allocation_key(source.subject.subject):
+        return None
+    receipt_digest = source.receipt_digest()
+    if receipt_digest not in decision.proof.alias_proof_digests:
+        raise ValueError("scoped alias decision is not bound to source proof")
+    mention = source.subject
+    return ScopedExternalAliasReservationV1.create(
+        transaction_group_id=transaction_group_id,
+        operation_execution_id=decision.seed_producer_operation_execution_id,
+        subject=mention.subject,
+        source_evidence=LineageEvidenceReference(
+            source_id=decision.proof.source_id, start=mention.start, end=mention.end, evidence_digest=receipt_digest,
+        ),
+        alias_revision_id=scoped_ownership_alias_revision_id(mention.subject),
+        logical_entity_id=decision.logical_entity_id, entity_revision_id=decision.entity_revision_id,
+    )
+
+
+def resolve_scoped_ownership_alias(
+    *, subject: OwnershipSubjectV1, snapshot: GraphStateSnapshot,
+) -> tuple[SnapshotGraphRecord, SnapshotGraphRecord] | None:
+    """Find an exact external alias and its active target in one sealed graph view."""
+    expected_key = subject.binding_digest()
+    expected_id = scoped_ownership_alias_revision_id(subject)
+    aliases = _scoped_ownership_alias_records(subject, snapshot)
+    if len(aliases) != 1 or aliases[0].record_id != expected_id:
+        return None
+    alias_record = aliases[0]
+    alias = alias_record.payload
+    assert isinstance(alias, AliasRevision)
+    if alias.alias_namespace != SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE or alias.normalized_alias_key != expected_key:
+        return None
+    targets = tuple(
+        record for record in snapshot.records
+        if isinstance(record.payload, EntityRevision)
+        and record.payload.lifecycle == "active"
+        and record.payload.entity_revision_id == alias.entity_revision_id
+        and record.payload.logical_entity_id == alias.logical_entity_id
+    )
+    if len(targets) != 1 or not {
+        f"alias_revision:{alias_record.record_id}", f"entity_revision:{targets[0].record_id}",
+    }.issubset(snapshot.read_set.record_keys):
+        return None
+    if any(
+        isinstance(record.payload, IdentityLineageRecord)
+        and any(
+            predecessor.logical_entity_id == alias.logical_entity_id
+            for predecessor in record.payload.transition.predecessors
+        )
+        for record in snapshot.records
+    ):
+        return None
+    return alias_record, targets[0]
+
+
+def _scoped_ownership_alias_records(
+    subject: OwnershipSubjectV1, snapshot: GraphStateSnapshot,
+) -> tuple[SnapshotGraphRecord, ...]:
+    expected_key = subject.binding_digest()
+    expected_id = scoped_ownership_alias_revision_id(subject)
+    return tuple(
+        record for record in snapshot.records
+        if isinstance(record.payload, AliasRevision) and (
+            record.record_id == expected_id or (
+                record.payload.alias_namespace == SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE
+                and record.payload.normalized_alias_key == expected_key
+            )
+        )
+    )
+
+
+def scoped_ownership_subject_cluster(
+    operation_inputs: tuple[BootstrapNativeOperationReductionInputV3, ...], proof: OwnershipSourceProof,
+    source_text: str | None = None,
+) -> str | None:
+    clusters = _scoped_subject_clusters(operation_inputs, proof, source_text)
+    primary = tuple(key for key, subject in clusters.items() if subject == proof.subject.subject)
+    return primary[0] if len(primary) == 1 else None
+
+
+def _scoped_subject_clusters(
+    operations: tuple[BootstrapNativeOperationReductionInputV3, ...],
+    proof: OwnershipSourceProof,
+    source_text: str | None,
+) -> dict[str, OwnershipSubjectV1]:
+    if proof.kind == "anonymous_report":
+        return {}
+    statements = () if source_text is None else governed_entity_statements(VerifiedOwnershipSource(proof, source_text))
+    observed: dict[str, OwnershipSubjectV1] = {}
+    for operation in operations:
+        fact = operation.operation_member
+        if not isinstance(fact, BootstrapProposalFactV3) or fact.polarity != "positive" or fact.commitment != "asserted":
+            return {}
+        if not statements:
+            if len(operations) != 1 or fact.predicate_id != "project_owner" or fact.object.kind != "entity":
+                return {}
+            statement = None
+        else:
+            statement = next((item for item in statements if item.predicate_id == fact.predicate_id), None)
+            if statement is None or fact.assertion.quote != statement.assertion or fact.predicate_anchor.quote != statement.anchor:
+                return {}
+            if statement.predicate_id == "entity_type":
+                if fact.object.kind != "literal" or fact.object.value.canonical_value != statement.object_text:
+                    return {}
+            elif fact.object.kind != "entity" or not any(
+                mention.mention_digest == fact.object.mention_digest and mention.mention_quote == statement.object_text
+                for mention in operation.normalized_proposal.mentions
+            ):
+                return {}
+        primary = _scoped_mention_cluster(operation, proof, proof.subject, fact.subject_mention_digest)
+        if primary is None or (primary in observed and observed[primary] != proof.subject.subject):
+            return {}
+        if fact.object.kind == "entity" and any(
+            cluster.cluster_id == primary and fact.object.mention_digest in cluster.mention_digests
+            for cluster in operation.source_local_identity.clusters
+        ):
+            return {}
+        observed[primary] = proof.subject.subject
+        if statement is not None and statement.object_mention is not None:
+            assert fact.object.kind == "entity"
+            related = _scoped_mention_cluster(operation, proof, statement.object_mention, fact.object.mention_digest)
+            if related is None or (related in observed and observed[related] != statement.object_mention.subject):
+                return {}
+            observed[related] = statement.object_mention.subject
+    if sum(subject == proof.subject.subject for subject in observed.values()) > 1:
+        return {}
+    return observed
+
+
+def _scoped_mention_cluster(
+    operation: BootstrapNativeOperationReductionInputV3, proof: OwnershipSourceProof,
+    expected: OwnershipSubjectMentionV1, mention_digest: str,
+) -> str | None:
+    matches = tuple(
+        mention for mention in operation.normalized_proposal.mentions
+        if mention.mention_digest == mention_digest
+    )
+    if len(matches) != 1:
+        return None
+    mention = matches[0]
+    reference = mention.mention_span
+    construction = operation.planning_construction_authority
+    if (
+        construction is None
+        or len(construction.message_admission_identities) != 1
+        or not isinstance(reference.text_mapping_proof, VerbatimTextArtifactMappingProof)
+        or reference.source_id != operation.source_id
+        or reference.retained_text_artifact.content_digest != proof.content_digest
+        or mention.mention_quote != expected.quote
+        or reference.segment_local_span.substring_digest != sha256(expected.quote.encode("utf-8")).hexdigest()
+        or (reference.segment_local_span.start, reference.segment_local_span.end) != (expected.start, expected.end)
+    ):
+        return None
+    message = construction.message_admission_identities[0]
+    if (
+        message.authenticated_source_reference != proof.retained_message_reference
+        or message.message_bytes_digest != proof.content_digest
+        or message.delivery_principal_binding_digest != proof.delivery_identity.delivery_principal_binding_digest
+    ):
+        return None
+    cluster_ids = tuple(
+        cluster.cluster_id for cluster in operation.source_local_identity.clusters
+        if mention_digest in cluster.mention_digests
+    )
+    return cluster_ids[0] if len(cluster_ids) == 1 else None
 
 
 def resolve_pending_precedence_target_v3(
@@ -167,6 +368,12 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
     arm remains the established zero-effect unresolved result.
     """
 
+    def __init__(
+        self, ownership_source: OwnershipSourceProof | None = None, *, ownership_source_text: str | None = None,
+    ) -> None:
+        self._ownership_source = ownership_source
+        self._ownership_source_text = ownership_source_text
+
     def plan(
         self, *, request: BootstrapNativeTargetPlanningRequestV3
     ) -> BootstrapGraphTargetMaterializationPlanV3 | BootstrapNativePlanningUnavailableV3:
@@ -175,6 +382,10 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
             return self._plan_fact(request=request)
         if operation.operation_member.kind in {"correction", "retraction"} and operation.planning_construction_authority is not None:
             return self._plan_lifecycle(request=request)
+        if operation.operation_member.kind == "action_state" and operation.planning_construction_authority is not None:
+            from memorii.core.memory_evolution.bootstrap_action_planning import plan_action
+
+            return plan_action(request=request)
         return BootstrapNativePlanningUnavailableV3.create(
             request_digest=request.request_digest,
             transaction_group_id=request.transaction_group_id,
@@ -293,7 +504,7 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
             evidence = transition_evidence
             terminal_bindings = (terminal,)
 
-        after = _fold_state(
+        after = fold_native_planning_state(
             state=request.current_planning_state,
             group_id=request.transaction_group_id,
             records=records,
@@ -378,6 +589,18 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
         )
         temporal = _one_fact_temporal(authority)
         records: list[BootstrapNativePlanningRecordV3] = []
+        definition_records: tuple[BootstrapNativePlanningRecordV3, ...] = ()
+        proof = self._ownership_source
+        if fact.predicate_id == "entity_type" and proof is not None:
+            if scoped_ownership_subject_cluster((operation,), proof, self._ownership_source_text) is None:
+                return self._unavailable(request=request, reason="reference_closure_incomplete")
+            additions = self._entity_definition_records(
+                operation=operation, request=request, candidate=subject_candidate, fact=fact,
+            )
+            if additions is None:
+                return self._unavailable(request=request, reason="reference_closure_incomplete")
+            definition_records = additions
+            records.extend(definition_records)
         created: list[BootstrapNativeEntitySeedV3] = []
         for candidate in selected_candidates.values():
             if candidate.target_authority.kind != "new_first_use":
@@ -395,28 +618,56 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
             )
             if decision.kind != "new":
                 return self._unavailable(request=request, reason="reference_closure_incomplete")
+            scoped_alias = scoped_alias_reservation_for_decision(
+                decision=decision, source=self._ownership_source, transaction_group_id=request.transaction_group_id,
+            )
+            alias_evidence = () if scoped_alias is None else (scoped_alias.source_evidence,)
             entity = EntityRevision.create(
                 operation_id=operation.operation_id,
                 record_version=1,
-                codec_fingerprint=_codec(authority, "entity_revision"),
+                codec_fingerprint=construction_record_codec(authority, "entity_revision"),
                 entity_revision_id=candidate.entity_revision_id,
                 logical_entity_id=candidate.logical_entity_id,
                 lifecycle="active",
-                source_evidence=tuple(
-                    LineageEvidenceReference(
+                source_evidence=(
+                    *alias_evidence,
+                    *(LineageEvidenceReference(
                         source_id=item.source_span.source_id,
                         start=item.source_span.projection_span.start,
                         end=item.source_span.projection_span.end,
                         evidence_digest=item.evidence_digest,
                     )
                     for item in authority.evidence_constructions
-                    if item.evidence_item_digest in decision.proof.alias_proof_digests
+                    if item.evidence_item_digest in decision.proof.alias_proof_digests),
                 ),
             )
-            entity_record = _planning_record(
+            entity_record = build_native_planning_record(
                 operation=operation, group_id=request.transaction_group_id, record=entity,
             )
             records.append(entity_record)
+            aliases = ()
+            if scoped_alias is not None:
+                alias_record = build_native_planning_record(
+                    operation=operation, group_id=request.transaction_group_id,
+                    record=AliasRevision.create(
+                        operation_id=operation.operation_id, record_version=1,
+                        codec_fingerprint=construction_record_codec(authority, "alias_revision"),
+                        alias_revision_id=scoped_alias.alias_revision_id,
+                        entity_revision_id=scoped_alias.entity_revision_id,
+                        logical_entity_id=scoped_alias.logical_entity_id,
+                        alias_namespace=SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE,
+                        normalized_alias_key=scoped_alias.subject.binding_digest(),
+                        source_evidence=alias_evidence,
+                    ),
+                )
+                records.append(alias_record)
+                aliases = (alias_record.planning_payload,)
+            type_evidence = ()
+            if candidate == subject_candidate:
+                aliases = (*aliases, *(record.planning_payload for record in definition_records
+                                       if isinstance(record.planning_payload, PlanningAliasRevision)))
+                type_evidence = tuple(record.planning_payload for record in definition_records
+                                      if isinstance(record.planning_payload, PlanningTypeEvidence))
             created.append(BootstrapNativeEntitySeedV3.create(
                 kind="entity", source_local_cluster_id=candidate.source_local_cluster_id,
                 mention_digests=decision.proof.mention_digests,
@@ -427,7 +678,7 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
                 logical_entity_id=candidate.logical_entity_id,
                 entity_revision_id=candidate.entity_revision_id,
                 entity_revision=entity_record.planning_payload,
-                aliases=(), type_evidence=(),
+                aliases=aliases, type_evidence=type_evidence,
                 alias_type_proof_digest=contract_digest(
                     b"memorii.bootstrap-graph.native-entity-alias-type-proof.v3",
                     decision.decision_digest,
@@ -442,9 +693,9 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
             temporal=temporal, subject=subject_candidate, object_target=object_candidate,
             target_resolution_authority=request.target_resolution_authority,
         )
-        claim_record = _planning_record(operation=operation, group_id=request.transaction_group_id, record=claim)
+        claim_record = build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=claim)
         projection = ClaimProjection.create(
-            operation_id=operation.operation_id, codec_fingerprint=_codec(authority, "claim_projection"),
+            operation_id=operation.operation_id, codec_fingerprint=construction_record_codec(authority, "claim_projection"),
             claim_projection_id=contract_digest(b"memorii.bootstrap-graph.native-fact-projection.v3", claim_id),
             claim_assertion_id=claim_id,
             subject_entity_revision_id=subject_candidate.entity_revision_id,
@@ -456,11 +707,11 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
                 object_candidate.logical_entity_id if object_candidate is not None else None
             ),
         )
-        projection_record = _planning_record(operation=operation, group_id=request.transaction_group_id, record=projection)
+        projection_record = build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=projection)
         relation_record = None
         if object_candidate is not None:
             relation = RelationRevision.create(
-                operation_id=operation.operation_id, codec_fingerprint=_codec(authority, "relation_revision"),
+                operation_id=operation.operation_id, codec_fingerprint=construction_record_codec(authority, "relation_revision"),
                 relation_revision_id=contract_digest(b"memorii.bootstrap-graph.native-fact-relation.v3", claim_id),
                 subject_entity_revision_id=subject_candidate.entity_revision_id,
                 subject_logical_entity_id=subject_candidate.logical_entity_id,
@@ -468,7 +719,7 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
                 object_logical_entity_id=object_candidate.logical_entity_id,
                 predicate_id=fact.predicate_id,
             )
-            relation_record = _planning_record(
+            relation_record = build_native_planning_record(
                 operation=operation, group_id=request.transaction_group_id, record=relation
             )
         records.extend(
@@ -481,15 +732,15 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
         evidence_projections = []
         for evidence in authority.evidence_constructions:
             citation = CitationRecord.create(
-                operation_id=operation.operation_id, codec_fingerprint=_codec(authority, "citation"),
+                operation_id=operation.operation_id, codec_fingerprint=construction_record_codec(authority, "citation"),
                 citation_id=evidence.citation_id, cited_record_id=claim_id,
             )
             provenance = ProvenanceRecord.create(
-                operation_id=operation.operation_id, codec_fingerprint=_codec(authority, "provenance"),
+                operation_id=operation.operation_id, codec_fingerprint=construction_record_codec(authority, "provenance"),
                 provenance_id=evidence.provenance_id, source_id=operation.source_id,
             )
-            citation_record = _planning_record(operation=operation, group_id=request.transaction_group_id, record=citation)
-            provenance_record = _planning_record(operation=operation, group_id=request.transaction_group_id, record=provenance)
+            citation_record = build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=citation)
+            provenance_record = build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=provenance)
             records.extend((citation_record, provenance_record))
             citations.append(citation_record.planning_payload)
             provenances.append(provenance_record.planning_payload)
@@ -504,7 +755,7 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
             planning_record_digest=claim_record.record_digest,
         )
         records = sorted(records, key=lambda item: (item.record_kind, item.record_id, item.record_digest))
-        after = _fold_state(
+        after = fold_native_planning_state(
             state=request.current_planning_state, group_id=request.transaction_group_id,
             records=tuple(records), authority=authority,
         )
@@ -531,6 +782,80 @@ class BuiltInBootstrapGraphTargetMaterializationPlannerV3:
             evidence_projections=tuple(evidence_projections), identity_materialization=None,
             planning_state_after=after, observation_mention_bindings=observation_bindings,
         )
+
+    def _entity_definition_records(
+        self, *, operation: BootstrapNativeOperationReductionInputV3,
+        request: BootstrapNativeTargetPlanningRequestV3, candidate: BootstrapNativeMentionTargetCandidateV3,
+        fact: BootstrapProposalFactV3,
+    ) -> tuple[BootstrapNativePlanningRecordV3, ...] | None:
+        proof = self._ownership_source
+        text = self._ownership_source_text
+        authority = operation.planning_construction_authority
+        if not isinstance(proof, HostObservedSourceV1) or text is None or authority is None:
+            return None
+        verified = VerifiedOwnershipSource(proof, text)
+        definition = next((
+            item for item in governed_entity_statements(verified)
+            if item.predicate_id == "entity_type" and item.assertion == fact.assertion.quote
+        ), None)
+        if definition is None:
+            return None
+        kind = proof.subject.subject.kind
+        source_span = fact.assertion.span.segment_local_span
+        evidence = LineageEvidenceReference(
+            source_id=operation.source_id, start=source_span.start, end=source_span.end,
+            evidence_digest=fact.assertion.item_digest,
+        )
+        typed = TypeEvidence.create(
+            operation_id=operation.operation_id, record_version=1,
+            codec_fingerprint=construction_record_codec(authority, "type_evidence"),
+            evidence_id=contract_digest(b"memorii.source-backed-entity-type.v1", (candidate.entity_revision_id, fact.fact_digest)),
+            entity_reference=CanonicalEntityRevisionRef(
+                entity_revision_id=candidate.entity_revision_id, logical_entity_id=candidate.logical_entity_id,
+            ),
+            asserted_type="ProjectId" if kind == "project" else "ServiceId",
+            origin="certified_source_assertion", source_evidence=(evidence,),
+            authority=authority.source_authority_evidence.authority,
+            recorded_at=request.sealed_snapshot.system_as_of,
+            proof_policy_fingerprint=authority.predicate_state_rule.policy_fingerprint,
+        )
+        records = [build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=typed)]
+        if definition.alias is None:
+            return tuple(records)
+        alias, start, end = definition.alias
+        scoped = proof.subject.subject
+        namespace_digest = contract_digest(
+            b'memorii.semantic-ingestion.governed-entity-alias-scope.v1',
+            (scoped.connector_namespace, scoped.tenant_partition_id, scoped.fact_scope),
+        )
+        namespace = f"memorii.governed-entity-alias.v1:{namespace_digest}"
+        normalized = normalize_query_text(alias)
+        alias_id = contract_digest(b"memorii.source-backed-entity-alias.v1", (namespace, normalized))
+        if any(
+            isinstance(row.payload, AliasRevision) and (
+                row.record_id == alias_id or (row.payload.alias_namespace, row.payload.normalized_alias_key) == (namespace, normalized)
+            )
+            for row in request.sealed_snapshot.canonical_graph.records
+        ):
+            return None
+        payload = SourceGroundedAliasPayload.create(
+            alias_namespace=namespace, normalized_alias_key=normalized,
+            entity_revision_id=candidate.entity_revision_id, logical_entity_id=candidate.logical_entity_id,
+            source_evidence=(LineageEvidenceReference(
+                source_id=operation.source_id, start=start, end=end, evidence_digest=proof.receipt_digest(),
+            ),),
+        )
+        records.append(build_native_planning_record(
+            operation=operation, group_id=request.transaction_group_id,
+            record=AliasRevision.create(
+                operation_id=operation.operation_id, record_version=1,
+                codec_fingerprint=construction_record_codec(authority, "alias_revision"), alias_revision_id=alias_id,
+                alias_namespace=payload.alias_namespace, normalized_alias_key=payload.normalized_alias_key,
+                entity_revision_id=payload.entity_revision_id, logical_entity_id=payload.logical_entity_id,
+                source_evidence=payload.source_evidence,
+            ),
+        ))
+        return tuple(records)
 
     @staticmethod
     def _unavailable(*, request: BootstrapNativeTargetPlanningRequestV3, reason: str) -> BootstrapNativePlanningUnavailableV3:
@@ -699,7 +1024,7 @@ def _lifecycle_transition_records(
         "record_kind": "temporal_transition",
         "operation_id": operation.operation_id,
         "record_version": 1,
-        "codec_fingerprint": _codec(authority, "temporal_transition"),
+        "codec_fingerprint": construction_record_codec(authority, "temporal_transition"),
         "transition_kind": transition_kind,
         "transition_id": transition_id,
         "statement_digest": statement_digest,
@@ -716,13 +1041,13 @@ def _lifecycle_transition_records(
         )
     })
     records: list[BootstrapNativePlanningRecordV3] = [
-        _planning_record(operation=operation, group_id=request.transaction_group_id, record=transition)
+        build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=transition)
     ]
     projections = []
     for evidence in authority.evidence_constructions:
         citation = CitationRecord.create(
             operation_id=operation.operation_id,
-            codec_fingerprint=_codec(authority, "citation"),
+            codec_fingerprint=construction_record_codec(authority, "citation"),
             citation_id=contract_digest(
                 b"memorii.bootstrap-graph.native-lifecycle-citation-id.v3",
                 (operation.operation_execution_id, transition_id, evidence.evidence_item_digest),
@@ -731,15 +1056,15 @@ def _lifecycle_transition_records(
         )
         provenance = ProvenanceRecord.create(
             operation_id=operation.operation_id,
-            codec_fingerprint=_codec(authority, "provenance"),
+            codec_fingerprint=construction_record_codec(authority, "provenance"),
             provenance_id=contract_digest(
                 b"memorii.bootstrap-graph.native-lifecycle-provenance-id.v3",
                 (operation.operation_execution_id, transition_id, evidence.evidence_item_digest),
             ),
             source_id=operation.source_id,
         )
-        citation_record = _planning_record(operation=operation, group_id=request.transaction_group_id, record=citation)
-        provenance_record = _planning_record(operation=operation, group_id=request.transaction_group_id, record=provenance)
+        citation_record = build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=citation)
+        provenance_record = build_native_planning_record(operation=operation, group_id=request.transaction_group_id, record=provenance)
         records.extend((citation_record, provenance_record))
         projections.append(BootstrapNativeEvidenceProjectionV3.create(
             operation_execution_id=operation.operation_execution_id,
@@ -750,10 +1075,11 @@ def _lifecycle_transition_records(
     return transition, tuple(records), tuple(projections)
 
 
-def _codec(authority: BootstrapNativePlanningConstructionAuthorityV3, kind: GraphRecordKind) -> str:
+def construction_record_codec(authority: BootstrapNativePlanningConstructionAuthorityV3, kind: GraphRecordKind) -> str:
+    """Resolve the published codec for a durable record kind."""
     entries = tuple(item for item in authority.planning_codec_entries if item.record_kind == kind)
     if len(entries) != 1:
-        raise ValueError("native fact planning codec authority is incomplete")
+        raise ValueError("native planning codec authority is incomplete")
     return entries[0].codec_fingerprint
 
 
@@ -772,9 +1098,16 @@ def _planning_schema(authority: BootstrapNativePlanningConstructionAuthorityV3, 
 
 
 def _mention_coordinate(*, operation: BootstrapNativeOperationReductionInputV3, path: str, mention: str) -> str:
+    member = operation.operation_member
+    member_digest = operation.operation_subject.member_digest
+    if isinstance(member, BootstrapProposalFactV3) and member.predicate_id in {"entity_type", "service_owner", "split_from"}:
+        # The historic subject digest can repeat when a service is the
+        # subject of several statements. The new governed predicates use
+        # their full assertion digest to distinguish each occurrence.
+        member_digest = member.fact_digest
     return contract_digest(
         b"memorii.bootstrap-graph.cluster-reference-coordinate.v3",
-        {"operation_member_digest": operation.operation_subject.member_digest, "path": path, "mention_digest": mention},
+        {"operation_member_digest": member_digest, "path": path, "mention_digest": mention},
     )
 
 
@@ -865,7 +1198,7 @@ def _claim_assertion(*, operation, fact, claim_id: str, authority, temporal, sub
     body = {
         "record_kind": "claim_assertion", "operation_id": operation.operation_id,
         "record_version": 1,
-        "codec_fingerprint": _codec(authority, "claim_assertion"), "claim_assertion_id": claim_id,
+        "codec_fingerprint": construction_record_codec(authority, "claim_assertion"), "claim_assertion_id": claim_id,
         "statement_digest": _fact_statement_selector_digest(
             fact=fact,
             mentions={item.mention_digest: item for item in operation.normalized_proposal.mentions},
@@ -1130,7 +1463,10 @@ def _lifecycle_existing_identity_targets(
     return resolved, denied
 
 
-def _planning_record(*, operation, group_id: str, record) -> BootstrapNativePlanningRecordV3:
+def build_native_planning_record(
+    *, operation: BootstrapNativeOperationReductionInputV3, group_id: str, record: CanonicalGraphRecord,
+) -> BootstrapNativePlanningRecordV3:
+    """Bind a newly planned canonical record to its exact operation member."""
     payload = canonical_planning_payload_from_record(record, transaction_group_id=group_id)
     return BootstrapNativePlanningRecordV3.create(
         operation_execution_id=operation.operation_execution_id, record_kind=record.record_kind,
@@ -1139,7 +1475,11 @@ def _planning_record(*, operation, group_id: str, record) -> BootstrapNativePlan
     )
 
 
-def _fold_state(*, state: GraphPlanningState, group_id: str, records: tuple[BootstrapNativePlanningRecordV3, ...], authority: BootstrapNativePlanningConstructionAuthorityV3) -> GraphPlanningState:
+def fold_native_planning_state(
+    *, state: GraphPlanningState, group_id: str, records: tuple[BootstrapNativePlanningRecordV3, ...],
+    authority: BootstrapNativePlanningConstructionAuthorityV3,
+) -> GraphPlanningState:
+    """Fold deterministic pending creates against the sealed planning prefix."""
     mutations = tuple(sorted((
             PlanningGraphRecordMutation.create(
             mutation_kind="create", record_kind=record.record_kind, record_id=record.record_id,
@@ -1182,6 +1522,8 @@ class BootstrapCanonicalIdentityBindingAllocationProjectorV3:
         allow_new_allocation: bool,
         source_plan_checkpoint_digest: str,
         publication_generation_digest: str,
+        ownership_source: OwnershipSourceProof | None = None,
+        ownership_source_text: str | None = None,
     ) -> BootstrapCanonicalIdentityBindingAllocationReloadV3:
         if not operation_inputs:
             raise ValueError("canonical identity authority requires source operations")
@@ -1197,6 +1539,9 @@ class BootstrapCanonicalIdentityBindingAllocationProjectorV3:
         ):
             raise ValueError("canonical identity authority source/state is substituted")
         referenced = _referenced_clusters(first.source_local_identity, operation_inputs)
+        ownership_clusters = {} if ownership_source is None else _scoped_subject_clusters(
+            operation_inputs, ownership_source, ownership_source_text,
+        )
         proofs = {
             cluster.cluster_id: BootstrapCanonicalIdentityDecisionProofV3.create(
                 source_id=first.source_id,
@@ -1211,7 +1556,10 @@ class BootstrapCanonicalIdentityBindingAllocationProjectorV3:
                 authority_base_planning_state_digest=current_planning_state.state_digest,
                 identity_partition_evidence_digest=first.identity_partition_evidence.evidence_digest,
                 source_local_resolution_digest=first.source_local_identity.resolution_digest,
-                alias_proof_digests=tuple(item.item_digest for item in cluster.source_evidence),
+                alias_proof_digests=(
+                    *(item.item_digest for item in cluster.source_evidence),
+                    *((ownership_source.receipt_digest(),) if ownership_source is not None and cluster.cluster_id in ownership_clusters else ()),
+                ),
                 type_proof_digests=(),
             )
             for cluster in referenced
@@ -1234,6 +1582,41 @@ class BootstrapCanonicalIdentityBindingAllocationProjectorV3:
         for cluster in referenced:
             proof = proofs[cluster.cluster_id]
             dependency = dependency_by_cluster[cluster.cluster_id]
+            scoped_subject = ownership_clusters.get(cluster.cluster_id)
+            if ownership_source is not None and not ownership_clusters:
+                decisions.append(BootstrapAbsentCanonicalIdentityDecisionV3.create(
+                    kind="absent", proof=proof, reason="no_binding_proof",
+                ))
+                continue
+            if scoped_subject is not None:
+                subject = scoped_subject
+                graph = sealed_snapshot.canonical_graph
+                resolved = resolve_scoped_ownership_alias(subject=subject, snapshot=graph)
+                if resolved is not None:
+                    alias, entity = resolved
+                    target = BootstrapGraphTargetReferenceV3.create(
+                        record_kind="entity_revision", record_id=entity.record_id, record_digest=entity.record_digest,
+                    )
+                    decisions.append(BootstrapExistingCanonicalIdentityDecisionV3.create(
+                        kind="existing", proof=proof, target=target,
+                        snapshot_or_pending_authority=BootstrapSnapshotTargetAuthorityV3.create(
+                            kind="snapshot", target=target, sealed_snapshot_digest=sealed_snapshot.snapshot_digest,
+                            effective_read_set_digest=effective_read_set.read_set_digest,
+                            snapshot_record_digest=entity.record_digest,
+                        ),
+                        alias_record_ids=(alias.record_id,), type_evidence_record_ids=(),
+                    ))
+                    continue
+                if _scoped_ownership_alias_records(subject, graph):
+                    decisions.append(BootstrapAbsentCanonicalIdentityDecisionV3.create(
+                        kind="absent", proof=proof, reason="ambiguous_existing",
+                    ))
+                    continue
+                if ownership_source is not None and subject != ownership_source.subject.subject:
+                    decisions.append(BootstrapAbsentCanonicalIdentityDecisionV3.create(
+                        kind="absent", proof=proof, reason="no_binding_proof",
+                    ))
+                    continue
             existing = lifecycle_existing.get(cluster.cluster_id)
             if existing is not None and cluster.cluster_id not in lifecycle_denied:
                 target, target_authority = existing
@@ -1251,7 +1634,7 @@ class BootstrapCanonicalIdentityBindingAllocationProjectorV3:
                     kind="absent", proof=proof, reason="ambiguous_existing",
                 ))
                 continue
-            if cluster.decision == "unresolved" or not allow_new_allocation:
+            if (cluster.decision == "unresolved" and scoped_subject is None) or not allow_new_allocation:
                 decisions.append(BootstrapAbsentCanonicalIdentityDecisionV3.create(
                     kind="absent", proof=proof,
                     reason="no_binding_proof" if cluster.decision == "unresolved" else "allocation_forbidden",
@@ -1279,6 +1662,8 @@ class BootstrapCanonicalIdentityBindingAllocationProjectorV3:
                     "type_proof_digests": (),
                 },
             )
+            if scoped_subject is not None:
+                allocation_key = scoped_ownership_allocation_key(scoped_subject)
             logical_id = contract_digest(b"memorii.bootstrap-graph.canonical-logical-entity.v3", allocation_key)
             entity_id = contract_digest(b"memorii.bootstrap-graph.canonical-entity-revision.v3", allocation_key)
             identity = PlannedEntityIdentity(
@@ -1401,10 +1786,7 @@ class BootstrapNativeTargetResolutionProjectorV3:
                 raise ValueError("target projection canonical decision is absent")
             if decision.kind == "absent":
                 continue
-            coordinate = contract_digest(
-                b"memorii.bootstrap-graph.cluster-reference-coordinate.v3",
-                {"operation_member_digest": membership.operation_member_digest, "path": path, "mention_digest": mention},
-            )
+            coordinate = _mention_coordinate(operation=operation_input, path=path, mention=mention)
             target_authority, logical_id, entity_id = self._target_for_decision(
                 decision=decision, dependency=dependency, membership=membership,
                 coordinate=coordinate, prefix=prefix, planning_state=current_planning_state,
@@ -1416,7 +1798,9 @@ class BootstrapNativeTargetResolutionProjectorV3:
                 canonical_identity_decision_digest=decision.decision_digest,
                 canonical_identity_proof_digest=decision.proof.proof_digest,
                 target_authority=target_authority, logical_entity_id=logical_id,
-                entity_revision_id=entity_id, alias_record_ids=(), type_evidence_record_ids=(),
+                entity_revision_id=entity_id,
+                alias_record_ids=decision.alias_record_ids if decision.kind == "existing" else (),
+                type_evidence_record_ids=(),
             ))
         candidates_by_mention: dict[str, BootstrapNativeMentionTargetCandidateV3] = {}
         for candidate in candidates:
@@ -1612,14 +1996,7 @@ def derive_source_memberships_and_dependencies_v3(
             cluster_id = cluster_by_mention.get(mention_digest)
             if cluster_id is None:
                 continue
-            coordinate = contract_digest(
-                b"memorii.bootstrap-graph.cluster-reference-coordinate.v3",
-                {
-                    "operation_member_digest": membership.operation_member_digest,
-                    "path": path,
-                    "mention_digest": mention_digest,
-                },
-            )
+            coordinate = _mention_coordinate(operation=item, path=path, mention=mention_digest)
             occurrences.setdefault(cluster_id, []).append(
                 BootstrapCanonicalClusterReferenceOccurrenceV3.create(
                     membership=membership,
@@ -1713,5 +2090,15 @@ def _referenced_clusters(
         )
     )
     if not clusters:
+        from memorii.core.memory_evolution.action_policy import verify_scoped_action_transition
+
+        if not mentions and all(
+            item.operation_member.kind == "action_state"
+            and item.planning_construction_authority is not None
+            and verify_scoped_action_transition(item.planning_construction_authority, item.operation_member) is not None
+            for item in operation_inputs
+        ):
+            # The action policy supplies an independent scoped branch identity.
+            return ()
         raise ValueError("canonical identity authority has no referenced clusters")
     return clusters

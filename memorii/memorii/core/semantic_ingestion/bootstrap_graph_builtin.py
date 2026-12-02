@@ -16,10 +16,13 @@ from memorii.core.memory_evolution.bootstrap_graph_planning import (
     BootstrapCanonicalIdentityBindingAllocationProjectorV3,
     BootstrapNativeTargetResolutionProjectorV3,
     BuiltInBootstrapGraphTargetMaterializationPlannerV3,
+    scoped_alias_reservation_for_decision,
 )
 from memorii.core.memory_evolution.capability_monitoring import CapabilityStatus
+from memorii.core.memory_evolution.directory_source import HostObservedSourceV1, OwnershipSourceProof
 from memorii.core.memory_evolution.graph_planning import GraphPlanningState
 from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
+from memorii.core.memory_evolution.scoped_alias_reservation import ScopedExternalAliasReservationV1
 from memorii.core.memory_evolution.transaction_coordinator import GraphReadSetToken, SealedGraphStateSnapshot
 from memorii.core.semantic_ingestion.bootstrap_graph_coordinator import BootstrapGraphDependentCoordinatorV3
 from memorii.core.semantic_ingestion.bootstrap_graph_host import (
@@ -56,12 +59,14 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapGraphTransactionAuthorityProjectionV3,
     BootstrapGraphTransactionAuthorityWriteRequestV3,
     BootstrapGroupPlanningAuthorizationV3,
+    BootstrapIdentityReservationUseSetV3,
     BootstrapNativeOperationArtifactClosureV3,
     BootstrapNativeOperationCompilationV3,
     BootstrapNativeOperationEffectMaterializationV3,
     BootstrapNativeOperationTerminalV3,
     BootstrapNativeTargetPlanningRequestV3,
     BootstrapNoReservationUseV3,
+    BootstrapReservationUseAuthorizationV3,
     BootstrapTransactionGroupOperationPlanV3,
     BootstrapTransactionGroupPlanMemberV3,
     BootstrapTransactionGroupPlanV3,
@@ -167,6 +172,7 @@ def _active_capability_bindings(
 @dataclass(frozen=True)
 class _BuiltInCompilation:
     native: BootstrapGraphPlanCompilationV3
+    scoped_alias_reservations: tuple[ScopedExternalAliasReservationV1, ...] = ()
 
     @property
     def plan(self) -> BootstrapTransactionGroupPlanV3:
@@ -211,6 +217,8 @@ class _BuiltInCompilation:
 def _compile(
     *, request: object, epoch: object, operation_inputs: tuple[object, ...],
     sealed_snapshot: SealedGraphStateSnapshot, canonical_identity_authority: object | None,
+    ownership_source: OwnershipSourceProof | None = None,
+    ownership_source_text: str | None = None,
 ) -> _BuiltInCompilation:
     snapshot = GraphSemanticSnapshotBundleV3.create(
         graph_snapshot=sealed_snapshot.canonical_graph,
@@ -244,8 +252,11 @@ def _compile(
     read_token = sealed_snapshot.read_set
     reductions: list[BootstrapGraphOperationReductionV3] = []
     members = []
+    scoped_aliases = []
+    identity_decisions = () if canonical_identity_authority is None else canonical_identity_authority.authority.cluster_decisions
     for group in groups:
         plans = []
+        group_scoped_aliases = []
         for operation_id in group.operation_ids:
             operation = by_operation[operation_id]
             plans.append(BootstrapTransactionGroupOperationPlanV3.create(
@@ -313,11 +324,26 @@ def _compile(
                 sealed_snapshot=sealed_snapshot, effective_read_set=snapshot.base_read_set,
                 current_planning_state=state, target_resolution_authority=target_authority,
             )
-            planned = BuiltInBootstrapGraphTargetMaterializationPlannerV3().plan(request=target_request)
+            planned = BuiltInBootstrapGraphTargetMaterializationPlannerV3(
+                ownership_source, ownership_source_text=ownership_source_text,
+            ).plan(request=target_request)
             reduction = BootstrapNativeSemanticReducerV3().reduce(
                 request=target_request, planning=planned,
             )
             reductions.append(reduction)
+            if ownership_source is not None:
+                for decision in identity_decisions:
+                    if decision.kind != "new" or decision.seed_producer_operation_execution_id != operation.operation_execution_id:
+                        continue
+                    scoped_alias = scoped_alias_reservation_for_decision(
+                        decision=decision, source=ownership_source, transaction_group_id=group.group_id,
+                    )
+                    if scoped_alias is not None and any(
+                        intent.record_kind == "alias_revision" and intent.record_id == scoped_alias.alias_revision_id
+                        for intent in reduction.effect_materialization.record_intents
+                    ):
+                        group_scoped_aliases.append(scoped_alias)
+                        scoped_aliases.append(scoped_alias)
             if hasattr(planned, "planning_state_after"):
                 state = planned.planning_state_after
         members.append(BootstrapTransactionGroupPlanMemberV3.create(
@@ -328,7 +354,7 @@ def _compile(
                 sealed_snapshot.reference_integrity.ledger_digest
             ),
             planning_state_before=state, operation_plans=tuple(plans), planning_state_after=state,
-            required_reservation_digests=(),
+            required_reservation_digests=tuple(sorted(item.reservation_digest for item in group_scoped_aliases)),
         ))
     members = tuple(members)
     evidence = tuple(BootstrapGraphPreExecutionGroupEvidenceV3.create(
@@ -412,7 +438,7 @@ def _compile(
         control_epoch_digest=epoch.epoch_digest, transaction_group_plan=plan,
         operation_reductions=tuple(reductions), manifest_group_inputs=manifest_group_inputs,
         attempt_construction_inputs=inputs, pre_execution_evidence=evidence,
-    ))
+    ), tuple(scoped_aliases))
 
 
 @dataclass(frozen=True)
@@ -420,12 +446,16 @@ class _Compiler:
     operation_inputs: tuple[object, ...]
     sealed_snapshot: SealedGraphStateSnapshot
     canonical_identity_authority: object | None
+    ownership_source: OwnershipSourceProof | None = None
+    ownership_source_text: str | None = None
 
     def compile(self, *, request: object, control_epoch: object) -> _BuiltInCompilation:
         return _compile(
             request=request, epoch=control_epoch, operation_inputs=self.operation_inputs,
             sealed_snapshot=self.sealed_snapshot,
             canonical_identity_authority=self.canonical_identity_authority,
+            ownership_source=self.ownership_source,
+            ownership_source_text=self.ownership_source_text,
         )
 
 
@@ -433,6 +463,28 @@ class _Compiler:
 class _Authorizer:
     compilation: _BuiltInCompilation
     capability_bindings: tuple[OperationCapabilityExecutionBinding, ...]
+
+    def _reservation_use(self, member: BootstrapTransactionGroupPlanMemberV3, fence_digest: str):
+        reservations = tuple(
+            item for item in self.compilation.scoped_alias_reservations
+            if item.transaction_group_id == member.transaction_group_id
+        )
+        if not reservations:
+            if member.required_reservation_digests:
+                raise ValueError("bootstrap graph scoped alias reservation authority is unavailable")
+            return BootstrapNoReservationUseV3.create(
+                kind="none", transaction_group_id=member.transaction_group_id,
+                planned_identity_reservation_digests=(),
+            )
+        if len(reservations) != 1 or member.required_reservation_digests != (reservations[0].reservation_digest,):
+            raise ValueError("bootstrap graph scoped alias reservation authority is substituted")
+        return BootstrapIdentityReservationUseSetV3.create(
+            kind="identity_reservations", transaction_group_id=member.transaction_group_id,
+            reservation_use_authorizations=(BootstrapReservationUseAuthorizationV3.create(
+                transaction_group_id=member.transaction_group_id, reservation_digest=reservations[0].reservation_digest,
+                operation_fence_binding_digest=fence_digest,
+            ),),
+        )
 
     def authorize(self, *, request: object, control_epoch: object, reloaded_plan: object) -> BootstrapGraphPlanAuthorizationSetV3:
         core = reloaded_plan.core
@@ -453,9 +505,8 @@ class _Authorizer:
                 for binding in self.capability_bindings
                 if binding.operation_id in member.operation_ids
             ),
-            reservation_use_authority=BootstrapNoReservationUseV3.create(
-                kind="none", transaction_group_id=member.transaction_group_id,
-                planned_identity_reservation_digests=(),
+            reservation_use_authority=self._reservation_use(
+                member, control_epoch.operation_fence_binding.binding_digest,
             ), graph_read_set_digest=member.graph_read_set.read_set_digest,
             operation_lease_binding_digest=control_epoch.operation_lease_binding.binding_digest,
             operation_fence_binding_digest=control_epoch.operation_fence_binding.binding_digest,
@@ -473,6 +524,15 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
         self, *, request: BootstrapGraphAuthorityRequestV3, atomic_store: object,
     ) -> BootstrapGraphExecutionV3 | None:
         """Build the concrete local graph execution without injection."""
+        reload_ownership_source = getattr(atomic_store, "reload_ownership_source_with_text_for_graph", None)
+        retained_ownership_source = (
+            None if reload_ownership_source is None else reload_ownership_source(
+                operation_fence=request.operation_fence_binding,
+                required_scope_set_digest=request.required_outcome_scopes.required_scope_set_digest,
+            )
+        )
+        ownership_source = None if retained_ownership_source is None else retained_ownership_source.proof
+        ownership_source_text = None if retained_ownership_source is None else retained_ownership_source.text
         reduction_reload = atomic_store.reload_bootstrap_semantic_reduction_authority_v3(
             normalization_replay=request.normalization_replay
         )
@@ -607,6 +667,16 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
             != reference_integrity.ledger_digest
         ):
             return None
+        if ownership_source is not None and not atomic_store.verify_existing_scoped_alias_winner(
+            subject=ownership_source.subject.subject, graph=graph_snapshot,
+        ):
+            return None
+        if isinstance(ownership_source, HostObservedSourceV1) and ownership_source.split_from_project is not None and (
+            not atomic_store.verify_existing_scoped_alias_winner(
+                subject=ownership_source.split_from_project.subject, graph=graph_snapshot,
+            )
+        ):
+            return None
         sealed_snapshot = SealedGraphStateSnapshot.create(
             graph_state=graph_state, canonical_graph=graph_snapshot,
             reference_integrity=reference_integrity,
@@ -620,11 +690,13 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
         initial_state = GraphPlanningState.create(base_snapshot_digest=sealed_snapshot.snapshot_digest, records=(), codec_manifest_fingerprint=authority.snapshot.graph_snapshot.codec_manifest_fingerprint, applied_planned_delta_digests=())
         canonical_reload = None
         if operation_inputs:
-            canonical_candidate = BootstrapCanonicalIdentityBindingAllocationProjectorV3().project(operation_inputs=operation_inputs, recovery_key_digest=request.normalization_replay.recovery_key_digest, sealed_snapshot=sealed_snapshot, effective_read_set=graph_snapshot.read_set, current_planning_state=initial_state, required_scope_set_digest=request.required_outcome_scopes.required_scope_set_digest, authorized_scope_identity=request.operation_fence_binding.delivery_principal_binding_digest, allocation_namespace_id=request.operation_fence_binding.allocation_namespace_id, allocation_policy_fingerprint=authority.execution_policy.policy_digest, allow_new_allocation=True, source_plan_checkpoint_digest=request_core_digest, publication_generation_digest=epoch.epoch_digest)
+            canonical_candidate = BootstrapCanonicalIdentityBindingAllocationProjectorV3().project(operation_inputs=operation_inputs, recovery_key_digest=request.normalization_replay.recovery_key_digest, sealed_snapshot=sealed_snapshot, effective_read_set=graph_snapshot.read_set, current_planning_state=initial_state, required_scope_set_digest=request.required_outcome_scopes.required_scope_set_digest, authorized_scope_identity=request.operation_fence_binding.delivery_principal_binding_digest, allocation_namespace_id=request.operation_fence_binding.allocation_namespace_id, allocation_policy_fingerprint=authority.execution_policy.policy_digest, allow_new_allocation=True, source_plan_checkpoint_digest=request_core_digest, publication_generation_digest=epoch.epoch_digest, ownership_source=ownership_source, ownership_source_text=ownership_source_text)
             canonical_reload = AtomicStoreBootstrapCanonicalIdentityAuthorityRepositoryV3(atomic_store=atomic_store).publish_or_reload(request=BootstrapCanonicalIdentityAuthorityWriteRequestV3.create(authority_reload=canonical_candidate, operation_fence_binding=request.operation_fence_binding, operation_lease_binding=request.operation_lease_binding, writer_commit_binding=request.writer_commit_binding, delivery_principal_binding_digest=request.operation_fence_binding.delivery_principal_binding_digest, required_outcome_scopes=request.required_outcome_scopes))
         compilation = _compile(
             request=coordinator_request, epoch=epoch, operation_inputs=operation_inputs,
             sealed_snapshot=sealed_snapshot, canonical_identity_authority=canonical_reload,
+            ownership_source=ownership_source,
+            ownership_source_text=ownership_source_text,
         )
         source = request.prepared_source
         artifact = source.governance_carrier_artifact
@@ -675,7 +747,7 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
         coordinator = BootstrapGraphDependentCoordinatorV3(
             epoch_repository=epochs, plan_repository=AtomicStoreBootstrapGraphPlanRepositoryV3(atomic_store=atomic_store),
             terminal_port=AtomicStoreBootstrapGraphTerminalPersistencePortV3(atomic_store=atomic_store),
-            compiler=_Compiler(operation_inputs, sealed_snapshot, canonical_reload),
+            compiler=_Compiler(operation_inputs, sealed_snapshot, canonical_reload, ownership_source, ownership_source_text),
             authorizer=_Authorizer(compilation, capability_bindings),
             group_commit_repository=AtomicStoreBootstrapGraphGroupCommitRepositoryV3(atomic_store=atomic_store),
             terminal_preparer=DeterministicBootstrapGraphTerminalPreparationV3(

@@ -5,6 +5,26 @@ Live benchmark evidence is valid only for the exact clean commit that produced i
 verifying `git rev-parse HEAD`, requiring a clean source tree, and exporting the same value
 as `MEMORII_SOURCE_REVISION` to every benchmark process.
 
+The governed installation records the measured signed wheel SHA-256 alongside
+the source revision and exact package tree digest. The aggregate compares that
+evidence to the clean checkout and the release job's independent
+`MEMORII_LIVE_WHEEL_SHA256` value. It verifies signed directory invocations
+against `MEMORII_LIVE_DIRECTORY_ENROLLMENT_PUBLIC_KEY` and regenerates the
+original policy inputs and directory declarations. Use the protected host for
+governed replicates. The installed package constructs the governed sessions
+using the machine deployment's activation material, scoped grants and fixture
+enrollment. [Observation Activation Deployment](observation_activation_deployment.md)
+
+The protected launcher derives the execution identity from the selected
+production release, activation manifest, ownership and installed resources.
+Both the launcher and aggregate require the independent
+`MEMORII_LIVE_EXECUTION_IDENTITY_SHA256` pin. The manifest covers
+`governed_execution_evidence.json`, which links every scenario's observed
+`verified_semantic` writer to its native terminal and compiled-operation
+receipts. The benchmark's `hybrid` setting continues to identify the policy
+configuration. The aggregate requires a successful physical dispatch using
+the selected structured-query model in each replicate.
+
 ## One-time workflow bootstrap
 
 GitHub accepts `workflow_dispatch` only when that workflow path already exists on the
@@ -42,6 +62,27 @@ Provider telemetry is orthogonal: provider-call status, extraction status, fallb
 and final extraction source are recorded separately. A schema-valid empty response is a
 successful provider call and an extraction abstention. A recovered fallback remains visible as
 a fallback and does not turn the primary provider attempt into a second terminal runtime failure.
+
+Governed certification reports bind two manifest members for provider accounting.
+`governed_provider_evidence.json` records each physical model dispatch and the
+terminal or query invocation it belongs to. `governed_runtime_receipts.json`
+records the source and operation fences and the executed or skipped checkpoint
+reads observed by the runner. An ordered dispatch inventory digest joins the
+files, so removing a failed retry changes the evidence even when the request
+digest repeats. Aggregation validates the exact observed extraction model
+against the protected deployment's `launch.json` model and verified provider
+release pin via the verified execution identity. It pins the separate structured-query model from
+`MEMORII_LLM_MODEL`. A
+replicate needs an observed successful dispatch for that query model. The
+belief read dispatches only the authored query under its egress grant. The
+validated model response permits or denies the protected rank request. The
+protected reader owns identity, scope, evidence and citations.
+
+`governed_execution_evidence.json` binds the measured production activation
+and policy to the `verified_semantic` writer and independently reloaded native
+terminals in every scenario. Aggregation checks this against the independently
+pinned `MEMORII_LIVE_EXECUTION_IDENTITY_SHA256`. It also joins each score and
+checkpoint to the regenerated original fixture before computing statistics.
 
 Every fixture, evaluation, and system fingerprint uses the same content digest of the complete
 installable `memorii` package tree. Files are ordered by canonical package-relative path and

@@ -18,6 +18,11 @@ from typing import Protocol, TypeVar
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel
 
+from memorii.core.memory_evolution.governed_execution import (
+    ExecutionObservationUnavailableError,
+    ScopedExecutionContinuation,
+    project_execution_continuation,
+)
 from memorii.core.memory_evolution.graph_ingestion_time_contracts import ProductionIngestionTimeAttestation
 from memorii.core.memory_evolution.graph_observation_contracts import (
     GraphObservationCohortSelector,
@@ -72,6 +77,7 @@ from memorii.core.memory_evolution.typed_value_publication import VerifiedTypedV
 from memorii.core.memory_evolution.typed_value_registry_history import ProtectedTypedValueRegistryHistory
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
+from memorii.core.memory_plane.store import MemoryPlaneCorruptionError
 
 _RegisteredModel = TypeVar("_RegisteredModel", bound=BaseModel)
 
@@ -131,9 +137,18 @@ class DetachedGraphObservationRecords:
 
 
 @dataclass(frozen=True)
+class TaskExecutionObservationVisibility:
+    """Private exact-task completeness and serving-revocation witness."""
+
+    source_ids: frozenset[str]
+    is_current: Callable[[tuple[CanonicalMemoryRecord, ...]], bool]
+
+
+@dataclass(frozen=True)
 class GraphObservationCohortInput:
     cohort_preimage: GraphObservationCohortPreimage
     stream: tuple[GraphObservationStreamRecord, ...]
+    resolve_task_execution_visibility: Callable[[], TaskExecutionObservationVisibility | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -310,6 +325,91 @@ class AuthenticatedGraphObservationPagingRuntime:
             retained.snapshot, start=cursor.stream_position, policy=policy, context=context,
             decision=decision, now=now,
         )
+
+    def resolve_execution_continuation(
+        self,
+        *,
+        host_ingress: object,
+        task_scope: MemoryScope,
+        cohort_selector: GraphObservationCohortSelector,
+        expected_graph_revision: str,
+        expected_observation_revision: str,
+        reference_time: datetime | None = None,
+    ) -> ScopedExecutionContinuation | GraphObservationFailure:
+        """Resolve current execution from the complete authorized task cohort."""
+        task_scope = task_scope.model_copy()
+        if not task_scope.task_id or task_scope.is_global or (reference_time is not None and reference_time.utcoffset() is None):
+            return self._failure("denied")
+        context, policy, decision, authorized_scope, now = self._authorize(
+            host_ingress=host_ingress, scope_constraint=task_scope,
+            cohort_selector=cohort_selector, purpose="graph_observation",
+        )
+        if (
+            decision is None or context is None or policy is None
+            or authorized_scope is None or authorized_scope != task_scope
+        ):
+            return self._failure("denied")
+        token = self._reserve_token(context, now)
+        if token is None:
+            return self._failure("denied")
+
+        try:
+            timed = self._memory_plane.read_timed_write_snapshot(now=self._clock.now)
+            coordinates = GraphObservationRequestCoordinates(
+                scope_constraint=task_scope, cohort_selector=cohort_selector, view="current",
+                expected_graph_revision=expected_graph_revision,
+                expected_observation_revision=expected_observation_revision,
+                valid_at=None, system_as_of=timed.created_at, total_page_size=policy.minimum_total_page_size,
+            )
+            cohort_input = self._cohort_provider.graph_observation_input(
+                snapshot=DetachedGraphObservationRecords(timed.write_revision, timed.records, timed.created_at),
+                context=context, decision=decision, authorized_scope=authorized_scope, request=coordinates,
+                maximum_stream_records=self._retention_budget.maximum_stream_records,
+                maximum_snapshot_bytes=self._retention_budget.maximum_snapshot_bytes,
+            )
+            resolve_visibility = cohort_input.resolve_task_execution_visibility
+            visibility = resolve_visibility() if resolve_visibility is not None else None
+            if visibility is None or not visibility.source_ids.issubset(cohort_input.cohort_preimage.source_ids):
+                return self._failure("denied")
+            retained = self._retain_graph_snapshot(
+                context=context, decision=decision, policy=policy, request=coordinates,
+                cohort_input=cohort_input, memory_plane_write_revision=timed.write_revision,
+                created_at=timed.created_at, token=token,
+            )
+            continuation = project_execution_continuation(
+                stream=retained.snapshot.stream, task_scope=task_scope,
+                task_source_ids=visibility.source_ids, system_as_of=timed.created_at, reference_time=reference_time,
+            )
+
+            def release(
+                current_revision: int, records: tuple[CanonicalMemoryRecord, ...],
+            ) -> ScopedExecutionContinuation | None:
+                if current_revision != timed.write_revision:
+                    return None
+                current_context, current_policy, current_decision, current_scope, current_time = self._authorize(
+                    host_ingress=host_ingress, scope_constraint=task_scope,
+                    cohort_selector=cohort_selector, purpose="graph_observation",
+                )
+                if (
+                    current_context != context or current_policy != policy or current_decision != decision
+                    or current_scope != task_scope or current_time >= retained.expires_at
+                    or not visibility.is_current(records)
+                ):
+                    return None
+                return continuation
+
+            result = self._memory_plane.read_verified_write_snapshot_linearized(release)
+            return result if isinstance(result, ScopedExecutionContinuation) else self._failure("denied")
+        except (
+            ExecutionObservationUnavailableError,
+            MemoryPlaneCorruptionError,
+            ObservationCohortUnavailableError,
+            OSError,
+            TypedValueModelCodecCapacityError,
+        ):
+            return self._failure("denied")
+        finally:
+            self._release_token(token)
 
     def observe_ingestion_time_attestations(
         self, *, host_ingress: object, request: IngestionTimeAttestationRequest

@@ -19,6 +19,11 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from memorii.core.memory_evolution.execution import ContinuationResolutionStatus
+from memorii.core.memory_evolution.governed_execution import (
+    ExecutionObservationUnavailableError,
+    project_execution_continuation,
+)
 from memorii.core.memory_evolution.graph_observation_native_projection import (
     NativeGraphObservationProjectionError,
     _effect_authority,
@@ -54,6 +59,7 @@ from memorii.core.memory_evolution.graph_records import (
     graph_record_id,
 )
 from memorii.core.memory_evolution.identity_lineage import identity_lineage_genesis_digest
+from memorii.core.memory_evolution.models import MemoryScope
 from memorii.core.memory_evolution.reference_integrity import bootstrap_reference_integrity
 from memorii.core.memory_evolution.semantic_state import (
     AcceptedIdentityOperation,
@@ -1472,7 +1478,7 @@ def _action_carrier(arm: _FactArm) -> ActionRevision:
     })
 
 
-def _action_state_proposal(arm: _FactArm):
+def _action_state_proposal(arm: _FactArm, *, state_id: str = "observed", with_branch: bool = False):
     fact = arm.effect.fact
     participant = BootstrapProposalActionRoleParticipantV3.create(
         mention_digest=fact.subject_mention_digest, grounding=(fact.assertion,),
@@ -1480,6 +1486,7 @@ def _action_state_proposal(arm: _FactArm):
     binding = BootstrapProposalActionRoleBindingV3.create(
         role_id="actor", endpoint_kind="actor", participants=(participant,),
     )
+    branch = fact.predicate_anchor if with_branch else None
     return BootstrapProposalActionStateV3.create(
         action_anchor=fact.predicate_anchor,
         logical_action_digest=contract_digest(
@@ -1487,10 +1494,15 @@ def _action_state_proposal(arm: _FactArm):
             {"action_anchor": fact.predicate_anchor, "role_bindings": (binding,)},
         ),
         role_bindings=(binding,),
-        state_id="observed",
+        state_id=state_id,
         state_anchor=fact.assertion,
-        execution_branch=None,
-        execution_branch_digest=None,
+        execution_branch=branch,
+        execution_branch_digest=(
+            contract_digest(
+                b"memorii.semantic-ingestion.bootstrap-proposal-execution-branch.v3",
+                {"execution_branch": branch},
+            ) if branch is not None else None
+        ),
         assertion=fact.assertion,
         temporal_qualifiers=(),
     )
@@ -1525,13 +1537,13 @@ def _participant_target_binding(
     )
 
 
-def _action_transition_reference(arm: _FactArm, *, to_state_id="observed"):
+def _action_transition_reference(arm: _FactArm, *, to_state_id="observed", branch_kind="unbranched"):
     authority = arm.compilation.operation_input.planning_construction_authority
     assert authority is not None
     key_values = {
         "from_state_id": "pending",
         "to_state_id": to_state_id,
-        "execution_branch_kind": "unbranched",
+        "execution_branch_kind": branch_kind,
     }
     applicability = ActionTransitionApplicabilityKey(
         **key_values,
@@ -1541,20 +1553,24 @@ def _action_transition_reference(arm: _FactArm, *, to_state_id="observed"):
         ),
     )
     return AcceptedActionTransitionReference(
-        transition_rule_id="action-rule:observed",
+        transition_rule_id=f"action-rule:{to_state_id}",
         applicability_key=applicability,
         action_policy_fingerprint=authority.action_policy_fingerprint,
         resolution_evidence_digest="e" * 64,
     )
 
 
+@pytest.mark.parametrize(
+    ("state_id", "with_branch"), (("observed", False), ("in_progress", True), ("blocked", True)),
+    ids=("unbranched", "continuation", "blocked"),
+)
 def test_action_arm_projects_participants_and_role_binding_envelope(
-    tmp_path, monkeypatch, arm,
+    tmp_path, monkeypatch, arm, state_id, with_branch,
 ):
     history, limits = observation_publication(tmp_path, monkeypatch, _SIBLING_ROOTS)
     claim = _claim(arm.records)
     action = _action_carrier(arm)
-    proposal = _action_state_proposal(arm)
+    proposal = _action_state_proposal(arm, state_id=state_id, with_branch=with_branch)
     subject = _subject_entity(arm.records)
     participant_binding = _participant_target_binding(
         arm, subject, role_id="actor", index=0,
@@ -1584,7 +1600,9 @@ def test_action_arm_projects_participants_and_role_binding_envelope(
         evidence_projections=(projection,),
     )
     authority = _rebuild_authority(
-        arm, action_transition=_action_transition_reference(arm),
+        arm, action_transition=_action_transition_reference(
+            arm, to_state_id=state_id, branch_kind="execution" if with_branch else "unbranched",
+        ),
     )
     compilation = _compilation_with_authority(
         arm, authority, operation_member=proposal,
@@ -1622,9 +1640,9 @@ def test_action_arm_projects_participants_and_role_binding_envelope(
             ),
         ),
     )
-    assert action_payload.action_state == "observed"
-    assert action_payload.execution_branch_id is None
-    assert action_payload.transition_rule_id == "action-rule:observed"
+    assert action_payload.action_state == state_id
+    assert action_payload.execution_branch_id == proposal.execution_branch_digest
+    assert action_payload.transition_rule_id == f"action-rule:{state_id}"
     assert action_payload.transition_applicability_key_digest == (
         authority.action_transition.applicability_key.applicability_key_digest
     )
@@ -1645,6 +1663,55 @@ def test_action_arm_projects_participants_and_role_binding_envelope(
     assert action_payload.boundary is False
     assert _HEX64.fullmatch(stream[0].record_digest)
     assert stream[0].record_digest == action_payload.record_digest
+
+    task_scope = MemoryScope(user_id="owner", session_id="session", task_id="task")
+    scoped = project_execution_continuation(
+        stream=stream, task_scope=task_scope,
+        task_source_ids=frozenset((authority.source_id,)), system_as_of=TEST_NOW,
+    )
+    if state_id == "in_progress":
+        assert action_payload.valid_interval is not None
+        effective_start = action_payload.valid_interval.start
+        before_valid = project_execution_continuation(
+            stream=stream, task_scope=task_scope, task_source_ids=frozenset((authority.source_id,)),
+            system_as_of=TEST_NOW, reference_time=effective_start - timedelta(microseconds=1),
+        )
+        assert before_valid.decision.status is ContinuationResolutionStatus.NONE
+        at_valid = project_execution_continuation(
+            stream=stream, task_scope=task_scope, task_source_ids=frozenset((authority.source_id,)),
+            system_as_of=TEST_NOW, reference_time=effective_start,
+        )
+        assert at_valid == scoped
+        before_recording = project_execution_continuation(
+            stream=stream, task_scope=task_scope, task_source_ids=frozenset((authority.source_id,)),
+            system_as_of=TEST_NOW - timedelta(microseconds=1), reference_time=effective_start,
+        )
+        assert before_recording.decision.status is ContinuationResolutionStatus.NONE
+        assert scoped.decision.status is ContinuationResolutionStatus.RESOLVED
+        assert scoped.decision.branch_id == proposal.execution_branch_digest
+        assert scoped.decision.action_event_id == action.action_revision_id
+        assert scoped.selected_action == action_payload
+        assert scoped.selected_citations == (stream[1].payload,)
+        construction = next(item for item in authority.evidence_constructions
+                            if item.citation_id == projection.citation_record.record_id)
+        assert scoped.selected_citations[0].source_span == construction.source_span
+        assert scoped.supporting_action_revision_ids == (action.action_revision_id,)
+        with pytest.raises(ExecutionObservationUnavailableError, match="missing exact source evidence"):
+            project_execution_continuation(
+                stream=tuple(item for item in stream if item.record_kind != "citation"),
+                task_scope=task_scope, task_source_ids=frozenset((authority.source_id,)), system_as_of=TEST_NOW,
+            )
+    else:
+        assert scoped.decision.status is ContinuationResolutionStatus.NONE
+        assert scoped.selected_action is None
+
+    foreign_scope = project_execution_continuation(
+        stream=stream, task_scope=task_scope,
+        task_source_ids=frozenset(("another-task-source",)), system_as_of=TEST_NOW,
+    )
+    assert foreign_scope.decision.status is ContinuationResolutionStatus.NONE
+    assert foreign_scope.selected_action is None
+    assert foreign_scope.selected_citations == ()
 
     # The captured fact authority retains no action transition: typed refusal.
     with pytest.raises(

@@ -76,6 +76,7 @@ def build_runtime_checkpoint_result_row(
     fallbacks: int,
     fallback_used: bool,
     recorded_runs: Sequence[RecordedExtractionRun],
+    llm_call_observed: bool | None = None,
 ) -> RuntimeCheckpointResultRow:
     failure_classification = runtime_failure_classification(runtime_buckets, diagnostics)
     horizon = CheckpointHorizonSection(
@@ -94,7 +95,7 @@ def build_runtime_checkpoint_result_row(
     decision_trace = CheckpointDecisionTraceSection(
         decision_mode=mode,
         effective_decision_mode=effective_mode,
-        llm_call_made=effective_mode in {"llm", "hybrid"},
+        llm_call_made=effective_mode in {"llm", "hybrid"} if llm_call_observed is None else llm_call_observed,
         fallback_used=fallback_used,
         fallback_reason="runtime_extractor_fallback" if fallback_used else None,
         final_output_source=final_output_source,
@@ -199,14 +200,15 @@ def build_runtime_checkpoint_result_row(
 def extractor_trace_rows(
     *,
     scenario: LatentGraphScenario,
-    extractor: RecordingMemoryExtractor,
     effective_mode: DecisionMode,
     dry_run: bool,
+    extractor: RecordingMemoryExtractor | None = None,
+    recorded_runs: Sequence[RecordedExtractionRun] | None = None,
 ) -> list[RuntimeExtractorTraceRow]:
     if effective_mode not in {"llm", "hybrid"}:
         return []
     rows: list[RuntimeExtractorTraceRow] = []
-    for index, run in enumerate(recorded_extraction_runs(extractor)):
+    for index, run in enumerate(_trace_runs(extractor, recorded_runs)):
         rows.append(
             RuntimeExtractorTraceRow(
                 scenario_id=scenario.scenario_id,
@@ -259,20 +261,30 @@ def runtime_final_output_source(
     *,
     effective_mode: str,
     dry_run: bool,
-    extractor: RecordingMemoryExtractor,
+    extractor: RecordingMemoryExtractor | None = None,
     recorded_runs: Sequence[RecordedExtractionRun] | None = None,
 ) -> FinalOutputSource:
     if effective_mode == "rule":
         return "rule"
     if dry_run:
         return "fake_oracle"
-    runs = list(recorded_runs) if recorded_runs is not None else recorded_extraction_runs(extractor)
+    runs = _trace_runs(extractor, recorded_runs)
     if runs:
         sources = {run_output_source(effective_mode=effective_mode, dry_run=dry_run, run=run) for run in runs}
         if len(sources) == 1:
             return cast(FinalOutputSource, next(iter(sources)))
         return "mixed"
     return "reused_runtime_state"
+
+
+def _trace_runs(
+    extractor: RecordingMemoryExtractor | None, recorded_runs: Sequence[RecordedExtractionRun] | None,
+) -> Sequence[RecordedExtractionRun]:
+    if recorded_runs is not None:
+        return recorded_runs
+    if extractor is None:
+        raise ValueError("runtime trace requires recorded runs or a recording extractor")
+    return recorded_extraction_runs(extractor)
 
 
 def run_output_source(*, effective_mode: str, dry_run: bool, run: RecordedExtractionRun) -> FinalOutputSource:

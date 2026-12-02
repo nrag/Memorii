@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
-from dataclasses import replace
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import RLock
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast, overload
 
 from pydantic import ValidationError
 
@@ -99,7 +99,20 @@ from memorii.core.memory_evolution.conflict_integrity import (
     FileConflictIntegrityRepository,
     PrivilegedSemanticIntegrityLifecycle,
 )
+from memorii.core.memory_evolution.directory_source import (
+    DirectoryToolCompletionV1,
+    HostObservedSourceV1,
+    OwnershipSourceDenied,
+    OwnershipSourceProof,
+    OwnershipSourceVerifier,
+    VerifiedOwnershipSource,
+    has_ownership_report,
+    ownership_assertion_spans,
+    ownership_source_authority_class,
+)
+from memorii.core.memory_evolution.governed_execution import ScopedExecutionContinuation
 from memorii.core.memory_evolution.graph_observation_contracts import (
+    GraphObservationCohortSelector,
     GraphObservationFailure,
 )
 from memorii.core.memory_evolution.graph_observation_paging import (
@@ -137,6 +150,7 @@ from memorii.core.memory_evolution.observation_activation_configuration import (
 from memorii.core.memory_evolution.operation_store import (
     EvolutionOperationRepository,
 )
+from memorii.core.memory_evolution.source_admission import step_one_source_digest
 from memorii.core.memory_evolution.typed_value_registry_configuration import (
     TypedValueRegistryConfigurationError,
 )
@@ -157,6 +171,7 @@ from memorii.core.provider.attention_models import (
 )
 from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest, read_catalog_workflow
 from memorii.core.provider.classifier import make_event
+from memorii.core.provider.directory_read import RankedOwnershipEvidenceRequestV1
 from memorii.core.provider.ingestion import (
     CapturedCatalogPinReference,
     ProviderIngestionCoordinator,
@@ -224,6 +239,7 @@ from memorii.core.semantic_ingestion.contracts import (
     ClaimAssertion,
     PreparedSource,
     ProviderSemanticProposal,
+    TrustPolicySnapshot,
 )
 from memorii.core.semantic_ingestion.coverage_observation import (
     CoverageObservationRepository,
@@ -244,6 +260,12 @@ from memorii.core.semantic_ingestion.coverage_recurrence import (
     VerifiedCoverageGapRepository,
 )
 from memorii.core.semantic_ingestion.coverage_validation import CoreCoverageGapValidator
+from memorii.core.semantic_ingestion.egress import (
+    EgressPolicyProvider,
+    ProviderEgressBinding,
+    ProviderEgressDecision,
+    verify_current_egress,
+)
 from memorii.core.semantic_ingestion.production_authority import (
     VerifiedCapabilityMonitoringAuthority,
     VerifiedProductionHostAuthority,
@@ -306,6 +328,16 @@ class IdentityLineageAuditAuthorizer(Protocol):
         request: GraphAuditRequest,
         server_time: datetime,
     ) -> IdentityLineageAuditScopeSnapshot | None: ...
+
+
+if TYPE_CHECKING:
+    from memorii.core.provider.directory_read import RankedOwnershipEvidenceResponseV1
+
+
+@dataclass(frozen=True)
+class OwnershipEvidenceReadIngress:
+    authenticated_host_ingress: AuthenticatedHostIngress
+    host_read_request: CatalogReadHostRequest
 
 
 class ProviderMemoryService:
@@ -393,17 +425,45 @@ class ProviderMemoryService:
         structured_submission_authority_resolver: StructuredSubmissionAuthorityResolver | None = None,
         revoked_view: RevokedIdentityServingGate | None = None,
         catalog_read_suppression_view: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
+        semantic_outcome_read_release: Callable[[], AbstractContextManager[None]] | None = None,
         ontology_observer_capability: OntologyObserverCapability | None = None,
         ontology_observer_authorizer: Callable[
             [AuthenticatedIngressContext, ObserverBindingIdentity], bool
         ]
         | None = None,
         _host_construction: object | None = None,
+        _ownership_source_verifier: OwnershipSourceVerifier | None = None,
+        _ownership_report_policy_digest: str | None = None,
+        _ownership_admit_only: bool = False,
+        _ownership_egress_policy: EgressPolicyProvider | None = None,
+        _ownership_read_trust_policy: TrustPolicySnapshot | None = None,
+        _governed_entity_statements: bool = False,
     ) -> None:
+        if (
+            _ownership_source_verifier is not None
+            or _ownership_report_policy_digest is not None
+            or _ownership_admit_only
+            or _ownership_egress_policy is not None
+            or _ownership_read_trust_policy is not None
+            or _governed_entity_statements
+        ) and (
+            _host_construction is not self._SCENARIO_TEST_CONSTRUCTION
+            or _ownership_source_verifier is None
+        ):
+            raise ValueError("ownership source intake requires a verified diagnostic host")
+        self._ownership_source_verifier = _ownership_source_verifier
+        self._ownership_report_policy_digest = _ownership_report_policy_digest
+        self._ownership_admit_only = _ownership_admit_only
+        self._ownership_egress_policy = _ownership_egress_policy
+        self._ownership_extraction_model: str | None = None
+        self._ownership_extraction_model_release_sha256: str | None = None
+        self._ownership_read_trust_policy = _ownership_read_trust_policy
+        self._governed_entity_statements = _governed_entity_statements
         self._memory_plane = memory_plane or MemoryPlaneService()
         self._bootstrap_release_evidence = None
         self._revoked_view = revoked_view
         self._catalog_read_suppression_view = catalog_read_suppression_view
+        self._semantic_outcome_read_release = semantic_outcome_read_release
         self._scoped_read_authority = scoped_read_authority
         self._structured_submission_authority_resolver = structured_submission_authority_resolver
         self._canonical_evidence_requested = canonical_evidence_enabled
@@ -473,6 +533,15 @@ class ProviderMemoryService:
             self._structured_submission_authority_resolver = (
                 structured_submission_authority_resolver
             )
+            ownership = verified_material.ownership_intake_authority
+            if ownership is not None:
+                self._ownership_source_verifier = ownership.source_verifier
+                self._governed_entity_statements = ownership.governed_entity_statements
+                self._ownership_egress_policy = ownership.egress_policy
+                self._ownership_extraction_model = ownership.extraction_model
+                self._ownership_extraction_model_release_sha256 = ownership.extraction_model_release_sha256
+                self._ownership_report_policy_digest = ownership.report_policy_digest
+                self._ownership_read_trust_policy = ownership.trust_policy
         elif host_bootstrap_capability is None:
             capability_provider = InstalledHostBootstrapCapabilityProvider()
             try:
@@ -708,9 +777,17 @@ class ProviderMemoryService:
                 semantic_runtime = None
         if isinstance(host_bootstrap_capability, BuiltInLocalHostSemanticIngestionCapability) and host_bootstrap_capability.observation_activation_target_configuration is not None and semantic_runtime is None:
             raise ObservationActivationTargetConfigurationError("configured activation target requires an available semantic runtime")
+        if self._ownership_extraction_model is not None:
+            bundle = semantic_runtime.source_normalization_host_bundle if semantic_runtime is not None else None
+            policy = bundle.bootstrap_v3_resource_policy if bundle is not None else None
+            if policy is None or (
+                policy.provider_model, policy.provider_model_release_sha256,
+            ) != (self._ownership_extraction_model, self._ownership_extraction_model_release_sha256):
+                raise ValueError("installed normalization does not use the authorized ownership extraction model release")
         # Post-ingress runtime validation reads this stored composition
         # reference instead of reaching into the coordinator's privates.
         self._composed_semantic_runtime = semantic_runtime
+        self._production_host_authority = verified_production_host_authority
         # Structural observation is a host-held protected capability: without an
         # explicitly composed paging runtime every public observation request
         # fails closed without reading the memory plane.
@@ -1085,6 +1162,18 @@ class ProviderMemoryService:
             if fingerprint in results_by_capability
         )
 
+    def has_governed_certification_authority(self, authority: VerifiedProductionHostAuthority) -> bool:
+        """Require the same production authority and the protected write/read ports."""
+        return (
+            self._production_host_authority is authority
+            and self._governed_entity_statements
+            and self._ownership_extraction_model is not None
+            and self._composed_semantic_runtime is not None
+            and self._scoped_read_authority is not None
+            and self._graph_observation_runtime is not None
+            and self._catalog_read_suppression_view is not None
+        )
+
     def observe_graph(
         self,
         *,
@@ -1096,6 +1185,26 @@ class ProviderMemoryService:
         if runtime is None:
             return self._observation_denial(cursor=request.cursor)
         return runtime.observe_graph(host_ingress=host_ingress, request=request)
+
+    def resolve_execution_continuation(
+        self,
+        *,
+        host_ingress: AuthenticatedHostIngress,
+        task_scope: MemoryScope,
+        cohort_selector: GraphObservationCohortSelector,
+        expected_graph_revision: str,
+        expected_observation_revision: str,
+        reference_time: datetime | None = None,
+    ) -> ScopedExecutionContinuation | GraphObservationFailure:
+        """Resolve continuation through the protected native graph read owner."""
+        runtime = self._graph_observation_runtime
+        if runtime is None:
+            return self._observation_denial(cursor=None)
+        return runtime.resolve_execution_continuation(
+            host_ingress=host_ingress, task_scope=task_scope, cohort_selector=cohort_selector,
+            expected_graph_revision=expected_graph_revision,
+            expected_observation_revision=expected_observation_revision, reference_time=reference_time,
+        )
 
     def observe_ingestion_time_attestations(
         self,
@@ -1119,13 +1228,32 @@ class ProviderMemoryService:
             request_correlation_token=token_urlsafe(24),
         )
 
+    @overload
     def retrieve_context(
         self,
         request: ScopedContextRequest,
         *,
         opaque_host_ingress: object,
-    ) -> ScopedContextActivation:
+    ) -> ScopedContextActivation: ...
+
+    @overload
+    def retrieve_context(
+        self,
+        request: RankedOwnershipEvidenceRequestV1,
+        *,
+        opaque_host_ingress: object,
+    ) -> RankedOwnershipEvidenceResponseV1: ...
+
+    def retrieve_context(
+        self,
+        request: ScopedContextRequest | RankedOwnershipEvidenceRequestV1,
+        *,
+        opaque_host_ingress: object,
+    ) -> ScopedContextActivation | RankedOwnershipEvidenceResponseV1:
         """Activate explicit host context from one authority-bound record snapshot."""
+
+        if type(request) is RankedOwnershipEvidenceRequestV1:
+            return self._retrieve_ranked_ownership(request, opaque_host_ingress=opaque_host_ingress)
 
         try:
             request = ScopedContextRequest.model_validate(request.model_dump(mode="python"))
@@ -1348,6 +1476,134 @@ class ProviderMemoryService:
             self._validate_semantic_runtime_after_ingress()
         return ingress
 
+    def submit_tool_result(
+        self, *,
+        proof: DirectoryToolCompletionV1,
+        original_bytes: bytes,
+        authenticated_host_ingress: AuthenticatedHostIngress,
+    ) -> ProviderSyncResult:
+        """Accept an enrolled directory invocation over the host-only port."""
+        if not isinstance(proof, DirectoryToolCompletionV1):
+            return ProviderSyncResult(blocked_reasons={"semantic_ingestion": "ownership_source_denied"})
+        return self._submit_ownership_source(proof, original_bytes, authenticated_host_ingress)
+
+    def submit_observed_source(
+        self, *,
+        proof: HostObservedSourceV1,
+        original_bytes: bytes,
+        authenticated_host_ingress: AuthenticatedHostIngress,
+    ) -> ProviderSyncResult:
+        """Accept a direct assertion or unverified report from the same scoped host."""
+        if not isinstance(proof, HostObservedSourceV1):
+            return ProviderSyncResult(blocked_reasons={"semantic_ingestion": "ownership_source_denied"})
+        return self._submit_ownership_source(proof, original_bytes, authenticated_host_ingress)
+
+    def _submit_ownership_source(
+        self, proof: OwnershipSourceProof, original_bytes: bytes, host_ingress: AuthenticatedHostIngress,
+    ) -> ProviderSyncResult:
+        verifier = self._ownership_source_verifier
+        denied = ProviderSyncResult(blocked_reasons={"semantic_ingestion": "ownership_source_denied"})
+        runtime, profile = self._composed_semantic_runtime, self._bootstrap_profile
+        if verifier is None or runtime is None or profile is None:
+            return denied
+        ingress = self._resolve_ingress(host_ingress)
+        if ingress is None:
+            return denied
+        egress_binding: ProviderEgressBinding | None = None
+        egress_decision: ProviderEgressDecision | None = None
+
+        def check_current() -> None:
+            now = self._now_provider()
+            current = self._resolve_ingress(host_ingress)
+            if current is None or current != ingress:
+                raise OwnershipSourceDenied("ownership source authority changed")
+            if runtime.verify_authorization(profile=profile, use_point="pre_commit", server_time=now) is None:
+                raise OwnershipSourceDenied("ownership source deployment authority is unavailable")
+            verifier.verify(proof=proof, original_bytes=original_bytes, ingress=current, server_time=now)
+            if egress_binding is not None and egress_decision is not None and verify_current_egress(
+                self._ownership_egress_policy, binding=egress_binding, at=now,
+            ) != egress_decision:
+                raise OwnershipSourceDenied("ownership source egress authority changed")
+
+        try:
+            text = verifier.verify(proof=proof, original_bytes=original_bytes, ingress=ingress, server_time=self._now_provider())
+            verified_source = VerifiedOwnershipSource(proof, text)
+            governance = ingress.semantic_egress_governance
+            eligible_assertion = ownership_assertion_spans(verified_source) is not None
+            governed_entity_ingestion = False
+            if self._governed_entity_statements:
+                from memorii.core.memory_evolution.governed_entity_statements import governed_entity_statements
+
+                governed_entity_ingestion = bool(governed_entity_statements(verified_source))
+            if not self._ownership_admit_only and (eligible_assertion or governed_entity_ingestion):
+                source_authority = ingress.semantic_source_authority
+                interval = ingress.semantic_source_interval
+                if (
+                    source_authority is None
+                    or source_authority.authority_class != ownership_source_authority_class(proof)
+                    or interval is None
+                    or interval.start != proof.source_time
+                ):
+                    return denied
+            if (
+                not self._ownership_admit_only
+                and self._ownership_egress_policy is not None
+                and governance is not None
+                and eligible_assertion
+            ):
+                if self._ownership_extraction_model is not None and (
+                    governance.provider != "openai" or governance.model != self._ownership_extraction_model
+                ):
+                    return denied
+                source_id = f"semantic_ingestion:source:{proof.delivery_identity.delivery_key_digest}"
+                egress_binding = ProviderEgressBinding(
+                    tenant_id=ingress.delivery_principal_binding.tenant_partition_id,
+                    source_id=source_id, segment_id="segment-0",
+                    source_digest=step_one_source_digest(
+                        source_id=source_id, delivery_key_digest=proof.delivery_identity.delivery_key_digest,
+                        original_text=text,
+                    ),
+                    **governance.model_dump(mode="python"),
+                )
+                egress_decision = verify_current_egress(
+                    self._ownership_egress_policy, binding=egress_binding, at=self._now_provider(),
+                )
+            # Verify the whole proof before the preflight can initialize a writer.
+            if self._preflight_ingress(host_ingress) != ingress:
+                return denied
+            alias = None
+            if proof.kind == "anonymous_report" and self._ownership_report_policy_digest is not None:
+                from memorii.core.memory_evolution.atomic_store import ownership_alias_evidence_from_detached
+                from memorii.core.memory_evolution.directory_source import OwnershipAliasEvidenceV1
+
+                def resolve_alias(
+                    write_revision: int, records: tuple[CanonicalMemoryRecord, ...],
+                ) -> OwnershipAliasEvidenceV1 | None:
+                    check_current()
+                    snapshot = self._semantic_atomic_store.read_detached_observation_authority(
+                        write_revision=write_revision, records=records,
+                        snapshot_created_at=self._clock.now_utc(),
+                    )
+                    return ownership_alias_evidence_from_detached(snapshot, subject=proof.subject.subject)
+
+                selected = self._memory_plane.read_verified_write_snapshot_linearized(resolve_alias)
+                if isinstance(selected, OwnershipAliasEvidenceV1):
+                    alias = selected
+            with self._new_canonical_evidence_arena() as arena:
+                result, _, _ = self._provider_ingestion._ingest_semantic_source(
+                    ProviderSyncResult(), verified_source,
+                    authenticated_ingress=ingress, canonical_evidence_arena=arena,
+                    transaction_precondition=check_current,
+                    report_alias=alias,
+                    report_policy_digest=self._ownership_report_policy_digest,
+                    stop_after_admission=self._ownership_admit_only,
+                    ownership_egress=egress_decision,
+                    governed_entity_ingestion=governed_entity_ingestion,
+                )
+            return result
+        except (OSError, ValueError, PreplanningStoreError):
+            return denied
+
     def _revalidate_capability_monitoring_authorities(
         self,
     ) -> tuple[CapabilityMonitorTickResult, ...]:
@@ -1412,10 +1668,26 @@ class ProviderMemoryService:
     ) -> SemanticIngestionOutcomeLookupResponse:
         """Use the sole authenticated, intentionally non-disclosing result path."""
 
-        ingress = self._resolve_ingress(authenticated_host_ingress)
-        if ingress is None:
+        release = self._semantic_outcome_read_release if self._memory_plane.uses_jsonl_store else None
+
+        def resolve_current_ingress():
+            return self._resolve_ingress(authenticated_host_ingress)
+
+        try:
+            with release() if release is not None else nullcontext():
+                ingress = resolve_current_ingress()
+                if ingress is None:
+                    return SemanticIngestionOutcomeLookupResponse()
+                return self._semantic_ingestion_admission.lookup(
+                    request,
+                    authenticated_ingress=ingress,
+                    atomic_store=self._semantic_atomic_store,
+                    sample_revocations=self._catalog_read_suppression_view,
+                    resolve_current_ingress=resolve_current_ingress if release is not None else None,
+                    verified_profile=self._bootstrap_profile,
+                )
+        except (OSError, ValueError):
             return SemanticIngestionOutcomeLookupResponse()
-        return self._semantic_ingestion_admission.lookup(request, authenticated_ingress=ingress)
 
     def submit_structured_fact(
         self,
@@ -1466,6 +1738,12 @@ class ProviderMemoryService:
             return StructuredFactSubmissionResponse(
                 status="denied", denial_reason="authority_denied"
             )
+        source = self._memory_plane.get_record(request.source_id)
+        try:
+            if source is not None and has_ownership_report(source):
+                return StructuredFactSubmissionResponse(status="denied", denial_reason="authority_denied")
+        except ValueError:
+            return StructuredFactSubmissionResponse(status="denied", denial_reason="authority_denied")
         captured_pin = request.captured_pin
         pin = None
         try:
@@ -1743,6 +2021,44 @@ class ProviderMemoryService:
         except (OSError, ValueError):
             return CoverageDiscoveryStatus(status="unavailable")
         return result if isinstance(result, CoverageDiscoveryStatus) else CoverageDiscoveryStatus(status="unavailable")
+
+    def _retrieve_ranked_ownership(
+        self, request: RankedOwnershipEvidenceRequestV1, *, opaque_host_ingress: object,
+    ) -> RankedOwnershipEvidenceResponseV1:
+        from memorii.core.provider.directory_read import (
+            RankedOwnershipEvidenceResponseV1,
+            read_ranked_ownership_evidence,
+        )
+
+        if type(opaque_host_ingress) is not OwnershipEvidenceReadIngress:
+            return RankedOwnershipEvidenceResponseV1(status="denied")
+        trust_policy, report_policy_digest = self._ownership_read_trust_policy, self._ownership_report_policy_digest
+        runtime, profile = self._composed_semantic_runtime, self._bootstrap_profile
+        if trust_policy is None or report_policy_digest is None or runtime is None or profile is None:
+            return RankedOwnershipEvidenceResponseV1(status="unavailable")
+        try:
+            request = RankedOwnershipEvidenceRequestV1.model_validate(request.model_dump(mode="python"))
+        except ValidationError:
+            return RankedOwnershipEvidenceResponseV1(status="denied")
+
+        def resolve_current_ingress() -> AuthenticatedIngressContext | None:
+            try:
+                current = runtime.verify_authorization(
+                    profile=profile, use_point="pre_commit", server_time=self._now_provider(),
+                )
+            except (OSError, ValueError):
+                return None
+            if current is None:
+                return None
+            return self._resolve_catalog_read_ingress(opaque_host_ingress.authenticated_host_ingress)
+
+        return read_ranked_ownership_evidence(
+            request, ingress=resolve_current_ingress(), resolve_current_ingress=resolve_current_ingress,
+            host_request=opaque_host_ingress.host_read_request, host_authority=self._scoped_read_authority,
+            memory_plane=self._memory_plane, atomic_store=self._semantic_atomic_store, verified_profile=profile,
+            trust_policy=trust_policy, report_policy_digest=report_policy_digest,
+            suppression_view=self._catalog_read_suppression_view, now_provider=self._now_provider,
+        )
 
     def _resolve_catalog_read_ingress(self, host_ingress: AuthenticatedHostIngress | None):
         try:
