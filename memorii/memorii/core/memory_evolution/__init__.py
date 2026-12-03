@@ -250,6 +250,7 @@ from memorii.core.memory_evolution.source_admission import (
     derive_bootstrap_authenticated_language_evidence,
     step_one_source_digest,
 )
+from memorii.core.memory_evolution.source_graph import SourceGraphProposal, extract_source_graph
 from memorii.core.memory_evolution.temporal_compilation import (
     RelativeTemporalExpressionResolver,
     TemporalCompilationError,
@@ -470,6 +471,7 @@ __all__ = [
     "EnglishRuleMemoryExtractor",
     "SourceModality",
     "SourceObservation",
+    "SourceGraphProposal",
     "SourceModalityClassifier",
     "ExtractionTriggerPolicy",
     "ValidationResult",
@@ -484,6 +486,7 @@ __all__ = [
     "action_event_from_extracted",
     "BuiltInReferenceKnowledgeProvider",
     "source_observation_from_record",
+    "extract_source_graph",
     "build_memory_extractor_from_env",
     "candidate_matches_frame",
     "infer_query_predicate_id",

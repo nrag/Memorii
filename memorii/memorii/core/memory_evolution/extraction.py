@@ -19,6 +19,7 @@ from memorii.core.memory_evolution.language import supports_english_rules
 from memorii.core.memory_evolution.language_support import (
     DEFAULT_EXTRACTION_LANGUAGE_REGISTRY,
     ExtractionLanguageRegistry,
+    RuleFactCandidate,
 )
 from memorii.core.memory_evolution.models import (
     ClaimAssertionMode,
@@ -44,6 +45,7 @@ from memorii.core.memory_evolution.models import (
     SourceObservation,
     memory_scope_from_observation,
 )
+from memorii.core.memory_evolution.source_graph import extract_source_graph
 from memorii.core.memory_evolution.source_grounding import ground_extraction_candidates
 from memorii.core.prompts.registry import PromptRegistry, default_prompt_root
 from memorii.core.prompts.runtime_manifest import PromptOwner
@@ -112,7 +114,10 @@ class EnglishRuleMemoryExtractor:
             language_registry=self._language_registry,
             allow_argument_reversal=True,
         )
-        claims = grounding.claims
+        claims_by_id: dict[str, ExtractedClaim] = {}
+        for claim in grounding.claims:
+            claims_by_id.setdefault(claim.claim_id, claim)
+        claims = list(claims_by_id.values())
         entity_list = grounding.entities
         actions = grounding.actions
         errors.extend(grounding.errors)
@@ -173,7 +178,10 @@ class EnglishRuleMemoryExtractor:
         if capability is None:
             raise ValueError(f"unsupported_language:{observation.language}")
 
-        for candidate in capability.rule_fact_candidates(text):
+        rule_facts = capability.rule_fact_candidates(text)
+        if self._language_registry is DEFAULT_EXTRACTION_LANGUAGE_REGISTRY:
+            rule_facts = _rule_facts(observation, rule_facts)
+        for candidate in rule_facts:
             predicate = candidate.predicate_id
             subject = candidate.subject_name
             value = candidate.object_value
@@ -264,6 +272,33 @@ class EnglishRuleMemoryExtractor:
             )
 
         return entities, claims, actions
+
+
+def _rule_facts(
+    observation: SourceObservation,
+    legacy: tuple[RuleFactCandidate, ...],
+) -> tuple[RuleFactCandidate, ...]:
+    """Feed explicit ownership candidates through the existing grounding boundary."""
+    source = extract_source_graph(observation)
+    entities = {entity.id: entity for entity in source.entities}
+    owners = tuple(
+        RuleFactCandidate(
+            predicate_id="owner",
+            subject_name=entities[edge.subject_id].mention.text,
+            object_value=entities[edge.object_id].mention.text,
+            quote=edge.evidence.text,
+        )
+        for edge in source.relationships
+        if edge.predicate == "owner" and observation.text.count(edge.evidence.text) == 1
+    )
+    if not owners:
+        return legacy
+    retained = tuple(
+        candidate for candidate in legacy
+        if candidate.predicate_id != "owner"
+        or not any(candidate.quote in owner.quote or owner.quote in candidate.quote for owner in owners)
+    )
+    return (*retained, *owners)
 
 
 class LLMMemoryExtractor:
