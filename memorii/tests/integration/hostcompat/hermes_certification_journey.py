@@ -18,9 +18,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/opt/memorii-src/memorii")
-sys.path.insert(0, "/opt/memorii-src/memorii/tests/integration/hostcompat")
-
 from hermes_chat_pty import seeded_chat_turn
 from stub_openai_provider import serve_stub_provider
 
@@ -59,7 +56,8 @@ provision = subprocess.run(
 )
 print("provision rc:", provision.returncode, provision.stdout.strip()[:160], flush=True)
 
-stub_url, stub_server = serve_stub_provider(port=9911)
+model_requests: list[None] = []
+stub_url, stub_server = serve_stub_provider(port=9911, observe=lambda _request: model_requests.append(None))
 print("stub:", stub_url, flush=True)
 
 # The image bakes HERMES_HOME=/opt/data; the journey's profile overrides it
@@ -82,16 +80,19 @@ failures: list[str] = []
 
 answered1, transcript1 = seeded_chat_turn(
     HERMES, environment, "remember this certification turn",
+    marker="stub reply a: acknowledged and recorded.",
     count_fn=plane_record_count,
 )
 print("turn1 answered:", answered1, flush=True)
 records_after_turn1 = plane_record_count()
+requests_after_turn1 = len(model_requests)
 print("plane records after turn1:", records_after_turn1, flush=True)
 
 # Restart continuation: a brand-new CLI process continues the same session
 # and must reopen the same Memorii root.
 answered2, transcript2 = seeded_chat_turn(
     [*HERMES, "--continue"], environment, "continue the same session",
+    marker=f"stub reply {chr(ord('a') + requests_after_turn1)}: acknowledged and recorded.",
     count_fn=plane_record_count, timeout=420.0,
 )
 print("turn2 answered:", answered2, flush=True)
@@ -104,18 +105,9 @@ stub_server.server_close()
 plane_files = list(MEMORII_ROOT.rglob("memory_records.jsonl")) if MEMORII_ROOT.exists() else []
 print("plane files:", [str(p.relative_to(MEMORII_ROOT)) for p in plane_files])
 
-# Per-turn semantic sync finding (instrumented, 2026-10-01): Hermes runs
-# sync_all on a background worker after the reply, but in the --cli chat
-# flow it never reaches the provider (zero hook calls across sync_turn,
-# on_session_end, prefetch and friends); the 8 plane records are written
-# by the provider's initialize path and are proven turn-driven by a
-# zero-turn differential (a no-turn session writes nothing). Continuation
-# therefore certifies reopen: the second process re-initializes cleanly
-# against the SAME single root. Per-turn transcript growth for Hermes is
-# an open Hermes-side integration item, not a Memorii plane defect.
 per_turn_growth = records_after_turn2 > records_after_turn1
 checks = {
-    "both turns completed against the stub": answered1 and answered2,
+    "both turns completed against the stub": answered1 and answered2 and 0 < requests_after_turn1 < len(model_requests),
     "memorii plane captured records": records_after_turn1 > 0,
     "continuation reopened the same single root": len(plane_files) == 1,
 }

@@ -4,12 +4,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from memorii.core.memory_evolution.execution import ContinuationResolutionStatus
+from memorii.core.memory_evolution.governed_execution import ScopedExecutionContinuation
 from memorii.core.memory_evolution.graph_observation_contracts import GraphObservationCohortSelector
 from memorii.core.memory_evolution.graph_observation_paging import (
     AuthenticatedGraphObservationPagingRuntime,
     GraphObservationCohortInput,
     GraphObservationPagingError,
     ObservationRetentionBudget,
+    TaskExecutionObservationVisibility,
     VerifiedGraphObservationAuthorization,
 )
 from memorii.core.memory_evolution.graph_observation_public_contracts import (
@@ -64,6 +67,9 @@ def test_registered_pages_reauthorize_and_fence_request_and_full_write_revision(
     calls = []
     denied = False
     wrong_revision = False
+    task_visibility = None
+    authorized_scope = MemoryScope(user_id="user")
+    deny_at_release = False
 
     class Authority:
         def now(self):
@@ -75,8 +81,8 @@ def test_registered_pages_reauthorize_and_fence_request_and_full_write_revision(
 
         def authorize(self, **kwargs):
             calls.append("authorize")
-            return None if denied else VerifiedGraphObservationAuthorization(
-                decision=decision, page_policy=policy, authorized_scope=MemoryScope(user_id="user"),
+            return None if denied or (deny_at_release and "cohort" in calls) else VerifiedGraphObservationAuthorization(
+                decision=decision, page_policy=policy, authorized_scope=authorized_scope,
             )
 
         def graph_observation_input(self, *, snapshot, **kwargs):
@@ -94,7 +100,7 @@ def test_registered_pages_reauthorize_and_fence_request_and_full_write_revision(
                     record_kind=item.record_kind, primary_key=item.primary_key,
                 ) for item in stream),
             })
-            return GraphObservationCohortInput(preimage, stream)
+            return GraphObservationCohortInput(preimage, stream, resolve_task_execution_visibility=lambda: task_visibility)
 
     plane = MemoryPlaneService()
     authority = Authority()
@@ -143,6 +149,38 @@ def test_registered_pages_reauthorize_and_fence_request_and_full_write_revision(
     wrong_revision = True
     with pytest.raises(GraphObservationPagingError, match="cohort input coordinates"):
         runtime.observe_graph(host_ingress="trusted", request=request)
+
+    wrong_revision = False
+    task_scope = MemoryScope(user_id="user", task_id="task")
+    authorized_scope = MemoryScope(user_id="user", session_id="session", task_id="task")
+    execution_request = dict(
+        host_ingress="trusted", task_scope=task_scope, cohort_selector=request.cohort_selector,
+        expected_graph_revision="graph", expected_observation_revision="observation",
+    )
+    calls.clear()
+    assert runtime.resolve_execution_continuation(**execution_request).reason == "denied"
+    assert calls == ["context", "authorize"]
+
+    authorized_scope = task_scope
+    calls.clear()
+    assert runtime.resolve_execution_continuation(**execution_request).reason == "denied"
+    assert calls == ["context", "authorize", "cohort"]
+
+    revoked = False
+    task_visibility = TaskExecutionObservationVisibility(frozenset(("source",)), lambda _records: not revoked)
+    calls.clear()
+    execution = runtime.resolve_execution_continuation(**execution_request)
+    assert isinstance(execution, ScopedExecutionContinuation)
+    assert execution.decision.status is ContinuationResolutionStatus.NONE
+    assert calls == ["context", "authorize", "cohort", "context", "authorize"]
+
+    revoked = True
+    calls.clear()
+    assert runtime.resolve_execution_continuation(**execution_request).reason == "denied"
+    revoked = False
+    deny_at_release = True
+    calls.clear()
+    assert runtime.resolve_execution_continuation(**execution_request).reason == "denied"
 
 
 def test_observed_projection_records_page_with_publication_pairs(tmp_path, monkeypatch):

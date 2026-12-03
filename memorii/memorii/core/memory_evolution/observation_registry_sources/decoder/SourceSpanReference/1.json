@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.SourceSpanReference.v1","implementation_source_digest":"d9ca5dc718549ddafcbc22005f7d51e494cba8d6f2298a83bb0c330da940dc30","role":"decoder","schema_id":"SourceSpanReference","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.SourceSpanReference.v1","implementation_source_digest":"9798e5546b27c97b4bb57d77bc1133b02fb4cd99f2e8807dcac46e00db96a740","role":"decoder","schema_id":"SourceSpanReference","schema_version":"1","typed_root_kind":"model"}

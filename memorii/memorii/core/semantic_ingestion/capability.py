@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from hashlib import sha256
-from typing import Literal, Protocol, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -62,6 +62,9 @@ from memorii.core.semantic_ingestion.source_preparation import (
     PreparedSourceRepository,
     TextPreparationService,
 )
+
+if TYPE_CHECKING:
+    from memorii.core.memory_plane.service import MemoryPlaneService
 
 
 class SemanticDeploymentAuthorizationUse(BaseModel):
@@ -357,6 +360,16 @@ class BuiltInLocalHostSemanticIngestionCapability:
     ) = None
     semantic_conflict_authority_resolver: SemanticConflictAuthorityResolver | None = None
     catalog_bundle_locator: object | None = None
+    source_normalization_host_bundle_builder_factory: (
+        Callable[[MemoryPlaneService], SourceNormalizationHostBundleBuilder] | None
+    ) = None
+
+    def __post_init__(self) -> None:
+        if (
+            self.source_normalization_host_bundle_builder is not None
+            and self.source_normalization_host_bundle_builder_factory is not None
+        ):
+            raise ValueError("host normalization requires one builder selection")
 
     def load_bootstrap_material_presentation(self) -> HostBootstrapMaterialPresentation:
         return self.bootstrap_material_presentation
@@ -393,6 +406,11 @@ class BuiltInLocalHostSemanticIngestionCapability:
 
         if not isinstance(memory_plane, MemoryPlaneService):
             raise TypeError("built-in semantic runtime requires a memory plane service")
+        normalization_builder = self.source_normalization_host_bundle_builder
+        if self.source_normalization_host_bundle_builder_factory is not None:
+            normalization_builder = self.source_normalization_host_bundle_builder_factory(memory_plane)
+            if not isinstance(normalization_builder, SourceNormalizationHostBundleBuilder):
+                raise TypeError("host normalization builder is unavailable for this memory plane")
         typed_value_registry_history = self.verified_typed_value_registry_history
         if typed_value_registry_history is None and self.typed_value_registry_configuration is not None:
             typed_value_registry_history = verify_configured_typed_value_registry_history(
@@ -480,8 +498,8 @@ class BuiltInLocalHostSemanticIngestionCapability:
         )
         host_bundle = (
             None
-            if self.source_normalization_host_bundle_builder is None
-            else self.source_normalization_host_bundle_builder.build(atomic_store=store)
+            if normalization_builder is None
+            else normalization_builder.build(atomic_store=store)
         )
         # Graph execution is part of the ordinary local runtime.  Hosts may
         # replace the authority provider explicitly, but absence of a fixture

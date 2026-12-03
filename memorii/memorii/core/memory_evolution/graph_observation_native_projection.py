@@ -31,6 +31,10 @@ from typing import TYPE_CHECKING, TypeAlias, TypeVar
 
 from pydantic import BaseModel
 
+from memorii.core.memory_evolution.action_policy import (
+    BRANCH_ACTION_POLICY_FINGERPRINT,
+    verify_scoped_action_transition,
+)
 from memorii.core.memory_evolution.graph_observation_records import (
     ObservedActionRevision,
     ObservedActionRoleBinding,
@@ -1549,13 +1553,26 @@ def _action_revision(
         raise NativeGraphObservationProjectionError(
             "action transition authority policy is substituted"
         )
+    action_id, branch_id = action_state.logical_action_digest, action_state.execution_branch_digest
+    if authority.action_policy_fingerprint == BRANCH_ACTION_POLICY_FINGERPRINT:
+        authorized = verify_scoped_action_transition(authority, action_state)
+        if authorized is None:
+            raise NativeGraphObservationProjectionError("action branch authority is unavailable")
+        coordinates, state = authorized
+        if (
+            record.action_revision_id != coordinates.revision_id(state)
+            or record.statement_digest != action_state.action_state_digest
+            or record.temporal_decision_binding.temporal_role != "assertion"
+        ):
+            raise NativeGraphObservationProjectionError("action revision does not match its retained branch")
+        action_id, branch_id = coordinates.action_id, coordinates.branch_id
     member_digest = compilation.operation_input.operation_subject.member_digest
     projections = tuple(
         value for value in records if isinstance(value, ClaimProjection)
     )
     payload = _emit(ObservedActionRevision(
         action_revision_id=record.action_revision_id,
-        logical_action_id=action_state.logical_action_digest,
+        logical_action_id=action_id,
         role_bindings=tuple(
             ObservedActionRoleBinding(
                 role_id=binding.role_id,
@@ -1569,7 +1586,7 @@ def _action_revision(
             for binding in action_state.role_bindings
         ),
         action_state=action_state.state_id,
-        execution_branch_id=action_state.execution_branch_digest,
+        execution_branch_id=branch_id,
         transition_rule_id=transition.transition_rule_id,
         transition_applicability_key_digest=(
             transition.applicability_key.applicability_key_digest

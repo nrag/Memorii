@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.TrustDecayStep.v1","implementation_source_digest":"2edd268002a1b10d3ab662256347f2138eaa28d096f74861951512262b278c1b","role":"decoder","schema_id":"TrustDecayStep","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.TrustDecayStep.v1","implementation_source_digest":"d3aa4caf52c6e05f4067bbfc58bb7d2733f26aad1c0e769731a530142ef1d864","role":"decoder","schema_id":"TrustDecayStep","schema_version":"1","typed_root_kind":"model"}

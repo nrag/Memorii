@@ -18,7 +18,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     CatalogSelectionPointer,
     CatalogVersion,
     StructuredClaimCatalogBinding,
-    _catalog_selection_pointer_record,
+    catalog_selection_pointer_record,
     catalog_version_memory_id,
     contract_digest,
 )
@@ -225,7 +225,7 @@ def test_captured_reports_to_child_reaches_native_claim_and_catalog_binding(
         status=CommitStatus.COMMITTED, source_kind="semantic_ingestion_catalog_version",
         visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
     )
-    pointer_record = _catalog_selection_pointer_record(pointer)
+    pointer_record = catalog_selection_pointer_record(pointer)
     backend = plane._records
     assert isinstance(backend, JsonlMemoryPlaneStore)
     with backend._locked(exclusive=True):

@@ -11,6 +11,7 @@ bytes with no member at all.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -23,6 +24,25 @@ from memorii.core.memory_evolution.atomic_store import (
     SemanticIngestionAtomicStore,
     source_retention_seal_member_id,
 )
+from memorii.core.memory_evolution.delivery_coordinate_migration import (
+    DeliveryCoordinateMigrationCheckpoint,
+    activate_migration,
+    build_migration_plan,
+    certify_migration,
+)
+from memorii.core.memory_evolution.directory_report import classify_ownership_report, pack_ownership_report
+from memorii.core.memory_evolution.directory_source import (
+    DIRECTORY_INVOCATION_RECORD_KIND,
+    OWNERSHIP_REPORT_FIELD,
+    OWNERSHIP_SOURCE_FIELD,
+    DirectoryToolCompletionV1,
+    HostObservedSourceV1,
+    OwnershipAliasEvidenceV1,
+    OwnershipSubjectMentionV1,
+    OwnershipSubjectV1,
+    VerifiedOwnershipSource,
+    pack_ownership_source,
+)
 from memorii.core.memory_evolution.graph_ingestion_time_contracts import (
     SourceRetentionTimeAttestation,
 )
@@ -31,18 +51,21 @@ from memorii.core.memory_evolution.ingestion_contracts import (
     DeliveryIdentity,
     DeliveryPrincipalBinding,
     RequiredOutcomeScopeSet,
+    encode_typed_value,
 )
 from memorii.core.memory_evolution.ingestion_time_clock import IngestionTimeClock
 from memorii.core.memory_evolution.observation_activation_runtime import (
     validate_registered_artifact,
 )
+from memorii.core.memory_evolution.source_governance import semantic_required_outcome_scopes_for_retained_source
 from memorii.core.memory_evolution.writer_admission import (
     SemanticWriterAdmissionStore,
     bounded_preplanning_ownership_manifest,
 )
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
-from memorii.core.memory_plane.store import record_digest
+from memorii.core.memory_plane.store import JsonlMemoryPlaneStore, RecordDigestPrecondition, record_digest
+from memorii.core.semantic_ingestion.contracts import RetainedSourceTextArtifact
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 from tests.unit.core.memory_evolution.test_typed_value_artifact_integrity import (
     _publication,
@@ -69,33 +92,86 @@ def _governed_source(timestamp: datetime) -> CanonicalMemoryRecord:
     )
 
 
-def _prepared(plane: MemoryPlaneService, *, timestamp: datetime = CLOCK_NOW):
+def _prepared(
+    plane: MemoryPlaneService, *, timestamp: datetime = CLOCK_NOW,
+    directory_delivery: str | None = None,
+    report_alias: OwnershipAliasEvidenceV1 | None = None,
+):
     principal = DeliveryPrincipalBinding.create(
         principal_subject_id="principal:a",
         tenant_partition_id="tenant:a",
         provider_identity="provider:test",
     )
-    identity = DeliveryIdentity.create(principal, "seal-delivery")
+    identity = DeliveryIdentity.create(principal, directory_delivery or "seal-delivery")
+    scopes = {"task:sealed-directory"} if directory_delivery is not None else set()
     ingress = AuthenticatedIngressContext(
         delivery_principal_binding=principal,
         required_outcome_scopes=RequiredOutcomeScopeSet.create(
-            tenant_partition_id="tenant:a", scopes=set()
+            tenant_partition_id="tenant:a", scopes=scopes
         ),
         current_authorized_scopes=RequiredOutcomeScopeSet.create(
-            tenant_partition_id="tenant:a", scopes=set()
+            tenant_partition_id="tenant:a", scopes=scopes
         ),
     )
+    source = _governed_source(timestamp)
+    outcome_kind = "selected_pipeline_pending"
+    outcome_reason = None
+    if directory_delivery is not None or report_alias is not None:
+        text = source.text if report_alias is None else (
+            "In standup, someone said Iris owns the Atlas, but the report was not verified."
+        )
+        subject = OwnershipSubjectV1(
+            connector_namespace="org_directory", tenant_partition_id="tenant:a",
+            fact_scope="fact:directory", kind="project", external_id="project-a",
+        ) if report_alias is None else report_alias.subject
+        start = text.index("Atlas")
+        proof_values = dict(
+            enrollment_id="directory-enrollment",
+            delivery_identity=identity,
+            retained_message_reference="original-directory-message",
+            source_time=CLOCK_NOW,
+            content_digest=sha256(text.encode("utf-8")).hexdigest(),
+            required_scope_set_digest=ingress.required_outcome_scopes.required_scope_set_digest,
+            subject=OwnershipSubjectMentionV1(subject=subject, start=start, end=start + 5, quote="Atlas"),
+            signature="0" * 128,
+        )
+        if report_alias is None:
+            proof = DirectoryToolCompletionV1(invocation_reference="directory-invocation", **proof_values)
+            source_admission = {OWNERSHIP_SOURCE_FIELD: pack_ownership_source(proof)}
+        else:
+            proof = HostObservedSourceV1(kind="anonymous_report", **proof_values)
+            retained = RetainedSourceTextArtifact.create(
+                artifact_id="retained-report", content_digest=proof.content_digest, unicode_scalar_length=len(text),
+            )
+            report = classify_ownership_report(
+                VerifiedOwnershipSource(proof, text), retained=retained, alias=report_alias, policy_digest="1" * 64,
+            )
+            assert report is not None
+            source_admission = {
+                OWNERSHIP_SOURCE_FIELD: pack_ownership_source(proof),
+                OWNERSHIP_REPORT_FIELD: pack_ownership_report(report),
+            }
+            outcome_kind, outcome_reason = "unsupported_input", "unsupported_grammar"
+        source = source.model_copy(update={
+            "memory_id": f"semantic_ingestion:source:{identity.delivery_key_digest}",
+            "text": text,
+            "content": {"text": text, "source_admission": source_admission},
+        })
     return GovernedSourceAdmissionService(plane).prepare_atomic(
-        source=_governed_source(timestamp),
+        source=source,
         delivery_identity=identity,
         ingress=ingress,
         operation_id="op:seal",
         evidence_only=True,
+        outcome_kind=outcome_kind,
+        outcome_reason=outcome_reason,
     )
 
 
-def _sealed_store(tmp_path, *, seal_schemas=SEAL_SCHEMAS):
-    plane = MemoryPlaneService()
+def _sealed_store(tmp_path, *, seal_schemas=SEAL_SCHEMAS, persistent=False):
+    plane = MemoryPlaneService(
+        record_store=JsonlMemoryPlaneStore(tmp_path / "store") if persistent else None
+    )
     clock = [CLOCK_NOW]
     history = None if seal_schemas is None else _publication(tmp_path, schemas=seal_schemas)
     writers = SemanticWriterAdmissionStore(
@@ -186,6 +262,236 @@ def test_publish_admitted_source_mints_the_seal_in_the_same_cas(tmp_path) -> Non
         != source_admission_source_digest(retained_record)
     )
     assert attestation.attestation_digest != "0" * 64
+
+
+def test_checked_admission_denial_and_authorized_replay(tmp_path) -> None:
+    plane, store, binding, _clock = _sealed_store(tmp_path, persistent=True)
+    prepared = _prepared(plane)
+    before = plane.read_snapshot()
+
+    def deny() -> None:
+        raise PermissionError("authority revoked")
+
+    with pytest.raises(PermissionError, match="authority revoked"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=deny,
+        )
+    assert plane.read_snapshot() == before
+    checks = []
+    assert store.publish_admitted_source(
+        prepared=prepared, writer_binding=binding, transaction_precondition=lambda: checks.append(True),
+    ) == prepared.accepted
+    winner = plane.read_snapshot()
+    assert store.publish_admitted_source(
+        prepared=prepared, writer_binding=binding, transaction_precondition=lambda: checks.append(True),
+    ) == prepared.accepted
+    assert len(checks) == 2
+    with pytest.raises(PermissionError, match="authority revoked"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=deny,
+        )
+    assert plane.read_snapshot() == winner
+
+
+def test_checked_directory_invocation_is_atomic_and_exclusive(tmp_path) -> None:
+    plane, store, binding, _clock = _sealed_store(tmp_path, persistent=True)
+    prepared = _prepared(plane, directory_delivery="directory-first-delivery")
+    invocation = prepared.records[-1]
+    assert invocation.source_kind == DIRECTORY_INVOCATION_RECORD_KIND
+    before = plane.read_snapshot()
+    before_write_revision, _records = plane.read_write_snapshot()
+
+    with pytest.raises(PreplanningStoreError, match="requires current authority"):
+        store.publish_admitted_source(prepared=prepared, writer_binding=binding)
+    missing = prepared.model_copy(update={"records": prepared.records[:-1]})
+    with pytest.raises(PreplanningStoreError, match="invocation member is mismatched"):
+        store.publish_admitted_source(
+            prepared=missing, writer_binding=binding, transaction_precondition=lambda: None,
+        )
+    assert plane.read_snapshot() == before
+
+    assert store.publish_admitted_source(
+        prepared=prepared, writer_binding=binding, transaction_precondition=lambda: None,
+    ) == prepared.accepted
+    assert plane.get_record(invocation.memory_id) == invocation
+    projected_scopes = semantic_required_outcome_scopes_for_retained_source(prepared.accepted.required_outcome_scopes)
+    assert projected_scopes is not None
+    assert projected_scopes.required_scope_set_digest != prepared.accepted.required_outcome_scopes.required_scope_set_digest
+    proof = store.reload_ownership_source_for_graph(
+        operation_fence=prepared.accepted.operation_fence_binding,
+        required_scope_set_digest=projected_scopes.required_scope_set_digest,
+    )
+    assert isinstance(proof, DirectoryToolCompletionV1)
+    assert proof.invocation_reference == "directory-invocation"
+    with pytest.raises(PreplanningStoreError, match="ownership source evidence is unavailable"):
+        store.reload_ownership_source_for_graph(
+            operation_fence=prepared.accepted.operation_fence_binding,
+            required_scope_set_digest=prepared.accepted.required_outcome_scopes.required_scope_set_digest,
+        )
+    seal = _seal_member(plane, prepared)
+    assert seal is not None
+    winner = plane.read_snapshot()
+    assert plane.read_write_snapshot()[0] == before_write_revision + 1
+    assert {record.memory_id for record in winner[1]} - {record.memory_id for record in before[1]} == {
+        *(record.memory_id for record in prepared.records), seal.memory_id,
+    }
+
+    replay = _prepared(plane, directory_delivery="directory-first-delivery")
+    assert store.publish_admitted_source(
+        prepared=replay, writer_binding=binding, transaction_precondition=lambda: None,
+    ) == prepared.accepted
+    conflicting = _prepared(plane, directory_delivery="directory-second-delivery")
+    assert conflicting.records[-1].memory_id == invocation.memory_id
+    with pytest.raises(PreplanningStoreError, match="partial or mismatched"):
+        store.publish_admitted_source(
+            prepared=conflicting, writer_binding=binding, transaction_precondition=lambda: None,
+        )
+    assert plane.read_snapshot() == winner
+
+    plan = build_migration_plan(
+        migration_plan_id="directory-retry-writer-transition", source_writer_epoch=binding.expected_writer_epoch,
+        legacy_snapshot_token=sha256(encode_typed_value(())).hexdigest(), entries=(),
+    )
+    checkpoint_body = {
+        "migration_plan_id": plan.migration_plan_id, "plan_digest": plan.plan_digest,
+        "completed_entry_digests": (), "target_generation": 1,
+    }
+    checkpoint = DeliveryCoordinateMigrationCheckpoint(
+        **checkpoint_body, checkpoint_digest=sha256(encode_typed_value(checkpoint_body)).hexdigest(),
+    )
+    certificate = certify_migration(plan, checkpoint, independent_verifier_fingerprint="verifier")
+    new_writer = store._writers.transition(
+        expected=binding, admission_id="directory-retry-writer-2", runtime_mode="evidence_only",
+        writer_implementation_fingerprint="directory-retry-writer-2", graph_schema_fingerprint="graph",
+        migration_activation=activate_migration(plan, certificate), migration_plan=plan,
+        migration_checkpoint=checkpoint, migration_certificate=certificate, target_records=(),
+    )
+    successor = store._writers.commit_binding(new_writer)
+    retry = _prepared(plane, directory_delivery="directory-first-delivery")
+    assert retry.records == prepared.records
+    after_transition = plane.read_write_snapshot()
+    assert store.publish_admitted_source(
+        prepared=retry, writer_binding=successor, transaction_precondition=lambda: None,
+    ) == prepared.accepted
+    assert plane.read_write_snapshot() == after_transition
+
+
+def test_checked_directory_requires_a_retention_seal(tmp_path) -> None:
+    plane, store, binding, _clock = _sealed_store(tmp_path, seal_schemas=None, persistent=True)
+    prepared = _prepared(plane, directory_delivery="directory-first-delivery")
+    before = plane.read_snapshot()
+    with pytest.raises(PreplanningStoreError, match="requires a retention seal"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=lambda: None,
+        )
+    assert plane.read_snapshot() == before
+
+
+def test_checked_ownership_report_rechecks_bound_alias_records(tmp_path) -> None:
+    plane, store, binding, _clock = _sealed_store(tmp_path, persistent=True)
+
+    def alias_record(coordinate: str) -> CanonicalMemoryRecord:
+        return _governed_source(CLOCK_NOW).model_copy(update={
+            "memory_id": f"report-alias-fixture:{coordinate}",
+            "source_kind": "report_alias_fixture",
+        })
+
+    def pin(record: CanonicalMemoryRecord) -> RecordDigestPrecondition:
+        return RecordDigestPrecondition(memory_id=record.memory_id, expected_digest=record_digest(record))
+
+    alias, target, lineage = (alias_record(coordinate) for coordinate in ("alias", "target", "lineage"))
+    expected = OwnershipAliasEvidenceV1(
+        subject=OwnershipSubjectV1(
+            connector_namespace="org_directory", tenant_partition_id="tenant:a",
+            fact_scope="fact:directory", kind="project", external_id="project-a",
+        ),
+        logical_entity_id="entity:project-a",
+        alias_revision=pin(alias), target_revision=pin(target), lineage_head=pin(lineage),
+    )
+    prepared = _prepared(plane, report_alias=expected)
+    assert len(prepared.records) == 5
+    before = plane.read_snapshot()
+    with pytest.raises(PreplanningStoreError, match="conflict is not an exact committed retry"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=lambda: None,
+        )
+    assert plane.read_snapshot() == before
+    for record in (alias, target, lineage):
+        plane.upsert_record(record)
+
+    assert store.publish_admitted_source(
+        prepared=prepared, writer_binding=binding, transaction_precondition=lambda: None,
+    ) == prepared.accepted
+    assert _seal_member(plane, prepared) is not None
+
+    plane.upsert_record(lineage.model_copy(update={"text": "advanced lineage"}))
+    evolved = plane.read_snapshot()
+    with pytest.raises(PreplanningStoreError, match="partial or mismatched"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=lambda: None,
+        )
+    assert plane.read_snapshot() == evolved
+
+
+def test_checked_cas_loser_rechecks_authority(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plane, store, binding, _clock = _sealed_store(tmp_path, persistent=True)
+    prepared = _prepared(plane)
+    store.publish_admitted_source(prepared=prepared, writer_binding=binding)
+    winner = plane.read_snapshot()
+    real_get = plane.get_record
+    hidden = {record.memory_id for record in prepared.records}
+    hidden.add(_seal_member(plane, prepared).memory_id)
+    monkeypatch.setattr(plane, "get_record", lambda key: None if key in hidden else real_get(key))
+    calls = []
+
+    def check() -> None:
+        calls.append(True)
+        if len(calls) > 1:
+            raise PermissionError("authority revoked")
+
+    with pytest.raises(PermissionError, match="authority revoked"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=check,
+        )
+    assert len(calls) == 2
+    assert plane.read_snapshot() == winner
+
+
+@pytest.mark.parametrize("tampered", [False, True])
+def test_checked_replay_rejects_incomplete_or_tampered_closure(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, tampered: bool,
+) -> None:
+    plane, store, binding, _clock = _sealed_store(tmp_path, persistent=True)
+    prepared = _prepared(plane)
+    store.publish_admitted_source(prepared=prepared, writer_binding=binding)
+    winner = plane.read_snapshot()
+    original = plane.read_snapshot_linearized
+    member = _seal_member(plane, prepared)
+    assert member is not None
+
+    def altered(callback):
+        def transform(revision, records):
+            changed = tuple(
+                (record.model_copy(update={"content": {**record.content, "artifact": "{}"}})
+                 if tampered else None) if record.memory_id == member.memory_id else record
+                for record in records
+            )
+            return callback(revision, tuple(record for record in changed if record is not None))
+        return original(transform)
+
+    monkeypatch.setattr(plane, "read_snapshot_linearized", altered)
+    def deny() -> None:
+        raise PermissionError("authority revoked")
+
+    with pytest.raises(PermissionError, match="authority revoked"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=deny,
+        )
+    with pytest.raises(PreplanningStoreError, match="partial or mismatched"):
+        store.publish_admitted_source(
+            prepared=prepared, writer_binding=binding, transaction_precondition=lambda: None,
+        )
+    assert plane.read_snapshot() == winner
 
 
 def test_admit_source_mints_the_identical_seal_member(tmp_path) -> None:

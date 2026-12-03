@@ -3,17 +3,25 @@ from __future__ import annotations
 import ast
 import inspect
 
+import pytest
+from memorii.core.benchmark.memory_evolution_runtime.checkpoint_projection import project_runtime_checkpoint
 from memorii.core.benchmark.memory_evolution_runtime.models import (
     RuntimeActionGraphItemRow,
     RuntimeClaimGraphItemRow,
     RuntimeEntityGraphItemRow,
     RuntimeGraphItem,
 )
+from memorii.core.benchmark.memory_evolution_runtime.native_checkpoint import NativeCheckpointSelection
+from memorii.core.benchmark.memory_evolution_runtime.native_checkpoint_projection import (
+    project_native_structural_checkpoint,
+)
 from memorii.core.benchmark.memory_evolution_runtime.semantic_comparison import (
     compare_checkpoint_semantics,
 )
 from memorii.core.benchmark.memory_evolution_sim import generate_memory_evolution_sim_scenarios
-from memorii.core.memory_evolution import ProductionRetrievalDecision
+from memorii.core.benchmark.memory_evolution_sim.judges import judge_sim_checkpoint
+from memorii.core.benchmark.memory_evolution_sim.schemas import JudgeVerdict
+from memorii.core.memory_evolution import MemoryGraphSnapshot, ProductionRetrievalDecision
 
 
 def _scenario_and_checkpoint():
@@ -286,6 +294,31 @@ def test_canonical_comparison_rejects_dangling_channel_record() -> None:
     )
 
     assert "production_retrieval_unresolved_channel_record" in result.failure_buckets
+
+
+@pytest.mark.parametrize(
+    ("mutation", "bucket"),
+    (
+        ({"supporting_record_ids": []}, "production_retrieval_missing_expected_support"),
+        ({"context_record_ids": ["runtime:missing"]}, "production_retrieval_unresolved_channel_record"),
+    ),
+)
+def test_native_comparison_preserves_mismatch_that_the_unchanged_judge_ignores(mutation, bucket) -> None:
+    scenario, checkpoint, items, decision = _runtime_view()
+    corrupted = decision.model_copy(update=mutation)
+    projection = project_runtime_checkpoint(
+        scenario=scenario, checkpoint=checkpoint, graph_items=items,
+        graph_snapshot=MemoryGraphSnapshot(snapshot_id="comparison-regression"),
+        source_id_to_event_id={}, retrieval_decision=corrupted,
+    )
+    output = project_native_structural_checkpoint(
+        scenario=scenario, checkpoint=checkpoint, projection=projection, source_only_ids=set(),
+        selection=NativeCheckpointSelection(decision=corrupted, operation="answer"),
+    )
+    assert output is not None
+    assert judge_sim_checkpoint(scenario=scenario, checkpoint=checkpoint, output=output).verdict is JudgeVerdict.PASS
+    assert projection.semantic_comparison is not None
+    assert bucket in projection.semantic_comparison.failure_buckets
 
 
 def test_canonical_comparison_checks_expected_uncertainty() -> None:

@@ -19,9 +19,11 @@ from memorii.core.benchmark.artifact_rows import (
     RuntimeProviderHealth,
     RuntimeReportSummary,
     WarningPolicyEntry,
+    execution_source_from_counts,
 )
 from memorii.core.benchmark.artifact_validation import write_json_atomic, write_typed_jsonl
 from memorii.core.benchmark.failure_policy import WARNING_ONLY_BUCKET_RATIONALES
+from memorii.core.benchmark.governed_provider_evidence import GovernedProviderEvidence
 from memorii.core.benchmark.memory_evolution_runtime.ingestion_oracle import (
     IngestionPrefixAuditRow,
 )
@@ -245,29 +247,38 @@ def runtime_graph_completeness_metrics(rows: RuntimeSuiteRows) -> RuntimeGraphSu
     )
 
 
-def runtime_summary_metrics(rows: RuntimeSuiteRows) -> RuntimeReportSummary:
+def runtime_summary_metrics(
+    rows: RuntimeSuiteRows, *, provider_evidence: GovernedProviderEvidence | None = None,
+    extraction_model: str | None = None,
+) -> RuntimeReportSummary:
     checkpoint_rows = rows.checkpoint_rows
     checkpoint_count = len(checkpoint_rows)
     bucket_counts = Counter(bucket for row in checkpoint_rows for bucket in row.runtime_failure_buckets)
     final_output_source_counts = Counter(row.final_output_source for row in checkpoint_rows)
-    extraction_successes = (
-        0
-        if rows.dry_run
-        else sum(row.provider_attempt_status == ProviderAttemptStatus.SUCCEEDED for row in rows.llm_rows)
-    )
-    extraction_failures = 0 if rows.dry_run else _provider_failure_count(rows)
-    query_calls, query_failures = _structured_query_call_counts(rows)
-    provider_successes = extraction_successes + query_calls - query_failures
-    provider_failures = extraction_failures + query_failures
-    fallbacks = 0 if rows.dry_run else sum(row.fallback_outcome != FallbackOutcome.NOT_USED for row in rows.llm_rows)
+    if provider_evidence is None:
+        health = runtime_provider_health(rows)
+    else:
+        receipts = rows.governed_receipts
+        if rows.dry_run or receipts is None or extraction_model is None:
+            raise ValueError("governed SDK dispatch evidence requires live runtime receipts and a measured extraction model")
+        receipts.verify_checkpoint_order(
+            tuple(row.scenario_id for row in rows.scenario_rows),
+            tuple((row.scenario_id, row.checkpoint_id) for row in rows.checkpoint_rows),
+        )
+        provider_evidence.verify_runtime_receipts(receipts)
+        health = provider_evidence.runtime_health(
+            mode=cast(DecisionMode | None, rows.effective_mode),
+            execution_source=execution_source_from_counts(final_output_source_counts), metadata=rows.provider_metadata,
+            extraction_model=extraction_model,
+        )
     graph_summary = runtime_graph_completeness_metrics(rows)
     alignment_summary = runtime_alignment_summary(rows)
     return RuntimeReportSummary(
         runtime_checkpoint_count=checkpoint_count,
         runtime_failure_bucket_counts=dict(sorted(bucket_counts.items())),
-        provider_successes=provider_successes,
-        provider_failures=provider_failures,
-        fallbacks=fallbacks,
+        provider_successes=health.provider_successes,
+        provider_failures=health.provider_failures,
+        fallbacks=health.fallbacks,
         final_output_source_counts=dict(sorted(final_output_source_counts.items())),
         runtime_alignment_count=len(rows.alignments),
         runtime_graph_item_count=sum(graph_summary.runtime_graph_item_counts_by_type.values()),
@@ -275,7 +286,7 @@ def runtime_summary_metrics(rows: RuntimeSuiteRows) -> RuntimeReportSummary:
         runtime_graph_summary=graph_summary,
         runtime_graph_alignments_summary=alignment_summary,
         long_horizon_slice_counts=ArtifactJsonObject.model_validate(_long_horizon_slice_counts(checkpoint_rows)),
-        runtime_provider_health=runtime_provider_health(rows),
+        runtime_provider_health=health,
     )
 
 

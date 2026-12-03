@@ -73,18 +73,21 @@ def _lp(*parts: bytes) -> bytes:
 
 
 def _publication(
-    tmp_path: Path, schemas: tuple[str, ...] = _SCHEMAS
+    tmp_path: Path, schemas: tuple[str, ...] = _SCHEMAS, *,
+    decoder_source: tuple[str, bytes] = ("native_decoder_snapshot.py", b"# selected native decoder snapshot\n"),
 ) -> ProtectedTypedValueRegistryHistory:
     sources = [(_ROOT / "grammar.json").read_bytes()]
     for schema in schemas:
         for role in ("schema", "enum", "optional", "numeric", "digest-signature", "upcast"):
             sources.append((_ROOT / role / schema / "1.json").read_bytes())
-    source = tmp_path / "native_decoder_snapshot.py"
-    source.write_bytes(b"# selected native decoder snapshot\n")
+    source_name, source_bytes = decoder_source
+    source = tmp_path / source_name
+    source.parent.mkdir(exist_ok=True, parents=True)
+    source.write_bytes(source_bytes)
     package = author_typed_value_publication_package(
         sources,
         tuple(
-            DecoderSourceSelection(f"memorii.semantic_ingestion.observation.{schema}.v1", "feature-test", source.name)
+            DecoderSourceSelection(f"memorii.semantic_ingestion.observation.{schema}.v1", "feature-test", source_name)
             for schema in schemas
         ),
         source_package_root=tmp_path,

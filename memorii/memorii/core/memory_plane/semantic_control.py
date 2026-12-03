@@ -43,6 +43,10 @@ _SOURCE_CLASSES: dict[str, SemanticControlClass] = {
     "semantic_ingestion_observation_ledger_activation": "admission",
     "semantic_ingestion_observation_ledger_head": "admission",
     "semantic_ingestion_observation_ledger_entry": "admission",
+    "semantic_ingestion_observation_recovery_governance_entry": "admission",
+    "semantic_ingestion_observation_recovery_governance_result": "admission",
+    "semantic_ingestion_observation_recovery_head": "admission",
+    "semantic_ingestion_observation_recovery_native_entry": "admission",
     "semantic_ingestion_capability_status": "admission",
     "semantic_ingestion_capability_initial_freshness": "admission",
     "semantic_ingestion_capability_authorization_checkpoint": "admission",
@@ -52,6 +56,8 @@ _SOURCE_CLASSES: dict[str, SemanticControlClass] = {
     "semantic_ingestion_hermes_capture_coordination": "operation",
     "semantic_ingestion_metadata_poor_snapshot": "admission",
     "semantic_ingestion_admission_index": "admission",
+    "semantic_ingestion_directory_invocation_binding": "admission",
+    "semantic_ingestion_scoped_external_alias_winner": "replay_authority",
     "semantic_ingestion_profile_selection": "admission",
     "semantic_ingestion_profile_verification": "admission",
     "semantic_ingestion_profile_outcome": "admission",
@@ -130,6 +136,7 @@ SEMANTIC_PUBLIC_NON_AUTHORITY_SOURCE_KINDS: frozenset[str] = frozenset(
 )
 
 _ID_PREFIX_CLASSES: tuple[tuple[str, SemanticControlClass], ...] = (
+    ("semantic_ingestion:directory-invocation:", "admission"),
     ("semantic_projection:", "projection"),
     ("semantic_ingestion:projection-publication:", "projection_publication"),
     ("semantic_ingestion:clarification:", "clarification"),
@@ -140,6 +147,7 @@ _ID_PREFIX_CLASSES: tuple[tuple[str, SemanticControlClass], ...] = (
     ("semantic_ingestion:revocation:", "replay_authority"),
     ("semantic_ingestion:reference-integrity:", "replay_authority"),
     ("semantic_ingestion:graph-reservation:", "replay_authority"),
+    ("semantic_ingestion:scoped-external-alias:", "replay_authority"),
     ("semantic_ingestion:migration:", "migration"),
     ("semantic_ingestion:migrated:", "migration"),
     ("semantic_ingestion:writer_admission:", "admission"),

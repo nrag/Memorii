@@ -53,6 +53,20 @@ def test_dev_extra_installs_static_tooling() -> None:
     assert any(isinstance(dep, str) and dep.startswith("pyright>=") for dep in dev)
 
 
+def test_release_metadata_excludes_checkout_linguistic_profile() -> None:
+    project = _pyproject()["project"]
+    assert isinstance(project, dict)
+    optional = project["optional-dependencies"]
+    assert isinstance(optional, dict)
+    assert "local" not in optional
+    dependencies = list(project["dependencies"]) + [
+        item for extra in optional.values() for item in extra
+    ]
+    assert all(not item.lower().startswith(("torch", "stanza", "spacy", "en-core-web-trf")) for item in dependencies)
+    requirements = (PROJECT_ROOT / "tests/support/linguistic_dependencies.txt").read_text(encoding="utf-8")
+    assert "torch==2.2.2" not in requirements
+
+
 def test_ruff_config_is_correctness_oriented() -> None:
     ruff = _tool_config("ruff")
     lint = ruff["lint"]
@@ -146,12 +160,31 @@ def test_scheduled_workflow_requires_manual_live_certification_and_opt_in_schedu
     assert isinstance(live_smoke, dict)
     assert live_smoke["needs"] == "live-certification-policy"
     assert live_smoke["timeout-minutes"] == "180"
+    assert live_smoke["strategy"]["matrix"] == "${{ fromJSON(needs.live-certification-policy.outputs.matrix) }}"
     live_environment = live_smoke["env"]
     assert isinstance(live_environment, dict)
-    assert live_environment["MEMORII_LLM_PROVIDER"] == "openai"
-    assert live_environment["MEMORII_LLM_MODEL"] == "${{ vars.MEMORII_LLM_MODEL }}"
-    assert live_environment["MEMORII_ENABLE_LIVE_LLM_TESTS"] == "true"
-    assert live_environment["OPENAI_API_KEY"] == "${{ secrets.OPENAI_API_KEY }}"
+    assert "OPENAI_API_KEY" not in live_environment
+    steps = {step["name"]: step for step in live_smoke["steps"]}
+    assert steps["Checkout"]["with"]["persist-credentials"] == "false"
+    download = steps["Download the protected candidate deployment"]
+    assert download["with"]["repository"] == "${{ github.repository }}"
+    assert download["with"]["name"] == "live-certification-deployment-${{ env.MEMORII_SOURCE_REVISION }}"
+    assert download["with"]["run-id"] == "${{ env.MEMORII_LIVE_DEPLOYMENT_RUN_ID }}"
+    stage = steps["Stage the pinned protected deployment"]
+    launch = steps["Run protected live runtime smoke"]
+    assert [step for step in steps.values() if "OPENAI_API_KEY" in step.get("env", {})] == [launch]
+    assert launch["env"]["OPENAI_API_KEY"] == "${{ secrets.OPENAI_API_KEY }}"
+    assert launch["env"]["MEMORII_LLM_PROVIDER"] == "openai"
+    assert launch["env"]["MEMORII_LLM_MODEL"] == "${{ vars.MEMORII_LLM_MODEL }}"
+    assert launch["env"]["MEMORII_ENABLE_LIVE_LLM_TESTS"] == "true"
+    assert launch["env"]["MEMORII_LLM_MAX_RETRIES"] == "0"
+    for step in (stage, launch):
+        script = step["run"]
+        assert script.index("sha256sum -c") < script.index("tar -xOf") < script.index(' -I -S "$helper"')
+        assert ' --archive-sha256 "$MEMORII_LIVE_DEPLOYMENT_SHA256"' in script
+        assert '--source-revision "$MEMORII_SOURCE_REVISION"' in script
+        assert '--wheel-sha256 "$MEMORII_LIVE_WHEEL_SHA256"' in script
+    assert not any("pip install" in step.get("run", "") for step in steps.values())
     live_gate = jobs["live-runtime-gate"]
     assert isinstance(live_gate, dict)
     assert live_gate["name"] == "Live Runtime Statistical Gate"
@@ -163,15 +196,10 @@ def test_scheduled_workflow_requires_manual_live_certification_and_opt_in_schedu
     assert "github.event_name == 'workflow_dispatch' ||" in workflow
     assert "live_certification_policy github-matrix" in workflow
     assert "live_certification_policy preflight" in workflow
-    assert "live_certification_policy run-replicate" in workflow
+    assert "live_certification_policy run-replicate" not in workflow
     assert "--minimum-seed-count" not in workflow
     assert "--minimum-scenarios-per-replicate" not in workflow
     assert "--minimum-replicates-per-seed" not in workflow
-    assert "Verify live provider configuration" in workflow
-    assert "runtime.has_live_provider()" in workflow
-    assert "assert runtime.model" in workflow
-    assert "live.should_run_live_llm_tests(runtime)" in workflow
-    assert "LLMDecisionRuntimeConfig(mode='hybrid').resolve(runtime) == 'hybrid'" in workflow
     assert "ref: ${{ env.MEMORII_SOURCE_REVISION }}" in workflow
     assert 'test "$(git rev-parse HEAD)" = "$MEMORII_SOURCE_REVISION"' in workflow
     assert "Verify source-bound gate certificate" in workflow
@@ -257,6 +285,7 @@ def test_pr_unit_gate_is_complete_duration_balanced_and_timeout_bounded() -> Non
         "PACKAGE_RESULT": "package-smoke",
         "COMPATIBILITY_RESULT": "provider-compatibility",
         "SCOPED_CONTEXT_RESULT": "scoped-context-integration",
+        "DURABLE_STORAGE_RESULT": "durable-storage-integration",
         "OBSERVATION_ACTIVATION_RESULT": "observation-ledger-activation",
         "SHARD_RESULT": "unit-test-shards",
         "TIMING_RESULT": "unit-timing-inventory",
@@ -320,26 +349,25 @@ def test_pr_unit_gate_is_complete_duration_balanced_and_timeout_bounded() -> Non
     assert "tests/integration/semantic_ingestion/test_provider_compatibility_recapture.py" in compatibility_run["run"]
 
     bounded_jobs = [
-        "static-analysis",
         "package-smoke",
         "provider-compatibility",
         "unit-timing-inventory",
         "unit-tests",
         "semantic-ingestion-generation",
-        "semantic-projection-history",
         "semantic-ingestion",
         "semantic-ingestion-scenario",
         "semantic-ingestion-acceptance",
         "benchmark-contract-tests",
         "benchmark-artifacts",
         "benchmark-contracts",
-        "scoped-context-integration",
     ]
     assert all(int(jobs[name]["timeout-minutes"]) <= 15 for name in bounded_jobs)
+    assert jobs["static-analysis"]["timeout-minutes"] == "25"
+    assert jobs["semantic-projection-history"]["timeout-minutes"] == "25"
     assert jobs["benchmark-contracts"]["name"] == "Benchmark Contracts"
     assert jobs["benchmark-contracts"]["needs"] == ["benchmark-contract-tests", "benchmark-artifacts"]
     assert scoped_context["name"] == "Scoped Context Integration"
-    assert scoped_context["timeout-minutes"] == "10"
+    assert scoped_context["timeout-minutes"] == "30"
     scoped_run = next(step for step in scoped_context["steps"] if step["name"] == "Run scoped-context composition roots")
     assert "tests/integration/test_scoped_context_production_binding.py" in scoped_run["run"]
     assert "-W error" in scoped_run["run"]
@@ -559,9 +587,9 @@ def test_dedicated_deterministic_pytest_jobs_have_timing_owners_or_exemptions() 
         for job_name, job in jobs.items()
         if job_name != "unit-test-shards"
         if any(
-            "pytest" in step.get("run", "")
-            and "pip install" not in step.get("run", "")
-            for step in job.get("steps", [])
+            ("pytest" in command and "pip install" not in command)
+            or "memorii.tools.test_shards run" in command
+            for command in (step.get("run", "") for step in job.get("steps", []))
         )
     }
     ledger = json.loads(
@@ -578,6 +606,52 @@ def test_dedicated_deterministic_pytest_jobs_have_timing_owners_or_exemptions() 
         assert entry["timeout_headroom_seconds"] > 0
         assert entry["runtime_budget_seconds"] + entry["timeout_headroom_seconds"] <= timeout_seconds
         assert entry["timing_exemption_reason"].strip()
+
+
+def test_durable_storage_gate_requires_all_node_shards_and_timings() -> None:
+    jobs = _workflow_config("pr-gates.yml")["jobs"]
+    shards = jobs["durable-storage-shards"]
+    aggregate = jobs["durable-storage-integration"]
+    config_path = "tests/ci/durable-storage-shards.json"
+    config = json.loads((PROJECT_ROOT / config_path).read_text(encoding="utf-8"))
+    durations = json.loads(
+        (PROJECT_ROOT / "tests" / "ci" / config["timing_manifest"]).read_text(encoding="utf-8")
+    )["tests"]
+    assert config["assignment_scope"] == "node"
+    assert len(durations) == 107
+    assert {node.split("::", 1)[0] for node in durations} == set(config["pytest_args"])
+    assert shards["strategy"]["fail-fast"] == "false"
+    assert shards["strategy"]["matrix"]["shard"] == [str(index) for index in range(config["shard_count"])]
+
+    shard_steps = {step["name"]: step for step in shards["steps"]}
+    verify = shard_steps["Verify exact Durable Storage shard plan"]["run"]
+    assert f"memorii.tools.test_shards verify --config {config_path}" in verify
+    assert ".collected == 107 and .measured == .collected" in verify
+    run = shard_steps["Run Durable Storage shard"]["run"]
+    timing_name = "durable-storage-shard-${{ matrix.shard }}-timings"
+    assert f"memorii.tools.test_shards run --config {config_path}" in run
+    assert "--index ${{ matrix.shard }}" in run
+    assert f'--timing-output "${{RUNNER_TEMP}}/{timing_name}.json"' in run
+    upload = shard_steps["Upload Durable Storage shard timings"]["with"]
+    assert upload["name"] == timing_name
+    assert upload["path"] == f"${{{{ runner.temp }}}}/{timing_name}.json"
+    assert upload["if-no-files-found"] == "error"
+
+    assert aggregate["name"] == "Durable Storage Integration"
+    assert aggregate["if"] == "always()"
+    assert aggregate["needs"] == ["durable-storage-shards"]
+    aggregate_steps = {step["name"]: step for step in aggregate["steps"]}
+    require = aggregate_steps["Require all Durable Storage shards"]
+    assert require["env"]["DURABLE_STORAGE_SHARDS_RESULT"] == "${{ needs.durable-storage-shards.result }}"
+    assert 'test "$DURABLE_STORAGE_SHARDS_RESULT" = success' in require["run"]
+    download = aggregate_steps["Download Durable Storage shard timings"]["with"]
+    assert download["pattern"] == "durable-storage-shard-*-timings"
+    assert download["path"] == "${{ runner.temp }}/durable-storage-shard-timings"
+    assert download["merge-multiple"] == "true"
+    merge = aggregate_steps["Verify and merge Durable Storage timings"]["run"]
+    assert f"memorii.tools.test_shards merge --config {config_path}" in merge
+    assert '--input-dir "${RUNNER_TEMP}/durable-storage-shard-timings"' in merge
+    assert '--output "${RUNNER_TEMP}/durable-storage-test-durations.json"' in merge
 
 
 def test_exact_semantic_ingestion_workflow_argv_is_pinned() -> None:
@@ -627,7 +701,7 @@ def test_hermes_level2_product_gate_is_exact_and_required_by_semantic_ingestion(
     count_command = next(
         step["run"] for step in steps if step["name"] == "Verify exact Hermes product collection count"
     )
-    assert '"5 tests collected in "*' in count_command
+    assert '"7 tests collected in "*' in count_command
     assert count_command.count("tests/integration/test_hermes_bootstrap_v3_product.py") == 1
 
     aggregate = config["jobs"]["semantic-ingestion"]
@@ -672,7 +746,7 @@ def test_projection_history_job_is_exact_and_disjoint_from_broad_unit_shards() -
     count_command = next(
         step["run"] for step in steps if step["name"] == "Verify exact projection-history collection count"
     )
-    assert '"90 tests collected in "*' in count_command
+    assert '"92 tests collected in "*' in count_command
     assert all(count_command.count(path) == 1 for path in expected_files)
 
     shard_config = json.loads((PROJECT_ROOT / "tests" / "ci" / "unit-shards.json").read_text())
@@ -742,7 +816,8 @@ def test_provider_recapture_documentation_matches_exact_pinned_fetch_contract() 
     assert "verify that the fetched object is a commit" in documentation
     assert "fetch-depth: 0" not in documentation
     assert "provider compatibility\nrecapture" in documentation
-    assert "both merged timing inventories" in documentation
+    assert "all three\nmerged timing inventories" in documentation
+    assert "three Durable Storage shards" in documentation
     assert "seven exact-node\nterminal-persistence shards" in documentation
 
 

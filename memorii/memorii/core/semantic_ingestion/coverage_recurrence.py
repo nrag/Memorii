@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 from hashlib import sha256
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -17,7 +17,7 @@ from memorii.core.memory_plane.store import (
     RecordDigestPrecondition,
     record_digest,
 )
-from memorii.core.semantic_ingestion.catalog_authority import CatalogAuthorityScope
+from memorii.core.semantic_ingestion.catalog_authority import CatalogAuthorityCoordinate
 from memorii.core.semantic_ingestion.coverage_observation import (
     CoverageObservation,
     CoverageObservationRepository,
@@ -163,7 +163,7 @@ class VerifiedCoverageGap(BaseModel):
     origin_lineage_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     session_id: str | None
     observed_at: datetime
-    catalog_scope: CatalogAuthorityScope
+    catalog_scope: CatalogAuthorityCoordinate
     catalog_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     signature: CoverageGapSignature
     evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -238,7 +238,7 @@ class LineageSessionCoordinate(BaseModel):
 
 class CoverageRecurrenceGroup(BaseModel):
     group_id: str = Field(min_length=1)
-    catalog_scope: CatalogAuthorityScope
+    catalog_scope: CatalogAuthorityCoordinate
     catalog_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     source_scope_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     signature: CoverageGapSignature
@@ -293,7 +293,7 @@ class CoverageRecurrenceGroup(BaseModel):
 
 def recurrence_group_id(
     *,
-    catalog_scope: CatalogAuthorityScope,
+    catalog_scope: CatalogAuthorityCoordinate,
     catalog_digest: str,
     source_scope_digest: str,
     signature: CoverageGapSignature,
@@ -317,6 +317,36 @@ def recurrence_owner_scope_digest(*, principal_id: str, agent_id: str | None) ->
         b"memorii.learned-ontology.coverage-recurrence-owner-scope.v1",
         (principal_id, agent_id),
     )
+
+
+class CoverageEvidenceIdentity(NamedTuple):
+    raw_content_digest: str
+    independently_verified_origin: bool
+
+
+def independent_coverage_gaps(
+    gaps: tuple[VerifiedCoverageGap, ...], *, identities: dict[str, CoverageEvidenceIdentity],
+) -> tuple[VerifiedCoverageGap, ...]:
+    """Choose one representative per lineage and conservatively join equal raw text."""
+    visible = tuple(gap for gap in gaps if gap.observation_id in identities)
+    verified_content = {
+        proof.raw_content_digest for gap in visible
+        if (proof := identities[gap.observation_id]).independently_verified_origin
+    }
+    accepted: list[VerifiedCoverageGap] = []
+    seen_lineages: set[str] = set()
+    seen_content: set[str] = set()
+    for gap in sorted(visible, key=lambda item: (item.observed_at, item.evidence_id)):
+        proof = identities[gap.observation_id]
+        if gap.origin_lineage_digest in seen_lineages or (
+            not proof.independently_verified_origin
+            and (proof.raw_content_digest in seen_content or proof.raw_content_digest in verified_content)
+        ):
+            continue
+        accepted.append(gap)
+        seen_lineages.add(gap.origin_lineage_digest)
+        seen_content.add(proof.raw_content_digest)
+    return tuple(accepted)
 
 
 def build_coverage_recurrence_group(
@@ -471,18 +501,23 @@ class VerifiedCoverageGapRepository:
         self._plane = memory_plane
 
     def load(self, evidence_id: str) -> VerifiedCoverageGap | None:
-        record = self._plane.get_record(evidence_id)
+        return self.from_record(self._plane.get_record(evidence_id))
+
+    @classmethod
+    def from_record(cls, record: CanonicalMemoryRecord | None) -> VerifiedCoverageGap | None:
         if (
             record is None
             or record.domain != MemoryDomain.EXECUTION
             or record.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
-            or record.source_kind != self._KIND
+            or record.status is not CommitStatus.COMMITTED
+            or record.source_kind != cls._KIND
         ):
             return None
         try:
-            return VerifiedCoverageGap.model_validate(record.content["gap"])
+            gap = VerifiedCoverageGap.model_validate(record.content["gap"])
         except (KeyError, TypeError, ValueError):
             return None
+        return gap if gap.evidence_id == record.memory_id else None
 
     def create(self, gap: VerifiedCoverageGap) -> VerifiedCoverageGap:
         record = self._record(gap)
@@ -503,7 +538,7 @@ class VerifiedCoverageGapRepository:
     def for_group(
         self,
         *,
-        catalog_scope: CatalogAuthorityScope,
+        catalog_scope: CatalogAuthorityCoordinate,
         catalog_digest: str,
         source_scope_digest: str | None = None,
         recurrence_scope_digest: str | None = None,
@@ -524,7 +559,7 @@ class VerifiedCoverageGapRepository:
         for record in self._plane.list_records():
             if record.source_kind != self._KIND:
                 continue
-            gap = self.load(record.memory_id)
+            gap = self.from_record(record)
             observation = None if gap is None else observations.load(gap.observation_id)
             candidate_scope = (
                 recurrence_owner_scope_digest(

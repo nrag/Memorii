@@ -17,7 +17,9 @@ from memorii.core.storage_administration.migration import (
     build_migration_plan,
     migrate_legacy_installation,
 )
+from memorii.core.storage_administration.provider_authority_recovery import read_provider_authority_inventory
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite.catalog_publication_proof import read_catalog_publication_proof
 
 
 def _seed_legacy_installation(root: Path, batches: int = 3) -> Path:
@@ -63,9 +65,20 @@ def test_migration_preserves_bytes_and_serves_managed_traffic(tmp_path: Path) ->
         snapshot = service.acquire_verified_snapshot()
         assert snapshot.vector.memory_write_revision == expected[0]
         assert snapshot.vector.memory_data_revision == expected[1]
-        store = SqliteMemoryPlaneStore(service.partition())
+        partition = service.partition()
+        store = SqliteMemoryPlaneStore(partition)
         ids = tuple(record.memory_id for record in store.list_records())
         assert ids == expected[2]
+        with service.publication_release_context(blocking=True) as (_, publication), partition.transaction(write=False) as connection:
+            proof = read_catalog_publication_proof(
+                connection, publication=publication, expected_catalogs=partition.materialization_catalog_names(connection),
+                verify_signature=lambda purpose, digest, signature: service._signing.verify(
+                    service._signer_key_id, purpose, digest, signature,
+                ),
+            )
+            assert proof.statement.provider_inventory_digest == read_provider_authority_inventory(connection, partition).digest()
+            raw = proof.read_record_body(ids[0], remaining_bytes=1 << 20)
+            assert raw is not None and CanonicalMemoryRecord.model_validate_json(raw).memory_id == ids[0]
     finally:
         service.close()
 
@@ -247,7 +260,7 @@ def test_crash_after_adoption_resumes_and_completes(tmp_path: Path) -> None:
     from memorii.core.storage_administration import migration as migration_module
 
     root = tmp_path / "installation"
-    root.mkdir(parents=True)
+    root.mkdir(mode=0o700, parents=True)
     plane = _seed_legacy_installation(root)
     plan = build_migration_plan(root, plane_directory=plane)
     selector = migration_module.LegacyStorageSelector(
@@ -286,7 +299,7 @@ def test_crash_mid_import_resumes_without_duplicates(tmp_path: Path) -> None:
     from memorii.core.storage_administration import migration as migration_module
 
     root = tmp_path / "installation"
-    root.mkdir(parents=True)
+    root.mkdir(mode=0o700, parents=True)
     plane = _seed_legacy_installation(root, batches=3)
     plan = build_migration_plan(root, plane_directory=plane)
     selector = migration_module.LegacyStorageSelector(
@@ -381,7 +394,7 @@ def test_read_only_window_denies_data_publication(tmp_path: Path) -> None:
     )
 
     root = tmp_path / "installation"
-    root.mkdir(parents=True)
+    root.mkdir(mode=0o700, parents=True)
     plane = _seed_legacy_installation(root)
     plan = build_migration_plan(root, plane_directory=plane)
     selector = migration_module.LegacyStorageSelector(

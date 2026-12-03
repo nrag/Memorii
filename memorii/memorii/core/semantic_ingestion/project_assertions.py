@@ -27,6 +27,7 @@ from memorii.core.semantic_ingestion.proposal_adapter import (
     ProjectionQuoteVerificationAuthority,
     SpanResolver,
 )
+from memorii.domain.enums import ExtractionFailureCode
 
 PROJECT_ASSERTIONS_ADAPTER_SEMANTIC_REVISION = 1
 _PREDICATES = frozenset({"project_owner", "project_status", "project_deadline"})
@@ -111,27 +112,32 @@ class ProjectAssertionProviderProposalAdapter:
     def from_response(
         self, *, request: BootstrapSemanticProposalRequestV3, response_text: str
     ) -> ProviderSemanticProposal | None:
+        proposal, _ = self.assess_response(request=request, response_text=response_text)
+        return proposal
+
+    def assess_response(
+        self, *, request: BootstrapSemanticProposalRequestV3, response_text: str
+    ) -> tuple[ProviderSemanticProposal | None, ExtractionFailureCode | None]:
+        # Wire and evidence rejection still produce the established evidence-only result.
         try:
             raw = json.loads(response_text)
+        except json.JSONDecodeError:
+            return ProviderSemanticProposal(abstained=True), ExtractionFailureCode.INVALID_JSON
+        try:
             parsed = ProjectAssertionHintResponse.model_validate(raw)
-        except (json.JSONDecodeError, ValidationError):
-            # The provider returned bytes, but they do not form a usable
-            # source-grounded proposal.  Represent that closed validation
-            # outcome as an abstention so the admitted source reaches the
-            # normal evidence-only terminal.  ``None`` remains reserved for
-            # transport/egress unavailability, which is retryable.
-            return ProviderSemanticProposal(abstained=True)
+        except ValidationError:
+            return ProviderSemanticProposal(abstained=True), ExtractionFailureCode.SCHEMA_VALIDATION
         if not parsed.candidates:
-            return ProviderSemanticProposal(abstained=True)
+            return ProviderSemanticProposal(abstained=True), None
         known = {item.predicate_id for item in request.predicate_catalog.predicates}
         if not _PREDICATES.issubset(known):
-            return None
+            return None, ExtractionFailureCode.OUTPUT_VALIDATION
         mentions: list[ProviderMention] = []
         facts: list[ProviderFact] = []
         ids: set[str] = set()
         for hint in parsed.candidates:
             if not self._quotes_are_exact(request=request, hint=hint):
-                return ProviderSemanticProposal(abstained=True)
+                return ProviderSemanticProposal(abstained=True), ExtractionFailureCode.OUTPUT_VALIDATION
             identity = {
                 "source_id": request.segment.source_id,
                 "segment_id": request.segment.segment_id,
@@ -145,7 +151,7 @@ class ProjectAssertionProviderProposalAdapter:
             if hint.predicate_id == "project_owner":
                 produced_ids.add(person_id)
             if ids.intersection(produced_ids) or len(produced_ids) != (3 if hint.predicate_id == "project_owner" else 2):
-                return ProviderSemanticProposal(abstained=True)
+                return ProviderSemanticProposal(abstained=True), ExtractionFailureCode.OUTPUT_VALIDATION
             ids.update(produced_ids)
             mentions.append(ProviderMention(
                 local_id=project_id, mention_quote=hint.subject_quote,
@@ -160,7 +166,7 @@ class ProjectAssertionProviderProposalAdapter:
             else:
                 literal_type, canonical = self._literal(hint)
                 if canonical is None:
-                    return ProviderSemanticProposal(abstained=True)
+                    return ProviderSemanticProposal(abstained=True), ExtractionFailureCode.OUTPUT_VALIDATION
                 object_value = ProviderLiteralObject(literal_type=literal_type, canonical_value=canonical)
             facts.append(ProviderFact(
                 local_id=fact_id, predicate_id=hint.predicate_id,
@@ -168,7 +174,7 @@ class ProjectAssertionProviderProposalAdapter:
                 assertion_quote=hint.assertion_quote, predicate_anchor_quote=hint.predicate_anchor_quote,
                 polarity="positive", commitment="asserted",
             ))
-        return ProviderSemanticProposal(mentions=tuple(mentions), facts=tuple(facts), abstained=False)
+        return ProviderSemanticProposal(mentions=tuple(mentions), facts=tuple(facts), abstained=False), None
 
     def _quotes_are_exact(self, *, request: BootstrapSemanticProposalRequestV3, hint: ProjectAssertionHint) -> bool:
         try:

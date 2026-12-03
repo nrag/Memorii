@@ -20,6 +20,7 @@ from memorii.core.benchmark.artifact_rows import (
     SimScenarioResultRow,
 )
 from memorii.core.benchmark.calibration.alignment import RuntimeGraphAlignment
+from memorii.core.benchmark.governed_provider_evidence import GovernedRuntimeReceipts
 from memorii.core.benchmark.memory_evolution_sim import JudgeAggregate, SimSystemOutput
 from memorii.core.memory_evolution import (
     ClaimLifecycleTransition,
@@ -352,6 +353,7 @@ class RuntimeSuiteRows:
     effective_mode: str | None = None
     dry_run: bool = False
     provider_metadata: dict[str, str] = field(default_factory=dict)
+    governed_receipts: GovernedRuntimeReceipts | None = None
 
     def __post_init__(self) -> None:
         _require_row_type("scenario_rows", self.scenario_rows, SimScenarioResultRow)

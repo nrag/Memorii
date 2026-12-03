@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
+import pytest
 from memorii.core.llm_config import LLMRuntimeConfig
 from memorii.core.llm_provider.fake import FakeLLMStructuredClient
+from memorii.core.llm_provider.openai_provider import OpenAIStructuredClient
 from memorii.core.llm_provider.runner import PromptLLMRunner
+from memorii.core.llm_provider.structured_query_dispatch import StructuredQueryDispatchRecorder
 from memorii.core.memory_evolution.models import MemoryScope
 from memorii.core.memory_evolution.query_analysis import (
     EnglishLexicalQueryAnalyzer,
@@ -25,6 +30,7 @@ from memorii.core.memory_evolution.temporal_contracts import (
     TemporalEntityCandidate,
 )
 from memorii.core.prompts.registry import PromptRegistry, default_prompt_root
+from memorii.domain.enums import ProviderAttemptStatus
 
 
 def _scope(*, task: str, session: str, user: str = "user:one") -> MemoryScope:
@@ -285,6 +291,49 @@ def test_production_query_analyzer_escalates_unsupported_language_once() -> None
     assert result.escalation_reason == "unsupported_language"
     assert result.analyzer_outcome == "resolved"
     assert result.structured_query_call_count == 1
+
+
+def test_production_query_analyzer_joins_dispatch_to_caller_invocation(monkeypatch: pytest.MonkeyPatch) -> None:
+    dispatches = StructuredQueryDispatchRecorder()
+    wire = iter((_response(language="es"), "malformed wire response"))
+
+    class _FakeOpenAIError(Exception):
+        pass
+
+    def create(*, model: str, **_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(output_text=next(wire), model=model)
+
+    class _Client:
+        def __init__(self, **_kwargs: object) -> None:
+            self.responses = SimpleNamespace(create=create)
+
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=_Client, OpenAIError=_FakeOpenAIError))
+    analyzer = build_production_query_analyzer(
+        runtime_config=LLMRuntimeConfig(provider="openai", api_key="controlled-sdk", max_retries=0),
+        client_factory=lambda _: OpenAIStructuredClient(dispatches=dispatches),
+    )
+    arguments = {
+        "reference_time": datetime(2026, 7, 19, tzinfo=UTC),
+        "entity_candidates": [TemporalEntityCandidate(entity_id="entity:visible", names=["Atlas"], entity_type="project")],
+        "anchor_catalog": TemporalAnchorCatalog(),
+    }
+    with dispatches.invocation() as lexical_id:
+        lexical = analyzer.analyze(query="Who is the Atlas owner?", language="en", **arguments)
+    with dispatches.invocation() as first_id:
+        first = analyzer.analyze(query="¿Quién es el propietario de Atlas?", language="es", **arguments)
+    with dispatches.invocation() as second_id:
+        second = analyzer.analyze(query="¿Quién es el propietario de Atlas?", language="es", **arguments)
+
+    assert lexical.structured_query_call_count == 0 and dispatches.attempts(lexical_id) == ()
+    assert first.analyzer_outcome == "resolved"
+    assert second.analyzer_outcome == "failed"
+    first_attempt, = dispatches.attempts(first_id)
+    second_attempt, = dispatches.attempts(second_id)
+    assert first_attempt.invocation_id != second_attempt.invocation_id
+    assert first_attempt.request_digest == second_attempt.request_digest
+    assert first_attempt.outcome == second_attempt.outcome == "response_received"
+    assert first_attempt.provider_status == ProviderAttemptStatus.SUCCEEDED
+    assert second_attempt.provider_status == ProviderAttemptStatus.INVALID_JSON
 
 
 def test_production_query_analyzer_does_not_mask_structured_failure() -> None:

@@ -11,6 +11,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from memorii.core.filesystem_storage.bundle import build_filesystem_provider
@@ -206,6 +207,100 @@ def test_hermes_provider_wrapper_selects_managed_partition(tmp_path: Path) -> No
         assert snapshot.vector.memory_write_revision == 1
         store = SqliteMemoryPlaneStore(verifier.partition())
         assert store.get_record("mem:wrapper:hermes") is not None
+
+
+def _authorized_managed_hermes_context(tmp_path: Path) -> SimpleNamespace:
+    from memorii.integrations.hermes_local_authority import authorize_local_level2
+
+    storage_root = tmp_path / "memorii"
+    with StorageAdministrationService(storage_root) as service:
+        service.initialize()
+    authorize_local_level2(hermes_home=tmp_path)
+    return SimpleNamespace(
+        storage_root=storage_root,
+        hermes_home=tmp_path,
+        session_id="session:one",
+        user_id="user:one",
+        agent_identity="profile:primary",
+        platform="cli",
+        agent_context="primary",
+        agent_workspace="hermes",
+        parent_session_id=None,
+    )
+
+
+@pytest.mark.parametrize("existing_context", [False, True])
+def test_hermes_denied_managed_startup_does_not_write_host_authority(
+    tmp_path: Path, existing_context: bool,
+) -> None:
+    from memorii.core.storage_administration.operator import (
+        ModeChangeRequest,
+        StorageAdministrationOperator,
+        mint_owner_capability,
+    )
+    from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
+    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+    from memorii.core.storage_administration.recovery_authority import IndependentRecoveryCustody
+    from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
+
+    context = _authorized_managed_hermes_context(tmp_path)
+    host_file = context.storage_root / "local-operator-context.json"
+    retained = b"existing host authority"
+    if existing_context:
+        host_file.write_bytes(retained)
+
+    with (
+        provider_lifetime_lease(context.storage_root, exclusive=True),
+        pytest.raises(ManagedPartitionError, match="provider startup overlaps recovery custody"),
+    ):
+        build_local_level2_runtime_binding(context)
+    assert host_file.exists() == existing_context
+    if existing_context:
+        assert host_file.read_bytes() == retained
+
+    custody_root = tmp_path / "custody"
+    custody_root.mkdir(mode=0o700)
+    with StorageAdministrationService(context.storage_root) as service:
+        capability = mint_owner_capability(service, "local-owner")
+        StorageAdministrationOperator(service).change_mode(
+            ModeChangeRequest(
+                target_mode="read_only",
+                expected_control_revision=service._control_state().control_revision,
+                reason="prepare recovery custody",
+            ),
+            capability=capability,
+        )
+        signer = service._signer_key_id
+        public_key = service._signing.public_key_bytes(signer)
+        custody = IndependentRecoveryCustody(
+            custody_root,
+            custody_id="hermes-custody",
+            installation_id=service._control_state().installation_id,
+            repository_id=service._repository_id(),
+            trusted_public_keys={signer: public_key},
+        )
+        ReadGrantRecoveryOwner(service, custody=custody, public_key=public_key, recovery_key=b"c" * 32).register(
+            capability=capability,
+        )
+    with pytest.raises(ManagedPartitionError, match="provider serving requires a verified live recovery composition"):
+        build_local_level2_runtime_binding(context)
+    assert host_file.exists() == existing_context
+    if existing_context:
+        assert host_file.read_bytes() == retained
+
+
+def test_hermes_host_identity_failure_releases_managed_provider_lease(tmp_path: Path) -> None:
+    from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
+    from memorii.integrations.hermes_factory import build_local_level2_runtime_binding
+    from memorii.integrations.hermes_local_authority import LocalLevel2AuthorityError
+
+    context = _authorized_managed_hermes_context(tmp_path)
+    context.user_id = " "
+    with pytest.raises(LocalLevel2AuthorityError, match="raw user consistency value is invalid"):
+        build_local_level2_runtime_binding(context)
+    assert not (context.storage_root / "local-operator-context.json").exists()
+    with provider_lifetime_lease(context.storage_root, exclusive=True):
+        pass
 
 
 def test_authenticated_source_wrapper_uses_injected_selected_plane(tmp_path: Path) -> None:

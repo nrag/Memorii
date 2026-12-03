@@ -8,6 +8,7 @@ from memorii.core.memory_evolution.bootstrap_profile import (
     BootstrapProfileReleaseVerifier,
 )
 from memorii.core.memory_plane.service import MemoryPlaneService
+from memorii.core.semantic_ingestion.capability import SemanticDeploymentAuthorizationUse
 from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
     CurrentBootstrapV3AuthorityError,
     CurrentReleaseBootstrapV3HostMaterialBuilder,
@@ -71,6 +72,54 @@ def test_current_bootstrap_builder_denies_expired_authorization() -> None:
 
     with pytest.raises(CurrentBootstrapV3AuthorityError, match="unavailable"):
         CurrentReleaseBootstrapV3HostMaterialBuilder.build(authorization=authorization, now=_NOW)
+
+
+def test_hermes_deployment_verifier_rechecks_explicit_current_authority() -> None:
+    current = True
+    envelope = CurrentReleaseBootstrapV3HostMaterialBuilder.build(
+        authorization=_authorization(),
+        now=_NOW,
+        native_authority_is_current=lambda: current,
+    )
+    verifier = envelope.deployment_authorization_verifier
+    use = SemanticDeploymentAuthorizationUse.create(
+        profile=envelope.bootstrap_profile, use_point="pre_commit",
+    )
+
+    assert verifier.verify(authorization_bytes=envelope.authorization_bytes, use=use, server_time=_NOW)
+    current = False
+    assert verifier.verify(authorization_bytes=envelope.authorization_bytes, use=use, server_time=_NOW) is None
+    current = True
+    assert verifier.verify(authorization_bytes=envelope.authorization_bytes + b" ", use=use, server_time=_NOW) is None
+    assert verifier.verify(
+        authorization_bytes=envelope.authorization_bytes, use=use, server_time=_NOW + timedelta(hours=1),
+    ) is None
+
+
+def test_hermes_writer_handoff_rechecks_explicit_current_authority() -> None:
+    now = datetime.now(UTC)
+    current = True
+
+    def reject_normalization_during_handoff() -> bool:
+        raise AssertionError("Bootstrap release must not query delegation state under its write lock")
+
+    capability, _ = CurrentReleaseBootstrapV3HostMaterialBuilder.build_capability(
+        authorization=_authorization(issued_at=now, expires_at=now + timedelta(hours=1)),
+        now=now,
+        authenticated_ingress_resolver=object(),
+        authorization_is_current=lambda: current,
+        normalization_authorization_is_current=reject_normalization_during_handoff,
+    )
+    verifier = capability.envelope.current_release_verifier
+    release_evidence = capability.material.release_evidence
+
+    def assert_handoff_current() -> None:
+        verifier.assert_current(authorization=object(), release_evidence=release_evidence, assertion_phase="writer_handoff")
+
+    assert_handoff_current()
+    current = False
+    with pytest.raises(CurrentBootstrapV3AuthorityError, match="authorization is unavailable"):
+        assert_handoff_current()
 
 
 def test_project_assertion_policy_covers_exactly_the_three_current_predicates() -> None:

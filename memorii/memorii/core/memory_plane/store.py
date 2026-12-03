@@ -7,7 +7,7 @@ import hmac
 import json
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,8 +23,21 @@ from memorii.core.memory_plane.models import CanonicalMemoryRecord, MemoryRecord
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
 SEMANTIC_CHECKPOINT_SECRET_PURPOSE = "semantic-ingestion-replay-checkpoint-signing"
+_SEMANTIC_RECOVERY_CHECKPOINT_SECRET_PREFIX = SEMANTIC_CHECKPOINT_SECRET_PURPOSE + ":recovery:"
 _SEMANTIC_CHECKPOINT_KEY_ID = "semantic-ingestion-checkpoint-key"
 _SEMANTIC_CHECKPOINT_SIGNATURE_DOMAIN = b"memorii.semantic-replay-checkpoint-signature.v1\0"
+RUNTIME_WRITEBACK_CANDIDATE_SOURCE_KIND = "runtime_writeback_candidate"
+RUNTIME_WRITEBACK_CANDIDATE_ID_PREFIX = "cand:runtime:"
+
+
+def semantic_recovery_checkpoint_secret_purpose(recovery_id: str) -> str:
+    if len(recovery_id) != 64 or any(character not in "0123456789abcdef" for character in recovery_id):
+        raise ValueError("semantic checkpoint recovery identity is invalid")
+    return _SEMANTIC_RECOVERY_CHECKPOINT_SECRET_PREFIX + recovery_id
+
+
+def is_semantic_recovery_checkpoint_secret_purpose(purpose: str) -> bool:
+    return purpose.startswith(_SEMANTIC_RECOVERY_CHECKPOINT_SECRET_PREFIX)
 
 
 @runtime_checkable
@@ -46,15 +59,38 @@ class CheckpointSignatureAuthority(Protocol):
     ) -> bool: ...
 
 
-class BackendCheckpointSignatureAuthority:
-    __slots__ = ("_secret",)
+class CatalogMetadataSnapshot(Protocol):
+    """Transaction-local canonical rows for protected catalog selection."""
 
-    def __init__(self, secret: bytes) -> None:
+    def record(self, memory_id: str) -> CanonicalMemoryRecord | None: ...
+
+    def activation_attempts(self, *, principal_id: str, agent_id: str) -> Iterable[CanonicalMemoryRecord]: ...
+
+
+@runtime_checkable
+class ManagedCatalogMetadataStore(Protocol):
+    def read_catalog_metadata_linearized(
+        self, callback: Callable[[int, CatalogMetadataSnapshot], object],
+    ) -> object: ...
+
+    def read_exact_catalog_snapshot(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object: ...
+
+
+class BackendCheckpointSignatureAuthority:
+    __slots__ = ("_key_id", "_secret")
+
+    def __init__(self, secret: bytes, *, recovery_id: str | None = None) -> None:
         self._secret = secret
+        self._key_id = _SEMANTIC_CHECKPOINT_KEY_ID
+        if recovery_id is not None:
+            semantic_recovery_checkpoint_secret_purpose(recovery_id)
+            self._key_id += f":recovery:{recovery_id}"
 
     @property
     def key_id(self) -> str:
-        return _SEMANTIC_CHECKPOINT_KEY_ID
+        return self._key_id
 
     @property
     def public_key_fingerprint(self) -> str:
@@ -86,12 +122,47 @@ class MemoryPlaneCorruptionError(RuntimeError):
     """Raised when persisted memory cannot be replayed without data loss."""
 
 
+def read_protected_secret_file(path: Path, *, length: int) -> bytes:
+    """Read an immutable protected key without taking a write lock."""
+    try:
+        mode = path.stat().st_mode & 0o777
+        secret = path.read_bytes()
+    except OSError as exc:
+        raise MemoryPlaneCorruptionError("protected secret is unreadable") from exc
+    if mode & 0o077 or len(secret) != length:
+        raise MemoryPlaneCorruptionError("protected secret permissions or length are invalid")
+    return secret
+
+
 class MemoryPlaneGovernedWritePolicyRequiredError(RuntimeError):
     """A governed namespace was written without its installed policy."""
 
 
 class MemoryPlaneWriteAuthorization:
     """Opaque authorization owned by a feature policy, not the memory plane."""
+
+
+@dataclass(frozen=True)
+class RuntimeCandidateWriteAuthorization(MemoryPlaneWriteAuthorization):
+    """In-process authorization for one exact immutable candidate effect."""
+
+    memory_id: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class NonsemanticSuppressionWriteAuthorization(MemoryPlaneWriteAuthorization):
+    """Authorize one immutable directive after the custody owner proves its scope."""
+
+    suppression_id: str
+    digest: str
+
+
+def is_runtime_writeback_candidate(record: CanonicalMemoryRecord) -> bool:
+    return (
+        record.source_kind == RUNTIME_WRITEBACK_CANDIDATE_SOURCE_KIND
+        or record.memory_id.startswith(RUNTIME_WRITEBACK_CANDIDATE_ID_PREFIX)
+    )
 
 
 @dataclass(frozen=True)
@@ -117,6 +188,19 @@ class GovernedWritePolicy(Protocol):
         current: tuple[CanonicalMemoryRecord, ...],
         authorization: MemoryPlaneWriteAuthorization | None,
     ) -> None: ...
+
+
+@runtime_checkable
+class IndexedGovernedWritePolicy(GovernedWritePolicy, Protocol):
+    """A policy that can identify its complete read set for a closed write shape."""
+
+    def required_current_record_ids(
+        self,
+        records: tuple[CanonicalMemoryRecord, ...],
+        authorization: MemoryPlaneWriteAuthorization | None,
+    ) -> frozenset[str] | None:
+        """Name every record used by validate, or require the full snapshot."""
+        ...
 
 
 class RecordAbsentPrecondition(BaseModel):
@@ -224,6 +308,10 @@ class MemoryPlaneStore(Protocol):
         callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
     ) -> object: ...
 
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object: ...
+
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]: ...
 
     def read_timed_write_snapshot(
@@ -257,7 +345,7 @@ class InMemoryMemoryPlaneStore:
         return False
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         return self._load_or_create_protected_secret(
             purpose=purpose,
@@ -285,6 +373,7 @@ class InMemoryMemoryPlaneStore:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
         with self._lock:
             if self._checkpoint_signature_owner is None:
@@ -292,10 +381,15 @@ class InMemoryMemoryPlaneStore:
             elif self._checkpoint_signature_owner is not owner:
                 raise PermissionError("checkpoint signing authority is already owned")
             if self._checkpoint_signature_authority is None:
-                secret = self._load_or_create_protected_secret(
-                    purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
-                    length=32,
-                )
+                if existing_only:
+                    secret = self._protected_secrets.get(SEMANTIC_CHECKPOINT_SECRET_PURPOSE)
+                    if secret is None or len(secret) != 32:
+                        raise MemoryPlaneCorruptionError("protected checkpoint key is unavailable")
+                else:
+                    secret = self._load_or_create_protected_secret(
+                        purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
+                        length=32,
+                    )
                 self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
             return self._checkpoint_signature_authority
 
@@ -395,6 +489,12 @@ class InMemoryMemoryPlaneStore:
         with self._lock:
             return self._write_revision, tuple(clone_record(record) for record in self._records.values())
 
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        with self._lock:
+            return callback(self._write_revision, tuple(clone_record(record) for record in self._records.values()))
+
     def read_timed_write_snapshot(self, *, now: Callable[[], datetime]) -> MemoryPlaneTimedWriteSnapshot:
         with self._lock:
             records = tuple(clone_record(record) for record in self._records.values())
@@ -475,7 +575,9 @@ class ReadOnlyMemoryPlaneSnapshotStore(InMemoryMemoryPlaneStore):
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
         raise PermissionError("detached memory-plane snapshot has no secret authority")
 
-    def _claim_semantic_checkpoint_signature_authority(self, *, owner: object):
+    def _claim_semantic_checkpoint_signature_authority(
+        self, *, owner: object, existing_only: bool = False,
+    ) -> CheckpointSignatureAuthority:
         raise PermissionError("detached memory-plane snapshot has no signing authority")
 
 
@@ -501,7 +603,7 @@ class JsonlMemoryPlaneStore:
         return True
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         return self._load_or_create_protected_secret(
             purpose=purpose,
@@ -522,14 +624,7 @@ class JsonlMemoryPlaneStore:
             protected.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(protected, 0o700)
             if secret_path.exists():
-                try:
-                    mode = secret_path.stat().st_mode & 0o777
-                    secret = secret_path.read_bytes()
-                except OSError as exc:
-                    raise MemoryPlaneCorruptionError("protected secret is unreadable") from exc
-                if mode & 0o077 or len(secret) != length:
-                    raise MemoryPlaneCorruptionError("protected secret permissions or length are invalid")
-                return secret
+                return read_protected_secret_file(secret_path, length=length)
             secret = token_bytes(length)
             descriptor = os.open(
                 secret_path,
@@ -550,16 +645,19 @@ class JsonlMemoryPlaneStore:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
     ) -> CheckpointSignatureAuthority:
         if self._checkpoint_signature_owner is None:
             self._checkpoint_signature_owner = owner
         elif self._checkpoint_signature_owner is not owner:
             raise PermissionError("checkpoint signing authority is already owned")
         if self._checkpoint_signature_authority is None:
-            secret = self._load_or_create_protected_secret(
-                purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
-                length=32,
-            )
+            purpose = SEMANTIC_CHECKPOINT_SECRET_PURPOSE
+            if existing_only:
+                name = hashlib.sha256(purpose.encode("utf-8")).hexdigest() + ".key"
+                secret = read_protected_secret_file(self._base_path / ".protected" / name, length=32)
+            else:
+                secret = self._load_or_create_protected_secret(purpose=purpose, length=32)
             self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
         return self._checkpoint_signature_authority
 
@@ -684,6 +782,15 @@ class JsonlMemoryPlaneStore:
             batches, latest_by_id = self._current_records_unlocked()
             revision = batches[-1].revision if batches else 0
             return revision, tuple(clone_record(record) for record in latest_by_id.values())
+
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Validate the JSONL chain and hold its lock through the release."""
+        with self._locked(exclusive=False):
+            batches, latest_by_id = self._current_records_unlocked()
+            revision = batches[-1].revision if batches else 0
+            return callback(revision, tuple(clone_record(record) for record in latest_by_id.values()))
 
     def read_timed_write_snapshot(self, *, now: Callable[[], datetime]) -> MemoryPlaneTimedWriteSnapshot:
         with self._locked(exclusive=False):
@@ -833,6 +940,42 @@ def validate_governed_write(
     current: tuple[CanonicalMemoryRecord, ...],
     authorization: MemoryPlaneWriteAuthorization | None,
 ) -> None:
+    if isinstance(authorization, NonsemanticSuppressionWriteAuthorization):
+        if len(records) != 1:
+            raise MemoryPlaneGovernedWritePolicyRequiredError("suppression enforcement requires one exact directive")
+        record = records[0]
+        if (
+            len(authorization.suppression_id) != 64
+            or any(char not in "0123456789abcdef" for char in authorization.suppression_id)
+            or record.memory_id != f"semantic_ingestion:revocation:{authorization.suppression_id}"
+            or record.source_kind != "semantic_ingestion_revocation_directive"
+            or record.domain != MemoryDomain.SEMANTIC
+            or record.status != CommitStatus.COMMITTED
+            or record.text != f"revoked:{authorization.suppression_id}"
+            or record.content.get("suppression_id") != authorization.suppression_id
+            or record_digest(record) != authorization.digest
+            or any(existing.memory_id == record.memory_id for existing in current)
+        ):
+            raise MemoryPlaneGovernedWritePolicyRequiredError("suppression enforcement directive differs from its authority")
+        return
+    reserved = tuple(record for record in records if is_runtime_writeback_candidate(record))
+    if reserved:
+        record = reserved[0]
+        if (
+            len(records) != 1
+            or not isinstance(authorization, RuntimeCandidateWriteAuthorization)
+            or record.source_kind != RUNTIME_WRITEBACK_CANDIDATE_SOURCE_KIND
+            or not record.memory_id.startswith(RUNTIME_WRITEBACK_CANDIDATE_ID_PREFIX)
+            or record.status != CommitStatus.CANDIDATE
+            or record.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
+            or record.is_raw_event
+            or authorization.memory_id != record.memory_id
+            or authorization.digest != record_digest(record)
+            or any(existing.memory_id == record.memory_id for existing in current)
+        ):
+            raise MemoryPlaneGovernedWritePolicyRequiredError(
+                "runtime writeback staging requires exact candidate owner authorization"
+            )
     if policy is not None:
         policy.validate(records, current, authorization)
         return

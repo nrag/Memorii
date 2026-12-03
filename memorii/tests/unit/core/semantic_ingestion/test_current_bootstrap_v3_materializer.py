@@ -69,6 +69,19 @@ def test_learned_mentors_materialization_extends_the_complete_parent_catalog() -
         _materializer().materialize(source=_source(), default_catalog=True, learned_mentors=True)
 
 
+def test_job_shadowing_keeps_the_published_predicate_schema_and_complete_parent() -> None:
+    materializer = _materializer()
+    parent = materializer.materialize(source=_source(), default_catalog=True)
+    candidate = materializer.materialize(source=_source(), learned_relation_id="job_shadows")
+    parent_catalog = parent.runtime_authority.proposal_requests[0].predicate_catalog
+    candidate_catalog = candidate.runtime_authority.proposal_requests[0].predicate_catalog
+    assert candidate_catalog.catalog_schema_fingerprint == parent_catalog.catalog_schema_fingerprint
+    additional, = set(candidate_catalog.predicates) - set(parent_catalog.predicates)
+    assert additional.predicate_id == "job_shadows"
+    assert additional.subject_value_kind == additional.object_value_kind == "entity"
+    assert additional.supported_commitments == ("asserted",)
+
+
 def test_rejects_source_without_current_bootstrap_freeform_routes() -> None:
     source = _source()
     route = source.segment_language_routes.routes[0]

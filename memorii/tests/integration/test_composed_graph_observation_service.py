@@ -21,6 +21,8 @@ from types import SimpleNamespace
 import pytest
 from acceptance.structural_comparator import collect_graph_observation
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from memorii.core.memory_evolution.execution import ContinuationResolutionStatus
+from memorii.core.memory_evolution.governed_execution import ScopedExecutionContinuation
 from memorii.core.memory_evolution.graph_effect_contracts import (
     IngestionObservationDelta,
     SourceFinalizationObservationDelta,
@@ -432,6 +434,18 @@ def test_tampered_immutable_group_record_denies_each_public_route_without_capaci
     assert isinstance(backend.service.observe_ingestion_time_attestations(
         host_ingress=_host_ingress(), request=backend.time_request,
     ), IngestionTimeAttestationPage)
+
+
+def test_configured_service_resolves_complete_real_task_without_action_revisions(backend):
+    response = backend.service.resolve_execution_continuation(
+        host_ingress=_host_ingress(), task_scope=backend.grant,
+        cohort_selector=backend.graph_request.cohort_selector,
+        expected_graph_revision=backend.graph_revision,
+        expected_observation_revision=backend.observation_revision,
+    )
+    assert isinstance(response, ScopedExecutionContinuation)
+    assert response.decision.status is ContinuationResolutionStatus.NONE
+    assert response.selected_citations == ()
 
 
 def test_configured_service_observe_graph_returns_real_page(backend):

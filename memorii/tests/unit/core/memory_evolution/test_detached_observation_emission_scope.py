@@ -9,6 +9,11 @@ import pytest
 from memorii.core.memory_evolution import ingestion_contracts
 from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
 from memorii.core.memory_evolution.ingestion_contracts import decode_typed_value, encode_typed_value
+from memorii.core.memory_evolution.writer_admission import (
+    SemanticWriterAdmissionStore,
+    bounded_preplanning_ownership_manifest,
+)
+from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.semantic_ingestion import canonical_evidence_arena
 
 
@@ -16,8 +21,15 @@ class _StopDetachedRead(Exception):
     pass
 
 
-def test_detached_read_scopes_exact_raw_replay_to_one_call(monkeypatch) -> None:
-    store = object.__new__(SemanticIngestionAtomicStore)
+@pytest.fixture
+def store() -> SemanticIngestionAtomicStore:
+    plane = MemoryPlaneService()
+    return SemanticIngestionAtomicStore(
+        plane, SemanticWriterAdmissionStore(plane, bounded_preplanning_ownership_manifest()),
+    )
+
+
+def test_detached_read_scopes_exact_raw_replay_to_one_call(monkeypatch, store: SemanticIngestionAtomicStore) -> None:
     raw = encode_typed_value({"artifact": b"same registered bytes"})
     reencode_calls = 0
     pushes: list[object] = []
@@ -64,8 +76,7 @@ def test_detached_read_scopes_exact_raw_replay_to_one_call(monkeypatch) -> None:
     assert reencode_calls == 2
 
 
-def test_detached_read_uses_lexical_digest_scope_without_constructing_an_arena(monkeypatch) -> None:
-    store = object.__new__(SemanticIngestionAtomicStore)
+def test_detached_read_uses_lexical_digest_scope_without_constructing_an_arena(monkeypatch, store: SemanticIngestionAtomicStore) -> None:
     pushes: list[object] = []
     pops: list[object] = []
     original_push = canonical_evidence_arena._push_digest_verification_scope

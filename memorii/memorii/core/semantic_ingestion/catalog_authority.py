@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from memorii.core.memory_evolution.ingestion_contracts import AuthenticatedIngressContext
 from memorii.core.memory_evolution.writer_admission import (
@@ -818,8 +818,9 @@ class CatalogSelectionPointer(BaseModel):
         )
 
 
-def catalog_version_memory_id(version: CatalogVersion | CatalogChildVersionV2) -> str:
-    return "semantic_ingestion:catalog-version:" + version.version_digest
+def catalog_version_memory_id(version: CatalogVersion | CatalogChildVersionV2 | str) -> str:
+    digest = version if isinstance(version, str) else version.version_digest
+    return "semantic_ingestion:catalog-version:" + digest
 
 
 def catalog_selection_pointer_memory_id(scope: CatalogAuthorityCoordinate) -> str:
@@ -912,6 +913,24 @@ class StructuredGrantState(BaseModel):
         return self
 
 
+def structured_grant_state_record_id(grant_kind: str, grant_id: str) -> str:
+    """Return the canonical keyed control coordinate for a durable grant."""
+    if grant_kind not in {"source", "fact", "catalog_visibility"} or not grant_id:
+        raise CatalogAuthorityError("structured grant state coordinate is invalid")
+    return "semantic_ingestion:structured-grant:" + hashlib.sha256(
+        (grant_kind + "\0" + grant_id).encode("utf-8")
+    ).hexdigest()
+
+
+class SubtypeSubjectProof(BaseModel):
+    """Versioned type evidence on an ordinary Person-identity claim."""
+
+    type_id: Literal["StaffEngineer"]
+    type_registry_digest: str = Field(pattern=_DIGEST)
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
 class StructuredClaimCatalogBinding(BaseModel):
     """Pinned catalog meaning attached to a newly written claim assertion."""
 
@@ -932,7 +951,16 @@ class StructuredClaimCatalogBinding(BaseModel):
     selected_version_digest: str | None = Field(default=None, pattern=_DIGEST)
     runtime_bundle_digest: str | None = Field(default=None, pattern=_DIGEST)
 
+    subject_subtype: SubtypeSubjectProof | None = None
+
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        body = handler(self)
+        if self.subject_subtype is None:
+            body.pop("subject_subtype", None)
+        return body
 
     @model_validator(mode="after")
     def validate_schema_tuple(self) -> StructuredClaimCatalogBinding:
@@ -941,6 +969,10 @@ class StructuredClaimCatalogBinding(BaseModel):
             self.selected_version_id, self.selected_version_digest,
             self.runtime_bundle_digest,
         )
+        if self.subject_subtype is not None and (
+            self.schema_version != 2 or not isinstance(self.catalog_scope, AgentLocalCatalogAuthorityScope)
+        ):
+            raise ValueError("subtype proof requires a learned catalog pin")
         if self.schema_version == 1 and any(value is not None for value in tuple_fields):
             raise ValueError("schema-1 catalog binding cannot carry a captured pin tuple")
         if self.schema_version == 2 and any(value is None for value in tuple_fields):
@@ -1275,7 +1307,7 @@ class SelectedCatalogAuthorityRepository:
             )
             try:
                 self._memory_plane.conditionally_write_records(
-                    (_catalog_version_record(release.child_version), _catalog_selection_pointer_record(selected)),
+                    (_catalog_version_record(release.child_version), catalog_selection_pointer_record(selected)),
                     preconditions=(
                         RecordAbsentPrecondition(memory_id=catalog_version_memory_id(release.child_version)),
                         RecordDigestPrecondition(
@@ -1300,7 +1332,7 @@ class SelectedCatalogAuthorityRepository:
         pointer: CatalogSelectionPointer,
     ) -> None:
         version_record = _catalog_version_record(version)
-        pointer_record = _catalog_selection_pointer_record(pointer)
+        pointer_record = catalog_selection_pointer_record(pointer)
         try:
             self._memory_plane.conditionally_write_records(
                 (version_record, pointer_record),
@@ -1358,9 +1390,10 @@ def _catalog_version_record(version: CatalogVersion | CatalogChildVersionV2) -> 
     )
 
 
-def _catalog_selection_pointer_record(
+def catalog_selection_pointer_record(
     pointer: CatalogSelectionPointer,
 ) -> CanonicalMemoryRecord:
+    """Construct the canonical control record for a selected catalog pointer."""
     return CanonicalMemoryRecord(
         memory_id=catalog_selection_pointer_memory_id(pointer.catalog_scope),
         domain=MemoryDomain.EXECUTION,
@@ -1409,6 +1442,7 @@ __all__ = [
     "SelectedCatalogAuthorityRepository",
     "ThreePredicateSeedCatalogAuthorityRepository",
     "catalog_selection_pointer_memory_id",
+    "catalog_selection_pointer_record",
     "catalog_version_memory_id",
     "load_reports_to_child_declaration",
     "load_packaged_reports_to_release",

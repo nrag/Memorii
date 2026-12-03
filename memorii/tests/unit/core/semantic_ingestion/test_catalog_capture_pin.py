@@ -18,7 +18,7 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     CatalogChildVersionV2,
     CatalogSelectionPointer,
     SelectedCatalogAuthorityRepository,
-    _catalog_selection_pointer_record,
+    catalog_selection_pointer_record,
     catalog_version_memory_id,
     contract_digest,
     load_packaged_reports_to_release,
@@ -110,7 +110,7 @@ def test_selected_incomplete_child_denies_before_pin_and_historical_seed_ignores
         status=CommitStatus.COMMITTED, source_kind="semantic_ingestion_catalog_version",
         visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
     )
-    backend._records[_catalog_selection_pointer_record(pointer).memory_id] = _catalog_selection_pointer_record(pointer)
+    backend._records[catalog_selection_pointer_record(pointer).memory_id] = catalog_selection_pointer_record(pointer)
     _revision, rotated = plane.read_snapshot()
 
     with pytest.raises(CatalogAuthorityError, match="child capabilities are unavailable"):
@@ -137,7 +137,7 @@ def test_selected_seed_requires_committed_internal_execution_pointer_record() ->
     )
     assert bundle.version == SeedCatalogBundleLocator().locate().version
 
-    pointer_id = _catalog_selection_pointer_record(_pointer).memory_id
+    pointer_id = catalog_selection_pointer_record(_pointer).memory_id
     for update in (
         {"status": CommitStatus.CANDIDATE},
         {"domain": MemoryDomain.SEMANTIC},

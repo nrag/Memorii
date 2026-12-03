@@ -199,7 +199,7 @@ def test_initialize_publishes_genesis_and_returns_stable_receipt(tmp_path: Path)
 
 def test_initialize_rejects_foreign_root_content(tmp_path: Path) -> None:
     root = tmp_path / "installation"
-    root.mkdir()
+    root.mkdir(mode=0o700)
     (root / "stranger-file").write_text("foreign", encoding="utf-8")
     with StorageAdministrationService(root) as service, pytest.raises(
         InitializationNotPossibleError
@@ -219,6 +219,123 @@ def test_publish_batches_advance_signed_publication(tmp_path: Path) -> None:
         assert snapshot.ordinal == 2
         assert snapshot.vector.memory_data_revision == 2
         assert [r.memory_id for r in store.list_records()] == ["mem:one", "mem:two"]
+
+
+@pytest.mark.parametrize(
+    ("memory_id", "source_kind", "reason"),
+    (
+        ("arbitrary", "semantic_ingestion_writer_admission", "protected authority"),
+        ("semantic_ingestion:structured-grant:substituted", "semantic_ingestion_source", "protected authority"),
+        ("semantic_ingestion:observation-ledger:governance-entry:original", "semantic_ingestion_preplanning_artifact", "protected authority"),
+        ("semantic_projection:trust:current", "semantic_projection_trust_active_pointer", "protected authority"),
+        ("mem:bootstrap-v3:runtime-claim:substituted", "memory_evolution", "outside the source or group closure"),
+    ),
+)
+def test_recovered_semantic_batch_rejects_unbound_members(
+    tmp_path: Path, memory_id: str, source_kind: str, reason: str,
+) -> None:
+    from memorii.core.storage_administration.semantic_publication import require_semantic_data_members
+
+    source = _record("semantic_ingestion:source:example").model_copy(update={"source_kind": "semantic_ingestion_source"})
+    substituted = _record(memory_id).model_copy(update={"source_kind": source_kind})
+    with StorageAdministrationService(tmp_path / "installation") as service:
+        service.initialize()
+        partition = service.partition()
+        with partition.transaction(write=False) as connection, pytest.raises(StorageAdministrationError, match=reason):
+            require_semantic_data_members(connection, partition, (source, substituted))
+        assert service.acquire_verified_snapshot().ordinal == 0
+
+
+def test_recovered_semantic_batch_rejects_retained_source_from_suppressed_task(tmp_path: Path) -> None:
+    from memorii.core.storage_administration.revoked_identity_view import RevokedIdentities, RevokedIdentityView
+    from memorii.core.storage_administration.semantic_publication import require_semantic_data_members
+
+    source = _record("semantic_ingestion:source:retained").model_copy(update={
+        "source_kind": "semantic_ingestion_source", "task_id": "task:retained",
+    })
+    pending = _record("semantic_ingestion:operation:retained").model_copy(update={
+        "source_kind": "semantic_ingestion_preplanning_control",
+        "content": {"control": {"operation_fence": {"source_id": source.memory_id}}},
+    })
+    revoked = RevokedIdentityView(RevokedIdentities(tasks=frozenset({"task:retained"})))
+    with StorageAdministrationService(tmp_path / "installation") as service:
+        service.initialize()
+        service.publish_memory_plane_batch((source,))
+        partition = service.partition()
+        with partition.transaction(write=False) as connection, pytest.raises(StorageAdministrationError, match="suppressed task"):
+            require_semantic_data_members(connection, partition, (pending,), revoked=revoked)
+        assert service.acquire_verified_snapshot().ordinal == 1
+
+
+def test_recovered_native_ledger_entry_cannot_replace_an_occupied_identity(tmp_path: Path) -> None:
+    from memorii.core.memory_evolution.observation_recovery import RECOVERY_NATIVE_ENTRY_SOURCE_KIND
+    from memorii.core.storage_administration.semantic_publication import require_semantic_data_members
+
+    memory_id = "semantic_ingestion:observation-ledger:entry:" + "1" * 64
+    occupied = _record(memory_id).model_copy(update={"source_kind": "semantic_ingestion_source"})
+    proposed = _record(memory_id).model_copy(update={"source_kind": RECOVERY_NATIVE_ENTRY_SOURCE_KIND})
+    with StorageAdministrationService(tmp_path / "installation") as service:
+        service.initialize()
+        service.publish_memory_plane_batch((occupied,))
+        partition = service.partition()
+        with partition.transaction(write=False) as connection, pytest.raises(StorageAdministrationError, match="protected authority"):
+            require_semantic_data_members(connection, partition, (proposed,))
+        assert service.memory_plane_store().get_record(memory_id) == occupied
+        assert service.acquire_verified_snapshot().ordinal == 1
+
+
+def test_recovered_semantic_coverage_binds_authenticated_principal(tmp_path: Path) -> None:
+    from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService
+    from memorii.core.memory_evolution.ingestion_contracts import (
+        AuthenticatedIngressContext,
+        DeliveryIdentity,
+        DeliveryPrincipalBinding,
+        RequiredOutcomeScopeSet,
+    )
+    from memorii.core.memory_plane.service import MemoryPlaneService
+    from memorii.core.semantic_ingestion.catalog_authority import CatalogAuthorityScope
+    from memorii.core.semantic_ingestion.coverage_observation import (
+        coverage_observation_record,
+        new_coverage_observation,
+    )
+    from memorii.core.storage_administration.semantic_publication import require_semantic_data_members
+    from memorii.domain.enums import MemoryRecordVisibility
+
+    principal = DeliveryPrincipalBinding.create(
+        principal_subject_id="principal:one", tenant_partition_id="tenant:one", provider_identity="provider:test",
+    )
+    scopes = RequiredOutcomeScopeSet.create(tenant_partition_id=principal.tenant_partition_id, scopes={"user:user:one"})
+    ingress = AuthenticatedIngressContext(
+        delivery_principal_binding=principal, required_outcome_scopes=scopes,
+        current_authorized_scopes=scopes, authenticated_agent_id="agent:one",
+    )
+    identity = DeliveryIdentity.create(principal, "delivery")
+    source = _record("semantic_ingestion:source:" + identity.delivery_key_digest).model_copy(update={
+        "source_kind": "semantic_ingestion_source", "domain": MemoryDomain.TRANSCRIPT,
+        "visibility": MemoryRecordVisibility.INTERNAL_CONTROL, "is_raw_event": True,
+        "user_id": "user:one", "agent_id": "agent:one", "session_id": "session:one",
+        "content": {"source_admission": {"retained_authenticated_ingress": ingress.model_dump(mode="json")}},
+    })
+    admission = GovernedSourceAdmissionService(MemoryPlaneService()).prepare_atomic(
+        source=source, delivery_identity=identity, ingress=ingress, operation_id="operation:one", evidence_only=True,
+    )
+
+    def observation_for(principal_id: str) -> CanonicalMemoryRecord:
+        return coverage_observation_record(new_coverage_observation(
+            source_id=source.memory_id, source_digest=admission.accepted.source_digest, source_span=None,
+            source_scope_digest=scopes.required_scope_set_digest, origin_lineage_digest="1" * 64,
+            session_id=source.session_id, principal_id=principal_id, agent_id=source.agent_id,
+            observed_at=source.timestamp, catalog_scope=CatalogAuthorityScope(schema_version=1, kind="base"),
+            catalog_digest="2" * 64, observer_binding=None,
+        ))
+
+    with StorageAdministrationService(tmp_path / "installation") as service:
+        service.initialize()
+        partition = service.partition()
+        with partition.transaction(write=False) as connection:
+            require_semantic_data_members(connection, partition, (*admission.records, observation_for("principal:one")))
+            with pytest.raises(StorageAdministrationError, match="outside the source or group closure"):
+                require_semantic_data_members(connection, partition, (*admission.records, observation_for("user:one")))
 
 
 def test_recovery_after_intent_without_commit_aborts_to_old_state(tmp_path: Path) -> None:
@@ -263,7 +380,7 @@ def test_row_tampering_with_preserved_head_quarantines(tmp_path: Path) -> None:
     connection = sqlite3.connect(root / "partition" / "partition.sqlite3")
     try:
         connection.execute(
-            "UPDATE memory_current_records SET record_json = '{\"tampered\": true}'"
+            "UPDATE memory_current_records SET payload_digest = zeroblob(32)"
             " WHERE memory_id = 'mem:one'"
         )
         connection.commit()
@@ -281,8 +398,8 @@ def test_row_tampering_with_preserved_head_quarantines(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "statement",
     [
-        "UPDATE memory_batches SET batch_json = '{\"tampered\": true}' WHERE revision = 1",
-        "UPDATE memory_record_versions SET record_json = '{\"tampered\": true}'"
+        "UPDATE memory_batches SET member_count = member_count + 1 WHERE revision = 1",
+        "UPDATE memory_record_versions SET payload_digest = zeroblob(32)"
         " WHERE memory_id = 'mem:one'",
     ],
 )
@@ -315,7 +432,7 @@ def test_publish_refuses_after_out_of_band_row_tampering(tmp_path: Path) -> None
     connection = sqlite3.connect(root / "partition" / "partition.sqlite3")
     try:
         connection.execute(
-            "UPDATE memory_current_records SET record_json = '{\"tampered\": true}'"
+            "UPDATE memory_current_records SET payload_digest = zeroblob(32)"
             " WHERE memory_id = 'mem:one'"
         )
         connection.commit()
@@ -399,28 +516,56 @@ def test_empty_partition_file_without_control_initializes_cleanly(tmp_path: Path
         assert again.initialize().receipt_digest == receipt.receipt_digest
 
 
-def test_third_state_intent_quarantines_and_blocks_publication(tmp_path: Path) -> None:
-    with StorageAdministrationService(tmp_path / "installation") as service:
+@pytest.mark.parametrize(
+    ("statement", "reported_digest"),
+    [
+        ("UPDATE partition_publication SET tuple_digest = '" + "3" * 64 + "' WHERE id = 1", "3" * 64),
+        ("UPDATE partition_publication SET generation_id = 'foreign' WHERE id = 1", "candidate"),
+        ("DELETE FROM partition_publication WHERE id = 1", None),
+        ("UPDATE memory_payloads SET body = zeroblob(length(body))", "old"),
+    ],
+    ids=["third-tuple", "foreign-generation", "missing-publication", "corrupt-old-materialization"],
+)
+def test_third_state_intent_quarantines_and_blocks_publication(
+    tmp_path: Path, statement: str, reported_digest: str | None,
+) -> None:
+    root = tmp_path / "installation"
+    with StorageAdministrationService(root) as service:
         service.initialize()
         store = service.memory_plane_store()
-        service.publish_memory_plane_batch((_record("mem:one"),), store=store)
-        _stage_publication(service, store, (_record("mem:kept"),), commit=True)
+        old = service.publish_memory_plane_batch((_record("mem:one"),), store=store)
+        candidate_digest = _stage_publication(
+            service, store, (_record("mem:kept"),), commit=reported_digest != "old",
+        )
         # Corrupt the data publication row to a value that is neither the
         # exact-old nor the exact-new tuple digest: the third-state rule.
         connection = sqlite3.connect(service.partition_path())
         try:
-            connection.execute(
-                "UPDATE partition_publication SET tuple_digest ="
-                " '3333333333333333333333333333333333333333333333333333333333333333'"
-                " WHERE id = 1"
-            )
+            connection.execute(statement)
             connection.commit()
         finally:
             connection.close()
+        if reported_digest != "old":
+            with pytest.raises(InstallationIntegrityError), service.partition().transaction(write=False):
+                pytest.fail("an ordinary transaction reached unresolved partition data")
+        assert service._control_state().quarantined_reason is None
         resolution = service.resolve_pending_publication()
         assert resolution.disposition == "quarantined"
+        expected_digest = reported_digest
+        if reported_digest == "candidate":
+            expected_digest = candidate_digest
+        elif reported_digest == "old":
+            expected_digest = old.tuple_digest
+        assert resolution.tuple_digest == expected_digest
+
+    with StorageAdministrationService(root) as reopened:
+        assert reopened.resolve_pending_publication().disposition == "clean"
+        finalized = reopened._control.read_publication_state(reopened._repository_id())
+        assert finalized is not None and finalized.payload_digest() == old.tuple_digest
         with pytest.raises(InstallationQuarantinedError):
-            service.publish_memory_plane_batch((_record("mem:two"),), store=store)
+            reopened.acquire_verified_snapshot()
+        with pytest.raises(InstallationQuarantinedError):
+            reopened.publish_memory_plane_batch((_record("mem:two"),))
 
 
 def test_tampered_control_journal_rejects_service_use(tmp_path: Path) -> None:

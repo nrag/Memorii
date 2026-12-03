@@ -77,7 +77,10 @@ class RuntimeModelTools:
                 TOOL_MEMORII_GET_EXECUTION_STATE,
                 TOOL_MEMORII_GET_SOLVER_STATE,
             ):
-                envelope = self._ports.read_bound_state(principal=call.principal)
+                if call.name == TOOL_MEMORII_RESUME_TASK:
+                    envelope = self._ports.resume_bound_state(principal=call.principal)
+                else:
+                    envelope = self._ports.read_bound_state(principal=call.principal)
                 if call.name == TOOL_MEMORII_GET_SOLVER_STATE:
                     payload: dict[str, object] = {
                         "solver_id": envelope.solver_id,

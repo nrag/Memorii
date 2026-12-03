@@ -1,0 +1,7 @@
+Exact user text committed with a signed observation; duplicate reused the same receipt
+Reopened sidecar recalled the provisioned task and committed runtime revision
+Restarted native host delivered the remembered text to the model
+Exact user text committed with a signed observation; duplicate reused the same receipt
+The actual Pi startup fork could not submit to the bound Memorii task
+Revoked enrollment denied recall
+JOURNEY: PASS (signed capture, restart recall, and revocation)

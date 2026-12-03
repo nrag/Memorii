@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ObservedRelation.v1","implementation_source_digest":"71f1934ee465c4b704fec1f5360877bafd368bff4a3bf29fe4cef126fdd772dc","role":"decoder","schema_id":"ObservedRelation","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ObservedRelation.v1","implementation_source_digest":"8b4022cf437d373e6a3847e3171921de92eb57b9907520ff2b2bc828d42b6842","role":"decoder","schema_id":"ObservedRelation","schema_version":"1","typed_root_kind":"model"}

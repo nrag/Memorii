@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from memorii.core.benchmark.memory_evolution_sim.checkpoints import (
@@ -14,6 +15,10 @@ from memorii.core.benchmark.memory_evolution_sim.checkpoints import (
 from memorii.core.benchmark.memory_evolution_sim.contracts import (
     entity_split_contract,
     truth_contract,
+)
+from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
+    DirectoryFixtureInputs,
+    authored_directory_fixture_inputs,
 )
 from memorii.core.benchmark.memory_evolution_sim.family_observations import build_family_observations
 from memorii.core.benchmark.memory_evolution_sim.schema_builders import (
@@ -50,6 +55,7 @@ def build_family_scenario(
     min_events: int | None = None,
     max_events: int | None = None,
     noise_rate: float | None = None,
+    on_directory_fixture: Callable[[DirectoryFixtureInputs], None] | None = None,
 ) -> LatentGraphScenario:
     world_variant = rng.randrange(0, 2**31)
     # Historical checkpoints explicitly refer to January. Vary the year and
@@ -158,6 +164,22 @@ def build_family_scenario(
         max_events=max_events,
         noise_rate=noise_rate,
     )
+    if on_directory_fixture is not None:
+        on_directory_fixture(authored_directory_fixture_inputs(
+            policy_seed=seed,
+            world_index=index,
+            profile=profile,
+            min_events=min_events,
+            max_events=max_events,
+            noise_rate=noise_rate,
+            observations=observations,
+            project_introduction=event_1,
+            earlier_owner=event_2,
+            separate_service=event_3,
+            directory_result=event_5,
+            later_report=ambiguity_observation.event_id if ambiguity_observation is not None else None,
+            pasted_note=event_4,
+        ))
 
     transitions = [
         WorldTransition(

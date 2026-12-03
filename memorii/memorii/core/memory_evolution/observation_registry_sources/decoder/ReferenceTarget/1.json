@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ReferenceTarget.v1","implementation_source_digest":"d5ccc7f0c2f7a86bffe50d8d90e284bc31e95948a09a57fc667c9d1fd43bf205","role":"decoder","schema_id":"ReferenceTarget","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ReferenceTarget.v1","implementation_source_digest":"0235ae0bac620a4a1462394b1f2256c9cfdbc6eeafa27cd4d8473bcbc75b7de6","role":"decoder","schema_id":"ReferenceTarget","schema_version":"1","typed_root_kind":"model"}

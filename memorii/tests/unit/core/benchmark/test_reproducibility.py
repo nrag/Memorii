@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from memorii.core.benchmark.reproducibility import (
     resolve_source_identity,
     resolve_source_revision,
     resolve_source_state,
+    verify_live_installation_source,
 )
 
 
@@ -242,6 +244,56 @@ def test_source_state_distinguishes_clean_dirty_and_unversioned(
 
     monkeypatch.setattr(reproducibility, "_git_status_porcelain", lambda _root: None)
     assert resolve_source_state(root=tmp_path) == "unversioned"
+
+
+def test_protected_source_matches_an_off_checkout_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MEMORII_SOURCE_REVISION", raising=False)
+    checkout = tmp_path / "checkout"
+    source = checkout / "memorii" / "memorii"
+    source.mkdir(parents=True)
+    (source / "__init__.py").write_bytes(b"VALUE = 1\n")
+    external = source / "core/memory_evolution/observation_registry_sources/README.md"
+    external.parent.mkdir(parents=True)
+    external.write_text("Outside the Python wheel\n", encoding="utf-8")
+    (checkout / ".gitignore").write_text("ignored.log\n", encoding="utf-8")
+    subprocess.run(["git", "init", "--quiet"], cwd=checkout, check=True)
+    subprocess.run(["git", "add", ".gitignore", "memorii"], cwd=checkout, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+         "commit", "--quiet", "-m", "exact source"], cwd=checkout, check=True,
+    )
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
+    installed = tmp_path / "installed" / "memorii"
+    installed.mkdir(parents=True)
+    module = installed / "__init__.py"
+    module.write_bytes(b"VALUE = 1\n")
+    assert resolve_source_state(root=installed) == "unversioned"
+
+    wheel = "1" * 64
+    identity = verify_live_installation_source(
+        checkout=checkout, expected_revision=revision, installed_package=installed, measured_wheel_sha256=wheel,
+    )
+    assert identity.revision == revision and identity.wheel_sha256 == wheel
+    assert identity.source_tree_digest == build_installable_package_fingerprint(package_root=installed)
+    (source / "ignored.log").write_bytes(b"not in Git\n")
+    ignored_installed = installed / "ignored.log"
+    ignored_installed.write_bytes(b"not in Git\n")
+    with pytest.raises(ValueError, match="differs from the clean release checkout"):
+        verify_live_installation_source(
+            checkout=checkout, expected_revision=revision, installed_package=installed, measured_wheel_sha256=wheel,
+        )
+    ignored_installed.unlink()
+    with pytest.raises(ValueError, match="exact clean release revision"):
+        verify_live_installation_source(
+            checkout=checkout, expected_revision="0" * 40, installed_package=installed, measured_wheel_sha256=wheel,
+        )
+    module.write_bytes(b"VALUE = 2\n")
+    with pytest.raises(ValueError, match="differs from the clean release checkout"):
+        verify_live_installation_source(
+            checkout=checkout, expected_revision=revision, installed_package=installed, measured_wheel_sha256=wheel,
+        )
 
 
 def test_run_id_is_stable_for_same_config_and_fixtures() -> None:

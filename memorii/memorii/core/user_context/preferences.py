@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Literal
@@ -179,6 +180,39 @@ class PreferenceReadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class ConfirmedPreferenceRequest(BaseModel):
+    """An exact topic and key within a holder scope established by the caller."""
+
+    holder_user_id: str = Field(min_length=1, max_length=128)
+    agent_id: str = Field(min_length=1, max_length=128)
+    canonical_topic_id: str = Field(min_length=1, max_length=256)
+    preference_key: str = Field(min_length=1, max_length=96)
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @field_validator("preference_key")
+    @classmethod
+    def key_is_normalized(cls, value: str) -> str:
+        return PreferenceWriteRequest.key_is_normalized(value)
+
+
+@dataclass(frozen=True)
+class ConfirmedPreferenceSelection:
+    record: PreferenceRecord
+    confirmation: PreferenceEvent
+
+
+class _ConfirmedPreferencePointer(BaseModel):
+    preference_id: str = Field(pattern=r"^user-preference:[0-9a-f]{64}$")
+    preference_record_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    event_id: str = Field(pattern=r"^user-preference-event:[0-9a-f]{64}$")
+    event_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ConfirmedPreferenceUnavailable(RuntimeError):
+    """The bounded selector could not verify the current confirmation."""
+
+
 class PreferenceAccessPolicy:
     def __init__(
         self,
@@ -217,6 +251,8 @@ class PreferenceService:
     _KIND = "user_preference_v1"
     _EVENT_KIND = "user_preference_event_v1"
     _HEAD_KIND = "user_preference_logical_head_v1"
+    _CURRENT_KIND = "user_preference_current_confirmation_v1"
+
     def __init__(
         self,
         *,
@@ -464,6 +500,67 @@ class PreferenceService:
             ]
         return tuple(sorted(records, key=lambda item: item.preference_id))
 
+    def select_confirmed(
+        self,
+        request: ConfirmedPreferenceRequest,
+        *,
+        verify_evidence: Callable[[ConfirmedPreferenceSelection], bool],
+        legacy_head_exists: Callable[[str], bool] | None = None,
+    ) -> ConfirmedPreferenceSelection | None:
+        """Check one confirmed preference without materializing history or expiring it.
+
+        The serving owner holds its verified publication view across this call.
+        Its evidence check establishes both retained source coordinates and
+        their current eligibility, including suppression.
+        """
+        if not self.can_access(holder_user_id=request.holder_user_id, agent_id=request.agent_id):
+            return None
+        logical_key = _digest((request.holder_user_id, request.canonical_topic_id, request.preference_key))
+        row = self._plane.get_record(self._current_id(logical_key))
+        if row is None:
+            # Legacy confirmations lack the exact pointer. Never scan history.
+            if legacy_head_exists is not None and legacy_head_exists(self._head_id(logical_key)):
+                raise ConfirmedPreferenceUnavailable("preference head has no verified confirmation pointer")
+            return None
+        try:
+            pointer = _ConfirmedPreferencePointer.model_validate(row.content["confirmation"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ConfirmedPreferenceUnavailable("current preference pointer is unverified") from exc
+        if row != self._current_record(logical_key, request.holder_user_id, pointer):
+            raise ConfirmedPreferenceUnavailable("current preference pointer is unverified")
+        record = self._load(pointer.preference_id)
+        if record is None:
+            raise ConfirmedPreferenceUnavailable("current preference record is unverified")
+        if record.state != "confirmed" or (record.valid_until is not None and record.valid_until <= self._now()):
+            return None
+        if (
+            record.logical_key != logical_key
+            or record.holder_user_id != request.holder_user_id
+            or record.authenticated_author_id != request.holder_user_id
+            or record.canonical_topic_id != request.canonical_topic_id
+            or record.preference_key != request.preference_key
+            or record.record_digest != pointer.preference_record_digest
+            or record.authenticated_source_id != record.source_id
+            or not record.source_id
+            or record.assertion_start < 0
+            or record.assertion_end <= record.assertion_start
+        ):
+            raise ConfirmedPreferenceUnavailable("current preference assertion is unverified")
+        event = self._load_event(pointer.event_id)
+        if (
+            event is None
+            or event.event_type != "confirmed"
+            or event.preference_id != record.preference_id
+            or event.holder_user_id != record.holder_user_id
+            or event.preference_record_digest != record.record_digest
+            or event.event_digest != pointer.event_digest
+            or event.evidence_source_id == record.source_id
+            or event.evidence_end <= event.evidence_start
+        ):
+            raise ConfirmedPreferenceUnavailable("current preference confirmation is unverified")
+        selection = ConfirmedPreferenceSelection(record=record, confirmation=event)
+        return selection if verify_evidence(selection) else None
+
     def read_events(self, request: PreferenceReadRequest) -> tuple[PreferenceEvent, ...]:
         if not self._policy.allows(holder_user_id=request.holder_user_id, agent_id=request.agent_id):
             return ()
@@ -596,6 +693,29 @@ class PreferenceService:
             visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
         )
 
+    @staticmethod
+    def _current_id(logical_key: str) -> str:
+        return "user-preference-current:" + logical_key
+
+    def _current_record(
+        self,
+        logical_key: str,
+        holder_user_id: str,
+        pointer: _ConfirmedPreferencePointer,
+    ) -> CanonicalMemoryRecord:
+        return CanonicalMemoryRecord(
+            memory_id=self._current_id(logical_key),
+            domain=MemoryDomain.USER,
+            text=logical_key,
+            content={"kind": self._CURRENT_KIND, "confirmation": pointer.model_dump(mode="json")},
+            status=CommitStatus.COMMITTED,
+            validity_status=TemporalValidityStatus.ACTIVE,
+            source_kind=self._CURRENT_KIND,
+            timestamp=datetime(1970, 1, 1, tzinfo=UTC),
+            user_id=holder_user_id,
+            visibility=MemoryRecordVisibility.INTERNAL_CONTROL,
+        )
+
     def _write(
         self,
         preference: PreferenceRecord,
@@ -622,6 +742,22 @@ class PreferenceService:
         )
         head = draft_head.model_copy(update={"record_digest": _preference_head_digest(draft_head)})
         records = [self._record(preference), self._head_record(head), *(self._event_record(event) for event in events)]
+        if preference.state == "confirmed":
+            confirmation = next(event for event in events if event.event_type == "confirmed")
+            # The logical head may contain many candidates. Serving only needs
+            # this fixed-size pointer and the two exact authenticated rows.
+            records.append(
+                self._current_record(
+                    preference.logical_key,
+                    preference.holder_user_id,
+                    _ConfirmedPreferencePointer(
+                        preference_id=preference.preference_id,
+                        preference_record_digest=preference.record_digest,
+                        event_id=confirmation.event_id,
+                        event_digest=confirmation.event_digest,
+                    ),
+                )
+            )
         conditions = []
         if predecessor is None:
             conditions.append(RecordAbsentPrecondition(memory_id=preference.preference_id))
@@ -653,7 +789,7 @@ class PreferenceService:
             return None
         try:
             record = PreferenceRecord.model_validate(item.content["preference"])
-            return record if record.record_digest == _preference_record_digest(record) else None
+            return record if record.preference_id == preference_id and record.record_digest == _preference_record_digest(record) else None
         except (KeyError, TypeError, ValueError):
             return None
 
@@ -691,7 +827,7 @@ class PreferenceService:
             return None
         try:
             event = PreferenceEvent.model_validate(item.content["event"])
-            return event if event.event_digest == _preference_event_digest(event) else None
+            return event if event.event_id == event_id and event.event_digest == _preference_event_digest(event) else None
         except (KeyError, TypeError, ValueError):
             return None
 

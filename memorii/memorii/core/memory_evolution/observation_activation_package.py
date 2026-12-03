@@ -31,6 +31,19 @@ def verify_installed_observation_target(
     configuration: DeploymentConfiguration, manifest: ObservationActivationTargetManifest
 ) -> None:
     """Verify loaded package, metadata, RECORD, and package bytes without activation."""
+    _verify_observation_target_package(configuration, manifest, retained=False)
+
+
+def verify_retained_observation_target_package(
+    configuration: DeploymentConfiguration, manifest: ObservationActivationTargetManifest
+) -> None:
+    """Verify the exact historical package as detached data."""
+    _verify_observation_target_package(configuration, manifest, retained=True)
+
+
+def _verify_observation_target_package(
+    configuration: DeploymentConfiguration, manifest: ObservationActivationTargetManifest, *, retained: bool,
+) -> None:
     if type(configuration) is not DeploymentConfiguration or type(manifest) is not ObservationActivationTargetManifest:
         raise ObservationActivationPackageError("observation_activation_package_input_invalid")
     try:
@@ -39,16 +52,25 @@ def verify_installed_observation_target(
         root = configuration.installation_root
         package_file = getattr(memorii, "__file__", None)
         expected_package = root / "memorii"
-        if not isinstance(package_file, str) or Path(package_file).parent != expected_package:
+        if not isinstance(package_file, str):
             raise ObservationActivationPackageError("observation_activation_package_loaded_root_mismatch")
-        distribution = importlib.metadata.distribution("memorii")
-        distribution_package = distribution.locate_file("memorii")
+        loaded_package = Path(package_file).parent
+        if retained:
+            loaded_path = loaded_package.resolve(strict=True)
+            if loaded_path != Path(__file__).parents[2].resolve(strict=True):
+                raise ObservationActivationPackageError("observation_activation_package_loaded_root_mismatch")
+            if root.is_relative_to(loaded_path) or loaded_path.is_relative_to(root) or root.samefile(loaded_path.parent):
+                raise ObservationActivationPackageError("observation_activation_retained_package_overlaps_loaded")
+        else:
+            if loaded_package != expected_package:
+                raise ObservationActivationPackageError("observation_activation_package_loaded_root_mismatch")
+            distribution_package = importlib.metadata.distribution("memorii").locate_file("memorii")
+            if not isinstance(distribution_package, Path) or distribution_package != expected_package:
+                raise ObservationActivationPackageError("observation_activation_package_metadata_mismatch")
         selected = next(row for row in configuration.distributions if row.normalized_name == "memorii")
         if (
             manifest.memorii_distribution_version != selected.version
             or manifest.memorii_wheel_sha256 != selected.wheel_sha256
-            or not isinstance(distribution_package, Path)
-            or distribution_package != expected_package
         ):
             raise ObservationActivationPackageError("observation_activation_package_metadata_mismatch")
         record_relative = _record_relative_path(configuration)

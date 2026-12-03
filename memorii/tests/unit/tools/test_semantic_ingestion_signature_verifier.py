@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 
@@ -11,7 +12,11 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from memorii.core.memory_evolution.ingestion_contracts import decode_artifact, decode_typed_value, serialize_artifact
-from memorii.tools.semantic_ingestion_acceptance_watermark_store import WatermarkAdvanced, WatermarkAdvanceResult
+from memorii.tools.semantic_ingestion_acceptance_watermark_store import (
+    FileTraceabilityReleaseWatermarkStore,
+    WatermarkAdvanced,
+    WatermarkAdvanceResult,
+)
 from memorii.tools.semantic_ingestion_execution_evidence import ExecutionEvidenceError, RegisteredApprovalExecutor
 from memorii.tools.semantic_ingestion_release_persistence import (
     FileMonotonicFenceStore,
@@ -28,6 +33,7 @@ from memorii.tools.semantic_ingestion_traceability_release import (
 from memorii.tools.semantic_ingestion_trust_resolver import ConfiguredAcceptanceTrustResolver
 from tests.fixtures.semantic_ingestion.current_release_chain import _binding as _chain_binding
 from tests.fixtures.semantic_ingestion.current_release_chain import _current_chain
+from tests.fixtures.semantic_ingestion.directory_checkpoint_release import build_directory_checkpoint_release
 
 _PROFILE = "memorii.test.ed25519.rfc8032.v1"
 _DOMAIN = b"memorii:sia-test-ed25519-public-key:v1\0"
@@ -168,6 +174,19 @@ def test_configured_resolver_authorizes_current_release_with_ed25519() -> None:
     chain, watermark, authority = _ed25519_current_chain()
     assert isinstance(_verify_current_chain(chain, authority), TraceabilityGateAuthorized)
     assert watermark.calls == 1
+
+
+def test_directory_checkpoint_fixture_issues_current_release_under_fresh_test_authority(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    release, digest = build_directory_checkpoint_release(
+        now=now, watermark_store=FileTraceabilityReleaseWatermarkStore(tmp_path / "watermark"),
+    )
+    result = verify_release_gate(**vars(release), now=now)
+    assert isinstance(result, TraceabilityGateAuthorized)
+    assert result.release_digest == digest
+    expired = verify_release_gate(**vars(release), now=now + timedelta(hours=2))
+    assert isinstance(expired, TraceabilityGateRejected)
+    assert expired.reason == "current_release_time_window_invalid"
 
 
 @pytest.mark.parametrize("artifact_name", ("release", "lifecycle"))

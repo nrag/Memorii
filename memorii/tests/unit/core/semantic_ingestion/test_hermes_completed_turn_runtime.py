@@ -1658,6 +1658,41 @@ def test_full_transcript_canonicalization_discards_known_hermes_message_carriers
     )
 
 
+def test_stock_hermes_persisted_timestamps_match_canonical_utc_transcript() -> None:
+    start = datetime(2026, 9, 24, tzinfo=UTC)
+    end = start + timedelta(seconds=1, microseconds=250_000)
+    messages = _canonicalize_completed_messages(
+        messages=[
+            {"role": "user", "content": "Remember Atlas", "timestamp": start.timestamp(), "_db_persisted": True, "_row_id": 41},
+            {"role": "assistant", "content": "Acknowledged.", "timestamp": end.timestamp(), "_db_persisted": True, "_row_id": 42},
+        ],
+        user_content="Remember Atlas",
+        assistant_content="Acknowledged.",
+    )
+    canonical = (
+        {"role": "user", "content": "Remember Atlas", "timestamp": "2026-09-24T00:00:00Z"},
+        {"role": "assistant", "content": "Acknowledged.", "timestamp": "2026-09-24T00:00:01.250000Z"},
+    )
+    assert messages == canonical
+    assert _canonical_messages_digest(messages) == _canonical_messages_digest(canonical)
+
+
+@pytest.mark.parametrize(("marker", "row_id", "timestamp"), [
+    (False, 42, 1.25), (True, None, 1.25), (True, 0, 1.25), (True, True, 1.25),
+    (True, 42, True), (True, 42, float("nan")), (True, 42, float("inf")),
+])
+def test_stock_hermes_rejects_unpersisted_or_invalid_unix_timestamps(marker: object, row_id: object, timestamp: object) -> None:
+    with pytest.raises(ValueError, match="timestamp"):
+        _canonicalize_completed_messages(
+            messages=[
+                {"role": "user", "content": "Remember Atlas", "timestamp": "2026-09-24T00:00:00Z"},
+                {"role": "assistant", "content": "Acknowledged.", "timestamp": timestamp, "_db_persisted": marker, "_row_id": row_id},
+            ],
+            user_content="Remember Atlas",
+            assistant_content="Acknowledged.",
+        )
+
+
 def test_full_transcript_canonicalization_accepts_decorated_tool_sequence() -> None:
     messages = _canonicalize_completed_messages(
         messages=[

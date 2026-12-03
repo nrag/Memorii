@@ -6,6 +6,7 @@ mutates a store, or grants a runtime capability.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -14,7 +15,10 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Protocol, TypeAlias
 
-from memorii.core.memory_evolution.observation_activation_package import verify_installed_observation_target
+from memorii.core.memory_evolution.observation_activation_package import (
+    verify_installed_observation_target,
+    verify_retained_observation_target_package,
+)
 from memorii.core.memory_evolution.observation_activation_target import (
     DeploymentConfiguration,
     DeploymentVerificationReceipt,
@@ -25,6 +29,10 @@ from memorii.core.memory_evolution.observation_activation_target import (
     derive_observation_activation_target_identity,
     manifest_preimage,
     parse_observation_activation_target_manifest,
+)
+from memorii.core.memory_evolution.typed_value_decoder_sources import (
+    open_canonical_source_root,
+    read_whole_file,
 )
 from memorii.core.memory_evolution.typed_value_publication import VerifiedTypedValuePublication
 from memorii.core.memory_evolution.typed_value_registry_history import ProtectedTypedValueRegistryHistory
@@ -100,6 +108,13 @@ class VerifiedObservationActivationTarget:
     record: RetainedObservationActivationTargetRecord
     publication: VerifiedTypedValuePublication
     identity: ObservationActivationTargetIdentity
+
+
+@dataclass(frozen=True)
+class VerifiedRetainedObservationActivationTarget(VerifiedObservationActivationTarget):
+    """A detached historical wheel and its exact currently shipped decoder sources."""
+
+    registry_history: ProtectedTypedValueRegistryHistory = field(repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -202,6 +217,26 @@ def resolve_verified_observation_activation_target(
     """Resolve exactly one retained signed target and revalidate all local joins."""
     if type(configuration) is LocalLevel2ObservationActivationTargetConfiguration:
         return _resolve_local_level2_target(configuration, registry_history)
+    return _resolve_signed_target(configuration, registry_history, retained=False)
+
+
+def resolve_retained_observation_activation_target(
+    configuration: ObservationActivationTargetConfiguration,
+    registry_history: ProtectedTypedValueRegistryHistory,
+) -> VerifiedRetainedObservationActivationTarget:
+    """Verify independently retained history without loading the old wheel."""
+    target = _resolve_signed_target(configuration, registry_history, retained=True)
+    _require_current_historical_decoder_sources(target)
+    return VerifiedRetainedObservationActivationTarget(
+        target.configuration, target.manifest, target.record, target.publication, target.identity, registry_history,
+    )
+
+
+def _resolve_signed_target(
+    configuration: ObservationActivationTargetConfigurationVariant,
+    registry_history: ProtectedTypedValueRegistryHistory,
+    *, retained: bool,
+) -> VerifiedObservationActivationTarget:
     if type(configuration) is not ObservationActivationTargetConfiguration:
         raise ObservationActivationTargetConfigurationError("observation_activation_target_configuration_invalid")
     if type(registry_history) is not ProtectedTypedValueRegistryHistory:
@@ -234,7 +269,8 @@ def resolve_verified_observation_activation_target(
             raise ObservationActivationTargetConfigurationError(
                 "observation_activation_target_publication_join_invalid"
             )
-        verify_installed_observation_target(configuration.deployment_configuration, manifest)
+        verify_package = verify_retained_observation_target_package if retained else verify_installed_observation_target
+        verify_package(configuration.deployment_configuration, manifest)
         identity = derive_observation_activation_target_identity(
             configuration.deployment_configuration,
             manifest.package_files,
@@ -272,6 +308,42 @@ def revalidate_verified_observation_activation_target(
     if resolved != target:
         raise ObservationActivationTargetConfigurationError("observation_activation_target_revalidation_mismatch")
     return resolved
+
+
+def _require_current_historical_decoder_sources(target: VerifiedObservationActivationTarget) -> None:
+    """Join every historical decoder file to both wheel inventories."""
+    package_files = {row.relative_path: row for row in target.manifest.package_files}
+    checked: set[str] = set()
+    try:
+        root = open_canonical_source_root(Path(__file__).parents[3])
+        try:
+            for source in target.publication.verified_decoder_sources.files:
+                name = source.relative_path
+                row = package_files.get(name)
+                if row is None or row.sha256 != source.sha256 or row.size != len(source.raw_bytes):
+                    raise ObservationActivationTargetConfigurationError("observation_activation_retained_decoder_wheel_mismatch")
+                if name not in checked:
+                    current = read_whole_file(root, name, row.size)
+                    if current != source.raw_bytes or sha256(current).hexdigest() != row.sha256:
+                        raise ObservationActivationTargetConfigurationError("observation_activation_retained_decoder_bytes_mismatch")
+                    checked.add(name)
+        finally:
+            os.close(root)
+    except ObservationActivationTargetConfigurationError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise ObservationActivationTargetConfigurationError("observation_activation_retained_decoder_unavailable") from exc
+
+
+def revalidate_retained_observation_activation_target(
+    target: VerifiedRetainedObservationActivationTarget,
+    registry_history: ProtectedTypedValueRegistryHistory,
+) -> None:
+    """Recheck detached historical inputs inside receipt-authenticated replay."""
+    if type(target) is not VerifiedRetainedObservationActivationTarget or target.registry_history is not registry_history:
+        raise ObservationActivationTargetConfigurationError("observation_activation_retained_target_history_mismatch")
+    if resolve_retained_observation_activation_target(target.configuration, registry_history) != target:
+        raise ObservationActivationTargetConfigurationError("observation_activation_retained_target_mismatch")
 
 
 def _resolve_local_level2_target(

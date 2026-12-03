@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_hex
 
-from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService
+from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService, SourceAdmissionAccepted
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
@@ -23,13 +23,14 @@ from memorii.core.memory_evolution.ingestion_contracts import (
     derive_composite_child_delivery_id,
     encode_typed_value,
 )
+from memorii.core.memory_evolution.source_admission import step_one_source_digest
 from memorii.core.memory_plane.store import MemoryPlaneRevisionConflictError
 from memorii.core.provider.ingestion import (
     CapturedCatalogPinReference,
     StructuredFactSubmissionRequest,
     StructuredFactSubmissionStatusRequest,
 )
-from memorii.core.provider.learned_replay import mentors_replay_arguments
+from memorii.core.provider.learned_replay import learned_replay_arguments
 from memorii.core.provider.service import ProviderMemoryService
 from memorii.core.scoped_context.authority import (
     InProcessScopedReadAuthority,
@@ -56,12 +57,7 @@ from memorii.core.semantic_ingestion.contracts import (
     TextPreparationRequest,
     VerbatimTextArtifactMappingProof,
 )
-from memorii.core.semantic_ingestion.coverage_observation import (
-    CoverageObservationRepository,
-    coverage_observation_record,
-    delivery_origin_lineage_digest,
-    new_coverage_observation,
-)
+from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
 from memorii.core.semantic_ingestion.default_catalog_corpus import DefaultCatalogCorpusRow
 from memorii.core.semantic_ingestion.default_catalog_runtime import (
     DEFAULT_CATALOG_LITERAL_TYPES,
@@ -83,7 +79,11 @@ from memorii.core.semantic_ingestion.hermes_completed_turn_admission import (
 )
 from memorii.core.semantic_ingestion.learned_relation import (
     AgentLocalCatalogScope,
-    validate_mentors_tool_proposal,
+    validate_learned_relation_tool_proposal,
+)
+from memorii.core.semantic_ingestion.learned_relation_registry import (
+    LearnedRelationId,
+    registered_learned_relation,
 )
 from memorii.core.semantic_ingestion.reports_to_capability import (
     validate_reports_to_tool_proposal,
@@ -418,7 +418,7 @@ def _mentors_fact_only_proposal_schema() -> dict[str, object]:
     return schema
 
 
-def _learned_overlay_fact_only_proposal_schema() -> dict[str, object]:
+def _learned_overlay_fact_only_proposal_schema(relation_id: LearnedRelationId = "mentors") -> dict[str, object]:
     """Expose the complete default parent plus the learned relation."""
     schema = _default_catalog_fact_only_proposal_schema()
     properties = schema["properties"]
@@ -433,7 +433,7 @@ def _learned_overlay_fact_only_proposal_schema() -> dict[str, object]:
     assert isinstance(predicate, dict)
     values = predicate["enum"]
     assert isinstance(values, list)
-    predicate["enum"] = sorted({*values, "mentors"})
+    predicate["enum"] = sorted({*values, relation_id})
     return schema
 
 
@@ -527,7 +527,7 @@ def _default_catalog_fact_only_proposal_schema() -> dict[str, object]:
 class _CompletedTurnWork:
     admitted: HermesCompletedTurnAdmission
     ingress: AuthenticatedIngressContext
-    captured_user_admission: object | None = None
+    captured_user_admission: SourceAdmissionAccepted | None = None
 
 
 @dataclass(frozen=True)
@@ -573,6 +573,9 @@ class HermesCompletedTurnRuntime:
         structured_fact_read_authority: Callable[[], StructuredFactReadAuthority | None] | None = None,
         preference_service: PreferenceService | None = None,
         recover_pending_on_start: bool = True,
+        is_forwarded_origin: Callable[[object | None], bool] | None = None,
+        ordinary_extraction_is_configured: Callable[[], bool] | None = None,
+        paired_evaluation_relation_id: LearnedRelationId | None = None,
     ) -> None:
         self._service = service
         self._installation_id = installation_id
@@ -586,6 +589,9 @@ class HermesCompletedTurnRuntime:
         self._structured_tool_is_current = structured_tool_is_current
         self._structured_fact_read_authority = structured_fact_read_authority
         self._preference_service = preference_service
+        self._is_forwarded_origin = is_forwarded_origin
+        self._paired_evaluation_relation_id = paired_evaluation_relation_id
+        self._ordinary_extraction_is_configured = ordinary_extraction_is_configured or (lambda: True)
         self._work: queue.Queue[_CompletedTurnWork | _RecoverySweep | _StopWorker] = queue.Queue()
         self._condition = threading.Condition()
         self._outstanding = 0
@@ -604,6 +610,11 @@ class HermesCompletedTurnRuntime:
         self._worker.start()
         if recover_pending_on_start:
             self._enqueue(_RecoverySweep())
+
+    def _resolve_tool_catalog_dispatch(self, pin: CatalogCapturedTurnPin) -> str:
+        if pin.paired_evaluation_authority_digest is not None and self._paired_evaluation_relation_id == "job_shadows":
+            return "job_shadows_overlay"
+        return self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
 
     def get_tool_schemas(self) -> list[dict[str, object]]:
         """Persist an authorized catalog pin before advertising the fact tool."""
@@ -664,19 +675,21 @@ class HermesCompletedTurnRuntime:
                 or active.expires_at <= datetime.now(UTC)
             ):
                 return []
-        dispatch = self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
+        dispatch = self._resolve_tool_catalog_dispatch(pin)
         if dispatch == "reports_to":
             proposal_schema = _REPORTS_TO_FACT_ONLY_PROPOSAL_SCHEMA
         elif dispatch == "mentors":
             proposal_schema = _mentors_fact_only_proposal_schema()
-        elif dispatch == "learned_overlay":
-            proposal_schema = _learned_overlay_fact_only_proposal_schema()
+        elif dispatch in {"learned_overlay", "job_shadows_overlay"}:
+            proposal_schema = _learned_overlay_fact_only_proposal_schema(
+                "job_shadows" if dispatch == "job_shadows_overlay" else "mentors",
+            )
         elif dispatch == "default_catalog":
             proposal_schema = _default_catalog_fact_only_proposal_schema()
         else:
             proposal_schema = _FACT_ONLY_PROPOSAL_SCHEMA
         if dispatch not in {
-            "seed", "reports_to", "default_catalog", "mentors", "learned_overlay",
+            "seed", "reports_to", "default_catalog", "mentors", "learned_overlay", "job_shadows_overlay",
         }:
             return []
         parameters = (
@@ -762,9 +775,9 @@ class HermesCompletedTurnRuntime:
             )
             if not isinstance(pin, CatalogCapturedTurnPin):
                 return {"status": "unavailable"}
-            dispatch = self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
+            dispatch = self._resolve_tool_catalog_dispatch(pin)
             if dispatch not in {
-                "seed", "reports_to", "default_catalog", "mentors", "learned_overlay",
+                "seed", "reports_to", "default_catalog", "mentors", "learned_overlay", "job_shadows_overlay",
             }:
                 return {"status": "denied"}
             try:
@@ -774,7 +787,8 @@ class HermesCompletedTurnRuntime:
                     reports_to=dispatch == "reports_to",
                     default_catalog=dispatch == "default_catalog",
                     mentors=dispatch == "mentors",
-                    learned_overlay=dispatch == "learned_overlay",
+                    learned_overlay=dispatch in {"learned_overlay", "job_shadows_overlay"},
+                    learned_relation_id="job_shadows" if dispatch == "job_shadows_overlay" else "mentors",
                 )
             except (TypeError, ValueError):
                 return {"status": "rejected"}
@@ -817,6 +831,7 @@ class HermesCompletedTurnRuntime:
         catalog_scope: AgentLocalCatalogScope,
         catalog_digest: str,
         replay_operation_id: str,
+        entity_subtype: bool = False,
     ) -> str:
         """Replay one retained mentor sentence through the ordinary writer.
 
@@ -863,12 +878,14 @@ class HermesCompletedTurnRuntime:
                 pin is None
                 or pin.catalog_scope != catalog_scope
                 or pin.catalog_digest != catalog_digest
-                or self._service.resolve_captured_turn_catalog_dispatch(pin=pin)
-                not in {"mentors", "learned_overlay"}
             ):
                 return "revoked"
             prepared = self._load_replay_prepared_source(ledger)
-            arguments = mentors_replay_arguments(prepared)
+            dispatch = self._resolve_tool_catalog_dispatch(pin)
+            if dispatch not in {"mentors", "learned_overlay", "job_shadows_overlay"}:
+                return "revoked"
+            relation_id: LearnedRelationId = "job_shadows" if dispatch == "job_shadows_overlay" else "mentors"
+            arguments = learned_replay_arguments(prepared, relation_id=relation_id, entity_subtype=entity_subtype)
             active = _CapturedTurnHandle(
                 session_id=ledger.session_id,
                 turn_ordinal=ledger.turn_ordinal,
@@ -878,7 +895,10 @@ class HermesCompletedTurnRuntime:
                 generation=replay_operation_id,
                 expires_at=datetime.now(UTC) + _CAPTURED_TURN_TTL,
             )
-            request = self._structured_tool_request(active=active, arguments=arguments, mentors=True)
+            request = self._structured_tool_request(
+                active=active, arguments=arguments, mentors=not entity_subtype,
+                learned_overlay=entity_subtype, learned_relation_id=relation_id,
+            )
             request = request.model_copy(update={"captured_pin": CapturedCatalogPinReference(
                 capture_id=pin.capture_id, pin_memory_id=pin.memory_id, pin_digest=pin.pin_digest,
                 catalog_scope=pin.catalog_scope, catalog_digest=pin.catalog_digest,
@@ -1178,6 +1198,7 @@ class HermesCompletedTurnRuntime:
         default_catalog: bool = False,
         mentors: bool = False,
         learned_overlay: bool = False,
+        learned_relation_id: LearnedRelationId = "mentors",
     ) -> StructuredFactSubmissionRequest:
         ordinary_allowed = {
             "schema_version",
@@ -1233,16 +1254,13 @@ class HermesCompletedTurnRuntime:
                 proposal=proposal,
                 arguments=arguments,
             )
-        elif mentors:
-            validate_mentors_tool_proposal(proposal, arguments=arguments)
+        elif mentors or (learned_overlay and proposal.facts and proposal.facts[0].predicate_id == learned_relation_id):
+            relation = registered_learned_relation(learned_relation_id)
+            if relation is None:
+                raise ValueError("learned relation is not registered")
+            validate_learned_relation_tool_proposal(proposal, arguments=arguments, relation=relation)
         elif learned_overlay:
-            if proposal.facts and proposal.facts[0].predicate_id == "mentors":
-                validate_mentors_tool_proposal(proposal, arguments=arguments)
-            else:
-                self._validate_default_catalog_tool_proposal(
-                    proposal=proposal,
-                    arguments=arguments,
-                )
+            self._validate_default_catalog_tool_proposal(proposal=proposal, arguments=arguments)
         else:
             HermesCompletedTurnRuntime._validate_fact_only_proposal(proposal=proposal, arguments=arguments)
         prepared = self._load_active_prepared_source(active)
@@ -1310,26 +1328,42 @@ class HermesCompletedTurnRuntime:
         if not isinstance(source_quote, str):
             raise ValueError("default catalog assertion quotes do not match")
         facts = _default_catalog_lifecycle_facts(proposal)
+        fact_quote = source_quote
+        mention_contexts = (source_quote,)
+        if proposal.retractions:
+            retraction = proposal.retractions[0]
+            if retraction.assertion_quote != source_quote:
+                raise ValueError("default catalog retraction quote does not match")
+            fact_quote = retraction.retracted_fact.assertion_quote
+            anchor = retraction.retraction_anchor_quote
+            fact_start = source_quote.find(fact_quote)
+            anchor_start = source_quote.find(anchor)
+            if (
+                fact_start < 0 or anchor_start < 0
+                or fact_start != source_quote.rfind(fact_quote) or anchor_start != source_quote.rfind(anchor)
+            ):
+                raise ValueError("default catalog retraction evidence is absent or ambiguous")
+            if (
+                fact_quote != source_quote
+                and fact_start < anchor_start + len(anchor) and anchor_start < fact_start + len(fact_quote)
+            ):
+                raise ValueError("default catalog retraction anchor overlaps its target")
+            mention_contexts = (source_quote, fact_quote)
         if any(
-            fact.assertion_quote != source_quote or fact.predicate_anchor_quote != arguments["predicate_anchor_quote"]
+            fact.assertion_quote != fact_quote or fact.predicate_anchor_quote != arguments["predicate_anchor_quote"]
             for fact in facts
         ):
             raise ValueError("default catalog assertion quotes do not match")
-        if proposal.corrections and proposal.corrections[0].assertion_quote != source_quote:
-            raise ValueError("default catalog correction quote does not match")
-        if proposal.retractions and proposal.retractions[0].assertion_quote != source_quote:
-            raise ValueError("default catalog retraction quote does not match")
-        anchors = _default_catalog_lifecycle_anchors(proposal)
         mentions = {mention.local_id: mention for mention in proposal.mentions}
         for fact in facts:
             subject = mentions[fact.subject_entity_ref]
-            if subject.mention_quote != arguments["subject_quote"] or subject.mention_context_quote != source_quote:
+            if subject.mention_quote != arguments["subject_quote"] or subject.mention_context_quote not in mention_contexts:
                 raise ValueError("default catalog subject grounding is invalid")
             if isinstance(fact.object, ProviderEntityObject):
                 object_mention = mentions[fact.object.entity_ref]
                 if (
                     object_mention.mention_quote != arguments["object_quote"]
-                    or object_mention.mention_context_quote != source_quote
+                    or object_mention.mention_context_quote not in mention_contexts
                 ):
                     raise ValueError("default catalog object grounding is invalid")
             else:
@@ -1345,9 +1379,9 @@ class HermesCompletedTurnRuntime:
             arguments["subject_quote"],
             arguments["predicate_anchor_quote"],
             arguments["object_quote"],
-            *anchors,
+            *(quote for fact in facts for quote in fact.temporal_qualifier_quotes),
         ):
-            if not isinstance(quote, str) or source_quote.count(quote) != 1:
+            if not isinstance(quote, str) or fact_quote.count(quote) != 1:
                 raise ValueError("default catalog quote is absent or ambiguous")
 
     @staticmethod
@@ -1463,6 +1497,7 @@ class HermesCompletedTurnRuntime:
         authenticated_author_id: str,
         received_at: datetime,
         origin_receipt: object | None = None,
+        unverified_parent: bool = False,
     ) -> None:
         """Synchronously retain the user source before Hermes can dispatch tools."""
         author = authenticated_author_id.strip()
@@ -1546,58 +1581,13 @@ class HermesCompletedTurnRuntime:
             evidence_only=True,
             bootstrap_language_evidence=child.request.bootstrap_language_evidence,
         )
-        selection_repository = (
-            self._service._provider_ingestion._catalog_selection_repository
+        coordinator = self._service._provider_ingestion
+        observation = coordinator.prepare_retained_coverage_observation(
+            source_id=prepared_admission.accepted.source_id,
+            source_digest=prepared_admission.accepted.source_digest,
+            session_id=session_id, observed_at=received_at, ingress=ingress, identity=identity,
+            eligible=not unverified_parent and (self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt)),
         )
-        selected_catalog = None
-        if selection_repository is not None:
-            selection_repository.resolve_selected_base()
-            selected_catalog = selection_repository.resolve_selected_bundle()
-        if selected_catalog is not None:
-            lineage = (
-                ingress.origin_lineage_evidence.lineage_digest
-                if ingress.origin_lineage_evidence is not None
-                else delivery_origin_lineage_digest(
-                    principal_binding_digest=(
-                        identity.delivery_principal_binding_digest
-                    ),
-                    normalized_delivery_id_digest=(
-                        identity.normalized_delivery_id.normalized_delivery_id_digest
-                    ),
-                )
-            )
-            observation = new_coverage_observation(
-                source_id=prepared_admission.accepted.source_id,
-                source_digest=prepared_admission.accepted.source_digest,
-                source_span=None,
-                source_scope_digest=(
-                    ingress.required_outcome_scopes.required_scope_set_digest
-                ),
-                origin_lineage_digest=lineage,
-                session_id=session_id,
-                principal_id=author,
-                agent_id=self._authenticated_agent_id,
-                observed_at=received_at,
-                catalog_scope=selected_catalog.catalog.catalog_scope,
-                catalog_digest=selected_catalog.version.version_digest,
-                observer_binding=(
-                    self._service._coverage_observer_runner.binding
-                    if self._service._coverage_observer_runner is not None
-                    and self._service._provider_ingestion._coverage_observer_authorizer is not None
-                    and self._service._provider_ingestion._coverage_observer_authorizer(
-                        ingress, self._service._coverage_observer_runner.binding,
-                    )
-                    else None
-                ),
-            )
-            prepared_admission = prepared_admission.model_copy(
-                update={
-                    "records": (
-                        *prepared_admission.records,
-                        coverage_observation_record(observation),
-                    )
-                }
-            )
         prepared_source = runtime.text_preparation_service.prepare(
             TextPreparationRequest(
                 observation=prepared_admission.accepted.observation,
@@ -1624,20 +1614,8 @@ class HermesCompletedTurnRuntime:
                 self._service._semantic_writer_admission.current()
             ),
         )
-        owner.capture(admission=prepared_admission, ledger=ledger)
-        observer = self._service._coverage_observer_runner
-        authorizer = self._service._provider_ingestion._coverage_observer_authorizer
-        if observation is not None and observer is not None and authorizer is not None and authorizer(
-            ingress, observer.binding,
-        ):
-            persisted_observation = CoverageObservationRepository(
-                self._service._memory_plane
-            ).load(observation.observation_id)
-            if persisted_observation is not None:
-                observer.run(
-                    observation=persisted_observation,
-                    source_text=prepared_admission.accepted.observation.text,
-                )
+        owner.capture(admission=prepared_admission, ledger=ledger, initial_coverage=observation)
+        coordinator.run_retained_coverage(source_id=ledger.source_id, source_digest=ledger.source_digest)
         with self._condition:
             if self._active_turn is not None:
                 self._active_turn_ambiguous = True
@@ -1750,7 +1728,7 @@ class HermesCompletedTurnRuntime:
                     self._service._semantic_writer_admission.current()
                 ),
             )
-            if ordinary is not None:
+            if ordinary is not None and self._ordinary_extraction_is_configured():
                 # The ordinary operation has a distinct retained-source fence;
                 # recovery owns it rather than reusing the capture admission's
                 # source-only operation.
@@ -1771,6 +1749,8 @@ class HermesCompletedTurnRuntime:
         session_id: str,
         authenticated_author_id: str | None,
         received_at: datetime,
+        unverified_parent: bool = False,
+        origin_receipt: object | None = None,
     ) -> None:
         with self._condition:
             if self._closed:
@@ -1857,6 +1837,13 @@ class HermesCompletedTurnRuntime:
             if ordinary is not None:
                 self._enqueue(_RecoverySweep())
             return
+        if origin_receipt is not None:
+            host_ingress = self._issue_host_ingress(
+                session_id, author, completed_at, origin_receipt, sha256(user_content.encode("utf-8")).hexdigest(),
+            )
+            ingress = self._service._preflight_ingress(host_ingress)
+            if ingress is None:
+                raise ValueError("Hermes completed-turn forwarding ingress is unavailable")
         request = HermesCompletedTurnAdmissionRequest(
             installation_id=self._installation_id,
             session_id=session_id,
@@ -1872,12 +1859,35 @@ class HermesCompletedTurnRuntime:
             completed_at=completed_at,
             ingress=ingress,
         )
+        coordinator = self._service._provider_ingestion
+        delivery_id = derive_composite_child_delivery_id(request.delivery_id, "hermes-completed-turn-user")
+        identity = DeliveryIdentity.create(ingress.delivery_principal_binding, delivery_id)
+        source_id = f"semantic_ingestion:source:{identity.delivery_key_digest}"
+        retained = self._service._memory_plane.get_record(source_id)
+        if retained is not None:
+            sealed = coordinator.retained_authenticated_ingress_from_record(
+                source=retained, source_digest=step_one_source_digest(
+                    source_id=source_id, delivery_key_digest=identity.delivery_key_digest, original_text=user_content,
+                ),
+            )
+            if sealed is not None and sealed.delivery_principal_binding == ingress.delivery_principal_binding:
+                # The live call reauthorizes delivery. The original receipt keeps an exact retry immutable.
+                ingress = ingress.model_copy(update={"origin_lineage_evidence": sealed.origin_lineage_evidence})
+                request = request.model_copy(update={"ingress": ingress})
         binding = self._service._semantic_writer_admission.commit_binding(
             self._service._semantic_writer_admission.current()
         )
+        def prepare_coverage(user: SourceAdmissionAccepted) -> CoverageObservation | None:
+            return coordinator.prepare_retained_coverage_observation(
+                source_id=user.source_id, source_digest=user.source_digest,
+                session_id=session_id, observed_at=user.observation.timestamp,
+                ingress=ingress, identity=user.delivery_identity,
+                eligible=not unverified_parent and (self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt)),
+            )
+
         admitted = HermesCompletedTurnAdmissionService(
             atomic_store=self._service._semantic_atomic_store, writer_binding=binding
-        ).admit(request)
+        ).admit(request, prepare_coverage=prepare_coverage)
         self._enqueue(_CompletedTurnWork(admitted=admitted, ingress=ingress))
 
     def _enqueue(self, work: _CompletedTurnWork | _RecoverySweep) -> None:
@@ -1938,7 +1948,10 @@ class HermesCompletedTurnRuntime:
         deadline = time.monotonic() + 65.0
         while True:
             self._require_current_authority()
-            outcomes = self._service.reconcile_memory_evolution()
+            outcomes = (
+                self._service.reconcile_memory_evolution() if self._ordinary_extraction_is_configured()
+                else self._service.reconcile_memory_evolution(allow_new_ordinary_proposals=False)
+            )
             retryable = [outcome for outcome in outcomes if outcome.retryable]
             if not retryable:
                 return
@@ -1953,6 +1966,10 @@ class HermesCompletedTurnRuntime:
         else:
             user_admission = work.admitted.normalization_inputs.source_admissions[0]
         coordinator = self._service._provider_ingestion
+        if work.captured_user_admission is None:
+            coordinator.run_retained_coverage(source_id=user_admission.source_id, source_digest=user_admission.source_digest)
+        if not self._ordinary_extraction_is_configured():
+            return
         with self._service._new_canonical_evidence_arena() as arena:
             handoff_with_lease = coordinator._bootstrap_prepare_and_handoff(
                 prepared_admission=user_admission,
@@ -1994,10 +2011,24 @@ class HermesCompletedTurnRuntime:
                 failure = self._failures[0]
                 raise RuntimeError("Hermes semantic worker failed") from failure
 
-    def prefetch(self, *, query: str, session_id: str, authenticated_author_id: str, now: datetime) -> str:
-        """Read committed semantic context through one fresh host-bound grant."""
+    def prefetch(
+        self,
+        *,
+        query: str,
+        session_id: str,
+        authenticated_author_id: str,
+        now: datetime,
+        reference_time: datetime | None = None,
+    ) -> str:
+        """Read at a timezone-aware reference time with a grant timed by the host clock."""
         author = authenticated_author_id.strip()
-        if not query.strip() or author != self._authenticated_author_id or now.tzinfo is None:
+        reference_time = now if reference_time is None else reference_time
+        if (
+            not query.strip()
+            or author != self._authenticated_author_id
+            or now.utcoffset() is None
+            or reference_time.utcoffset() is None
+        ):
             return ""
         self._require_current_authority()
         task_id = self._project_task_id
@@ -2044,7 +2075,7 @@ class HermesCompletedTurnRuntime:
                         max_optional_omission_ids=8,
                         max_rendered_utf8_bytes=4096,
                     ),
-                    reference_time=now,
+                    reference_time=reference_time.astimezone(UTC),
                 ),
                 opaque_host_ingress=handle,
             )
@@ -2395,18 +2426,6 @@ def _validate_default_catalog_fact_grounding(
             raise ValueError("default catalog correction quote is absent or ambiguous")
 
 
-def _default_catalog_lifecycle_anchors(proposal: ProviderSemanticProposal) -> tuple[str, ...]:
-    facts = _default_catalog_lifecycle_facts(proposal)
-    operation_anchors: tuple[str, ...]
-    if proposal.corrections:
-        operation_anchors = (proposal.corrections[0].correction_anchor_quote,)
-    elif proposal.retractions:
-        operation_anchors = (proposal.retractions[0].retraction_anchor_quote,)
-    else:
-        operation_anchors = ()
-    return (*operation_anchors, *(quote for fact in facts for quote in fact.temporal_qualifier_quotes))
-
-
 def _validate_default_catalog_argument_shape(proposal: dict[str, object]) -> None:
     """Validate JSON shape before typed decoding of default lifecycle operations."""
     required = {
@@ -2595,7 +2614,9 @@ def _canonicalize_message(value: object) -> dict[str, object]:
 def _with_canonical_timestamp(result: dict[str, object], raw: dict[str, object]) -> dict[str, object]:
     """Retain only a validated, canonical persisted Hermes message timestamp."""
     if "timestamp" in raw:
-        result["timestamp"] = _canonical_timestamp(raw["timestamp"])
+        row_id = raw.get("_row_id")
+        persisted = raw.get("_db_persisted") is True and type(row_id) is int and row_id > 0
+        result["timestamp"] = _canonical_timestamp(raw["timestamp"], persisted=persisted)
     return result
 
 
@@ -2607,10 +2628,18 @@ def _completed_turn_timestamp(canonical_messages: tuple[dict[str, object], ...])
     return _parse_canonical_timestamp(final_timestamp)
 
 
-def _canonical_timestamp(value: object) -> str:
-    if not isinstance(value, str) or not value:
+def _canonical_timestamp(value: object, *, persisted: bool) -> str:
+    if isinstance(value, str) and value:
+        timestamp = _parse_canonical_timestamp(value)
+    elif persisted and isinstance(value, (int, float)) and not isinstance(value, bool):
+        # Stock Hermes SessionDB returns persisted timestamps as Unix seconds.
+        try:
+            timestamp = datetime.fromtimestamp(value, UTC)
+        except (OSError, OverflowError, ValueError) as exc:
+            raise ValueError("Hermes transcript timestamp is invalid") from exc
+    else:
         raise ValueError("Hermes transcript timestamp is invalid")
-    return _parse_canonical_timestamp(value).isoformat().replace("+00:00", "Z")
+    return timestamp.isoformat().replace("+00:00", "Z")
 
 
 def _parse_canonical_timestamp(value: str) -> datetime:

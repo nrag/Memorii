@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import sys
+from asyncio import CancelledError
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
 from memorii.core.llm_config import LLMRuntimeConfig
 from memorii.core.llm_provider.models import LLMStructuredRequest
 from memorii.core.llm_provider.openai_provider import OpenAIStructuredClient, _build_structured_request_kwargs
+from memorii.core.llm_provider.structured_query_dispatch import StructuredQueryDispatchRecorder
 from memorii.core.prompts.models import PromptModelDefaults
+from memorii.domain.enums import ProviderAttemptStatus
 
 
 class _FakeOpenAIError(Exception):
@@ -201,3 +206,138 @@ def test_sdk_constructor_error_is_wrapped_without_payload_leakage(
         )
 
     assert "sensitive constructor payload" not in str(exc_info.value)
+
+
+def test_observed_dispatch_preserves_physical_attempts_across_retry_and_repeated_request(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def create(*, model: str, **_kwargs: object) -> SimpleNamespace:
+        calls.append(model)
+        if len(calls) == 1:
+            raise _FakeOpenAIError("controlled initial failure")
+        return SimpleNamespace(output_text='{"ok": true}', model=f"{model}-2026-06-01")
+
+    class _Client:
+        def __init__(self, *, max_retries, **_kwargs):
+            assert max_retries == 0
+            self.responses = SimpleNamespace(create=create)
+
+    monkeypatch.setitem(sys.modules, "openai", _fake_openai_module(_Client))
+    config = LLMRuntimeConfig(provider="openai", api_key="secret", model="gpt-4.1-mini", max_retries=0)
+    evidence = StructuredQueryDispatchRecorder()
+    client = OpenAIStructuredClient(dispatches=evidence)
+    request = _request()
+    with evidence.invocation() as first:
+        with pytest.raises(RuntimeError, match="_FakeOpenAIError"):
+            client.complete_structured(request, config=config)
+        assert client.complete_structured(request, config=config).actual_model == "gpt-4.1-mini-2026-06-01"
+        with pytest.raises(ValueError, match="incomplete"):
+            evidence.attempts(first)
+    with evidence.invocation() as second:
+        assert client.complete_structured(request, config=config).actual_model == "gpt-4.1-mini-2026-06-01"
+
+    assert len(calls) == 3 and first != second
+    first_error, first_success = evidence.attempts(first)
+    second_success, = evidence.attempts(second)
+    assert (first_error.outcome, first_error.actual_model) == ("sdk_error", None)
+    assert (first_success.outcome, first_success.actual_model) == ("response_received", "gpt-4.1-mini-2026-06-01")
+    assert [attempt.ordinal for attempt in (first_error, first_success, second_success)] == [1, 2, 1]
+    assert first_error.request_digest == first_success.request_digest == second_success.request_digest
+    assert [attempt.invocation_id for attempt in (first_error, first_success, second_success)] == [first, first, second]
+    assert first_error.provider_status == ProviderAttemptStatus.PROVIDER_ERROR
+    assert first_success.provider_status == second_success.provider_status == ProviderAttemptStatus.SUCCEEDED
+    assert set(first_success.model_dump()) == {
+        "invocation_id", "ordinal", "request_digest", "requested_model", "actual_model", "outcome", "provider_status",
+    }
+    assert type(first_success).model_validate(first_success.model_dump(mode="json")) == first_success
+
+
+def test_observed_query_does_not_count_pre_dispatch_failures(monkeypatch) -> None:
+    class _Client:
+        def __init__(self, **_kwargs):
+            raise _FakeOpenAIError("controlled configuration failure")
+
+    config = LLMRuntimeConfig(provider="openai", api_key="secret", max_retries=0)
+    evidence = StructuredQueryDispatchRecorder()
+    client = OpenAIStructuredClient(dispatches=evidence)
+    monkeypatch.setitem(sys.modules, "openai", None)
+    with evidence.invocation() as sdk_missing, pytest.raises(RuntimeError, match="OpenAI SDK is required"):
+        client.complete_structured(_request(), config=config)
+    monkeypatch.setitem(sys.modules, "openai", _fake_openai_module(_Client))
+    with evidence.invocation() as credential_missing, pytest.raises(RuntimeError, match="API key is required"):
+        client.complete_structured(_request(), config=config.model_copy(update={"api_key": None}))
+    with evidence.invocation() as constructor_failed, pytest.raises(RuntimeError, match="_FakeOpenAIError"):
+        client.complete_structured(_request(), config=config)
+    with evidence.invocation() as retries_enabled, pytest.raises(ValueError, match="retries to be disabled"):
+        client.complete_structured(_request(), config=config.model_copy(update={"max_retries": 1}))
+
+    for invocation_id in (sdk_missing, credential_missing, constructor_failed, retries_enabled):
+        assert evidence.attempts(invocation_id) == ()
+
+
+@pytest.mark.parametrize(("body", "has_text_block", "expected"), [
+    (None, False, ProviderAttemptStatus.PROVIDER_ERROR),
+    ("", False, ProviderAttemptStatus.PROVIDER_ERROR),
+    ("", True, ProviderAttemptStatus.INVALID_JSON),
+    ("{", True, ProviderAttemptStatus.INVALID_JSON),
+    ("[]", True, ProviderAttemptStatus.SCHEMA_ERROR),
+    ('{"ok": 1}', True, ProviderAttemptStatus.SCHEMA_ERROR),
+    ('{"ok": true}', True, ProviderAttemptStatus.SUCCEEDED),
+])
+def test_observed_query_classifies_available_wire_body(monkeypatch, body, has_text_block, expected) -> None:
+    output = [SimpleNamespace(content=[SimpleNamespace(type="output_text", text=body)])] if has_text_block else []
+
+    class _Client:
+        def __init__(self, **_kwargs):
+            self.responses = SimpleNamespace(create=lambda **_kwargs: SimpleNamespace(output_text=body, output=output))
+
+    monkeypatch.setitem(sys.modules, "openai", _fake_openai_module(_Client))
+    evidence = StructuredQueryDispatchRecorder()
+    client = OpenAIStructuredClient(dispatches=evidence)
+    with evidence.invocation() as invocation_id:
+        response = client.complete_structured(
+            _request(), config=LLMRuntimeConfig(provider="openai", api_key="secret", max_retries=0),
+        )
+    attempt, = evidence.attempts(invocation_id)
+    assert response.raw_text == (body or "")
+    assert attempt.outcome == "response_received"
+    assert attempt.provider_status == expected
+
+
+def test_observed_query_requires_invocation_and_keeps_parallel_cancellation(monkeypatch) -> None:
+    waiting = Barrier(2)
+
+    def create(*, model: str, **_kwargs: object) -> SimpleNamespace:
+        waiting.wait(timeout=5)
+        if model == "cancelled-model":
+            raise CancelledError()
+        return SimpleNamespace(output_text='{"ok": true}', model=model)
+
+    class _Client:
+        def __init__(self, **_kwargs):
+            self.responses = SimpleNamespace(create=create)
+
+    monkeypatch.setitem(sys.modules, "openai", _fake_openai_module(_Client))
+    evidence = StructuredQueryDispatchRecorder()
+    client = OpenAIStructuredClient(dispatches=evidence)
+    config = LLMRuntimeConfig(provider="openai", api_key="secret", max_retries=0)
+    with pytest.raises(ValueError, match="requires a caller invocation"):
+        client.complete_structured(_request(), config=config)
+
+    def complete(model: str) -> str:
+        with evidence.invocation() as invocation_id:
+            query_config = config.model_copy(update={"model": model})
+            if model == "cancelled-model":
+                with pytest.raises(CancelledError):
+                    client.complete_structured(_request(), config=query_config)
+            else:
+                client.complete_structured(_request(), config=query_config)
+        return invocation_id
+
+    with ThreadPoolExecutor(2) as executor:
+        failed, succeeded = executor.map(complete, ("cancelled-model", "succeeded-model"))
+    failed_attempt, = evidence.attempts(failed)
+    succeeded_attempt, = evidence.attempts(succeeded)
+    assert failed_attempt.request_digest == succeeded_attempt.request_digest
+    assert (failed_attempt.outcome, failed_attempt.requested_model) == ("sdk_error", "cancelled-model")
+    assert (succeeded_attempt.outcome, succeeded_attempt.actual_model) == ("response_received", "succeeded-model")

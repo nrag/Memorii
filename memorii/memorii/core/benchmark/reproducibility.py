@@ -8,10 +8,11 @@ import os
 import random
 import subprocess
 from collections.abc import Mapping
+from io import BytesIO
 from pathlib import Path
 from typing import Literal, Protocol, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from memorii.core.benchmark.models import BenchmarkRunConfig, BenchmarkScenarioFixture
 
@@ -19,6 +20,21 @@ SourceState: TypeAlias = Literal["clean", "dirty", "unversioned"]
 _SOURCE_FINGERPRINT_DOMAIN = b"memorii-installable-package"
 _IGNORED_SOURCE_DIRECTORY_NAMES = frozenset({"__pycache__"})
 _IGNORED_SOURCE_SUFFIXES = frozenset({".pyc", ".pyo"})
+_GIT_PACKAGE_PREFIX = "memorii/memorii/"
+# These tracked files ship with the host plugins or developer documentation, outside the Python wheel.
+_WHEEL_EXTERNAL_PATHS = frozenset({
+    "core/memory_evolution/observation_registry_sources/README.md",
+    "integrations/openclaw/plugin/index.js",
+    "integrations/openclaw/plugin/internal/sidecar-transport.js",
+    "integrations/openclaw/plugin/openclaw.plugin.json",
+    "integrations/openclaw/plugin/package-lock.json",
+    "integrations/openclaw/plugin/package.json",
+    "integrations/pi/extension/internal/sidecar-transport.d.ts",
+    "integrations/pi/extension/internal/sidecar-transport.js",
+    "integrations/pi/extension/memorii-extension.ts",
+    "integrations/pi/extension/package-lock.json",
+    "integrations/pi/extension/package.json",
+})
 
 
 class SourceIdentity(BaseModel):
@@ -38,8 +54,75 @@ class SourceIdentity(BaseModel):
         return self
 
 
+class LiveInstallationSource(BaseModel):
+    """Clean source and the wheel measured by the protected launcher."""
+
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$")
+    source_tree_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    wheel_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def verify_live_installation_source(
+    *, checkout: Path, expected_revision: str, installed_package: Path, measured_wheel_sha256: str,
+) -> LiveInstallationSource:
+    """Match the measured installation to the trusted release checkout's exact package bytes."""
+    source_tree_digest = build_release_package_fingerprint(checkout=checkout, revision=expected_revision)
+    installed_digest = build_installable_package_fingerprint(package_root=installed_package)
+    if source_tree_digest != installed_digest:
+        raise ValueError("live installation package differs from the clean release checkout")
+    return LiveInstallationSource(
+        revision=expected_revision, source_tree_digest=source_tree_digest, wheel_sha256=measured_wheel_sha256,
+    )
+
+
+def build_release_package_fingerprint(*, checkout: Path, revision: str) -> str:
+    """Hash the wheel's source files from the exact commit's Git blobs."""
+    if checkout.resolve() != _find_git_root(checkout):
+        raise ValueError("live installation source requires the root of a Git checkout")
+    identity = resolve_source_identity(root=checkout, dry_run=False)
+    if not identity.certifiable or identity.revision != revision:
+        raise ValueError("live installation source requires the exact clean release revision")
+    git = ["git", "--no-replace-objects", "-C", str(checkout)]
+    entries = subprocess.run(
+        [*git, "ls-tree", "-r", "-z", "--full-tree", revision, "--", _GIT_PACKAGE_PREFIX],
+        check=True, capture_output=True,
+    ).stdout
+    objects: dict[str, bytes] = {}
+    for entry in entries.split(b"\0")[:-1]:
+        header, path = entry.split(b"\t", 1)
+        mode, kind, oid = header.split()
+        relative = path.decode("utf-8").removeprefix(_GIT_PACKAGE_PREFIX)
+        if relative in _WHEEL_EXTERNAL_PATHS:
+            continue
+        if kind != b"blob" or mode not in {b"100644", b"100755"}:
+            raise ValueError(f"live installation source contains a non-regular package path: {relative}")
+        objects[relative] = oid
+    if not objects:
+        raise ValueError("live installation source contains no committed package files")
+    ordered = sorted(objects.items())
+    raw = subprocess.run(
+        [*git, "cat-file", "--batch"], check=True, capture_output=True,
+        input=b"".join(oid + b"\n" for _, oid in ordered),
+    ).stdout
+    blobs = BytesIO(raw)
+    digest = _package_fingerprint_start(len(ordered))
+    for relative, oid in ordered:
+        actual_oid, kind, length = blobs.readline().split()
+        content = blobs.read(int(length))
+        if actual_oid != oid or kind != b"blob" or len(content) != int(length) or blobs.read(1) != b"\n":
+            raise ValueError(f"invalid Git package blob: {relative}")
+        _update_fingerprint_frame(digest, relative.encode("utf-8"))
+        _update_fingerprint_frame(digest, content)
+    if blobs.read(1):
+        raise ValueError("unexpected data after the release package blobs")
+    return digest.hexdigest()
+
+
 class _DigestWriter(Protocol):
     def update(self, data: bytes, /) -> None: ...
+    def hexdigest(self) -> str: ...
 
 
 def apply_seed(seed: int) -> None:
@@ -197,14 +280,19 @@ def build_installable_package_fingerprint(*, package_root: Path) -> str:
     if not files:
         raise ValueError("installable package contains no owned source files")
 
-    digest = hashlib.sha256()
-    _update_fingerprint_frame(digest, _SOURCE_FINGERPRINT_DOMAIN)
-    _update_fingerprint_frame(digest, len(files).to_bytes(8, byteorder="big"))
+    digest = _package_fingerprint_start(len(files))
     for path in files:
         relative_path = path.relative_to(resolved_root).as_posix().encode("utf-8")
         _update_fingerprint_frame(digest, relative_path)
         _update_fingerprint_frame(digest, path.read_bytes())
     return digest.hexdigest()
+
+
+def _package_fingerprint_start(file_count: int) -> _DigestWriter:
+    digest = hashlib.sha256()
+    _update_fingerprint_frame(digest, _SOURCE_FINGERPRINT_DOMAIN)
+    _update_fingerprint_frame(digest, file_count.to_bytes(8, byteorder="big"))
+    return digest
 
 
 def _installable_package_files(package_root: Path) -> list[Path]:

@@ -11,10 +11,13 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
+import stat
 import tempfile
 from collections import Counter
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,6 +25,7 @@ from types import SimpleNamespace
 from typing import Final, NoReturn, cast
 
 from memorii.core.memory_plane import JsonlMemoryPlaneStore, MemoryPlaneService
+from memorii.core.memory_plane.file_lock import locked_file
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.persistence.factory import open_managed_partition
 
@@ -37,6 +41,7 @@ _PROFILE_SELECTION: Final = "memorii.project_assertions@1"
 _MODEL_ID: Final = "gpt-4.1-nano"
 _ACKNOWLEDGEMENT: Final = "local_level2_openai_egress"
 _AUTHORIZATION_LIFETIME: Final = timedelta(days=7)
+_RETAINED_PROFILE_MAX_BYTES: Final = 8192
 _STRUCTURED_TOOL_SCHEMA: Final = "memorii.hermes.local_structured_tool_authorization"
 _STRUCTURED_TOOL_DOMAIN: Final = b"memorii.hermes.local-structured-tool-authorization.v1\0"
 _STRUCTURED_TOOL_ACK: Final = "local_structured_fact_no_egress"
@@ -171,43 +176,76 @@ def _authorize_local_level2_with_profile(
     now: datetime | None,
     profile_digests: Mapping[str, str],
 ) -> LocalLevel2Status:
-    issued_at = _utc_now(now)
     home = _canonical_home(hermes_home)
     authority_root = home / "memorii"
     authority_root.mkdir(parents=True, exist_ok=True)
-    installation_path = authority_root / "installation-id"
-    installation_id = _load_or_create_installation_id(installation_path)
-    home_digest = _home_digest(home, installation_id)
-    authorization = {
-        "schema_id": _AUTHORIZATION_SCHEMA_ID,
-        "schema_version": 1,
-        "authority_kind": "local_level2_operator",
-        "execution_class": "local_level2",
-        "profile_id": _PROFILE_ID,
-        "profile_version": _PROFILE_VERSION,
-        "model_id": _MODEL_ID,
-        **profile_digests,
-        "installation_principal_digest": _installation_digest(installation_id),
-        "hermes_home_digest": home_digest,
-        "issued_at": _format_time(issued_at),
-        "expires_at": _format_time(issued_at + _AUTHORIZATION_LIFETIME),
-        "operator_acknowledgement": _ACKNOWLEDGEMENT,
-    }
-    authorization["authorization_digest"] = _digest(_AUTHORIZATION_DOMAIN, authorization)
-    sidecar = {
-        "schema_id": _SCHEMA_ID,
-        "schema_version": 1,
-        "installation_id": installation_id,
-        "hermes_home_digest": home_digest,
-        "profile_selection": _PROFILE_SELECTION,
-        "local_level2_enabled": True,
-        "authorization": authorization,
-    }
-    sidecar["sidecar_digest"] = _digest(_SIDECAR_DOMAIN, sidecar)
-    sidecar_path = authority_root / "local-level2.json"
-    _atomic_write(sidecar_path, _canonical_json(sidecar) + b"\n")
-    verified = load_local_level2_authority(hermes_home=home, now=issued_at)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        installation_id = _load_or_create_installation_id(authority_root / "installation-id")
+        home_digest = _home_digest(home, installation_id)
+        sidecar_path = authority_root / "local-level2.json"
+        previous_issue = _verified_previous_consent_issue(
+            sidecar_path, home=home, installation_id=installation_id,
+        )
+        issued_at = _utc_now(now)
+        if previous_issue is not None and issued_at <= previous_issue:
+            raise LocalLevel2AuthorityError("local Level 2 reissue requires a fresh authority clock")
+        authorization = {
+            "schema_id": _AUTHORIZATION_SCHEMA_ID,
+            "schema_version": 1,
+            "authority_kind": "local_level2_operator",
+            "execution_class": "local_level2",
+            "profile_id": _PROFILE_ID,
+            "profile_version": _PROFILE_VERSION,
+            "model_id": _MODEL_ID,
+            **profile_digests,
+            "installation_principal_digest": _installation_digest(installation_id),
+            "hermes_home_digest": home_digest,
+            "issued_at": _format_time(issued_at),
+            "expires_at": _format_time(issued_at + _AUTHORIZATION_LIFETIME),
+            "operator_acknowledgement": _ACKNOWLEDGEMENT,
+        }
+        authorization["authorization_digest"] = _digest(_AUTHORIZATION_DOMAIN, authorization)
+        sidecar = {
+            "schema_id": _SCHEMA_ID,
+            "schema_version": 1,
+            "installation_id": installation_id,
+            "hermes_home_digest": home_digest,
+            "profile_selection": _PROFILE_SELECTION,
+            "local_level2_enabled": True,
+            "authorization": authorization,
+        }
+        sidecar["sidecar_digest"] = _digest(_SIDECAR_DOMAIN, sidecar)
+        _atomic_write(sidecar_path, _canonical_json(sidecar) + b"\n")
+        verified = load_local_level2_authority(hermes_home=home, now=issued_at)
     return _status_from_sidecar(verified)
+
+
+def _verified_previous_consent_issue(path: Path, *, home: Path, installation_id: str) -> datetime | None:
+    from memorii.stores.sqlite.private_storage import read_private_file
+
+    try:
+        raw = read_private_file(path, limit=_RETAINED_PROFILE_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    if len(raw) > _RETAINED_PROFILE_MAX_BYTES:
+        return None
+    try:
+        sidecar = _decode_canonical_sidecar(raw)
+        authorization = _mapping(sidecar.get("authorization"), "authorization")
+        issued_at = _parse_time(authorization.get("issued_at"), "issued_at")
+        _validate_sidecar(sidecar, home=home, installation_id=installation_id, now=issued_at)
+    except LocalLevel2AuthorityError:
+        # The owner may repair a malformed sidecar or authorize an updated profile.
+        return None
+    return issued_at
+
+
+def local_level2_consent_lease(
+    *, hermes_home: Path, exclusive: bool, blocking: bool = True,
+) -> AbstractContextManager[None]:
+    """Serialize local consent replacement with protected stock reads."""
+    lock_path = _canonical_home(hermes_home) / "memorii" / ".local-level2-consent.lock"
+    return locked_file(lock_path, exclusive=exclusive, private=True, blocking=blocking)
 
 
 def load_local_level2_authority(*, hermes_home: Path, now: datetime | None = None) -> dict[str, object]:
@@ -223,6 +261,28 @@ def load_local_level2_authority(*, hermes_home: Path, now: datetime | None = Non
         raise
     except OSError as error:
         raise LocalLevel2AuthorityError("local Level 2 authority storage is unavailable") from error
+
+
+def load_retained_local_level2_authority(
+    *, profile_file: Path, hermes_home: Path,
+) -> tuple[dict[str, object], datetime]:
+    """Read a historical profile candidate at issuance time for replay verification."""
+    from memorii.stores.sqlite.private_storage import read_private_file
+
+    try:
+        payload = read_private_file(profile_file, limit=_RETAINED_PROFILE_MAX_BYTES + 1)
+    except OSError as error:
+        raise LocalLevel2AuthorityError("retained local Level 2 authority is unavailable") from error
+    if len(payload) > _RETAINED_PROFILE_MAX_BYTES:
+        raise LocalLevel2AuthorityError("retained local Level 2 authority exceeds its byte limit")
+    sidecar = _decode_canonical_sidecar(payload)
+    installation_id = _string(sidecar.get("installation_id"), "installation_id")
+    if re.fullmatch(r"[0-9a-f]{64}", installation_id) is None:
+        raise LocalLevel2AuthorityError("installation identity is invalid")
+    authorization = _mapping(sidecar.get("authorization"), "authorization")
+    issued_at = _parse_time(authorization.get("issued_at"), "issued_at")
+    _validate_sidecar(sidecar, home=_canonical_home(hermes_home), installation_id=installation_id, now=issued_at)
+    return sidecar, issued_at
 
 
 def local_level2_status(*, hermes_home: Path, now: datetime | None = None) -> LocalLevel2Status:
@@ -322,6 +382,64 @@ def _inspection_summary(
     }
 
 
+def local_operator_id(installation_id: str) -> str:
+    return "memorii:hermes:operator:" + hashlib.sha256(
+        f"memorii.hermes.local-level2-operator.v1:{installation_id}".encode()
+    ).hexdigest()
+
+
+def local_catalog_management(*, hermes_home: Path, state: str | None = None) -> dict[str, object]:
+    """Manage only the verified installation's persisted primary catalog."""
+    from memorii.core.persistence.factory import select_persistent_memory_plane
+    from memorii.core.semantic_ingestion.catalog_authority import AgentLocalCatalogAuthorityScope
+    from memorii.core.semantic_ingestion.catalog_management import CatalogManagementRepository
+    from memorii.stores.sqlite.darwin_acl import require_no_extended_acl
+    from memorii.stores.sqlite.private_storage import read_private_file
+
+    root = _canonical_home(hermes_home) / "memorii"
+    root_stat = root.lstat()
+    if (not stat.S_ISDIR(root_stat.st_mode) or root_stat.st_uid != os.geteuid()
+            or root_stat.st_mode & 0o022):
+        raise LocalLevel2AuthorityError("installation directory is not owner controlled")
+    require_no_extended_acl(root)
+    installation_raw = read_private_file(root / "installation-id", limit=66)
+    if not re.fullmatch(rb"[0-9a-f]{64}\n", installation_raw):
+        raise LocalLevel2AuthorityError("installation identity is invalid")
+    installation_id = installation_raw[:-1].decode("ascii")
+    raw = read_private_file(root / "local-operator-context.json", limit=4097)
+    if len(raw) > 4096:
+        raise LocalLevel2AuthorityError("local operator context is invalid")
+    try:
+        context = json.loads(raw, object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        raise LocalLevel2AuthorityError("local operator context is invalid") from exc
+    if (not isinstance(context, dict) or set(context) != {
+            "schema", "installation_id", "primary_agent_id", "raw_user_consistency_digest"}
+            or context["schema"] != "memorii.hermes.local-operator-context.v1"
+            or context["installation_id"] != installation_id
+            or not isinstance(context["primary_agent_id"], str)
+            or not re.fullmatch(r"(?:memorii:hermes:agent:[0-9a-f]{64}|memorii\.hermes\.agent\.absent\.v1)", context["primary_agent_id"])
+            or not isinstance(context["raw_user_consistency_digest"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", context["raw_user_consistency_digest"])):
+        raise LocalLevel2AuthorityError("local operator context is invalid")
+    scope = AgentLocalCatalogAuthorityScope(principal_id=local_operator_id(installation_id),
+                                             agent_id=context["primary_agent_id"])
+    selection = select_persistent_memory_plane(root)
+    try:
+        repository = CatalogManagementRepository(selection.memory_plane,
+            partition_id=f"local:{installation_id}", scope=scope)
+        if state == "enabled":
+            return repository.set_state("enabled")
+        if state == "paused":
+            return repository.set_state("paused")
+        if state is not None:
+            raise ValueError("invalid management state")
+        return repository.status()
+    finally:
+        if selection.administration is not None:
+            selection.administration.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage local Level 2 Hermes Memorii authority.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -338,8 +456,19 @@ def main(argv: list[str] | None = None) -> int:
     status.add_argument("--hermes-home", type=Path, required=True)
     inspect = commands.add_parser("inspect")
     inspect.add_argument("--hermes-home", type=Path, required=True)
+    for name in ("enable-local-catalog-management", "pause-local-catalog-management", "catalog-management-status"):
+        command = commands.add_parser(name)
+        command.add_argument("--hermes-home", type=Path, required=True)
     args = parser.parse_args(argv)
 
+    if args.command in {"enable-local-catalog-management", "pause-local-catalog-management", "catalog-management-status"}:
+        state = {"enable-local-catalog-management": "enabled", "pause-local-catalog-management": "paused", "catalog-management-status": None}[args.command]
+        try:
+            print(_canonical_json(local_catalog_management(hermes_home=args.hermes_home, state=state)).decode("ascii"))
+            return 0
+        except (OSError, RuntimeError, ValueError) as error:
+            print(_canonical_json({"available": False, "reason": str(error)}).decode("ascii"))
+            return 1
     if args.command == "authorize-local-level2":
         if not args.acknowledge_openai_egress:
             parser.error("authorize-local-level2 requires --acknowledge-openai-egress")
@@ -461,6 +590,10 @@ def _parse_canonical_sidecar(path: Path) -> dict[str, object]:
         raise LocalLevel2AuthorityError("local Level 2 authority is absent") from error
     except OSError as error:
         raise LocalLevel2AuthorityError("local Level 2 authority storage is unavailable") from error
+    return _decode_canonical_sidecar(payload)
+
+
+def _decode_canonical_sidecar(payload: bytes) -> dict[str, object]:
     if not payload.endswith(b"\n"):
         raise LocalLevel2AuthorityError("sidecar is not canonical JSON")
     try:
@@ -564,7 +697,7 @@ def _utc_now(now: datetime | None) -> datetime:
     value = now if now is not None else datetime.now(UTC)
     if value.tzinfo is None or value.utcoffset() is None:
         raise LocalLevel2AuthorityError("authority clock must be timezone-aware")
-    return value.astimezone(UTC).replace(microsecond=0)
+    return value.astimezone(UTC)
 
 
 def _format_time(value: datetime) -> str:

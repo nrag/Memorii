@@ -5,7 +5,11 @@ from threading import Barrier, Thread
 import pytest
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.store import JsonlMemoryPlaneStore, MemoryPlaneRevisionConflictError
+from memorii.core.user_context.preference_delegations import PreferenceDelegationRepository
 from memorii.core.user_context.preferences import (
+    ConfirmedPreferenceRequest,
+    ConfirmedPreferenceSelection,
+    ConfirmedPreferenceUnavailable,
     PreferenceAccessGrant,
     PreferenceAccessPolicy,
     PreferenceHolderAuthority,
@@ -16,6 +20,9 @@ from memorii.core.user_context.preferences import (
 
 NOW = datetime(2026, 9, 27, tzinfo=UTC)
 APPROVAL_EVIDENCE = ("source:approval", sha256(b"approval").hexdigest(), 0, 8)
+EXACT_READ = ConfirmedPreferenceRequest(
+    holder_user_id="user:a", agent_id="agent:a", canonical_topic_id="entity:tea", preference_key="drink",
+)
 
 
 def request(
@@ -388,3 +395,196 @@ def test_write_authority_and_utc_validation_fail_closed() -> None:
     payload["valid_until"] = datetime(2026, 9, 28)
     with pytest.raises(ValueError, match="timezone-aware"):
         PreferenceWriteRequest.model_validate(payload)
+
+
+def test_exact_selector_verifies_two_sources_without_writing_or_scanning(monkeypatch) -> None:
+    plane = MemoryPlaneService()
+    owner = service(plane)
+    candidate = owner.create_candidate(request(until=NOW + timedelta(minutes=1)))
+    assert candidate is not None
+
+    def no_evidence(_: ConfirmedPreferenceSelection) -> bool:
+        pytest.fail("an ineligible selection cannot reach the evidence verifier")
+
+    assert owner.select_confirmed(EXACT_READ, verify_evidence=no_evidence) is None
+    confirmed = confirm(owner, candidate)
+    assert confirmed is not None
+    # Exercise a separately enrolled agent without losing the holder.
+    delegated = EXACT_READ.model_copy(update={"agent_id": "agent:delegate"})
+    lookups: list[str] = []
+    get_record = plane.get_record
+
+    def exact_get(memory_id: str):
+        lookups.append(memory_id)
+        return get_record(memory_id)
+
+    def unavailable(*_args, **_kwargs):
+        pytest.fail("the protected selector cannot scan or write")
+
+    monkeypatch.setattr(plane, "get_record", exact_get)
+    monkeypatch.setattr(plane, "list_records", unavailable)
+    monkeypatch.setattr(plane, "conditionally_write_records", unavailable)
+
+    blocked: set[str] = set()
+
+    def current_evidence(evidence: ConfirmedPreferenceSelection) -> bool:
+        assert (evidence.record.source_id, evidence.record.source_digest) == (
+            candidate.source_id,
+            candidate.source_digest,
+        )
+        assert (
+            evidence.confirmation.evidence_source_id,
+            evidence.confirmation.evidence_source_digest,
+            evidence.confirmation.evidence_start,
+            evidence.confirmation.evidence_end,
+        ) == APPROVAL_EVIDENCE
+        return not blocked.intersection((evidence.record.source_id, evidence.confirmation.evidence_source_id))
+
+    selection = owner.select_confirmed(delegated, verify_evidence=current_evidence)
+    assert selection is not None and selection.record == confirmed
+    assert lookups == [
+        "user-preference-current:" + confirmed.logical_key,
+        confirmed.preference_id,
+        selection.confirmation.event_id,
+    ]
+    for source in (candidate.source_id, APPROVAL_EVIDENCE[0]):
+        blocked = {source}
+        assert owner.select_confirmed(EXACT_READ, verify_evidence=current_evidence) is None
+
+    denied = EXACT_READ.model_copy(update={"agent_id": "agent:nondelegate"})
+    lookups.clear()
+    assert owner.select_confirmed(denied, verify_evidence=no_evidence) is None
+    assert lookups == []
+
+
+def test_exact_selector_follows_replacement_expiry_and_retraction() -> None:
+    clock = [NOW]
+    owner = service(now=lambda: clock[0])
+
+    def selected() -> str | None:
+        result = owner.select_confirmed(EXACT_READ, verify_evidence=lambda _: True)
+        return None if result is None else result.record.value
+
+    initial = owner.create_candidate(request())
+    assert initial is not None and confirm(owner, initial) is not None
+    assert selected() == "tea"
+    correction = owner.create_candidate(request("coffee", "new", until=NOW + timedelta(minutes=1)))
+    assert correction is not None
+    assert selected() == "tea"
+    assert confirm(owner, correction) is not None
+    assert selected() == "coffee"
+    clock[0] += timedelta(minutes=1)
+    assert selected() is None
+    retained = owner.load_preference(correction.preference_id)
+    assert retained is not None and retained.state == "confirmed"
+    assert len(owner.expire_due(holder_user_id="user:a", agent_id="agent:a")) == 1
+    assert selected() is None
+    latest = owner.create_candidate(request("water", "latest"))
+    assert latest is not None and confirm(owner, latest) is not None
+    assert selected() == "water"
+    assert (
+        owner.close(
+            preference_id=latest.preference_id,
+            holder_user_id="user:a",
+            agent_id="agent:a",
+            preference_key=latest.preference_key,
+            value=latest.value,
+            source_digest=latest.source_digest,
+            state="retracted",
+            evidence=APPROVAL_EVIDENCE,
+        )
+        is not None
+    )
+    assert selected() is None
+
+
+def test_exact_selector_refuses_missing_and_substituted_evidence_without_changing_legacy_reads() -> None:
+    plane = MemoryPlaneService()
+    owner = service(plane)
+    candidate = owner.create_candidate(request())
+    assert candidate is not None
+    confirmed = confirm(owner, candidate)
+    assert confirmed is not None
+    selected = owner.select_confirmed(EXACT_READ, verify_evidence=lambda _: True)
+    assert selected is not None
+    records = tuple(plane.list_records())
+    legacy_records = tuple(row for row in records if row.source_kind != "user_preference_current_confirmation_v1")
+    assert len(legacy_records) + 1 == len(records)
+    legacy = MemoryPlaneService()
+    legacy.write_records(legacy_records)
+    legacy_owner = service(legacy)
+    assert current(legacy_owner) == (confirmed,)
+    assert legacy_owner.select_confirmed(EXACT_READ, verify_evidence=lambda _: True) is None
+    assert tuple(legacy.list_records()) == legacy_records
+
+    missing_event = MemoryPlaneService()
+    missing_event.write_records(tuple(row for row in records if row.memory_id != selected.confirmation.event_id))
+    with pytest.raises(ConfirmedPreferenceUnavailable, match="confirmation is unverified"):
+        service(missing_event).select_confirmed(EXACT_READ, verify_evidence=lambda _: True)
+
+    event_row = plane.get_record(selected.confirmation.event_id)
+    assert event_row is not None
+    plane.write_records(
+        (
+            event_row.model_copy(
+                update={
+                    "content": {**event_row.content, "event": {**event_row.content["event"], "evidence_start": 1}},
+                }
+            ),
+        )
+    )
+    with pytest.raises(ConfirmedPreferenceUnavailable, match="confirmation is unverified"):
+        owner.select_confirmed(EXACT_READ, verify_evidence=lambda _: True)
+
+
+def test_exact_selector_refuses_confirmation_from_the_assertion_source() -> None:
+    owner = service()
+    candidate = owner.create_candidate(request())
+    assert candidate is not None
+    # An older writer could accept contradictory coordinates for one source ID.
+    assert (
+        owner.confirm(
+            preference_id=candidate.preference_id,
+            holder_user_id=candidate.holder_user_id,
+            agent_id="agent:a",
+            preference_key=candidate.preference_key,
+            value=candidate.value,
+            source_digest=candidate.source_digest,
+            approval_evidence=(candidate.source_id, APPROVAL_EVIDENCE[1], 0, 8),
+        )
+        is not None
+    )
+    with pytest.raises(ConfirmedPreferenceUnavailable, match="confirmation is unverified"):
+        owner.select_confirmed(EXACT_READ, verify_evidence=lambda _: True)
+
+
+def test_exact_selector_rechecks_durable_holder_delegation() -> None:
+    plane = MemoryPlaneService()
+    signing_owner = service(plane)
+    candidate = signing_owner.create_candidate(request())
+    assert candidate is not None and confirm(signing_owner, candidate) is not None
+    delegations = PreferenceDelegationRepository(plane)
+    owner = PreferenceService(
+        memory_plane=plane,
+        policy=PreferenceAccessPolicy(
+            holder_authorities=(PreferenceHolderAuthority(holder_user_id="user:a", primary_agent_id="agent:a"),),
+            grants=(),
+            delegation_repository=delegations,
+        ),
+        topic_identity_is_current=lambda *_args: False,
+        delegation_repository=delegations,
+        now=lambda: NOW,
+    )
+    requested = EXACT_READ.model_copy(update={"agent_id": "agent:delegate"})
+    assert owner.select_confirmed(requested, verify_evidence=lambda _: True) is None
+    for state in ("active", "revoked"):
+        assert owner.set_delegation(
+            holder_user_id="user:a",
+            acting_agent_id="agent:a",
+            delegated_agent_id="agent:delegate",
+            state=state,
+            evidence=APPROVAL_EVIDENCE,
+        ) is not None
+        selected = owner.select_confirmed(requested, verify_evidence=lambda _: True)
+        assert (selected is not None) == (state == "active")
+    assert owner.select_confirmed(EXACT_READ, verify_evidence=lambda _: True) is not None

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from memorii.core.memory_evolution.admission import PreparedSourceAdmission
 from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
 from memorii.core.semantic_ingestion.contracts import TextPreparationRequest
+from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
 from memorii.core.semantic_ingestion.source_preparation import TextPreparationService
 
 
@@ -131,7 +132,10 @@ class HermesCapturedTurnSourceOwner:
         self._policy = policy
         self._writer_binding = writer_binding
 
-    def capture(self, *, admission: PreparedSourceAdmission, ledger: HermesCapturedTurnLedger):
+    def capture(
+        self, *, admission: PreparedSourceAdmission, ledger: HermesCapturedTurnLedger,
+        initial_coverage: CoverageObservation | None = None,
+    ):
         prepared = self._preparation.prepare(
             TextPreparationRequest(observation=admission.accepted.observation, policy=self._policy)
         )
@@ -143,7 +147,7 @@ class HermesCapturedTurnSourceOwner:
             raise ValueError("captured turn ledger does not bind prepared source")
         return self._atomic_store.publish_admitted_source_with_prepared_source(
             prepared=admission, prepared_source=prepared, capture_ledger=ledger,
-            writer_binding=self._writer_binding(),
+            writer_binding=self._writer_binding(), initial_coverage=initial_coverage,
         )
 
 

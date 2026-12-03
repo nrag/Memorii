@@ -109,7 +109,7 @@ class CoverageObservation(BaseModel):
         if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
             raise ValueError("coverage observation time must be timezone-aware")
         pending = self.processing_state == DiscoveryProcessingState.PENDING_NO_CAPABILITY
-        if pending != (self.observer_binding is None):
+        if self.processing_state is not DiscoveryProcessingState.INELIGIBLE and pending != (self.observer_binding is None):
             raise ValueError("observer binding and pending state are inconsistent")
         if self.processing_state in {
             DiscoveryProcessingState.PENDING_NO_CAPABILITY,
@@ -216,8 +216,9 @@ def new_coverage_observation(
     catalog_digest: str,
     observer_binding: ObserverBindingIdentity | None,
     downstream_failure_signature: str | None = None,
+    eligible: bool = True,
 ) -> CoverageObservation:
-    state = (
+    state = DiscoveryProcessingState.INELIGIBLE if not eligible else (
         DiscoveryProcessingState.PENDING_NO_CAPABILITY
         if observer_binding is None
         else DiscoveryProcessingState.QUEUED
@@ -242,7 +243,7 @@ def new_coverage_observation(
         catalog_scope=catalog_scope,
         catalog_digest=catalog_digest,
         observer_binding=observer_binding,
-        semantic_outcome=CoverageSemanticOutcome.NOT_EVALUATED,
+        semantic_outcome=CoverageSemanticOutcome.NOT_EVALUATED if eligible else CoverageSemanticOutcome.INELIGIBLE,
         processing_state=state,
         downstream_failure_signature=downstream_failure_signature,
         attempt_count=0,
@@ -273,6 +274,31 @@ def start_coverage_observation(
         processing_state=DiscoveryProcessingState.RUNNING,
         attempt_count=observation.attempt_count + 1,
     )
+
+
+def bind_pending_coverage_observation(
+    observation: CoverageObservation, *, binding: ObserverBindingIdentity,
+) -> CoverageObservation:
+    """Create the bound successor without modifying the original pending record."""
+    if observation.processing_state is not DiscoveryProcessingState.PENDING_NO_CAPABILITY:
+        raise ValueError("only an unbound pending discovery observation can acquire a binding")
+    return new_coverage_observation(
+        source_id=observation.source_id, source_digest=observation.source_digest,
+        source_span=observation.source_span, source_scope_digest=observation.source_scope_digest,
+        origin_lineage_digest=observation.origin_lineage_digest, session_id=observation.session_id,
+        principal_id=observation.principal_id, agent_id=observation.agent_id, observed_at=observation.observed_at,
+        catalog_scope=observation.catalog_scope, catalog_digest=observation.catalog_digest, observer_binding=binding,
+        downstream_failure_signature=observation.downstream_failure_signature,
+    )
+
+
+def confirm_coverage_observation_retention(
+    observation: CoverageObservation, *, source_id: str, source_digest: str, retained_at: datetime,
+) -> CoverageObservation:
+    """Keep a first caller's pin and use the winning source's retention time."""
+    if (observation.source_id, observation.source_digest) != (source_id, source_digest):
+        raise ValueError("coverage observation does not match retained source")
+    return _replace_observation(observation, observed_at=retained_at)
 
 
 def classify_coverage_observation(
@@ -361,23 +387,28 @@ class CoverageObservationRepository:
         self._plane = memory_plane
 
     def load(self, observation_id: str) -> CoverageObservation | None:
-        record = self._plane.get_record(observation_id)
+        return self.from_record(self._plane.get_record(observation_id))
+
+    @classmethod
+    def from_record(cls, record: CanonicalMemoryRecord | None) -> CoverageObservation | None:
         if (
             record is None
             or record.domain != MemoryDomain.EXECUTION
             or record.visibility != MemoryRecordVisibility.INTERNAL_CONTROL
-            or record.source_kind != self._KIND
+            or record.status is not CommitStatus.COMMITTED
+            or record.source_kind != cls._KIND
         ):
             return None
         try:
-            return CoverageObservation.model_validate(record.content["observation"])
+            observation = CoverageObservation.model_validate(record.content["observation"])
         except (KeyError, TypeError, ValueError):
             return None
+        return observation if observation.observation_id == record.memory_id else None
 
     def all(self) -> tuple[CoverageObservation, ...]:
         observations: list[CoverageObservation] = []
         for record in self._plane.list_records(source_kind=self._KIND):
-            observation = self.load(record.memory_id)
+            observation = self.from_record(record)
             if observation is None:
                 raise ValueError("persisted coverage observation is invalid")
             observations.append(observation)
@@ -393,7 +424,7 @@ class CoverageObservationRepository:
             return observation
         except MemoryPlaneRevisionConflictError:
             existing = self.load(observation.observation_id)
-            if existing is not None and _same_observation_identity(
+            if existing is not None and same_coverage_observation_identity(
                 existing, observation
             ):
                 return existing
@@ -443,7 +474,7 @@ def coverage_observation_record(observation: CoverageObservation) -> CanonicalMe
     )
 
 
-def _same_observation_identity(
+def same_coverage_observation_identity(
     left: CoverageObservation, right: CoverageObservation
 ) -> bool:
     immutable_fields = (

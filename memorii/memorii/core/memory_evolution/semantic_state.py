@@ -673,7 +673,9 @@ class TemporalProjectionRecord(BaseModel):
                 raise ValueError("contested temporal projection cannot expose a stable winner")
         elif contested:
             raise ValueError("non-contested temporal projection invents contested evidence")
-        elif self.outcome == "pass" and not selected:
+        elif self.outcome == "pass" and not selected and not (
+            self.source_record_kind == "temporal_transition" and self.claim_slot_key is None and not self.evidence
+        ):
             raise ValueError("passing temporal projection requires a winner")
         elif self.outcome == "unknown" and selected:
             raise ValueError("unknown temporal projection cannot expose a winner")
@@ -784,7 +786,9 @@ class TrustProjectionRecord(BaseModel):
                 raise ValueError("contested trust projection cannot expose a stable winner")
         elif contested:
             raise ValueError("non-contested trust projection invents contested evidence")
-        elif self.outcome == "pass" and not selected:
+        elif self.outcome == "pass" and not selected and not (
+            self.source_record_kind == "temporal_transition" and self.claim_slot_key is None and not self.evidence
+        ):
             raise ValueError("passing trust projection requires a winner")
         elif self.outcome == "unknown" and selected:
             raise ValueError("unknown trust projection cannot expose a winner")

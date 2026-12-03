@@ -11,14 +11,20 @@ exists on managed roots.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
+from datetime import datetime, timedelta
 from pathlib import Path
+from time import monotonic
+from typing import TYPE_CHECKING
 
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
+from memorii.core.memory_plane.query import DEFAULT_CURSOR_LIFETIME, MemoryPlanePage, MemoryPlaneQuery
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.memory_plane.store import (
+    CatalogMetadataSnapshot,
     CheckpointSignatureAuthority,
     GovernedWritePolicy,
     JsonlMemoryPlaneStore,
@@ -26,13 +32,23 @@ from memorii.core.memory_plane.store import (
     MemoryPlaneTimedWriteSnapshot,
     MemoryPlaneWriteAuthorization,
 )
+from memorii.core.storage_administration.catalog_release import (
+    CATALOG_RELEASE_SECONDS,
+    catalog_publication_view_in_fence,
+)
+from memorii.core.storage_administration.provider_serving_lease import provider_lifetime_lease
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityServingGate, RevokedIdentityView
 from memorii.core.storage_administration.service import (
-    InstallationIntegrityError,
-    InstallationQuarantinedError,
     StorageAdministrationError,
     StorageAdministrationService,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite.catalog_publication_proof import CatalogPublicationProof
+
+if TYPE_CHECKING:
+    from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+    from memorii.core.memory_evolution.ingestion_contracts import SemanticWriterCommitBinding
+    from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 _CONTROL_DATABASE = Path("control") / "control.sqlite3"
 _PARTITION_DATABASE = Path("partition") / "partition.sqlite3"
@@ -71,9 +87,17 @@ class PublishedMemoryPlaneStore:
         self,
         administration: StorageAdministrationService,
         inner: SqliteMemoryPlaneStore,
+        *,
+        validate_authority: Callable[[], None] | None = None,
+        semantic_custody: LiveRecoveryAuthority | None = None,
     ) -> None:
         self._administration = administration
         self._inner = inner
+        self._validate_authority = validate_authority
+        self._semantic_custody = semantic_custody
+        self._active_catalog_proof: ContextVar[tuple[int, CatalogPublicationProof] | None] = ContextVar(
+            "active_catalog_proof", default=None,
+        )
 
     @property
     def durable(self) -> bool:
@@ -83,12 +107,72 @@ class PublishedMemoryPlaneStore:
         return self._inner.load_or_create_protected_secret(purpose=purpose, length=length)
 
     def _claim_semantic_checkpoint_signature_authority(
-        self, *, owner: object
+        self, *, owner: object, existing_only: bool = False, recovery_id: str | None = None,
     ) -> CheckpointSignatureAuthority:
-        return self._inner._claim_semantic_checkpoint_signature_authority(owner=owner)
+        if recovery_id is None:
+            return self._inner._claim_semantic_checkpoint_signature_authority(owner=owner, existing_only=existing_only)
+        return self._inner._claim_semantic_checkpoint_signature_authority(
+            owner=owner, existing_only=existing_only, recovery_id=recovery_id,
+        )
 
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
         self._inner.install_governed_write_policy(policy)
+
+    def bind_active_semantic_runtime(self, atomic_store: SemanticIngestionAtomicStore) -> None:
+        """Bind this store's canonical writer to the verified replacement."""
+        recovery = self._semantic_custody
+        if recovery is None or atomic_store._memory_plane._records is not self:
+            raise ManagedPartitionError("unsupported_configuration", "semantic recovery authority is unavailable")
+        context = recovery.recovered_semantic_context
+        with (
+            recovery.semantic_write_lease(),
+            self._administration.publication_release_context(blocking=True) as (state, publication),
+        ):
+            recovery.require_active_semantic_in_fence(state, publication)
+            atomic_store.bind_recovered_observation_runtime(
+                prefix=context.prefix, governance=context.governance, recovery_id=recovery.recovered_plan_digest,
+            )
+
+    def prepare_active_native_source(
+        self, atomic_store: SemanticIngestionAtomicStore,
+    ) -> tuple[SemanticWriterCommitBinding, str]:
+        """Resolve the Step-1 writer and the current graph revision from custody."""
+        from memorii.core.memory_evolution.atomic_store import PreplanningStoreError, semantic_event_batch_record_id
+        from memorii.core.semantic_ingestion.event_replay import decode_semantic_memory_event_batch
+
+        recovery = self._semantic_custody
+        if recovery is None or atomic_store._memory_plane._records is not self:
+            raise ManagedPartitionError("unsupported_configuration", "semantic recovery authority is unavailable")
+        governance = recovery.recovered_semantic_context.governance
+        binding = governance.writer
+        with (
+            recovery.semantic_write_lease(),
+            self._administration.publication_release_context(blocking=True) as (state, publication),
+        ):
+            recovery.require_active_semantic_in_fence(state, publication)
+            with self._administration._verified_recovery_view(publication) as (partition, connection):
+                # Batch IDs encode a zero-padded sequence in lexical order.
+                row = partition.read_last_current_record_row(
+                    connection, first_id=semantic_event_batch_record_id(1), last_id=semantic_event_batch_record_id(10**20 - 1),
+                )
+            atomic_store.bind_recovered_native_source_writer(binding)
+        if row is None:
+            raise PreplanningStoreError("recovered semantic event watermark is absent")
+        try:
+            record = CanonicalMemoryRecord.model_validate_json(row["record_json"])
+            batch = decode_semantic_memory_event_batch(
+                bytes.fromhex(record.content["canonical_hex"]), registry_history=atomic_store._event_schema_registry_history,
+            )
+            if (
+                record.memory_id != row["memory_id"] or record.memory_id != semantic_event_batch_record_id(batch.log_position.sequence)
+                or record.source_kind != "semantic_ingestion_event_batch"
+                or record.content.get("event_batch_digest") != batch.source_event_batch_digest
+                or batch.repository_id != governance.boundary.prior_head.repository_id
+            ):
+                raise ValueError("semantic event batch coordinate is invalid")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PreplanningStoreError("recovered semantic event watermark is invalid") from exc
+        return binding, batch.events[-1].payload.graph_revision_after
 
     def stage_record(
         self,
@@ -117,6 +201,8 @@ class PublishedMemoryPlaneStore:
             store=self._inner,
             expected_revision=None,
             authorization=authorization,
+            validate_authority=self._validate_authority,
+            semantic_custody=self._semantic_authority(authorization),
         ).data_revision
 
     def apply_batch(
@@ -137,7 +223,16 @@ class PublishedMemoryPlaneStore:
             preconditions=preconditions,
             authorization=authorization,
             transaction_precondition=transaction_precondition,
+            validate_authority=self._validate_authority,
+            semantic_custody=self._semantic_authority(authorization),
         ).data_revision
+
+    def _semantic_authority(self, authorization: MemoryPlaneWriteAuthorization | None) -> LiveRecoveryAuthority | None:
+        if self._semantic_custody is None or authorization is None:
+            return None
+        from memorii.core.memory_evolution.writer_admission import SemanticWriterWriteAuthorization
+
+        return self._semantic_custody if type(authorization) is SemanticWriterWriteAuthorization else None
 
     def revision(self) -> int:
         return self._inner.revision()
@@ -151,8 +246,60 @@ class PublishedMemoryPlaneStore:
     ) -> object:
         return self._inner.read_snapshot_linearized(callback)
 
+    def read_exact_catalog_snapshot(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        with self._administration.verified_operation_context() as (_, finalized):
+            return self._inner.read_snapshot_linearized(callback, signed_manifest_digest=finalized.manifest_digest)
+
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Release only a full snapshot bound to the signed publication."""
+        with self._administration.verified_operation_context() as (_, finalized):
+            return self._inner.read_verified_write_snapshot_linearized(
+                callback, signed_manifest_digest=finalized.manifest_digest,
+            )
+
+    def read_catalog_metadata_linearized(
+        self, callback: Callable[[int, CatalogMetadataSnapshot], object],
+    ) -> object:
+        if self._semantic_custody is not None:
+            active = self._active_catalog_proof.get()
+            if active is None:
+                raise ManagedPartitionError("unavailable", "recovered catalog release authority is missing")
+            revision, proof = active
+            return self._inner.read_authenticated_catalog_metadata(proof, revision, callback)
+        deadline = monotonic() + CATALOG_RELEASE_SECONDS
+        with (
+            self._administration.publication_release_context(deadline=deadline) as (state, finalized),
+            catalog_publication_view_in_fence(
+                self._administration, self._inner.partition, state, finalized, deadline=deadline,
+            ) as proof,
+        ):
+            if proof is not None:
+                return self._inner.read_authenticated_catalog_metadata(proof, finalized.vector.memory_data_revision, callback)
+        with self._administration.verified_operation_context() as (_, finalized):
+            return self._inner.read_verified_catalog_metadata(callback, signed_manifest_digest=finalized.manifest_digest)
+
+    @contextmanager
+    def recovered_catalog_release(self, *, validate_scope: Callable[[RevokedIdentityView], None]) -> Iterator[None]:
+        """Keep the recovered caller and catalog snapshot under the same release fence."""
+        recovery = self._semantic_custody
+        if recovery is None or self._active_catalog_proof.get() is not None:
+            raise StorageAdministrationError("unavailable: recovered catalog release authority is missing")
+        with recovery.active_catalog_release(self._inner.partition, validate_scope=validate_scope) as active:
+            token = self._active_catalog_proof.set(active)
+            try:
+                yield
+            finally:
+                self._active_catalog_proof.reset(token)
+
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         return self._inner.read_write_snapshot()
+
+    def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
+        return self._inner.read_retained_write_snapshot(write_revision=write_revision)
 
     def read_timed_write_snapshot(
         self, *, now: Callable[[], datetime]
@@ -175,8 +322,14 @@ class PublishedMemoryPlaneStore:
             source_kind=source_kind,
         )
 
-    def query_records(self, *args: object, **kwargs: object) -> object:
-        return self._inner.query_records(*args, **kwargs)
+    def query_records(
+        self, query: MemoryPlaneQuery, *, cursor: str | None = None,
+        now: Callable[[], datetime] | None = None, cursor_lifetime: timedelta = DEFAULT_CURSOR_LIFETIME,
+        revoked_view: RevokedIdentityServingGate | None = None,
+    ) -> MemoryPlanePage:
+        return self._inner.query_records(
+            query, cursor=cursor, now=now, cursor_lifetime=cursor_lifetime, revoked_view=revoked_view,
+        )
 
 
 def detect_legacy_memory_plane_layouts(root: str | Path) -> tuple[str, ...]:
@@ -252,13 +405,14 @@ def select_persistent_memory_plane(
     if managed:
         administration, memory_plane = open_managed_partition(root)
         return PersistentMemorySelection(administration, memory_plane)
-    if layouts:
-        if len(layouts) > 1:
-            raise ManagedPartitionError(
-                "unsupported_configuration",
-                "multiple legacy memory-plane layouts present: " + ", ".join(layouts),
-            )
-        plane_root = root / legacy_layout_directory(layouts[0])
+    if len(layouts) > 1:
+        raise ManagedPartitionError(
+            "unsupported_configuration",
+            "multiple legacy memory-plane layouts present: " + ", ".join(layouts),
+        )
+    if len(layouts) == 1:
+        (layout,) = layouts
+        plane_root = root / legacy_layout_directory(layout)
         return PersistentMemorySelection(
             None,
             MemoryPlaneService(record_store=JsonlMemoryPlaneStore(plane_root)),
@@ -312,23 +466,32 @@ def open_managed_partition(
             "no initialized control authority; run the owner-authorized "
             "installation initializer first",
         )
-    administration = StorageAdministrationService(root)
-    try:
-        administration.acquire_verified_snapshot()
-    except (StorageAdministrationError, InstallationIntegrityError, InstallationQuarantinedError) as exc:
-        administration.close()
-        raise ManagedPartitionError("integrity", str(exc)) from exc
-    partition = administration.partition()
-    inner = SqliteMemoryPlaneStore(partition)
-    published = PublishedMemoryPlaneStore(administration, inner)
     from memorii.core.storage_administration.revoked_identity_view import (
         RefreshingRevokedIdentityView,
     )
 
-    return administration, MemoryPlaneService(
-        record_store=published,
-        revoked_view=RefreshingRevokedIdentityView(root / "control"),
-    )
+    with ExitStack() as provider, ExitStack() as startup:
+        try:
+            provider.enter_context(provider_lifetime_lease(root))
+            administration = startup.enter_context(StorageAdministrationService(root))
+        except (StorageAdministrationError, OSError) as exc:
+            raise ManagedPartitionError("integrity", str(exc)) from exc
+        try:
+            administration.require_unregistered_recovery()
+        except StorageAdministrationError as exc:
+            raise ManagedPartitionError(
+                "unsupported_configuration",
+                "provider serving requires a verified live recovery composition",
+            ) from exc
+        try:
+            administration.acquire_verified_snapshot()
+        except StorageAdministrationError as exc:
+            raise ManagedPartitionError("integrity", str(exc)) from exc
+        published = PublishedMemoryPlaneStore(administration, SqliteMemoryPlaneStore(administration.partition()))
+        plane = MemoryPlaneService(record_store=published, revoked_view=RefreshingRevokedIdentityView(root / "control"))
+        administration._provider_lifetime = provider.pop_all()
+        startup.pop_all()
+        return administration, plane
 
 
 __all__ = [

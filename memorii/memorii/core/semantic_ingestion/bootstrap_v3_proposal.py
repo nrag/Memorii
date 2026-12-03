@@ -31,6 +31,7 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapProposalIdentityOperationV3,
     BootstrapProposalLiteralObjectV3,
     BootstrapProposalMentionV3,
+    BootstrapProposalOperationMemberV3,
     BootstrapProposalReferenceAssignmentV3,
     BootstrapProposalRetractionV3,
     BootstrapProposalRunPayloadV3,
@@ -262,7 +263,15 @@ def normalize_bootstrap_provider_proposal(
             identity_anchor=evidence(item.identity_anchor_quote, assertion.span),
         ))
 
-    members = [*facts_by_local.values(), *corrections, *retractions, *actions, *identities]
+    route = segment.bootstrap_projection.bootstrap_route
+    # Context can overlap across prepared segments. The predicate belongs to
+    # exactly one owned segment, even when either context can resolve its quote.
+    owned_facts = tuple(
+        value for value in facts_by_local.values()
+        if route.unicode_scalar_start <= value.predicate_anchor.span.projection_span.start
+        and value.predicate_anchor.span.projection_span.end <= route.unicode_scalar_end
+    )
+    members = [*owned_facts, *corrections, *retractions, *actions, *identities]
     counts = {
         "fact": len(facts_by_local), "correction": len(corrections), "retraction": len(retractions),
         "action_state": len(actions), "identity": len(identities),
@@ -277,7 +286,7 @@ def normalize_bootstrap_provider_proposal(
         if counts[kind] > limit:
             raise ProposalNormalizationError("bootstrap operation quota exceeded")
     ranks = {"fact": 0, "correction": 1, "retraction": 2, "action_state": 3, "identity": 4}
-    def member_key(value: object) -> tuple[int, str, str]:
+    def member_key(value: BootstrapProposalOperationMemberV3) -> tuple[int, str, str]:
         anchor = next(getattr(value, field) for field in (
             "predicate_anchor", "correction_anchor", "retraction_anchor", "action_anchor", "identity_anchor"
         ) if getattr(value, field, None) is not None)
@@ -290,7 +299,7 @@ def normalize_bootstrap_provider_proposal(
         bootstrap_analysis_provenance=provenance,
         mentions=tuple(sorted(mentions.values(), key=lambda value: (value.mention_span.reference_digest, value.mention_digest))),
         operation_members=members,
-        status="abstained" if provider.abstained else "complete",
+        status="abstained" if provider.abstained or (facts_by_local and not members) else "complete",
         originating_attempt_digest=originating_attempt_digest,
         payload_limit_policy_digest=policy.policy_digest,
         payload_limit_authority_digest=payload_limit_authority.authority_digest,

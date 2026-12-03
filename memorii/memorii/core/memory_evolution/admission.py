@@ -7,6 +7,7 @@ responsibilities.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING
@@ -25,6 +26,7 @@ from memorii.core.memory_evolution.bootstrap_profile import (
     ProfileInputOutcome,
     ProfileSelectedPipelinePending,
     ProfileUnavailable,
+    VerifiedBootstrapProfile,
     normalized_input_digest,
 )
 from memorii.core.memory_evolution.ingestion_contracts import (
@@ -37,11 +39,17 @@ from memorii.core.memory_evolution.ingestion_contracts import (
 from memorii.core.memory_evolution.models import SourceObservation
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
-from memorii.core.memory_plane.store import MemoryPlaneRevisionConflictError, RecordAbsentPrecondition
+from memorii.core.memory_plane.store import (
+    MemoryPlaneCorruptionError,
+    MemoryPlaneRevisionConflictError,
+    RecordAbsentPrecondition,
+)
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 
 if TYPE_CHECKING:
+    from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
     from memorii.core.semantic_ingestion.contracts import SemanticTerminalOutcome
+    from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 
 
 class SemanticIngestionOutcomeLookupRequest(BaseModel):
@@ -138,6 +146,89 @@ class RetainedSourceOperationAccepted(BaseModel):
         return self
 
 
+class ProtectedAdmissionIndex(BaseModel):
+    principal_binding_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    delivery_key_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    tenant_partition_id: str = Field(min_length=1)
+    required_scopes: tuple[str, ...]
+    required_scope_set_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    operation_fence_binding: OperationFenceBinding
+    admitted_writer_epoch: int | None = Field(default=None, ge=1)
+    writer_admission_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    def authorize(
+        self, *, delivery: DeliveryIdentity, ingress: AuthenticatedIngressContext | None,
+    ) -> RequiredOutcomeScopeSet | None:
+        if ingress is None:
+            return None
+        principal = ingress.delivery_principal_binding
+        fence = self.operation_fence_binding
+        required = RequiredOutcomeScopeSet(
+            tenant_partition_id=self.tenant_partition_id,
+            scopes=self.required_scopes,
+            required_scope_set_digest=self.required_scope_set_digest,
+        )
+        if (
+            self.principal_binding_digest != principal.binding_digest
+            or self.delivery_key_digest != delivery.delivery_key_digest
+            or fence.delivery_identity != delivery
+            or fence.delivery_principal_binding_digest != principal.binding_digest
+            or self.tenant_partition_id != principal.tenant_partition_id
+            or ingress.current_authorized_scopes.tenant_partition_id != required.tenant_partition_id
+            or not set(required.scopes).issubset(ingress.current_authorized_scopes.scopes)
+        ):
+            return None
+        return required
+
+
+def is_protected_admission_record(
+    record: CanonicalMemoryRecord, *, record_id: str, source_kind: str,
+) -> bool:
+    return (
+        record.memory_id == record_id
+        and record.source_kind == source_kind
+        and record.status is CommitStatus.COMMITTED
+        and record.domain is MemoryDomain.TRANSCRIPT
+        and record.visibility is MemoryRecordVisibility.INTERNAL_CONTROL
+    )
+
+
+def matches_source_admission_profile_evidence(
+    *,
+    index_id: str,
+    profile: ProfileSelectedPipelinePending,
+    verified: VerifiedBootstrapProfile,
+    lookup: Callable[[str], CanonicalMemoryRecord | None],
+) -> bool:
+    if not verified.enabled or profile.coordinate != verified.coordinate:
+        return False
+    selection_id, verification_id = f"{index_id}:selection", f"{index_id}:verification"
+    selection, verification = lookup(selection_id), lookup(verification_id)
+    if (
+        selection is None or verification is None
+        or not is_protected_admission_record(
+            selection, record_id=selection_id, source_kind="semantic_ingestion_profile_selection",
+        )
+        or not is_protected_admission_record(
+            verification, record_id=verification_id, source_kind="semantic_ingestion_profile_verification",
+        )
+    ):
+        return False
+    if selection.content == {"status": "selected"} and verification.content == {"status": "verified"}:
+        return (profile.selection_digest, profile.verification_digest) == (
+            verified.selection_digest, verified.verification_digest,
+        )
+    if selection.content == verification.content == {"status": "unavailable"}:
+        # Completed-turn admission stores the digests of its evidence records.
+        return (profile.selection_digest, profile.verification_digest) == (
+            source_admission_record_content_digest(selection),
+            source_admission_record_content_digest(verification),
+        )
+    return False
+
+
 class GovernedSourceAdmissionService:
     """Owns the small governed-source admission admission index and its authorization-before-result rule."""
 
@@ -156,10 +247,12 @@ class GovernedSourceAdmissionService:
         source and its original admission index before deriving an operation
         coordinate from caller-independent canonical envelope bytes.
         """
+        from memorii.core.memory_evolution.directory_source import has_ownership_report
+
         source = self._memory_plane.get_record(request.source_id)
         if source is None or source.source_kind not in {
             "semantic_ingestion_source", "semantic_ingestion_metadata_poor_snapshot",
-        }:
+        } or has_ownership_report(source):
             raise ValueError("retained source is unavailable")
         if source_admission_source_digest(source) != request.source_digest:
             raise ValueError("retained source digest is mismatched")
@@ -208,7 +301,7 @@ class GovernedSourceAdmissionService:
             source_digest=request.source_digest,
             delivery_identity=original_fence.delivery_identity,
             required_outcome_scopes=required,
-            source_admission_index_digest=_index_digest(index),
+            source_admission_index_digest=source_admission_record_content_digest(index),
             canonical_envelope_digest=envelope_digest,
             operation_fence_binding=OperationFenceBinding.create(
                 operation_id=operation_id,
@@ -278,15 +371,15 @@ class GovernedSourceAdmissionService:
             delivery_principal_binding_digest=delivery_identity.delivery_principal_binding_digest,
             delivery_key_digest=delivery_identity.delivery_key_digest,
             required_scope_set_digest=required.required_scope_set_digest,
-            admission_index_digest=_index_digest(index),
+            admission_index_digest=source_admission_record_content_digest(index),
         )
         typed_outcome = _make_outcome(
             kind=outcome_kind,
             reason=outcome_reason,
             fact=fact,
             normalized_input=normalized_input,
-            selection_digest=selection_digest or _index_digest(selection),
-            verification_digest=verification_digest or _index_digest(verification),
+            selection_digest=selection_digest or source_admission_record_content_digest(selection),
+            verification_digest=verification_digest or source_admission_record_content_digest(verification),
             matched_corpus_case_id=matched_corpus_case_id,
         )
         outcome = _profile_evidence_record(
@@ -336,7 +429,7 @@ class GovernedSourceAdmissionService:
             source_digest=source_digest,
             delivery_identity=delivery_identity,
             required_outcome_scopes=required,
-            admission_index_digest=_index_digest(index),
+            admission_index_digest=source_admission_record_content_digest(index),
             operation_fence_binding=operation_fence,
             observation=_admitted_observation(
                 source=source,
@@ -363,6 +456,11 @@ class GovernedSourceAdmissionService:
         bootstrap_language_evidence: BootstrapAuthenticatedLanguageEvidence | None = None,
     ) -> PreparedSourceAdmission:
         """Prepare, but do not publish, the governed-source admission evidence for writer-safe preplanning atomic admission."""
+        from memorii.core.memory_evolution.directory_source import (
+            DirectoryInvocationBindingV1,
+            read_ownership_source,
+        )
+
         _validate_governed_source(source)
         if delivery_identity.delivery_principal_binding_digest != ingress.delivery_principal_binding.binding_digest:
             raise ValueError("authenticated principal does not own delivery identity")
@@ -376,7 +474,26 @@ class GovernedSourceAdmissionService:
             source_digest=source_digest,
             delivery_identity=delivery_identity,
         )
-        writer_coordinate = _source_admission_writer_coordinate(self._memory_plane)
+        ownership = read_ownership_source(source)
+        writer_coordinate = None
+        if ownership is not None:
+            if (
+                ownership.delivery_identity != delivery_identity
+                or ownership.required_scope_set_digest != required.required_scope_set_digest
+                or ownership.subject.subject.tenant_partition_id != required.tenant_partition_id
+            ):
+                raise ValueError("ownership source admission is substituted")
+            if ownership.kind == "anonymous_report" and (
+                outcome_kind, outcome_reason
+            ) != ("unsupported_input", "unsupported_grammar"):
+                raise ValueError("ownership report cannot promote")
+            retained_index = self._memory_plane.get_record(
+                source_admission_index_record_id(delivery_identity.delivery_key_digest)
+            )
+            if retained_index is not None:
+                writer_coordinate = _checked_retained_admission_writer(retained_index, operation_fence)
+        if writer_coordinate is None:
+            writer_coordinate = _source_admission_writer_coordinate(self._memory_plane)
         index = _index_record(
             delivery_identity=delivery_identity,
             required=required,
@@ -402,15 +519,15 @@ class GovernedSourceAdmissionService:
             delivery_principal_binding_digest=delivery_identity.delivery_principal_binding_digest,
             delivery_key_digest=delivery_identity.delivery_key_digest,
             required_scope_set_digest=required.required_scope_set_digest,
-            admission_index_digest=_index_digest(index),
+            admission_index_digest=source_admission_record_content_digest(index),
         )
         typed_outcome = _make_outcome(
             kind=outcome_kind,
             reason=outcome_reason,
             fact=fact,
             normalized_input=normalized_input,
-            selection_digest=selection_digest or _index_digest(selection),
-            verification_digest=verification_digest or _index_digest(verification),
+            selection_digest=selection_digest or source_admission_record_content_digest(selection),
+            verification_digest=verification_digest or source_admission_record_content_digest(verification),
             matched_corpus_case_id=matched_corpus_case_id,
         )
         outcome = _profile_evidence_record(
@@ -421,7 +538,7 @@ class GovernedSourceAdmissionService:
             source_digest=source_digest,
             delivery_identity=delivery_identity,
             required_outcome_scopes=required,
-            admission_index_digest=_index_digest(index),
+            admission_index_digest=source_admission_record_content_digest(index),
             operation_fence_binding=operation_fence,
             observation=_admitted_observation(
                 source=source,
@@ -430,7 +547,11 @@ class GovernedSourceAdmissionService:
                 bootstrap_language_evidence=bootstrap_language_evidence,
             ),
         )
-        return PreparedSourceAdmission(accepted=accepted, records=(source, index, selection, verification, outcome))
+        records = (source, index, selection, verification, outcome)
+        invocation = DirectoryInvocationBindingV1.from_source(source, operation_fence) if ownership is not None else None
+        if invocation is not None:
+            records += (invocation.record(timestamp=source.timestamp),)
+        return PreparedSourceAdmission(accepted=accepted, records=records)
 
     def _recover_exact_admission(
         self,
@@ -453,7 +574,7 @@ class GovernedSourceAdmissionService:
             source_digest=source_digest,
             delivery_identity=delivery_identity,
             required_outcome_scopes=required,
-            admission_index_digest=_index_digest(index),
+            admission_index_digest=source_admission_record_content_digest(index),
             operation_fence_binding=operation_fence,
             observation=_admitted_observation(
                 source=source,
@@ -467,47 +588,134 @@ class GovernedSourceAdmissionService:
         request: SemanticIngestionOutcomeLookupRequest,
         *,
         authenticated_ingress: AuthenticatedIngressContext,
+        atomic_store: SemanticIngestionAtomicStore | None = None,
+        sample_revocations: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
+        resolve_current_ingress: Callable[[], AuthenticatedIngressContext | None] | None = None,
+        verified_profile: VerifiedBootstrapProfile | None = None,
     ) -> SemanticIngestionOutcomeLookupResponse:
         """Authorize from the protected index before touching any outcome store."""
 
-        index_id = _index_id(request.delivery_identity.delivery_key_digest)
-        index = self._memory_plane.get_record(index_id)
-        if index is None or index.source_kind != "semantic_ingestion_admission_index":
-            return SemanticIngestionOutcomeLookupResponse()
-        content = index.content
-        if (
-            content.get("principal_binding_digest") != authenticated_ingress.delivery_principal_binding.binding_digest
-            or content.get("delivery_key_digest") != request.delivery_identity.delivery_key_digest
-            or content.get("tenant_partition_id")
-            != authenticated_ingress.delivery_principal_binding.tenant_partition_id
-        ):
-            return SemanticIngestionOutcomeLookupResponse()
-        required = tuple(content.get("required_scopes", ()))
-        if not set(required).issubset(authenticated_ingress.current_authorized_scopes.scopes):
-            return SemanticIngestionOutcomeLookupResponse()
-        # Only after every non-disclosing authorization check may governed-source admission read its
-        # protected outcome evidence.
-        outcome = self._memory_plane.get_record(f"{index_id}:outcome")
+        unavailable = SemanticIngestionOutcomeLookupResponse()
+        delivery = request.delivery_identity
+        index_id = source_admission_index_record_id(delivery.delivery_key_digest)
+        try:
+            index = self._memory_plane.get_record(index_id)
+            if index is None or not is_protected_admission_record(
+                index, record_id=index_id, source_kind="semantic_ingestion_admission_index",
+            ):
+                return unavailable
+            protected = ProtectedAdmissionIndex.model_validate(index.content)
+            required = protected.authorize(delivery=delivery, ingress=authenticated_ingress)
+            if required is None:
+                return unavailable
+            fence = protected.operation_fence_binding
+            if not self._memory_plane.uses_jsonl_store or atomic_store is None:
+                return self._lookup_legacy(fence=fence, index_id=index_id, lookup=self._memory_plane.get_record)
+
+            def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> SemanticIngestionOutcomeLookupResponse:
+                snapshot = {record.memory_id: record for record in records}
+                if len(snapshot) != len(records) or snapshot.get(index_id) != index:
+                    return unavailable
+                source = snapshot.get(fence.source_id)
+                profile = snapshot.get(f"{index_id}:outcome")
+
+                def keeps_current_source(view: RevokedIdentityView) -> bool:
+                    return (
+                        not view.is_revoked_source(fence.source_id)
+                        and not view.is_revoked_record(fence.source_id)
+                        and view.keeps_record(index)
+                        and (profile is None or view.keeps_record(profile))
+                        and (
+                            source is None
+                            or (
+                                view.keeps_record(source)
+                                and (source.task_id is None or not view.is_revoked_task(source.task_id))
+                            )
+                        )
+                    )
+
+                if (
+                    sample_revocations is not None and resolve_current_ingress is not None
+                    and not keeps_current_source(sample_revocations(records))
+                ):
+                    return unavailable
+                if not atomic_store.selects_source_terminal_v3(operation_fence=fence, snapshot=snapshot):
+                    return self._lookup_legacy(fence=fence, index_id=index_id, lookup=snapshot.get)
+                if sample_revocations is None or resolve_current_ingress is None or verified_profile is None:
+                    return unavailable
+                if source is None or profile is None or not is_protected_admission_record(
+                    profile, record_id=f"{index_id}:outcome", source_kind="semantic_ingestion_profile_outcome",
+                ):
+                    return unavailable
+                decoded = TypeAdapter(BootstrapProfileOutcome).validate_python(profile.content)
+                expected_admission = GovernedSourceAdmissionFact(
+                    source_id=fence.source_id,
+                    source_digest=fence.source_digest,
+                    delivery_principal_binding_digest=fence.delivery_principal_binding_digest,
+                    delivery_key_digest=fence.delivery_key_digest,
+                    required_scope_set_digest=required.required_scope_set_digest,
+                    admission_index_digest=source_admission_record_content_digest(index),
+                )
+                if (
+                    not isinstance(decoded, ProfileSelectedPipelinePending)
+                    or decoded.source_admission != expected_admission
+                    or not matches_source_admission_profile_evidence(
+                        index_id=index_id, profile=decoded, verified=verified_profile, lookup=snapshot.get,
+                    )
+                ):
+                    return unavailable
+                terminal = atomic_store.reload_admitted_source_terminal_v3(
+                    operation_fence=fence, source=source, required_scopes=required, snapshot=snapshot,
+                    verified_profile=verified_profile,
+                )
+                if terminal is not None and (
+                    terminal.terminal_member_schema_version != 3
+                    or terminal.canonical_source_result.canonical_source_result.final_status != "fully_committed"
+                ):
+                    return unavailable
+                if (
+                    not keeps_current_source(sample_revocations(records))
+                    or protected.authorize(delivery=delivery, ingress=resolve_current_ingress()) != required
+                ):
+                    return unavailable
+                if terminal is None:
+                    return SemanticIngestionOutcomeLookupResponse(available=True, outcome=decoded)
+                return SemanticIngestionOutcomeLookupResponse(
+                    available=True,
+                    outcome=ProfileCommittedTerminal(
+                        kind="committed_terminal",
+                        coordinate=decoded.coordinate,
+                        source_admission=decoded.source_admission,
+                        terminal_result_digest=terminal.canonical_source_result.result_digest,
+                        operation_fence_binding_digest=fence.binding_digest,
+                    ),
+                )
+
+            result = self._memory_plane.read_snapshot_linearized(read)
+        except (MemoryPlaneCorruptionError, OSError, ValueError):
+            return unavailable
+        return result if isinstance(result, SemanticIngestionOutcomeLookupResponse) else unavailable
+
+    def _lookup_legacy(
+        self,
+        *,
+        fence: OperationFenceBinding,
+        index_id: str,
+        lookup: Callable[[str], CanonicalMemoryRecord | None],
+    ) -> SemanticIngestionOutcomeLookupResponse:
+        outcome = lookup(f"{index_id}:outcome")
         if outcome is None or outcome.source_kind != "semantic_ingestion_profile_outcome":
             return SemanticIngestionOutcomeLookupResponse()
-        try:
-            decoded = TypeAdapter(BootstrapProfileOutcome).validate_python(outcome.content)
-        except ValueError:
-            return SemanticIngestionOutcomeLookupResponse()
-        fence_value = content.get("operation_fence_binding")
-        try:
-            fence = OperationFenceBinding.model_validate(fence_value)
-        except ValueError:
-            return SemanticIngestionOutcomeLookupResponse()
-        control = self._memory_plane.get_record(f"semantic_ingestion:operation:{fence.operation_fence_id}")
+        decoded = TypeAdapter(BootstrapProfileOutcome).validate_python(outcome.content)
+        control = lookup(f"semantic_ingestion:operation:{fence.operation_fence_id}")
         if control is not None and control.source_kind == "semantic_ingestion_preplanning_control":
             control_value = control.content.get("control")
             if isinstance(control_value, dict):
                 state = control_value.get("state")
                 generation = control_value.get("generation")
                 if state == "terminal" and isinstance(generation, int):
-                    lifecycle = self._lifecycle_transition(fence=fence, generation=generation)
-                    terminal = self._terminal_result(fence=fence, generation=generation)
+                    lifecycle = self._lifecycle_transition(fence=fence, generation=generation, lookup=lookup)
+                    terminal = self._terminal_result(fence=fence, generation=generation, lookup=lookup)
                     if (
                         terminal is None
                         or lifecycle is None
@@ -524,7 +732,7 @@ class GovernedSourceAdmissionService:
                             operation_fence_binding_digest=fence.binding_digest,
                         )
                     elif lifecycle.to_kind in {"unsupported_input", "abstained"}:
-                        source = self._memory_plane.get_record(decoded.source_admission.source_id)
+                        source = lookup(decoded.source_admission.source_id)
                         if source is None or lifecycle.reason_code is None:
                             return SemanticIngestionOutcomeLookupResponse()
                         reason = (
@@ -545,7 +753,7 @@ class GovernedSourceAdmissionService:
                     else:
                         return SemanticIngestionOutcomeLookupResponse()
                 elif state == "planned" and isinstance(generation, int):
-                    lifecycle = self._lifecycle_transition(fence=fence, generation=generation)
+                    lifecycle = self._lifecycle_transition(fence=fence, generation=generation, lookup=lookup)
                     if (
                         lifecycle is None
                         or lifecycle.to_kind != "accepted_candidate"
@@ -578,7 +786,7 @@ class GovernedSourceAdmissionService:
         operation fence.  Any anomaly denies (returns ``None``) instead of
         disclosing bytes.
         """
-        index_id = _index_id(request.delivery_identity.delivery_key_digest)
+        index_id = source_admission_index_record_id(request.delivery_identity.delivery_key_digest)
         index = self._memory_plane.get_record(index_id)
         if index is None or index.source_kind != "semantic_ingestion_admission_index":
             return None
@@ -634,7 +842,7 @@ class GovernedSourceAdmissionService:
         )
         if retained is None:
             return None
-        index = self._memory_plane.get_record(_index_id(delivery_identity.delivery_key_digest))
+        index = self._memory_plane.get_record(source_admission_index_record_id(delivery_identity.delivery_key_digest))
         if index is None or index.source_kind != "semantic_ingestion_admission_index":
             return None
         try:
@@ -659,7 +867,7 @@ class GovernedSourceAdmissionService:
             source_digest=operation_fence.source_digest,
             delivery_identity=delivery_identity,
             required_outcome_scopes=required,
-            admission_index_digest=_index_digest(index),
+            admission_index_digest=source_admission_record_content_digest(index),
             operation_fence_binding=operation_fence,
             observation=observation,
         )
@@ -669,13 +877,14 @@ class GovernedSourceAdmissionService:
         *,
         fence: OperationFenceBinding,
         generation: int,
+        lookup: Callable[[str], CanonicalMemoryRecord | None],
     ) -> SemanticTerminalOutcome | None:
         from memorii.core.semantic_ingestion.contracts import (
             SemanticTerminalOutcome,
             decode_semantic_contract,
         )
 
-        manifest = self._memory_plane.get_record(
+        manifest = lookup(
             f"semantic_ingestion:generation:{fence.operation_fence_id}:{generation}:manifest"
         )
         if manifest is None or manifest.source_kind != "semantic_ingestion_generation_manifest":
@@ -697,14 +906,17 @@ class GovernedSourceAdmissionService:
             return None
         return terminal if terminal.operation_id == fence.operation_id else None
 
-    def _lifecycle_transition(self, *, fence: OperationFenceBinding, generation: int):
+    def _lifecycle_transition(
+        self, *, fence: OperationFenceBinding, generation: int,
+        lookup: Callable[[str], CanonicalMemoryRecord | None],
+    ):
         from memorii.core.semantic_ingestion.contracts import (
             SemanticLifecycleTransition,
             decode_semantic_contract,
         )
 
         for candidate_generation in range(generation, 1, -1):
-            manifest = self._memory_plane.get_record(
+            manifest = lookup(
                 f"semantic_ingestion:generation:{fence.operation_fence_id}:{candidate_generation}:manifest"
             )
             if manifest is None or manifest.source_kind != "semantic_ingestion_generation_manifest":
@@ -824,7 +1036,7 @@ def _immutable_source_identity(source: CanonicalMemoryRecord) -> dict[str, objec
     return value
 
 
-def _index_digest(index: CanonicalMemoryRecord) -> str:
+def source_admission_record_content_digest(index: CanonicalMemoryRecord) -> str:
     return sha256(encode_typed_value(index.content)).hexdigest()
 
 
@@ -838,7 +1050,7 @@ def _validate_governed_source(source: CanonicalMemoryRecord) -> None:
         raise ValueError("admission requires a governed immutable source record")
 
 
-def _index_id(delivery_key_digest: str) -> str:
+def source_admission_index_record_id(delivery_key_digest: str) -> str:
     return f"semantic_ingestion:admission:{delivery_key_digest}"
 
 
@@ -865,7 +1077,7 @@ def _index_record(
     timestamp: datetime,
 ) -> CanonicalMemoryRecord:
     return CanonicalMemoryRecord(
-        memory_id=_index_id(delivery_identity.delivery_key_digest),
+        memory_id=source_admission_index_record_id(delivery_identity.delivery_key_digest),
         domain=MemoryDomain.TRANSCRIPT,
         text="",
         content={
@@ -898,6 +1110,24 @@ def _source_admission_writer_coordinate(memory_plane: MemoryPlaneService) -> tup
         if isinstance(exc, ValueError) and str(exc).startswith("semantic writer is draining"):
             raise
         raise ValueError("semantic writer admission coordinate is corrupt") from exc
+
+
+def _checked_retained_admission_writer(
+    index: CanonicalMemoryRecord, fence: OperationFenceBinding,
+) -> tuple[int, str]:
+    epoch = index.content.get("admitted_writer_epoch")
+    digest = index.content.get("writer_admission_digest")
+    if (
+        not _index_binds_source(index, fence.source_id, fence.source_digest)
+        or index.content.get("operation_fence_binding") != fence.model_dump(mode="json")
+        or type(epoch) is not int
+        or epoch < 1
+        or not isinstance(digest, str)
+        or len(digest) != 64
+        or any(character not in "0123456789abcdef" for character in digest)
+    ):
+        raise ValueError("retained source admission is corrupt")
+    return epoch, digest
 
 
 def _profile_evidence_record(

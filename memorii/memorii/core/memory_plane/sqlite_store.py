@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_bytes
@@ -30,8 +30,10 @@ from memorii.core.memory_plane.query import (
 from memorii.core.memory_plane.store import (
     SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
     BackendCheckpointSignatureAuthority,
+    CatalogMetadataSnapshot,
     CheckpointSignatureAuthority,
     GovernedWritePolicy,
+    IndexedGovernedWritePolicy,
     MemoryPlaneCorruptionError,
     MemoryPlanePrecondition,
     MemoryPlaneRevisionConflictError,
@@ -40,6 +42,10 @@ from memorii.core.memory_plane.store import (
     PersistedBatch,
     clone_record,
     contains_runtime_context,
+    is_runtime_writeback_candidate,
+    is_semantic_recovery_checkpoint_secret_purpose,
+    read_protected_secret_file,
+    semantic_recovery_checkpoint_secret_purpose,
     validate_expected_write_revision,
     validate_governed_write,
     validate_preconditions,
@@ -48,9 +54,97 @@ from memorii.core.storage_administration.revoked_identity_view import (
     RevokedIdentityServingGate,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain
+from memorii.stores.sqlite.catalog_publication_proof import CatalogPublicationProof
+from memorii.stores.sqlite.catalog_selection import selected_activation_scope, selected_catalog_activation_id
 from memorii.stores.sqlite.partition import PartitionDataRepository
 
 _PARTITION_DATABASE_NAME = "partition.sqlite3"
+_CATALOG_ROW_LIMIT = 4_096
+_CATALOG_BYTE_LIMIT = 16 << 20
+_LEARNED_ACTIVATION_KIND = "learned_ontology_activation_attempt_v1"
+
+
+class _SqliteCatalogMetadataSnapshot:
+    """Bound candidate visits and decoded record bytes inside one read transaction."""
+
+    def __init__(
+        self, connection: sqlite3.Connection, *, raw_payloads: bool, proof: CatalogPublicationProof | None = None,
+    ) -> None:
+        self._connection = connection
+        self._raw_payloads = raw_payloads
+        self._proof = proof
+        self._visited = 0
+        self._remaining_bytes = _CATALOG_BYTE_LIMIT
+        self._records: dict[str, CanonicalMemoryRecord | None] = {}
+
+    def record(self, memory_id: str) -> CanonicalMemoryRecord | None:
+        if memory_id in self._records:
+            return self._records[memory_id]
+        if self._visited == _CATALOG_ROW_LIMIT:
+            raise MemoryPlaneCorruptionError("catalog metadata exceeds its row budget")
+        self._visited += 1
+        if self._proof is not None:
+            raw = self._proof.read_record_body(memory_id, remaining_bytes=self._remaining_bytes)
+            result = None if raw is None else self._decode(memory_id, raw, len(raw))
+            self._records[memory_id] = result
+            return result
+        if self._raw_payloads:
+            query = (
+                "SELECT p.raw_size, CASE WHEN p.raw_size <= ? THEN CAST(p.body AS TEXT) END AS record_json"
+                " FROM memory_current_records c LEFT JOIN memory_payloads p USING (payload_digest)"
+                " WHERE c.memory_id = ?"
+            )
+        else:
+            query = (
+                "SELECT length(CAST(record_json AS BLOB)) AS raw_size,"
+                " CASE WHEN length(CAST(record_json AS BLOB)) <= ? THEN record_json END AS record_json"
+                " FROM memory_current_records WHERE memory_id = ?"
+            )
+        row = self._connection.execute(query, (self._remaining_bytes, memory_id)).fetchone()
+        result = None
+        if row is not None:
+            size = row["raw_size"]
+            if type(size) is not int or size <= 0 or size > self._remaining_bytes or row["record_json"] is None:
+                raise MemoryPlaneCorruptionError("catalog metadata is incomplete or exceeds its byte budget")
+            result = self._decode(memory_id, row["record_json"], size)
+        self._records[memory_id] = result
+        return result
+
+    def activation_attempts(self, *, principal_id: str, agent_id: str) -> Iterator[CanonicalMemoryRecord]:
+        if self._raw_payloads:
+            selected_id = (
+                self._proof.read_selected_activation_id(principal_id=principal_id, agent_id=agent_id)
+                if self._proof is not None else selected_catalog_activation_id(
+                    self._connection, principal_id=principal_id, agent_id=agent_id,
+                )
+            )
+            if selected_id is not None:
+                record = self._activation_record(selected_id)
+                if self._proof is not None and selected_activation_scope(record) != (principal_id, agent_id):
+                    raise MemoryPlaneCorruptionError("catalog activation does not establish the authenticated selected scope")
+                yield record
+            return
+        # Legacy SQLite lacks a scoped activation projection.
+        rows = self._connection.execute(
+            "SELECT memory_id FROM memory_current_records"
+            " INDEXED BY memory_current_records_source_kind WHERE source_kind = ?",
+            (_LEARNED_ACTIVATION_KIND,),
+        )
+        for row in rows:
+            yield self._activation_record(row["memory_id"])
+
+    def _decode(self, memory_id: str, raw: str | bytes, size: int) -> CanonicalMemoryRecord:
+        self._remaining_bytes -= size
+        result = _decode_record(raw)
+        if result.memory_id != memory_id:
+            raise MemoryPlaneCorruptionError("catalog metadata identity differs from its storage key")
+        return result
+
+    def _activation_record(self, memory_id: str) -> CanonicalMemoryRecord:
+        record = self.record(memory_id)
+        if record is None or record.source_kind != _LEARNED_ACTIVATION_KIND:
+            raise MemoryPlaneCorruptionError("catalog activation differs from its lookup coordinate")
+        return record
 
 
 class SqliteMemoryPlaneStore:
@@ -66,6 +160,7 @@ class SqliteMemoryPlaneStore:
         self._governed_write_policy: GovernedWritePolicy | None = None
         self._checkpoint_signature_owner: object | None = None
         self._checkpoint_signature_authority: BackendCheckpointSignatureAuthority | None = None
+        self._recovery_checkpoint_authorities: dict[str, BackendCheckpointSignatureAuthority] = {}
         self._validated_chain_key: tuple[int, int] | None = None
 
     @property
@@ -77,30 +172,21 @@ class SqliteMemoryPlaneStore:
         return self._partition
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         return self._load_or_create_protected_secret(purpose=purpose, length=length)
 
     def _load_or_create_protected_secret(self, *, purpose: str, length: int) -> bytes:
         if not purpose or length < 32:
             raise ValueError("protected secret purpose or length is invalid")
-        base_path = self._partition.database_path.parent
+        base_path = self._partition.protected_storage_root
         protected = base_path / ".protected"
         secret_path = protected / f"{hashlib.sha256(purpose.encode('utf-8')).hexdigest()}.key"
         with locked_file(base_path / ".protected.lock", exclusive=True):
             protected.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(protected, 0o700)
             if secret_path.exists():
-                try:
-                    mode = secret_path.stat().st_mode & 0o777
-                    secret = secret_path.read_bytes()
-                except OSError as exc:
-                    raise MemoryPlaneCorruptionError("protected secret is unreadable") from exc
-                if mode & 0o077 or len(secret) != length:
-                    raise MemoryPlaneCorruptionError(
-                        "protected secret permissions or length are invalid"
-                    )
-                return secret
+                return read_protected_secret_file(secret_path, length=length)
             secret = token_bytes(length)
             descriptor = os.open(
                 secret_path,
@@ -121,18 +207,36 @@ class SqliteMemoryPlaneStore:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
+        recovery_id: str | None = None,
     ) -> CheckpointSignatureAuthority:
         if self._checkpoint_signature_owner is None:
             self._checkpoint_signature_owner = owner
         elif self._checkpoint_signature_owner is not owner:
             raise PermissionError("checkpoint signing authority is already owned")
-        if self._checkpoint_signature_authority is None:
-            secret = self._load_or_create_protected_secret(
-                purpose=SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
-                length=32,
+        authority = (
+            self._checkpoint_signature_authority
+            if recovery_id is None
+            else self._recovery_checkpoint_authorities.get(recovery_id)
+        )
+        if authority is None:
+            purpose = (
+                SEMANTIC_CHECKPOINT_SECRET_PURPOSE
+                if recovery_id is None
+                else semantic_recovery_checkpoint_secret_purpose(recovery_id)
             )
-            self._checkpoint_signature_authority = BackendCheckpointSignatureAuthority(secret)
-        return self._checkpoint_signature_authority
+            if existing_only:
+                name = hashlib.sha256(purpose.encode("utf-8")).hexdigest() + ".key"
+                protected = self._partition.protected_storage_root / ".protected"
+                secret = read_protected_secret_file(protected / name, length=32)
+            else:
+                secret = self._load_or_create_protected_secret(purpose=purpose, length=32)
+            authority = BackendCheckpointSignatureAuthority(secret, recovery_id=recovery_id)
+            if recovery_id is None:
+                self._checkpoint_signature_authority = authority
+            else:
+                self._recovery_checkpoint_authorities[recovery_id] = authority
+        return authority
 
     def install_governed_write_policy(self, policy: GovernedWritePolicy) -> None:
         self._governed_write_policy = policy
@@ -160,14 +264,9 @@ class SqliteMemoryPlaneStore:
         authorization: MemoryPlaneWriteAuthorization | None = None,
     ) -> int:
         with self._partition.transaction(write=True) as connection:
-            _, data_revision, current_records = self._validated_state(connection)
-            validate_governed_write(
-                self._governed_write_policy,
-                records,
-                tuple(current_records.values()),
-                authorization,
+            return self.apply_batch_in_transaction(
+                connection, records, expected_revision=None, authorization=authorization,
             )
-            return self._append_batch_unlocked(connection, records, data_revision=data_revision)
 
     def revision(self) -> int:
         with self._partition.transaction(write=False) as connection:
@@ -185,27 +284,11 @@ class SqliteMemoryPlaneStore:
         transaction_precondition: Callable[[], None] | None = None,
     ) -> int:
         with self._partition.transaction(write=True) as connection:
-            validate_expected_write_revision(expected_write_revision)
-            if transaction_precondition is not None:
-                transaction_precondition()
-            write_revision, data_revision, current_records = self._validated_state(connection)
-            if expected_revision is not None and expected_revision != data_revision:
-                raise MemoryPlaneRevisionConflictError(
-                    f"memory-plane revision changed: expected {expected_revision}, actual {data_revision}"
-                )
-            if expected_write_revision is not None and expected_write_revision != write_revision:
-                raise MemoryPlaneRevisionConflictError(
-                    "memory-plane write revision changed: "
-                    f"expected {expected_write_revision}, actual {write_revision}"
-                )
-            validate_preconditions(current_records, preconditions)
-            validate_governed_write(
-                self._governed_write_policy,
-                records,
-                tuple(current_records.values()),
-                authorization,
+            return self.apply_batch_in_transaction(
+                connection, records, expected_revision=expected_revision,
+                expected_write_revision=expected_write_revision, preconditions=preconditions,
+                authorization=authorization, transaction_precondition=transaction_precondition,
             )
-            return self._append_batch_unlocked(connection, records, data_revision=data_revision)
 
     def apply_batch_in_transaction(
         self,
@@ -217,6 +300,8 @@ class SqliteMemoryPlaneStore:
         preconditions: tuple[MemoryPlanePrecondition, ...] = (),
         authorization: MemoryPlaneWriteAuthorization | None = None,
         transaction_precondition: Callable[[], None] | None = None,
+        verified_partition: bool = False,
+        created_at: datetime | None = None,
     ) -> int:
         """Apply one batch inside a coordinator-owned partition transaction.
 
@@ -228,7 +313,11 @@ class SqliteMemoryPlaneStore:
         validate_expected_write_revision(expected_write_revision)
         if transaction_precondition is not None:
             transaction_precondition()
-        write_revision, data_revision, current_records = self._validated_state(connection)
+        self._ensure_validated_chain(connection)
+        write_revision, data_revision = self._partition.read_revision_state(connection)
+        current_records = self._current_records_for_write(
+            connection, records, preconditions, authorization, verified_partition=verified_partition,
+        )
         if expected_revision is not None and expected_revision != data_revision:
             raise MemoryPlaneRevisionConflictError(
                 f"memory-plane revision changed: expected {expected_revision}, actual {data_revision}"
@@ -245,7 +334,35 @@ class SqliteMemoryPlaneStore:
             tuple(current_records.values()),
             authorization,
         )
-        return self._append_batch_unlocked(connection, records, data_revision=data_revision)
+        return self._append_batch_unlocked(connection, records, data_revision=data_revision, created_at=created_at)
+
+    def _current_records_for_write(
+        self,
+        connection: sqlite3.Connection,
+        records: tuple[CanonicalMemoryRecord, ...],
+        preconditions: tuple[MemoryPlanePrecondition, ...],
+        authorization: MemoryPlaneWriteAuthorization | None,
+        *,
+        verified_partition: bool,
+    ) -> dict[str, CanonicalMemoryRecord]:
+        policy = self._governed_write_policy
+        required = (
+            policy.required_current_record_ids(records, authorization)
+            if verified_partition and isinstance(policy, IndexedGovernedWritePolicy) else None
+        )
+        if required is None:
+            rows = self._partition.read_current_record_rows(connection)
+            return {row["memory_id"]: _decode_record(row["record_json"]) for row in rows}
+        identities = required.union(
+            (precondition.memory_id for precondition in preconditions),
+            (record.memory_id for record in records if is_runtime_writeback_candidate(record)),
+        )
+        result: dict[str, CanonicalMemoryRecord] = {}
+        for identity in sorted(identities):
+            row = self._partition.read_current_record_row(connection, identity)
+            if row is not None:
+                result[identity] = _decode_record(row["record_json"])
+        return result
 
     def read_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         with self._partition.transaction(write=False) as connection:
@@ -257,14 +374,42 @@ class SqliteMemoryPlaneStore:
     def read_snapshot_linearized(
         self,
         callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+        *,
+        signed_manifest_digest: str | None = None,
     ) -> object:
         """Hold the partition read transaction through protected read release."""
         with self._partition.transaction(write=False) as connection:
+            if signed_manifest_digest is not None and not self._partition.has_verified_manifest_base(
+                connection, signed_manifest_digest,
+            ):
+                raise MemoryPlaneCorruptionError("memory snapshot differs from its verified manifest")
             _, data_revision, current_records = self._validated_state(connection)
             return callback(
                 data_revision,
                 tuple(clone_record(record) for record in current_records.values()),
             )
+
+    def read_verified_catalog_metadata(
+        self,
+        callback: Callable[[int, CatalogMetadataSnapshot], object],
+        *,
+        signed_manifest_digest: str,
+    ) -> object:
+        """Read scoped rows while the managed caller holds verified publication."""
+        with self._partition.transaction(write=False) as connection:
+            if not self._partition.has_verified_manifest_base(connection, signed_manifest_digest):
+                raise MemoryPlaneCorruptionError("catalog metadata transaction differs from its verified manifest")
+            _, data_revision = self._partition.read_revision_state(connection)
+            return callback(data_revision, _SqliteCatalogMetadataSnapshot(
+                connection, raw_payloads=self._partition.uses_raw_memory_payloads(connection),
+            ))
+
+    @staticmethod
+    def read_authenticated_catalog_metadata(
+        proof: CatalogPublicationProof, data_revision: int, callback: Callable[[int, CatalogMetadataSnapshot], object],
+    ) -> object:
+        """Decode records using a catalog proof held by the publication owner."""
+        return callback(data_revision, _SqliteCatalogMetadataSnapshot(proof.connection, raw_payloads=True, proof=proof))
 
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         with self._partition.transaction(write=False) as connection:
@@ -272,6 +417,35 @@ class SqliteMemoryPlaneStore:
             return write_revision, tuple(
                 clone_record(record) for record in current_records.values()
             )
+
+    def read_verified_write_snapshot_linearized(
+        self,
+        callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+        *,
+        signed_manifest_digest: str | None = None,
+    ) -> object:
+        """Hold the validated full-write snapshot through the callback."""
+        with self._partition.transaction(write=False) as connection:
+            if signed_manifest_digest is not None and not self._partition.has_verified_manifest_base(
+                connection, signed_manifest_digest,
+            ):
+                raise MemoryPlaneCorruptionError("memory snapshot differs from its verified manifest")
+            write_revision, _, current_records = self._validated_state(connection)
+            return callback(write_revision, tuple(clone_record(record) for record in current_records.values()))
+
+    def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
+        with self._partition.transaction(write=False) as connection:
+            self._ensure_validated_chain(connection)
+            current, _ = self._partition.read_revision_state(connection)
+            if type(write_revision) is not int or not 0 <= write_revision <= current:
+                raise MemoryPlaneRevisionConflictError("retained write revision is outside canonical history")
+            records: list[CanonicalMemoryRecord] = []
+            for row in self._partition.read_memory_versions_at_revision(connection, write_revision=write_revision):
+                record = _decode_record(row["record_json"])
+                if record.memory_id != row["memory_id"]:
+                    raise MemoryPlaneCorruptionError("retained record identity differs from its version row")
+                records.append(record)
+            return tuple(records)
 
     def read_timed_write_snapshot(
         self, *, now: Callable[[], datetime]
@@ -452,7 +626,7 @@ class SqliteMemoryPlaneStore:
             return
         expected_revision = 1
         previous_data_revision = 0
-        for row in self._partition.read_batch_rows(connection):
+        for row in self._partition.iter_batch_rows(connection):
             try:
                 batch = PersistedBatch.model_validate_json(row["batch_json"])
             except ValueError as exc:
@@ -490,6 +664,7 @@ class SqliteMemoryPlaneStore:
         records: tuple[CanonicalMemoryRecord, ...],
         *,
         data_revision: int,
+        created_at: datetime | None = None,
     ) -> int:
         write_revision, _ = self._partition.read_revision_state(connection)
         batch = PersistedBatch.create(
@@ -503,6 +678,7 @@ class SqliteMemoryPlaneStore:
             data_revision=batch.data_revision,
             checksum=batch.checksum,
             batch_json=batch.model_dump_json(),
+            created_at=created_at,
             records_json=[
                 (
                     record.memory_id,
@@ -526,7 +702,7 @@ def _matches_query(record: CanonicalMemoryRecord, query: MemoryPlaneQuery) -> bo
     return not (query.source_kinds and record.source_kind not in query.source_kinds)
 
 
-def _decode_record(record_json: str) -> CanonicalMemoryRecord:
+def _decode_record(record_json: str | bytes) -> CanonicalMemoryRecord:
     try:
         return CanonicalMemoryRecord.model_validate_json(record_json)
     except ValueError as exc:

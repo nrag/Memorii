@@ -1,10 +1,14 @@
+import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from memorii.core.benchmark.artifact_rows import BenchmarkReportSummary, SimScenarioResultRow
 from memorii.core.benchmark.calibration import gates
 from memorii.core.benchmark.calibration.gates import evaluate_live_gate, load_live_reports
 from memorii.core.benchmark.calibration.models import CalibrationReport, DecisionCostReport
+from memorii.core.benchmark.calibration.policy import LiveCertificationPolicy
 from memorii.core.benchmark.calibration.simulation_models import (
     calibrated_logistic_normal_parameters,
     family_mixture_rate,
@@ -19,6 +23,13 @@ from memorii.core.benchmark.calibration.statistics import (
     hierarchical_seed_scenario_bootstrap,
     seed_cluster_scenario_pass_interval,
 )
+from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
+    DirectoryFixtureArchive,
+    DirectoryFixtureArchiveEntry,
+    DirectoryFixtureInputs,
+)
+from memorii.core.benchmark.memory_evolution_sim.generation import generate_memory_evolution_sim_scenarios
+from memorii.core.benchmark.reproducibility import LiveInstallationSource
 
 
 def _report(
@@ -462,6 +473,104 @@ def test_load_live_reports_accepts_mixed_provider_execution(
     )
 
     assert loaded == [report]
+
+
+@pytest.mark.parametrize(
+    ("change", "failure"),
+    [
+        ("none", None),
+        ("missing_archive", "requires signed directory fixture inputs"),
+        ("enrollment", "different enrollment key"),
+        ("subject", "inputs differ from the approved generator"),
+        ("omitted_service", "inputs differ from the approved generator"),
+        ("corpus", "corpus differs from the approved generator"),
+        ("seed", "outside the directory fixture policy"),
+    ],
+)
+def test_live_gate_independently_checks_enrollment_and_exact_policy_fixtures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, failure: str | None,
+) -> None:
+    policy = LiveCertificationPolicy(seeds=(7,), scenarios_per_replicate=4)
+    inputs: list[DirectoryFixtureInputs] = []
+    worlds = generate_memory_evolution_sim_scenarios(
+        profile=policy.profile, scenario_count=policy.scenarios_per_replicate, seed=7,
+        min_events=policy.minimum_events, max_events=policy.maximum_events, noise_rate=policy.noise_rate,
+        on_directory_fixture=inputs.append,
+    )
+    enrolled = Ed25519PrivateKey.generate()
+    signer = Ed25519PrivateKey.generate() if change == "enrollment" else enrolled
+    if change == "subject":
+        sources = inputs[0].sources
+        assert sources[0].invocation_reference is None
+        sources = (sources[0].model_copy(update={"external_subject_reference": "substituted-project"}), *sources[1:])
+        inputs[0] = inputs[0].model_copy(update={"sources": sources})
+    if change == "omitted_service":
+        sources = tuple(source for source in inputs[0].sources if source.subject_kind != "service")
+        assert len(sources) < len(inputs[0].sources)
+        inputs[0] = inputs[0].model_copy(update={"sources": sources})
+    archive = DirectoryFixtureArchive(
+        enrollment_public_key=signer.public_key().public_bytes_raw().hex(),
+        entries=tuple(DirectoryFixtureArchiveEntry(inputs=item, receipt=item.invocation().issue_receipt(signer)) for item in inputs),
+    )
+    archive.verify(tuple(tuple(world.observations) for world in worlds), require_signatures=True)
+    corpus = json.dumps([world.model_dump(mode="json") for world in worlds], indent=2, sort_keys=True).encode()
+    raw_archive = archive.model_dump_json().encode()
+    report = _updated_report(
+        _report(seed=19 if change == "seed" else 7),
+        suite=policy.suite,
+        fixture_hashes={} if change == "missing_archive" else {
+            "directory_inputs": sha256(raw_archive).hexdigest(),
+            "latent_graphs": sha256(b"different" if change == "corpus" else corpus).hexdigest(),
+        },
+    )
+    run_dir = tmp_path / policy.suite / policy.mode / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "report.json").write_text("{}", encoding="utf-8")
+    (run_dir / "directory_inputs.json").write_bytes(raw_archive)
+    (run_dir / "latent_graphs.json").write_bytes(corpus)
+    monkeypatch.setattr(gates, "validate_memory_evolution_run", lambda *_args, **_kwargs: report)
+
+    if failure is None:
+        assert load_live_reports(
+            tmp_path, suite=policy.suite, mode=policy.mode, profile=policy.profile,
+            directory_policy=policy, directory_enrollment_key=enrolled.public_key(),
+        ) == [report]
+    else:
+        with pytest.raises(ValueError, match=failure):
+            load_live_reports(
+                tmp_path, suite=policy.suite, mode=policy.mode, profile=policy.profile,
+                directory_policy=policy, directory_enrollment_key=enrolled.public_key(),
+            )
+
+
+@pytest.mark.parametrize("mismatch", ["none", "revision", "tree", "wheel", "state"])
+def test_live_reports_require_the_independently_pinned_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mismatch: str,
+) -> None:
+    expected = LiveInstallationSource(revision="1" * 40, source_tree_digest="2" * 64, wheel_sha256="3" * 64)
+    declared = expected.model_copy(update={"wheel_sha256": "4" * 64}) if mismatch == "wheel" else expected
+    report = _updated_report(
+        _report(seed=7),
+        source_revision="5" * 40 if mismatch == "revision" else expected.revision,
+        source_tree_digest="6" * 64 if mismatch == "tree" else expected.source_tree_digest,
+        source_state="unversioned" if mismatch == "state" else "clean",
+    )
+    run_dir = tmp_path / report.suite / report.mode / "run"
+    run_dir.mkdir(parents=True)
+    (run_dir / "report.json").write_text("{}", encoding="utf-8")
+    (run_dir / "installation_source.json").write_text(declared.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(gates, "validate_memory_evolution_run", lambda *_args, **_kwargs: report)
+
+    def load() -> list[BenchmarkReportSummary]:
+        return load_live_reports(
+            tmp_path, suite=report.suite, mode=report.mode, profile=report.profile, installation_source=expected,
+        )
+
+    if mismatch == "none":
+        assert load() == [report]
+    else:
+        with pytest.raises(ValueError, match="expected installed source and wheel"):
+            load()
 
 
 @pytest.mark.parametrize(

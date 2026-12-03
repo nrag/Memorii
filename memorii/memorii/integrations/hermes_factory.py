@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 import time
 import unicodedata
+from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -22,23 +23,37 @@ from threading import RLock
 from types import SimpleNamespace
 from typing import Literal
 
+from memorii.core.memory_evolution.admission import source_admission_index_record_id
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
+    AuthenticatedIngressResolutionError,
     AuthenticatedOriginLineageEvidence,
     AuthenticatedSemanticEgressGovernance,
     AuthenticatedSemanticSourceAuthority,
     AuthenticatedSemanticSourceInterval,
     DeliveryPrincipalBinding,
+    OperationFenceBinding,
     RequiredOutcomeScopeSet,
     encode_typed_value,
 )
 from memorii.core.memory_evolution.models import EntityType
+from memorii.core.memory_evolution.observation_activation_configuration import local_level2_package_root_digest
 from memorii.core.memory_plane import MemoryPlaneService
-from memorii.core.persistence.factory import select_persistent_memory_plane
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
+from memorii.core.memory_plane.store import (
+    MemoryPlaneCorruptionError,
+    MemoryPlaneRevisionConflictError,
+    RecordDigestPrecondition,
+)
+from memorii.core.persistence.factory import ManagedPartitionError, select_persistent_memory_plane
 from memorii.core.provider.factory import build_provider_memory_service_from_env
-from memorii.core.provider.learned_replay import LearnedRetainedSourceReplayService
-from memorii.core.scoped_context.authority import InProcessScopedReadAuthority
+from memorii.core.provider.learned_replay import (
+    LearnedRetainedSourceReplayService,
+    direct_relation_tool_arguments,
+    subtype_reporting_tool_arguments,
+)
+from memorii.core.scoped_context.authority import InProcessScopedReadAuthority, ScopedNamespaceGrantRow
 from memorii.core.semantic_ingestion.catalog_authority import (
     AgentLocalCatalogAuthorityScope,
     AuthenticatedPrincipalAgent,
@@ -56,49 +71,81 @@ from memorii.core.semantic_ingestion.catalog_authority import (
     ThreePredicateSeedCatalogAuthorityRepository,
 )
 from memorii.core.semantic_ingestion.catalog_capture_pin import PackageIndexedCatalogBundleLocator
+from memorii.core.semantic_ingestion.catalog_management import CatalogManagementRepository
+from memorii.core.semantic_ingestion.contracts import contract_digest
 from memorii.core.semantic_ingestion.coverage_observation import (
-    CoverageSemanticOutcome,
-    CoverageSourceSpan,
-    ObserverBindingIdentity,
+    CoverageObservationRepository,
+    DiscoveryProcessingState,
+    delivery_origin_lineage_digest,
 )
-from memorii.core.semantic_ingestion.coverage_observer import (
-    OntologyObservationRequest,
-    OntologyObservationResult,
-)
-from memorii.core.semantic_ingestion.coverage_recurrence import RelationGapSignature
+from memorii.core.semantic_ingestion.coverage_observer import LocalDirectRelationObserver
 from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
     CurrentReleaseBootstrapV3HostMaterialBuilder,
     local_level2_bootstrap_authorization_from_sidecar,
+    local_ordinary_extraction_is_configured,
 )
 from memorii.core.semantic_ingestion.hermes_completed_turn_runtime import (
     HermesCompletedTurnRuntime,
 )
+from memorii.core.semantic_ingestion.learned_entity_subtype import (
+    SUBTYPE_WITHHELD_SUBJECTS,
+    LearnedEntitySubtypeAuthoringRequest,
+    direct_subtype_reporting_assertion,
+)
 from memorii.core.semantic_ingestion.learned_relation import (
     ActivationPolicy,
     AgentLocalCatalogScope,
+    CatalogManagementUnavailable,
+    EvaluationRetryUnavailable,
     FrozenMentorsPairedEvaluator,
+    FrozenSubtypePairedEvaluator,
     IsolatedMentorsEvaluationExecutor,
+    LearnedRelationAuthoringRequest,
     LearnedRelationCandidateService,
+    LearnedRelationError,
     LearnedRelationRuntime,
     OntologyActivation,
+    OntologyCandidateReceipt,
+    OntologyCandidateReview,
     OntologyCatalogVersion,
     OntologyChangeProposal,
+    OntologyEvidenceReference,
     PairedEvaluationCaseOutcome,
     PairedEvaluationCatalogBundle,
     learned_catalog_pointer_memory_id,
+    learned_overlay_relation,
+    locate_selected_learned_catalog,
+)
+from memorii.core.semantic_ingestion.learned_relation_registry import (
+    JOB_SHADOWING_WITHHELD_PAIRS,
+    direct_learned_relation_roles,
+    is_withheld_job_shadowing_pair,
+    registered_learned_relation,
 )
 from memorii.core.semantic_ingestion.project_assertions_profile import load_project_assertions_bundle
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
+from memorii.core.storage_administration.service import StorageAdministrationError
 from memorii.core.user_context.preference_delegations import PreferenceDelegationRepository
 from memorii.core.user_context.preferences import (
     PreferenceAccessPolicy,
     PreferenceHolderAuthority,
     PreferenceService,
 )
+from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
+from memorii.integrations.catalog_read_binding import (
+    CatalogReadGrantReference,
+    CatalogReadOptIn,
+    bind_catalog_read,
+    stock_hermes_catalog_read_enabled,
+)
 from memorii.integrations.hermes_local_authority import (
     LocalLevel2AuthorityError,
     load_local_level2_authority,
     load_local_structured_tool_authority,
+    local_level2_consent_lease,
+    local_operator_id,
 )
+from memorii.integrations.hermes_recovery import open_hermes_recovery
 from memorii.integrations.hermes_runtime_binding import (
     HermesAuthenticatedForwardingReceipt,
     HermesAuthenticatedOriginReceipt,
@@ -148,44 +195,6 @@ def _replay_status(value: str) -> Literal["committed", "abstained", "revoked", "
     return "deleted"
 
 
-class _LocalNoKeyMentorsObserver:
-    """Closed local observer for direct `Person mentors Person` evidence."""
-
-    _DIRECT_MENTORS = re.compile(
-        r"(?P<subject>[A-Z][A-Za-z'-]{0,63}) mentors (?P<object>[A-Z][A-Za-z'-]{0,63})\."
-    )
-    binding = ObserverBindingIdentity(
-        binding_version="memorii.hermes.local-no-key-mentors-observer.v1",
-        provider="memorii_local", model="none", prompt_version="direct-mentors:v1",
-        transport="deterministic_local", egress_policy_digest=sha256(
-            b"memorii.hermes.local-no-key-mentors-observer.egress.v1"
-        ).hexdigest(),
-        output_schema_digest=sha256(
-            b"memorii.hermes.local-no-key-mentors-observer.schema.v1"
-        ).hexdigest(),
-    )
-
-    def observe(self, request: OntologyObservationRequest) -> OntologyObservationResult:
-        match = self._DIRECT_MENTORS.fullmatch(request.source_text)
-        if match is None:
-            return OntologyObservationResult.create(
-                semantic_outcome=CoverageSemanticOutcome.UNCERTAIN
-            )
-        quote = request.source_text[:-1]
-        return OntologyObservationResult.create(
-            semantic_outcome=CoverageSemanticOutcome.UNSUPPORTED_RELATION,
-            source_span=CoverageSourceSpan(start=0, end=len(quote)),
-            source_quote=quote,
-            signature=RelationGapSignature.create(
-                normalized_relation_meaning="mentors",
-                subject_type_id="Person",
-                object_type_id="Person",
-                domain_id="organization",
-                evidence_rule_id="direct_assertion:v1",
-            ),
-        )
-
-
 def _preference_topic_identity_resolver(
     *,
     service,
@@ -223,7 +232,10 @@ def _isolated_mentors_evaluation_cases(
     budget_digest: str,
     context: object,
 ) -> tuple[PairedEvaluationCaseOutcome, ...]:
-    """Run the frozen corpus through separate parent and candidate roots."""
+    """Run the registered corpus through separate parent and candidate roots."""
+    relation = registered_learned_relation(proposal.require_relation().relation_id)
+    if relation is None:
+        raise ValueError("isolated learned relation is unavailable")
     from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadRequest
 
     def build_root(path: Path, *, candidate: bool) -> HermesProviderRuntimeBinding:
@@ -231,15 +243,11 @@ def _isolated_mentors_evaluation_cases(
         # directory gives each arm its own memory plane, grant records, pin
         # records, writer state, and protected-reader snapshot.
         isolated_context = SimpleNamespace(**(vars(context) | {"storage_root": path}))
-        if not candidate:
-            return _build_local_level2_runtime_binding(
-                isolated_context, _enable_ontology_observer=False,
-            )
         # The private root derives its account identity through ordinary
         # factory composition, then reopens the same isolated store with the
         # exact inert bundle authority.  Nothing is selected or activated.
         identity_root = _build_local_level2_runtime_binding(
-            isolated_context, _enable_ontology_observer=False,
+            isolated_context, _enable_ontology_observer=False, _enable_owner_authoring=False,
         )
         identity_runtime = identity_root.completed_turn_runtime
         if not isinstance(identity_runtime, HermesCompletedTurnRuntime):
@@ -251,8 +259,19 @@ def _isolated_mentors_evaluation_cases(
                 or identity_runtime._authenticated_agent_id != scope.agent_id
             ):
                 raise ValueError("paired evaluation proposal is outside the isolated owner scope")
-        finally:
+            service = identity_root.service
+            parent, _ = service._catalog_bundle_locator.locate_selected(
+                service._memory_plane.read_snapshot()[1],
+                scope=CatalogAuthorityScope(schema_version=1, kind="base"),
+            )
+            if parent.version.version_digest != proposal.parent_catalog_digest:
+                raise ValueError("paired evaluation cannot execute the exact packaged parent")
+        except ValueError:
             identity_runtime.close()
+            raise
+        if not candidate:
+            return identity_root
+        identity_runtime.close()
         bundle = PairedEvaluationCatalogBundle.from_proposal(proposal=proposal)
         authority = PairedEvaluationAuthority.create(
             proposal_id=proposal.proposal_id,
@@ -266,6 +285,7 @@ def _isolated_mentors_evaluation_cases(
             _paired_evaluation_authority=authority,
             _paired_evaluation_bundle=bundle,
             _enable_ontology_observer=False,
+            _enable_owner_authoring=False,
         )
 
     def arguments(
@@ -277,8 +297,11 @@ def _isolated_mentors_evaluation_cases(
         subject, object_quote = "Ada", "Bea"
         if sentence == "Cora mentors Dax.":
             subject, object_quote = "Cora", "Dax"
-        predicate_id = "reports_to" if sentence == "Ada reports to Bea." else "mentors"
-        anchor = "reports to" if predicate_id == "reports_to" else "mentors"
+        predicate_id = "reports_to" if sentence == "Ada reports to Bea." else relation.relation_id
+        anchor = "reports to" if predicate_id == "reports_to" else relation.anchor
+        if predicate_id == "job_shadows":
+            roles = direct_learned_relation_roles(sentence, relation=relation)
+            subject, object_quote = roles if roles is not None else JOB_SHADOWING_WITHHELD_PAIRS[0]
         proposal: dict[str, object] = {
                 "abstained": False,
                 "mentions": [
@@ -330,7 +353,7 @@ def _isolated_mentors_evaluation_cases(
                 raise ValueError("isolated paired evaluation capture is unavailable")
             result = runtime._service.submit_structured_fact(
                 runtime._structured_tool_request(
-                    active=active, arguments=call_arguments, mentors=True,
+                    active=active, arguments=call_arguments, mentors=True, learned_relation_id=relation.relation_id,
                 ),
                 authenticated_host_ingress=runtime._issue_host_ingress(
                     session_id, author, datetime.now(UTC),
@@ -357,16 +380,26 @@ def _isolated_mentors_evaluation_cases(
             record for record in records
             if record.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
         )
-        subject_id = claim.content["claim_identity"]["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+        identity = claim.content["claim_identity"]
+        subject_id = identity["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+        predicate_id = "reports_to" if case_id == "parent-regression" else relation.relation_id
         read = runtime.read_structured_facts(
             request=StructuredFactReadRequest(
-                predicate_id=("reports_to" if case_id == "parent-regression" else "mentors"),
+                predicate_id=predicate_id,
                 subject_entity_id=subject_id,
             ),
             session_id=session_id,
             authenticated_author_id=author,
             now=datetime.now(UTC),
         )
+        if relation.relation_id == "job_shadows":
+            object_id = identity["object_assertion_ref"]["logical_entity_id_at_assertion"]
+            matches = tuple(
+                item for item in read.items
+                if (item.predicate_id, item.subject_entity_id, item.object_value, item.derived_direction)
+                == (predicate_id, subject_id, object_id, "forward")
+            )
+            return str(status), "read" if read.status == "ok" and len(matches) == len(read.items) == 1 else "unavailable"
         return str(status), "read" if read.status == "ok" and read.items else str(read.status)
 
     outcomes: list[PairedEvaluationCaseOutcome] = []
@@ -419,12 +452,173 @@ def _isolated_mentors_evaluation_cases(
     return tuple(outcomes)
 
 
-def build_local_level2_runtime_binding(context: object) -> HermesProviderRuntimeBinding:
+
+def _isolated_subtype_evaluation_cases(
+    proposal: OntologyChangeProposal,
+    cases: tuple[tuple[str, str, Literal["candidate_commit_and_read", "deny_or_abstain"]], ...],
+    binding_digest: str,
+    corpus_digest: str,
+    budget_digest: str,
+    *,
+    context: object,
+    parent_version: OntologyCatalogVersion,
+) -> tuple[PairedEvaluationCaseOutcome, ...]:
+    from memorii.core.semantic_ingestion.structured_fact_read import StructuredFactReadRequest
+
+    relation = learned_overlay_relation(parent_version.relation_ids)
+    if relation is None:
+        raise ValueError("paired subtype parent relation is unavailable")
+
+    def run_arm(
+        bundle: PairedEvaluationCatalogBundle, case_id: str, sentence: str,
+        expected: Literal["candidate_commit_and_read", "deny_or_abstain"], ordinal: int,
+        captured_at: datetime,
+    ) -> tuple[str, str]:
+        with tempfile.TemporaryDirectory(prefix="memorii-paired-subtype-") as directory:
+            path = Path(directory)
+            authority = PairedEvaluationAuthority.create(
+                proposal_id=proposal.proposal_id, parent_catalog_digest=parent_version.version_digest,
+                evaluation_bundle_digest=bundle.bundle_digest, catalog_scope=proposal.catalog_scope,
+                isolated_store_digest=sha256(str(path).encode("utf-8")).hexdigest(),
+            )
+            isolated_context = SimpleNamespace(**(vars(context) | {"storage_root": path}))
+            root = _build_local_level2_runtime_binding(
+                isolated_context, _enable_ontology_observer=False, _enable_owner_authoring=False,
+                _paired_evaluation_authority=authority, _paired_evaluation_bundle=bundle,
+            )
+            runtime = root.completed_turn_runtime
+            if not isinstance(runtime, HermesCompletedTurnRuntime):
+                raise ValueError("paired subtype writer is unavailable")
+            try:
+                author = runtime._authenticated_author_id
+                if (author, runtime._authenticated_agent_id) != (
+                    proposal.catalog_scope.principal_id, proposal.catalog_scope.agent_id,
+                ):
+                    raise ValueError("paired subtype scope is substituted")
+                session = f"isolated-subtype-evaluation:{ordinal}"
+                expected_predicate = "reports_to"
+                if case_id == "learned-relation-regression":
+                    expected_predicate = relation.relation_id
+                    expected_subject, expected_object = "Robin", "Morgan"
+                    sentence = f"Robin {relation.anchor} Morgan."
+                    arguments = direct_relation_tool_arguments(
+                        sentence, "Robin", "Morgan", relation_id=relation.relation_id,
+                        anchor=relation.anchor, source_start=0,
+                    )
+                else:
+                    assertion = direct_subtype_reporting_assertion(sentence)
+                    expected_subject, expected_object = (assertion.subject, assertion.object) if assertion is not None else ("Quinn", "Sasha")
+                    # A malicious caller tries to replace a rejected source
+                    # with a valid structured assertion. The ordinary span
+                    # verifier must deny that substitution in both arms.
+                    arguments = subtype_reporting_tool_arguments(
+                        sentence if assertion is not None else "Staff engineer Quinn reports to Sasha.",
+                    )
+                runtime.capture_user_turn(
+                    session_id=session, turn_ordinal=1, message=sentence,
+                    authenticated_author_id=author, received_at=captured_at,
+                )
+                runtime.get_tool_schemas()
+                if case_id == "scope-provenance-veto":
+                    active = runtime._active_turn
+                    if active is None:
+                        raise ValueError("paired subtype capture is unavailable")
+                    # Bypass the host tool and withhold its authenticated pin:
+                    # the otherwise valid exact proposal cannot acquire
+                    # retained-source authority on its own.
+                    request = runtime._structured_tool_request(
+                        active=active, arguments=arguments, learned_overlay=True,
+                        learned_relation_id=relation.relation_id,
+                    )
+                    if request.captured_pin is not None:
+                        raise ValueError("paired subtype provenance veto unexpectedly has a pin")
+                    response = runtime._service.submit_structured_fact(
+                        request,
+                        authenticated_host_ingress=runtime._issue_host_ingress(session, author, datetime.now(UTC)),
+                    )
+                    status = response.status if response.denial_reason == "retained_source_denied" else "unavailable"
+                else:
+                    tool_result = runtime.handle_tool_call(tool_name="memorii_submit_fact", arguments=arguments)
+                    status = tool_result.get("status") if isinstance(tool_result, dict) else "unavailable"
+                records = runtime._service._memory_plane.list_records()
+                if any(record.source_kind in {
+                    "learned_ontology_change_proposal_v1", "learned_ontology_catalog_version_v1",
+                    "learned_ontology_activation_attempt_v1", "learned_ontology_catalog_pointer_v1",
+                } for record in records):
+                    raise ValueError("isolated subtype evaluation created activation state")
+                facts = tuple(
+                    item for item in records
+                    if item.content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+                )
+                if status != "committed":
+                    if facts:
+                        raise ValueError("failed subtype example committed a fact")
+                    return ("denied" if status == "rejected" else str(status)), "unavailable"
+                if len(facts) != 1:
+                    raise ValueError("paired subtype result does not contain one committed claim")
+                identity = facts[0].content["claim_identity"]
+                subject_id = identity["subject_assertion_ref"]["logical_entity_id_at_assertion"]
+                object_id = identity["object_assertion_ref"]["logical_entity_id_at_assertion"]
+                read = runtime.read_structured_facts(
+                    request=StructuredFactReadRequest(predicate_id=expected_predicate, subject_entity_id=subject_id),
+                    session_id=session, authenticated_author_id=author, now=datetime.now(UTC),
+                )
+                if not all(
+                    runtime._service.current_semantic_entity_matches(
+                        canonical_entity_id=entity_id, asserted_type="Person",
+                        normalized_alias_key=name.casefold(), expected_fact_scope=f"user:{author}",
+                    )
+                    for entity_id, name in ((subject_id, expected_subject), (object_id, expected_object))
+                ):
+                    return "committed", "unavailable"
+                should_classify = bundle.arm == "candidate" and expected == "candidate_commit_and_read"
+                if read.status != "ok" or len(read.items) != 1:
+                    return "committed", "unavailable"
+                item = read.items[0]
+                proof = item.subject_subtype
+                if (
+                    (item.predicate_id, item.subject_entity_id, item.object_value, item.derived_direction)
+                    != (expected_predicate, subject_id, object_id, "forward")
+                    or item.catalog_version_digest != bundle.version.version_digest
+                    or (proof is not None) != should_classify
+                    or (proof is not None and proof.type_registry_digest != bundle.version.type_registry_digest)
+                ):
+                    return "committed", "unavailable"
+                return "committed", "read"
+            finally:
+                runtime.close()
+
+    parent = PairedEvaluationCatalogBundle.for_subtype(proposal=proposal, parent=parent_version, arm="parent")
+    candidate = PairedEvaluationCatalogBundle.for_subtype(proposal=proposal, parent=parent_version, arm="candidate")
+    outcomes = []
+    for ordinal, (case_id, sentence, expected) in enumerate(cases, start=1):
+        captured_at = datetime.now(UTC)
+        parent_status, parent_read = run_arm(parent, case_id, sentence, expected, ordinal, captured_at)
+        candidate_status, candidate_read = run_arm(candidate, case_id, sentence, expected, ordinal, captured_at)
+        outcomes.append(PairedEvaluationCaseOutcome(
+            case_id=case_id, expected=expected,
+            parent_status="read" if parent_status == "committed" and parent_read == "read" else _paired_status(parent_status),
+            candidate_status=_paired_status(candidate_status), candidate_read_status=_paired_read_status(candidate_read),
+            binding_digest=binding_digest, corpus_digest=corpus_digest, budget_digest=budget_digest,
+        ))
+    return tuple(outcomes)
+
+
+def build_local_level2_runtime_binding(
+    context: object, *, enable_ontology_observer: bool = True,
+) -> HermesProviderRuntimeBinding:
     """Construct the standard verified first-party Hermes runtime binding."""
-    return _build_local_level2_runtime_binding(context)
+    with ExitStack() as startup:
+        binding = _build_local_level2_runtime_binding(
+            context, _enable_ontology_observer=enable_ontology_observer, _recovered_startup=startup,
+        )
+        startup.pop_all()
+        return binding
 
 
-def build_local_level2_authenticated_source_runtime(context: object) -> object:
+def build_local_level2_authenticated_source_runtime(
+    context: object, *, enable_ontology_observer: bool = True,
+) -> object:
     """Expose the Level-2 authority chain through the non-Hermes adapter.
 
     This is deliberately a composition bridge, not a second learner.  The
@@ -440,6 +634,7 @@ def build_local_level2_authenticated_source_runtime(context: object) -> object:
     binding = _build_local_level2_runtime_binding(
         context,
         _recover_pending_semantic_work=False,
+        _enable_ontology_observer=enable_ontology_observer,
     )
     if not isinstance(binding, HermesProviderRuntimeBinding):
         raise TypeError("local Level 2 runtime binding is invalid")
@@ -473,6 +668,8 @@ def build_local_level2_authenticated_source_runtime(context: object) -> object:
     return build_authenticated_source_runtime(
         issue_ingress=issue_ingress,
         provider_service=binding.service,
+        catalog_read=binding.catalog_read,
+        bound_user_id=binding.absent_author_id,
         learned_ontology=AuthenticatedSourceLearnedOntologyBinding(
             activate_candidate=binding.activate_learned_candidate,
             approve_candidate=binding.approve_learned_candidate,
@@ -482,6 +679,13 @@ def build_local_level2_authenticated_source_runtime(context: object) -> object:
                 authenticated_author_id=binding.absent_author_id, now=datetime.now(UTC),
             ),
             close=completed_runtime.close,
+            review_candidate=binding.review_learned_candidate,
+            reject_candidate=binding.reject_learned_candidate,
+            select_prior_version=binding.select_prior_learned_version,
+            prepare_rebase=binding.prepare_learned_rebase,
+            author_relation=binding.author_learned_relation,
+            author_subtype=binding.author_learned_entity_subtype,
+            retry_refresh=binding.retry_learned_catalog_refresh,
         ),
     )
 
@@ -494,7 +698,9 @@ def _build_local_level2_runtime_binding(
     _paired_evaluation_authority: PairedEvaluationAuthority | None = None,
     _paired_evaluation_bundle: PairedEvaluationCatalogBundle | None = None,
     _enable_ontology_observer: bool = True,
+    _enable_owner_authoring: bool = True,
     _recover_pending_semantic_work: bool = True,
+    _recovered_startup: ExitStack | None = None,
 ) -> HermesProviderRuntimeBinding:
     """Construct one verified, first-party Hermes binding without model I/O.
 
@@ -520,32 +726,67 @@ def _build_local_level2_runtime_binding(
 
     now = datetime.now(UTC)
     authorization = local_level2_bootstrap_authorization_from_sidecar(sidecar, now=now)
-    operator_id = (
-        "memorii:hermes:operator:"
-        + sha256((f"memorii.hermes.local-level2-operator.v1:{authorization.installation_id}").encode()).hexdigest()
-    )
+    operator_id = local_operator_id(authorization.installation_id)
     agent_id = _canonical_agent_id(getattr(context, "agent_identity", None))
-    primary_agent_id = _bind_single_local_operator_context(
-        storage_root=storage_root,
-        installation_id=authorization.installation_id,
-        raw_user_id=getattr(context, "user_id", None),
-        agent_id=agent_id,
-        context_kind=context_kind,
-        allow_existing_operator_binding=_allow_existing_operator_binding,
+    project_task_id = _project_task_id(authorization.installation_id, bundle.profile_digests["semantic_contract_digest"])
+    stock_read = getattr(context, "stock_catalog_read", False) is True and getattr(context, "catalog_read_opt_in", None) is None
+    stock_identity_preexisting = (
+        getattr(context, "user_id", None) is not None
+        or (storage_root / "local-operator-context.json").is_file()
     )
+    def host_authority_is_current() -> bool:
+        try:
+            current_bundle = load_project_assertions_bundle()
+            current = load_local_level2_authority(hermes_home=hermes_home)
+            if current["sidecar_digest"] != sidecar["sidecar_digest"]:
+                return False
+            current_authorization = local_level2_bootstrap_authorization_from_sidecar(current, now=datetime.now(UTC))
+            return current_authorization == authorization and dict(current_bundle.profile_digests) == dict(bundle.profile_digests)
+        except (OSError, TypeError, ValueError):
+            return False
+
+    def require_current_host_authority() -> None:
+        if not host_authority_is_current():
+            raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+
+    managed_selection = None
+    recovered = None
+    with ExitStack() as host_startup:
+        # On a managed root, hold the provider lease before creating any
+        # local host authority. Legacy bootstrap keeps its identity check first.
+        recovered = open_hermes_recovery(storage_root, validate_authority=require_current_host_authority)
+        if recovered is not None or (storage_root / "control" / "control.sqlite3").exists():
+            managed_selection = (
+                select_persistent_memory_plane(storage_root, allow_legacy_bootstrap=True)
+                if recovered is None else recovered[0]
+            )
+            if managed_selection.administration is not None:
+                host_startup.callback(managed_selection.administration.close)
+            if recovered is not None and context_kind != "primary":
+                raise LocalLevel2AuthorityError("recovered Hermes requires a primary host")
+            if recovered is not None and _recovered_startup is None:
+                raise LocalLevel2AuthorityError("recovered Hermes requires the installed provider lifecycle")
+        primary_agent_id = _bind_single_local_operator_context(
+            storage_root=storage_root,
+            installation_id=authorization.installation_id,
+            raw_user_id=getattr(context, "user_id", None),
+            agent_id=agent_id,
+            context_kind=context_kind,
+            allow_existing_operator_binding=_allow_existing_operator_binding,
+        )
+        lifetime = host_startup.pop_all()
+        if recovered is not None and _recovered_startup is not None:
+            _recovered_startup.enter_context(lifetime)
     ingress_resolver = _LocalLevel2IngressResolver(
         installation_id=authorization.installation_id,
         operator_id=operator_id,
+        agent_id=agent_id,
+        authority_is_current=host_authority_is_current,
     )
 
     def authority_is_current() -> bool:
         try:
-            current_bundle = load_project_assertions_bundle()
-            current = load_local_level2_authority(hermes_home=hermes_home)
-            current_authorization = local_level2_bootstrap_authorization_from_sidecar(current, now=datetime.now(UTC))
-            current = current_authorization == authorization and dict(current_bundle.profile_digests) == dict(
-                bundle.profile_digests
-            )
+            current = host_authority_is_current()
             if not current or context_kind != "delegated":
                 return current
             current_plane = select_persistent_memory_plane(
@@ -555,10 +796,62 @@ def _build_local_level2_runtime_binding(
         except (OSError, TypeError, ValueError):
             return False
 
-    memory_selection = select_persistent_memory_plane(
+    memory_selection = managed_selection or select_persistent_memory_plane(
         storage_root, allow_legacy_bootstrap=True
     )
     memory_plane = memory_selection.memory_plane
+
+    def validate_release_scope(revoked: RevokedIdentityView) -> None:
+        if revoked.is_revoked_task(project_task_id):
+            raise LocalLevel2AuthorityError("local Level 2 scope is unavailable")
+        require_current_host_authority()
+
+    @contextmanager
+    def protected_release():
+        if recovered is None:
+            yield
+            return
+        _, recovery, _ = recovered
+
+        def require_current() -> None:
+            with recovery.administration.publication_release_context(blocking=True) as (state, publication):
+                validate_release_scope(recovery.require_active_semantic_in_fence(state, publication))
+
+        with recovery.semantic_write_lease():
+            require_current()
+            yield
+            require_current()
+
+    @contextmanager
+    def protected_stock_read_release():
+        def require_current() -> None:
+            if not authority_is_current():
+                raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+
+        with local_level2_consent_lease(hermes_home=hermes_home, exclusive=False, blocking=False):
+            require_current()
+            yield
+            require_current()
+
+    def protected_catalog_release():
+        if recovered is None:
+            raise LocalLevel2AuthorityError("recovered catalog release authority is unavailable")
+        return recovered[2].recovered_catalog_release(validate_scope=validate_release_scope)
+
+    learned_scope = AgentLocalCatalogAuthorityScope(principal_id=operator_id, agent_id=agent_id)
+    catalog_management = CatalogManagementRepository(
+        memory_plane, partition_id=f"local:{authorization.installation_id}", scope=learned_scope,
+    )
+
+    def current_catalog_management_fence(scope: AgentLocalCatalogScope) -> RecordDigestPrecondition | None:
+        if context_kind != "primary" or not authority_is_current():
+            return None
+        return catalog_management.enabled_write_fence(scope)
+
+    def validate_catalog_management_host() -> None:
+        if context_kind != "primary" or not authority_is_current():
+            raise CatalogManagementUnavailable("local catalog management host authority is unavailable")
+
     # Fail-closed serving composition: the revoked-identity gate derives
     # from the installation control root and refreshes on journal writes;
     # legacy layouts without control state carry the valid empty view.
@@ -594,18 +887,28 @@ def _build_local_level2_runtime_binding(
         now=now,
         authenticated_ingress_resolver=ingress_resolver,
         structured_submission_authority_resolver=structured_resolver,
-        authorization_is_current=authority_is_current,
+        authorization_is_current=host_authority_is_current,
+        normalization_authorization_is_current=authority_is_current,
+        paired_evaluation=(
+            (_paired_evaluation_authority, _paired_evaluation_bundle)
+            if _paired_evaluation_authority is not None and _paired_evaluation_bundle is not None else None
+        ),
     )
     delegation_repository = PreferenceDelegationRepository(memory_plane)
     if context_kind == "delegated" and not delegation_repository.active(operator_id, agent_id):
         raise LocalLevel2AuthorityError("Hermes preference agent delegation is unavailable")
-    scoped_read_authority = InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
-    observer = _LocalNoKeyMentorsObserver() if _enable_ontology_observer else None
+    scoped_read_authority = (
+        InProcessScopedReadAuthority(now_provider=lambda: datetime.now(UTC))
+        if recovered is None else recovered[1].recovered_scoped_read_authority
+    )
+    observer = LocalDirectRelationObserver() if _enable_ontology_observer and recovered is None else None
     service = build_provider_memory_service_from_env(
         memory_plane=memory_plane,
         host_bootstrap_capability=capability,
         host_bootstrap_material_verifier=verifier,
         revoked_view=revoked_view,
+        catalog_read_suppression_view=revoked_view.sample_snapshot,
+        semantic_outcome_read_release=protected_stock_read_release if recovered is None else None,
         scoped_read_authority=scoped_read_authority,
         ontology_observer_capability=observer,
         ontology_observer_authorizer=(lambda ingress, binding: (
@@ -613,13 +916,16 @@ def _build_local_level2_runtime_binding(
             and binding == observer.binding
             and ingress.delivery_principal_binding.principal_subject_id == operator_id
             and ingress.authenticated_agent_id == agent_id
+            and current_catalog_management_fence(learned_scope) is not None
         )) if observer is not None else None,
     )
     if service._composed_semantic_runtime is None:
         raise RuntimeError(
             "Hermes local Level 2 semantic runtime is unavailable: " + service._bootstrap_unavailable_reason
         )
-    if memory_selection.administration is not None:
+    if recovered is not None:
+        recovered[2].bind_active_semantic_runtime(service._semantic_atomic_store)
+    if memory_selection.administration is not None and recovered is None:
         # The mode-resume/boot enforcement drain is the production trigger
         # for the revocation publication; connect it to this runtime's
         # semantic store so an applied forget completes at barrier lift.
@@ -629,12 +935,15 @@ def _build_local_level2_runtime_binding(
         for record in memory_plane.list_records()
     )
 
-    def recover_pending_semantic_work() -> None:
+    def recover_pending_semantic_work(*, allow_new_ordinary_proposals: bool = True) -> None:
         recovery_deadline = time.monotonic() + 65.0
         while True:
             if not authority_is_current():
                 raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
-            recovery_outcomes = service.reconcile_memory_evolution()
+            recovery_outcomes = (
+                service.reconcile_memory_evolution() if allow_new_ordinary_proposals
+                else service.reconcile_memory_evolution(allow_new_ordinary_proposals=False)
+            )
             if not any(outcome.retryable for outcome in recovery_outcomes):
                 return
             if time.monotonic() >= recovery_deadline:
@@ -644,13 +953,18 @@ def _build_local_level2_runtime_binding(
     # Verify an existing activation before agent-scoped startup writes change
     # the live catalog or grant view used by this new runtime instance.
     if has_observation_ledger_activation and _recover_pending_semantic_work:
-        recover_pending_semantic_work()
-        service.activate_observation_ledger()
+        if local_ordinary_extraction_is_configured():
+            recover_pending_semantic_work()
+            service.activate_observation_ledger()
+        else:
+            recover_pending_semantic_work(allow_new_ordinary_proposals=False)
+            service.verify_retained_observation_ledger()
     # Both the seed and generated default bundle are governed startup fences.
     # A captured turn therefore pins one persisted catalog version before the
     # tool schema is advertised.
-    service.ensure_catalog_seed_genesis()
-    service.ensure_default_catalog_release()
+    if recovered is None:
+        service.ensure_catalog_seed_genesis()
+        service.ensure_default_catalog_release()
     preference_service = PreferenceService(
         memory_plane=memory_plane,
         policy=PreferenceAccessPolicy(
@@ -666,7 +980,8 @@ def _build_local_level2_runtime_binding(
         ),
         delegation_repository=delegation_repository,
     )
-    if structured_resolver is not None and _provision_structured_authority:
+    selected_learned_on_open = memory_plane.get_record(learned_catalog_pointer_memory_id(learned_scope)) is not None
+    if recovered is None and structured_resolver is not None and _provision_structured_authority and not selected_learned_on_open:
         # The local tool cannot be advertised until its complete, factory-bound
         # authority tuple is durably active in the semantic writer's store.
         service.provision_structured_submission_authority(
@@ -675,7 +990,7 @@ def _build_local_level2_runtime_binding(
     # A prior process can stop after atomic callback admission but before the
     # worker creates its handoff. Drain that retained operation before the
     # activation reload verifies that every active control is terminal.
-    if not has_observation_ledger_activation and _recover_pending_semantic_work:
+    if not has_observation_ledger_activation and _recover_pending_semantic_work and local_ordinary_extraction_is_configured():
         recover_pending_semantic_work()
     # The current Bootstrap capability owns the canonical registry and the
     # installation-bound local activation target. Complete the cutover before
@@ -730,8 +1045,9 @@ def _build_local_level2_runtime_binding(
         )
 
     def require_current_authority() -> None:
-        if not authority_is_current():
-            raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+        with protected_release():
+            if not authority_is_current():
+                raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
 
     def revoke_current_structured_grant(grant_kind: str) -> None:
         """Revoke only the current factory-issued grant for this signed-in binding."""
@@ -750,11 +1066,6 @@ def _build_local_level2_runtime_binding(
             grant=grant,
         )
 
-    project_task_id = _project_task_id(
-        authorization.installation_id,
-        bundle.profile_digests["semantic_contract_digest"],
-    )
-
     class _InstalledReplayWriter:
         """Bind catalog replay to the installed completed-turn writer root."""
 
@@ -768,11 +1079,28 @@ def _build_local_level2_runtime_binding(
         ) -> Literal["committed", "abstained", "revoked", "deleted"]:
             if self.runtime is None or structured_resolver is None:
                 return "deleted"
+            try:
+                _, records = memory_plane.read_snapshot()
+                suppression = revoked_view.sample_snapshot(records)
+                source = next((record for record in records if record.memory_id == source_id), None)
+                if (
+                    suppression.is_revoked_source(source_id) or suppression.is_revoked_record(source_id)
+                    or source is not None and source.task_id is not None and suppression.is_revoked_task(source.task_id)
+                ):
+                    return "revoked"
+            except (OSError, ValueError, StorageAdministrationError):
+                return "revoked"
             # Selection has changed the resolver's chosen catalog.  Publish
             # that exact grant tuple before the ordinary writer resolves the
             # captured source pin and applies its final commit fence.
             try:
                 authority = structured_resolver.issued_authority()
+                selected, _ = service._catalog_bundle_locator.locate_selected(
+                    records, scope=catalog_scope, authenticated=authority.authenticated,
+                )
+                if selected.catalog.catalog_digest != catalog_digest:
+                    return "revoked"
+                entity_subtype = isinstance(selected.version, OntologyCatalogVersion) and selected.version.entity_type is not None
                 service.provision_structured_submission_authority(authority=authority)
                 self.runtime._structured_authority_request = (
                     structured_resolver.issued_authority_request()
@@ -790,18 +1118,18 @@ def _build_local_level2_runtime_binding(
                 return _replay_status(self.runtime.replay_retained_source(
                     source_id=source_id, source_digest=source_digest,
                     catalog_scope=catalog_scope, catalog_digest=catalog_digest,
-                    replay_operation_id=replay_operation_id,
+                    replay_operation_id=replay_operation_id, entity_subtype=entity_subtype,
                 ))
             return self._replay_generic_retained_source(
                 source_id=source_id, source_digest=source_digest,
                 catalog_scope=catalog_scope, catalog_digest=catalog_digest,
-                replay_operation_id=replay_operation_id,
+                replay_operation_id=replay_operation_id, entity_subtype=entity_subtype,
             )
 
         def _replay_generic_retained_source(
             self, *, source_id: str, source_digest: str,
             catalog_scope: AgentLocalCatalogScope, catalog_digest: str,
-            replay_operation_id: str,
+            replay_operation_id: str, entity_subtype: bool,
         ) -> Literal["committed", "abstained", "revoked", "deleted"]:
             if generic_replay is None:
                 return "revoked"
@@ -809,7 +1137,7 @@ def _build_local_level2_runtime_binding(
                 return _replay_status(generic_replay.replay_retained_source(
                     source_id=source_id, source_digest=source_digest,
                     catalog_scope=catalog_scope, catalog_digest=catalog_digest,
-                    replay_operation_id=replay_operation_id,
+                    replay_operation_id=replay_operation_id, entity_subtype=entity_subtype,
                 ))
             except TypeError:
                 return "revoked"
@@ -825,6 +1153,125 @@ def _build_local_level2_runtime_binding(
     )
     replay_writer = _InstalledReplayWriter()
 
+    def authored_observation(
+        *, source_id: str, expected_parent: str, records: tuple[CanonicalMemoryRecord, ...],
+        entity_subtype: bool = False,
+    ) -> OntologyEvidenceReference | None:
+        by_id = {record.memory_id: record for record in records}
+        source = by_id.get(source_id)
+        shadowing = registered_learned_relation("job_shadows")
+        if source is None or shadowing is None:
+            return None
+        if entity_subtype:
+            assertion = direct_subtype_reporting_assertion(source.text)
+            if assertion is None or not assertion.has_subtype_title or assertion.subject in SUBTYPE_WITHHELD_SUBJECTS:
+                return None
+            expected_scope = learned_scope
+        else:
+            roles = direct_learned_relation_roles(source.text, relation=shadowing)
+            if roles is None or is_withheld_job_shadowing_pair(roles):
+                return None
+            expected_scope = CatalogAuthorityScope(schema_version=1, kind="base")
+        observations = tuple(
+            observation for record in records
+            if (observation := CoverageObservationRepository.from_record(record)) is not None
+            and observation.source_id == source_id
+            and (observation.principal_id, observation.agent_id) == (operator_id, agent_id)
+        )
+        if any(item.processing_state is DiscoveryProcessingState.INELIGIBLE for item in observations):
+            return None
+        suppression = revoked_view.sample_snapshot(records)
+        for observation in observations:
+            if (
+                observation.catalog_digest != expected_parent
+                or observation.catalog_scope != expected_scope
+            ):
+                continue
+            proof = service._provider_ingestion.retained_coverage_evidence(observation, by_id, suppression)
+            if proof is not None and proof[0].delivery_principal_binding.tenant_partition_id == f"local:{authorization.installation_id}":
+                return OntologyEvidenceReference(
+                    source_id=source_id, source_digest=observation.source_digest,
+                    source_scope_digest=observation.source_scope_digest,
+                    origin_lineage_digest=observation.origin_lineage_digest,
+                )
+        return None
+
+    def current_evaluation_sources(
+        proposal: OntologyChangeProposal, records: tuple[CanonicalMemoryRecord, ...],
+    ) -> tuple[OntologyEvidenceReference, ...]:
+        if proposal.catalog_scope != learned_scope or not authority_is_current():
+            return ()
+        by_id = {record.memory_id: record for record in records}
+        suppression = revoked_view.sample_snapshot(records)
+
+        if proposal.entity_type is not None or proposal.require_relation().relation_id == "job_shadows":
+            return tuple(
+                ref for ref in proposal.evidence
+                if authored_observation(
+                    source_id=ref.source_id, expected_parent=proposal.parent_catalog_digest, records=records,
+                    entity_subtype=proposal.entity_type is not None,
+                ) == ref
+            )
+
+        def is_current(reference: OntologyEvidenceReference) -> bool:
+            source = by_id.get(reference.source_id)
+            if (
+                source is None or source.source_kind != "semantic_ingestion_source"
+                or source.domain is not MemoryDomain.TRANSCRIPT or source.status is not CommitStatus.COMMITTED
+                or source.agent_id != agent_id
+                or suppression.is_revoked_source(reference.source_id)
+                or suppression.is_revoked_record(reference.source_id)
+                or (source.task_id is not None and suppression.is_revoked_task(source.task_id))
+            ):
+                return False
+            try:
+                ingress = service._provider_ingestion.retained_authenticated_ingress_from_record(
+                    source=source, source_digest=reference.source_digest,
+                )
+            except ValueError:
+                return False
+            if (
+                ingress is None or ingress.authenticated_agent_id != agent_id
+                or ingress.delivery_principal_binding.principal_subject_id != operator_id
+                or ingress.delivery_principal_binding.tenant_partition_id != f"local:{authorization.installation_id}"
+                or ingress.required_outcome_scopes.required_scope_set_digest != reference.source_scope_digest
+                or not set(ingress.required_outcome_scopes.scopes).issubset(ingress.current_authorized_scopes.scopes)
+            ):
+                return False
+            if ingress.origin_lineage_evidence is not None:
+                lineage = ingress.origin_lineage_evidence.lineage_digest
+            else:
+                admission = source.content.get("source_admission")
+                key = admission.get("delivery_key_digest") if isinstance(admission, dict) else None
+                index = by_id.get(source_admission_index_record_id(key)) if isinstance(key, str) else None
+                if (
+                    index is None or index.source_kind != "semantic_ingestion_admission_index"
+                    or index.domain is not MemoryDomain.TRANSCRIPT or index.status is not CommitStatus.COMMITTED
+                    or index.visibility is not MemoryRecordVisibility.INTERNAL_CONTROL
+                    or suppression.is_revoked_record(index.memory_id)
+                ):
+                    return False
+                try:
+                    binding = OperationFenceBinding.model_validate(index.content.get("operation_fence_binding"))
+                except ValueError:
+                    return False
+                if (
+                    binding.source_id != reference.source_id or binding.source_digest != reference.source_digest
+                    or binding.delivery_key_digest != key
+                    or binding.delivery_principal_binding_digest != ingress.delivery_principal_binding.binding_digest
+                    or index.content.get("required_scope_set_digest") != reference.source_scope_digest
+                ):
+                    return False
+                lineage = delivery_origin_lineage_digest(
+                    principal_binding_digest=binding.delivery_principal_binding_digest,
+                    normalized_delivery_id_digest=(
+                        binding.delivery_identity.normalized_delivery_id.normalized_delivery_id_digest
+                    ),
+                )
+            return lineage == reference.origin_lineage_digest
+
+        return tuple(reference for reference in proposal.evidence if is_current(reference))
+
     learned_runtime = LearnedRelationRuntime(
         memory_plane=memory_plane,
         replay_writer=replay_writer,
@@ -832,13 +1279,24 @@ def _build_local_level2_runtime_binding(
             owner_principal_id=scope.principal_id,
             owner_agent_id=scope.agent_id,
         ),
+        management_fence_for_scope=current_catalog_management_fence,
+        validate_management_host=validate_catalog_management_host,
+        bound_scope=learned_scope,
+        base_parent_locator=service._catalog_bundle_locator,
+        current_evaluation_sources=current_evaluation_sources if _paired_evaluation_authority is None else None,
     )
     paired_evaluator = FrozenMentorsPairedEvaluator()
+    shadowing_evaluator = FrozenMentorsPairedEvaluator(relation_id="job_shadows")
+    subtype_evaluator = FrozenSubtypePairedEvaluator()
     candidate_service = LearnedRelationCandidateService(
         memory_plane=memory_plane,
         runtime=learned_runtime,
         evaluator=paired_evaluator,
+        job_shadowing_evaluator=shadowing_evaluator,
+        subtype_evaluator=subtype_evaluator,
     )
+
+    recovery_proposals: set[str] | None = None
 
     class _InstalledRecurrenceCandidateAdmitter:
         def admit_recurrence_for_observation(
@@ -846,22 +1304,20 @@ def _build_local_level2_runtime_binding(
         ) -> object:
             if (principal_id, agent_id) != (operator_id, agent_id_outer):
                 raise LocalLevel2AuthorityError("learned recurrence owner is unavailable")
-            return candidate_service.admit_recurrence(
-                group_id=group_id,
-                authenticated=AuthenticatedPrincipalAgent(
-                    principal_id=principal_id, agent_id=agent_id,
-                ),
-            )
+            if not candidate_service.supports_recurrence(group_id):
+                return None
+            try:
+                return candidate_service.admit_recurrence(
+                    group_id=group_id,
+                    authenticated=AuthenticatedPrincipalAgent(
+                        principal_id=principal_id, agent_id=agent_id,
+                    ),
+                    recovery_proposals=recovery_proposals,
+                )
+            except (CatalogManagementUnavailable, EvaluationRetryUnavailable):
+                return None
 
     agent_id_outer = agent_id
-    # A missing model/API key leaves observation pending by design.  The
-    # candidate admitter belongs to the service-owned observer runner and is
-    # installed only when that runner (and its durable repositories) exists.
-    # The evaluation/replay path itself remains fully local and no-key.
-    if service._coverage_observer_runner is not None:
-        service.install_eligible_recurrence_candidate_admitter(
-            _InstalledRecurrenceCandidateAdmitter()
-        )
     completed_runtime = HermesCompletedTurnRuntime(
         service=service,
         installation_id=authorization.installation_id,
@@ -872,7 +1328,8 @@ def _build_local_level2_runtime_binding(
         authenticated_agent_id=agent_id,
         authenticated_author_id=operator_id,
         structured_authority_request=(
-            structured_resolver.issued_authority_request() if structured_resolver is not None else None
+            structured_resolver.issued_authority_request()
+            if structured_resolver is not None and (recovered is not None or not selected_learned_on_open) else None
         ),
         structured_tool_is_current=(
             (lambda: authority_is_current() and _structured_tool_is_current(hermes_home))
@@ -882,67 +1339,310 @@ def _build_local_level2_runtime_binding(
             structured_resolver.issued_read_authority if structured_resolver is not None else None
         ),
         preference_service=preference_service,
-        recover_pending_on_start=_recover_pending_semantic_work,
+        recover_pending_on_start=(
+            recovered is None and _recover_pending_semantic_work and local_ordinary_extraction_is_configured()
+        ),
+        is_forwarded_origin=lambda receipt: isinstance(receipt, HermesAuthenticatedForwardingReceipt),
+        ordinary_extraction_is_configured=local_ordinary_extraction_is_configured,
+        paired_evaluation_relation_id=(
+            relation.relation_id
+            if _paired_evaluation_bundle is not None
+            and (relation := learned_overlay_relation(_paired_evaluation_bundle.version.relation_ids)) is not None
+            else None
+        ),
     )
+    if recovered is not None and _recovered_startup is not None:
+        _recovered_startup.callback(completed_runtime.close)
     replay_writer.runtime = completed_runtime
-    paired_evaluator.bind_executor(IsolatedMentorsEvaluationExecutor(
+    executor = IsolatedMentorsEvaluationExecutor(
         run_isolated_cases=lambda proposal, cases, binding_digest, corpus_digest, budget_digest: (
             _isolated_mentors_evaluation_cases(
                 proposal, cases, binding_digest, corpus_digest, budget_digest, context,
             )
         ),
-    ))
-    learned_scope = AgentLocalCatalogAuthorityScope(
-        principal_id=operator_id, agent_id=agent_id,
     )
-    # Startup owns the two selection crash windows.  Recovery only retries
+    if recovered is None and _paired_evaluation_authority is None and structured_resolver is not None and (_enable_owner_authoring or observer is not None):
+        package_digest = local_level2_package_root_digest(Path(__file__).resolve().parents[1])
+        for relation_id, evaluator in (("mentors", paired_evaluator), ("job_shadows", shadowing_evaluator)):
+            evaluator.bind_executor(
+                executor,
+                artifact_digest=contract_digest(
+                    f"memorii.learned-ontology.{relation_id}-executor.v1".encode(),
+                    {
+                        "symbol": "memorii.integrations.hermes_factory._isolated_mentors_evaluation_cases",
+                        "package_root_digest": package_digest,
+                    },
+                ),
+            )
+        def run_subtype_cases(proposal, cases, binding_digest, corpus_digest, budget_digest):
+            parent, _ = locate_selected_learned_catalog(
+                memory_plane.read_snapshot()[1], scope=proposal.catalog_scope,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=operator_id, agent_id=agent_id),
+            )
+            return _isolated_subtype_evaluation_cases(
+                proposal, cases, binding_digest, corpus_digest, budget_digest,
+                context=context, parent_version=parent,
+            )
+
+        subtype_evaluator.bind_executor(
+            IsolatedMentorsEvaluationExecutor(run_isolated_cases=run_subtype_cases),
+            artifact_digest=contract_digest(
+                b"memorii.learned-ontology.staff-engineer-executor.v1",
+                {
+                    "symbol": "memorii.integrations.hermes_factory._isolated_subtype_evaluation_cases",
+                    "package_root_digest": package_digest,
+                },
+            ),
+        )
+    if service._coverage_observer_runner is not None:
+        service.install_eligible_recurrence_candidate_admitter(_InstalledRecurrenceCandidateAdmitter())
+    refreshed_attempt_id: str | None = None
+
+    def require_current_catalog_management() -> None:
+        if current_catalog_management_fence(learned_scope) is None:
+            raise CatalogManagementUnavailable("local catalog management is unavailable")
+
+    def refresh_learned_catalog() -> bool:
+        nonlocal refreshed_attempt_id
+        pointer = learned_runtime._load_pointer(learned_scope)
+        if pointer is None or structured_resolver is None:
+            return False
+        refreshed_attempt_id = None
+        try:
+            require_current_catalog_management()
+            authority = structured_resolver.issued_authority()
+            service.provision_structured_submission_authority(authority=authority)
+            request = structured_resolver.issued_authority_request()
+        except (OSError, ValueError, ManagedPartitionError, MemoryPlaneCorruptionError,
+                MemoryPlaneRevisionConflictError, StorageAdministrationError):
+            return False
+        if learned_runtime._load_pointer(learned_scope) != pointer:
+            return False
+        completed_runtime._structured_authority_request = request
+        refreshed_attempt_id = pointer.selected_attempt_id
+        return True
+
+    def retry_learned_catalog_refresh() -> bool:
+        require_current_catalog_management()
+        return refresh_learned_catalog()
+
+    def learned_ontology_status() -> dict[str, object]:
+        validate_catalog_management_host()
+        result = {
+            **learned_runtime.status(learned_scope),
+            "catalog_management": catalog_management.status(),
+            "discovery": service.read_local_ontology_discovery(
+                tenant_partition_id=f"local:{authorization.installation_id}", principal_id=operator_id, agent_id=agent_id,
+            ).model_dump(mode="json"),
+        }
+        selected_attempt_id = result.get("selected_attempt_id")
+        if isinstance(selected_attempt_id, str):
+            result["refresh_pending"] = (
+                selected_attempt_id != refreshed_attempt_id or not _structured_tool_is_current(hermes_home)
+            )
+        return result
+
+    # Startup owns the two selection crash windows. Recovery retries only
     # immutable retained evidence through the same installed writer root.
-    learned_runtime.recover(learned_scope)
+    if recovered is None:
+        learned_runtime.recover(learned_scope)
+    if (
+        recovered is None and _provision_structured_authority and _paired_evaluation_authority is None
+        and current_catalog_management_fence(learned_scope) is not None
+    ):
+        recovery_proposals = set()
+        try:
+            candidate_service.recover_rebases(scope=learned_scope, recovery_proposals=recovery_proposals)
+            service._provider_ingestion.recover_coverage_observations()
+        finally:
+            recovery_proposals = None
+    if recovered is None and _provision_structured_authority:
+        refresh_learned_catalog()
 
     def activate_learned_candidate(proposal_id: str) -> OntologyActivation:
+        require_current_catalog_management()
         activation = learned_runtime.activate_candidate(
             proposal_id=proposal_id, principal_id=operator_id, agent_id=agent_id,
         )
-        if structured_resolver is None:
-            raise LocalLevel2AuthorityError("local structured tool authority is unavailable")
-        completed_runtime._structured_authority_request = structured_resolver.issued_authority_request()
+        refresh_learned_catalog()
         return activation
 
-    def approve_learned_candidate(proposal_id: str) -> OntologyChangeProposal:
-        return learned_runtime.approve_candidate(
+    def approve_learned_candidate(proposal_id: str) -> OntologyCandidateReceipt:
+        approved = learned_runtime.approve_candidate(
             proposal_id=proposal_id, principal_id=operator_id, agent_id=agent_id,
         )
+        return OntologyCandidateReceipt(proposal_id=approved.proposal_id, lifecycle=approved.lifecycle)
+
+    def review_learned_candidate(proposal_id: str) -> OntologyCandidateReview:
+        return learned_runtime.review_candidate(
+            proposal_id=proposal_id, principal_id=operator_id, agent_id=agent_id,
+            suppression_view=revoked_view.sample_snapshot,
+        )
+
+    def reject_learned_candidate(proposal_id: str) -> Literal["rejected"]:
+        learned_runtime.reject_candidate(
+            proposal_id=proposal_id, principal_id=operator_id, agent_id=agent_id,
+        )
+        return "rejected"
+
+    def author_learned_relation(value: LearnedRelationAuthoringRequest) -> OntologyCandidateReceipt:
+        require_current_catalog_management()
+        request = LearnedRelationAuthoringRequest.model_validate(
+            value.model_dump(mode="python") if isinstance(value, LearnedRelationAuthoringRequest) else value,
+        )
+        _, records = memory_plane.read_snapshot()
+        evidence = authored_observation(
+            source_id=request.source_id, expected_parent=request.parent_version_digest, records=records,
+        )
+        source = next((record for record in records if record.memory_id == request.source_id), None)
+        if evidence is None or source is None or (
+            request.source_span.start != 0 or request.source_span.end != len(source.text)
+        ):
+            raise LearnedRelationError("authored relation lacks an authorized retained assertion")
+        candidate = candidate_service.author_relation(request, scope=learned_scope, evidence=evidence)
+        return OntologyCandidateReceipt(proposal_id=candidate.proposal_id, lifecycle=candidate.lifecycle)
+
+    def author_learned_entity_subtype(value: LearnedEntitySubtypeAuthoringRequest) -> OntologyCandidateReceipt:
+        require_current_catalog_management()
+        request = LearnedEntitySubtypeAuthoringRequest.model_validate(
+            value.model_dump(mode="python") if isinstance(value, LearnedEntitySubtypeAuthoringRequest) else value,
+        )
+        _, records = memory_plane.read_snapshot()
+        evidence = authored_observation(
+            source_id=request.source_id, expected_parent=request.parent_version_digest,
+            records=records, entity_subtype=True,
+        )
+        source = next((record for record in records if record.memory_id == request.source_id), None)
+        if evidence is None or source is None or (
+            request.source_span.start != 0 or request.source_span.end != len(source.text)
+        ):
+            raise LearnedRelationError("authored subtype lacks an authorized retained assertion")
+        candidate = candidate_service.author_subtype(request, scope=learned_scope, evidence=evidence)
+        return OntologyCandidateReceipt(proposal_id=candidate.proposal_id, lifecycle=candidate.lifecycle)
+
+    def prepare_learned_rebase() -> OntologyCandidateReceipt:
+        candidate = learned_runtime.prepare_rebase(
+            catalog_scope=learned_scope, principal_id=operator_id, agent_id=agent_id,
+            evaluator=paired_evaluator,
+        )
+        return OntologyCandidateReceipt(proposal_id=candidate.proposal_id, lifecycle=candidate.lifecycle)
 
     def select_prior_learned_version(target_version_digest: str) -> OntologyActivation:
         """Select a prior version through the installed owner authority."""
+        require_current_catalog_management()
         activation = learned_runtime.select_prior_version(
             catalog_scope=learned_scope,
             target_version_digest=target_version_digest,
             principal_id=operator_id,
             agent_id=agent_id,
         )
-        if structured_resolver is None:
-            raise LocalLevel2AuthorityError("local structured tool authority is unavailable")
-        authority = structured_resolver.issued_authority()
-        service.provision_structured_submission_authority(authority=authority)
-        completed_runtime._structured_authority_request = structured_resolver.issued_authority_request()
+        refresh_learned_catalog()
         return activation
 
+    raw_user_id = getattr(context, "user_id", None)
+    base_scope = CatalogAuthorityScope(schema_version=1, kind="base")
+    stock_opt_in = CatalogReadOptIn(
+        installation_id=authorization.installation_id, storage_root=storage_root,
+        user_id=raw_user_id, agent_id=agent_id, fact_scope=f"user:{operator_id}",
+        rows=(ScopedNamespaceGrantRow(domain=MemoryDomain.SEMANTIC, task_id=project_task_id,
+                                      session_id=None, user_id=operator_id, agent_id=agent_id),),
+        grant_references=(CatalogReadGrantReference(
+            catalog_scope=base_scope,
+            fact_grant_id=_grant_id(authorization.installation_id, operator_id, agent_id, "fact", f"user:{operator_id}"),
+            fact_grant_version=1,
+            catalog_grant_id=_grant_id(authorization.installation_id, operator_id, agent_id, "catalog_visibility", base_scope),
+            catalog_grant_version=1,
+        ),),
+    ) if stock_read else None
+
+    def current_catalog_read_opt_in() -> object:
+        opt_in = getattr(context, "catalog_read_opt_in", None)
+        if stock_read:
+            return stock_opt_in if stock_identity_preexisting and stock_hermes_catalog_read_enabled() else None
+        return opt_in() if callable(opt_in) else opt_in
+
+    def current_catalog_read_session() -> object:
+        try:
+            if (
+                getattr(context, "user_id", None) != raw_user_id
+                or getattr(context, "storage_root", None) != storage_root
+                or (getattr(context, "agent_identity", None) is None and not stock_read)
+                or _canonical_agent_id(getattr(context, "agent_identity", None)) != agent_id
+                or _require_local_cli_context(context) != context_kind
+            ):
+                return None
+        except LocalLevel2AuthorityError:
+            return None
+        session = getattr(context, "catalog_read_session", None)
+        return session() if callable(session) else getattr(context, "session_id", None)
+
+    def catalog_read_installation_is_current() -> bool:
+        if context_kind != "primary" or (raw_user_id is None and not stock_read) or not authority_is_current():
+            return False
+        try:
+            operator = json.loads((storage_root / "local-operator-context.json").read_bytes())
+        except (OSError, ValueError):
+            return False
+        raw_user_digest = sha256(
+            b"memorii.hermes.raw-user-consistency.v1\0" + (raw_user_id.strip() if isinstance(raw_user_id, str) else "").encode("utf-8")
+        ).hexdigest()
+        return (
+            isinstance(operator, dict)
+            and operator.get("schema") == "memorii.hermes.local-operator-context.v1"
+            and operator.get("installation_id") == authorization.installation_id
+            and (not stock_read or operator.get("primary_agent_id") == agent_id)
+            and operator.get("raw_user_consistency_digest") == raw_user_digest
+        )
+
+    catalog_read = bind_catalog_read(
+        service=service,
+        authority=scoped_read_authority,
+        installation_id=authorization.installation_id,
+        storage_root=storage_root,
+        raw_user_id=raw_user_id,
+        authenticated=AuthenticatedPrincipalAgent(principal_id=operator_id, agent_id=agent_id),
+        current_opt_in=current_catalog_read_opt_in,
+        configured=stock_read or getattr(context, "catalog_read_opt_in", None) is not None,
+        current_session=current_catalog_read_session,
+        installation_is_current=catalog_read_installation_is_current,
+        issue_ingress=ingress_resolver.issue,
+        allow_absent_user=stock_read,
+    )
     return HermesProviderRuntimeBinding(
         service=service,
         issue_ingress=ingress_resolver.issue,
         completed_turn_runtime=completed_runtime,
+        catalog_read=catalog_read,
         absent_author_id=operator_id,
         revoke_structured_submission_grant=(
-            revoke_current_structured_grant if structured_resolver is not None else None
+            revoke_current_structured_grant if structured_resolver is not None and recovered is None else None
         ),
-        activate_learned_candidate=activate_learned_candidate,
-        approve_learned_candidate=approve_learned_candidate,
-        select_prior_learned_version=select_prior_learned_version,
+        activate_learned_candidate=activate_learned_candidate if recovered is None else None,
+        approve_learned_candidate=approve_learned_candidate if recovered is None else None,
+        select_prior_learned_version=select_prior_learned_version if recovered is None else None,
         learned_ontology_runtime=learned_runtime,
-        learned_ontology_status=lambda: learned_runtime.status(learned_scope),
+        learned_ontology_status=learned_ontology_status,
         issue_origin_receipt=ingress_resolver.issue_origin_receipt,
         issue_forwarding_receipt=ingress_resolver.issue_forwarding_receipt,
+        review_learned_candidate=review_learned_candidate if recovered is None else None,
+        reject_learned_candidate=reject_learned_candidate if recovered is None else None,
+        prepare_learned_rebase=prepare_learned_rebase if recovered is None else None,
+        author_learned_relation=(
+            author_learned_relation
+            if recovered is None and _enable_owner_authoring and _paired_evaluation_authority is None else None
+        ),
+        author_learned_entity_subtype=(
+            author_learned_entity_subtype
+            if recovered is None and _enable_owner_authoring and _paired_evaluation_authority is None else None
+        ),
+        retry_learned_catalog_refresh=retry_learned_catalog_refresh if recovered is None else None,
+        verify_source_only_startup=(
+            service.verify_retained_observation_ledger if not local_ordinary_extraction_is_configured() else None
+        ),
+        protected_release=protected_release if recovered is not None else None,
+        protected_catalog_release=protected_catalog_release if recovered is not None else None,
+        close_storage=(recovered[1].administration.close if recovered is not None else None),
+        protected_stock_read_release=protected_stock_read_release if recovered is None else None,
     )
 
 
@@ -977,6 +1677,7 @@ def revoke_local_level2_structured_grant(*, context: object, grant_kind: str) ->
 
 @dataclass(frozen=True)
 class _LocalLevel2IngressEvidence:
+    issuer: object
     session_id: str
     author_id: str
     agent_id: str
@@ -1209,11 +1910,21 @@ class _LocalLevel2StructuredSubmissionResolver:
 class _LocalLevel2IngressResolver:
     """Translate the authenticated Hermes callback into the local trial authority."""
 
-    def __init__(self, *, installation_id: str, operator_id: str) -> None:
+    def __init__(
+        self, *, installation_id: str, operator_id: str, agent_id: str,
+        authority_is_current: Callable[[], bool],
+    ) -> None:
         self._installation_id = installation_id
         self._operator_id = operator_id
+        self._agent_id = agent_id
+        self._authority_is_current = authority_is_current
+        self._issuer = object()
         self._origin_receipt_lock = RLock()
         self._issued_origin_receipts: dict[str, HermesOriginReceipt] = {}
+
+    def _require_current_authority(self) -> None:
+        if not self._authority_is_current():
+            raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
 
     def issue_origin_receipt(
         self,
@@ -1222,6 +1933,7 @@ class _LocalLevel2IngressResolver:
         author_id: str,
         source_content_digest: str,
     ) -> HermesAuthenticatedOriginReceipt:
+        self._require_current_authority()
         if author_id != self._operator_id:
             raise ValueError("Hermes origin receipt author is substituted")
         receipt = HermesAuthenticatedOriginReceipt.create(
@@ -1240,6 +1952,7 @@ class _LocalLevel2IngressResolver:
         child_session_id: str,
         child_source_content_digest: str,
     ) -> HermesAuthenticatedForwardingReceipt:
+        self._require_current_authority()
         with self._origin_receipt_lock:
             if (
                 self._issued_origin_receipts.get(origin_receipt.receipt_digest)
@@ -1255,6 +1968,7 @@ class _LocalLevel2IngressResolver:
             return receipt
 
     def issue(self, request: object) -> AuthenticatedHostIngress:
+        self._require_current_authority()
         session_id = getattr(request, "session_id", None)
         user_id = getattr(request, "user_id", None)
         received_at = getattr(request, "received_at", None)
@@ -1262,7 +1976,8 @@ class _LocalLevel2IngressResolver:
         hook = getattr(request, "hook", None)
         upstream_origin_receipt = getattr(request, "upstream_origin_receipt", None)
         if agent_id is None:
-            agent_id = _canonical_agent_id(getattr(request, "agent_identity", None))
+            identity = getattr(request, "agent_identity", None)
+            agent_id = self._agent_id if identity is None else _canonical_agent_id(identity)
         if not isinstance(session_id, str) or not session_id.strip() or not isinstance(received_at, datetime):
             raise TypeError("Hermes ingress request is invalid")
         author = user_id.strip() if isinstance(user_id, str) else ""
@@ -1270,6 +1985,8 @@ class _LocalLevel2IngressResolver:
             raise ValueError("Hermes local Level 2 operator identity is substituted")
         if not isinstance(agent_id, str) or not agent_id:
             raise TypeError("Hermes agent identity is invalid")
+        if agent_id != self._agent_id:
+            raise ValueError("Hermes local Level 2 agent identity is substituted")
         origin_lineage_evidence = None
         if upstream_origin_receipt is not None:
             with self._origin_receipt_lock:
@@ -1327,6 +2044,7 @@ class _LocalLevel2IngressResolver:
                 ).hexdigest(),
             )
         evidence = _LocalLevel2IngressEvidence(
+            issuer=self._issuer,
             session_id=session_id,
             author_id=author,
             agent_id=agent_id,
@@ -1340,16 +2058,19 @@ class _LocalLevel2IngressResolver:
         )
 
     def resolve(self, host_ingress: AuthenticatedHostIngress, server_time: datetime) -> AuthenticatedIngressContext:
-        if (
-            host_ingress.provider_identity != "hermes"
-            or not isinstance(host_ingress.principal_handle, _LocalLevel2IngressEvidence)
-            or host_ingress.principal_handle is not host_ingress.session_handle
-            or server_time.tzinfo is None
-        ):
-            raise ValueError("Hermes local Level 2 ingress is invalid")
-        if host_ingress.received_at.tzinfo is None:
-            raise ValueError("Hermes local Level 2 ingress timestamp is invalid")
         evidence = host_ingress.principal_handle
+        if not (
+            host_ingress.provider_identity == "hermes"
+            and isinstance(evidence, _LocalLevel2IngressEvidence)
+            and evidence is host_ingress.session_handle
+            and evidence.issuer is self._issuer
+            and evidence.author_id == self._operator_id
+            and evidence.agent_id == self._agent_id
+            and server_time.tzinfo is not None
+            and host_ingress.received_at.tzinfo is not None
+            and self._authority_is_current()
+        ):
+            raise AuthenticatedIngressResolutionError("Hermes local Level 2 ingress is unavailable")
         scopes = RequiredOutcomeScopeSet.create(
             tenant_partition_id=f"local:{self._installation_id}",
             scopes={

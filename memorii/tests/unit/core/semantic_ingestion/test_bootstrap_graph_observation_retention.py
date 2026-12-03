@@ -8,6 +8,12 @@ from memorii.core.memory_evolution.bootstrap_graph_planning import (
     BootstrapCanonicalIdentityBindingAllocationProjectorV3,
     BootstrapNativeTargetResolutionProjectorV3,
     BuiltInBootstrapGraphTargetMaterializationPlannerV3,
+    scoped_alias_reservation_for_decision,
+)
+from memorii.core.memory_evolution.directory_source import (
+    HostObservedSourceV1,
+    OwnershipSubjectMentionV1,
+    OwnershipSubjectV1,
 )
 from memorii.core.memory_evolution.graph_planning import (
     GraphPlanningState,
@@ -114,6 +120,76 @@ def _capture_builtin_fact_planning(
             assert binding.target_candidate == candidates[binding.mention_digest]
     request, plan = matching[0]
     return request, plan, group_requests[0]
+
+
+def test_scoped_first_use_materializes_native_alias_with_exact_source_receipt(monkeypatch) -> None:
+    request, _, group_commit = _capture_builtin_fact_planning(monkeypatch)
+    operation = request.operation_input
+    member = operation.operation_member
+    assert isinstance(member, BootstrapProposalFactV3)
+    mention = next(item for item in operation.normalized_proposal.mentions if item.mention_digest == member.subject_mention_digest)
+    span = mention.mention_span
+    assert operation.planning_construction_authority is not None
+    message, = operation.planning_construction_authority.message_admission_identities
+    scope = group_commit.required_outcome_scopes
+    proof = HostObservedSourceV1(
+        kind="participant_assertion", enrollment_id="preflight-enrollment",
+        delivery_identity=group_commit.operation_fence_binding.delivery_identity,
+        retained_message_reference=message.authenticated_source_reference, source_time=TEST_NOW,
+        content_digest=span.retained_text_artifact.content_digest,
+        required_scope_set_digest=scope.required_scope_set_digest,
+        subject=OwnershipSubjectMentionV1(
+            subject=OwnershipSubjectV1(
+                connector_namespace="org_directory", tenant_partition_id=scope.tenant_partition_id,
+                fact_scope="project-evidence", kind="project", external_id="opaque-project-coordinate",
+            ), start=span.segment_local_span.start, end=span.segment_local_span.end, quote=mention.mention_quote,
+        ), signature="0" * 128,
+    )
+    # The captured fixture uses owner_is. Select the directory policy's exact
+    # predicate for allocation, then exercise the same native graph writer
+    # materialization against the fixture's established execution policy.
+    scoped_operation = operation.model_copy(update={
+        "operation_member": member.model_copy(update={"predicate_id": "project_owner"}),
+    })
+    base_authority = request.target_resolution_authority.canonical_identity_authority.authority
+
+    def project(source: HostObservedSourceV1):
+        return BootstrapCanonicalIdentityBindingAllocationProjectorV3().project(
+            operation_inputs=(scoped_operation,), recovery_key_digest=base_authority.recovery_key_digest,
+            sealed_snapshot=request.sealed_snapshot, effective_read_set=request.effective_read_set,
+            current_planning_state=request.current_planning_state,
+            required_scope_set_digest=base_authority.required_scope_set_digest,
+            authorized_scope_identity=base_authority.authorized_scope_identity,
+            allocation_namespace_id=base_authority.allocation_namespace_id,
+            allocation_policy_fingerprint="8" * 64, allow_new_allocation=True,
+            source_plan_checkpoint_digest="9" * 64, publication_generation_digest="a" * 64,
+            ownership_source=source,
+        )
+
+    substituted = proof.model_copy(update={"retained_message_reference": "different retained message"})
+    assert all(decision.kind == "absent" for decision in project(substituted).authority.cluster_decisions)
+    authority = project(proof)
+    reservations = tuple(
+        reservation for decision in authority.authority.cluster_decisions if decision.kind == "new"
+        if (reservation := scoped_alias_reservation_for_decision(
+            decision=decision, source=proof, transaction_group_id=request.transaction_group_id,
+        )) is not None
+    )
+    assert len(reservations) == 1
+    reservation = reservations[0]
+    targets = BootstrapNativeTargetResolutionProjectorV3().project(
+        operation_input=operation, transaction_group_id=request.transaction_group_id,
+        sealed_snapshot=request.sealed_snapshot, effective_read_set=request.effective_read_set,
+        current_planning_state=request.current_planning_state, canonical_identity_authority=authority,
+    )
+    planned = BuiltInBootstrapGraphTargetMaterializationPlannerV3(proof).plan(
+        request=request.model_copy(update={"target_resolution_authority": targets}),
+    )
+    assert isinstance(planned, BootstrapGraphTargetMaterializationPlanV3)
+    alias, = (item for item in planned.planning_records if item.record_kind == "alias_revision")
+    assert alias.record_id == reservation.alias_revision_id
+    assert reservation.source_evidence.evidence_digest == proof.receipt_digest()
+    assert alias.planning_payload.planning_record["normalized_alias_key"] == proof.subject.subject.binding_digest()
 
 
 def _effect_create_values(effect: BootstrapNativeFactEffectV3, bindings) -> dict[str, object]:
@@ -513,7 +589,7 @@ def test_lifecycle_identity_allocator_reuses_only_one_scoped_prior_claim(
     assert by_mention[subject_mention].logical_entity_id == by_mention[fact.subject_mention_digest].logical_entity_id
     assert by_mention[changed_object_mention].logical_entity_id != by_mention[fact.object.mention_digest].logical_entity_id
 
-    def decision_for(*, state, scope):
+    def assert_unresolved(*, state, scope):
         result = BootstrapCanonicalIdentityBindingAllocationProjectorV3().project(
             operation_inputs=(operation,),
             recovery_key_digest="7" * 64,
@@ -528,12 +604,30 @@ def test_lifecycle_identity_allocator_reuses_only_one_scoped_prior_claim(
             source_plan_checkpoint_digest="9" * 64,
             publication_generation_digest="a" * 64,
         )
-        return next(
+        decision = next(
             item for item in result.authority.cluster_decisions
             if item.proof.source_local_cluster_id == original_cluster.cluster_id
         )
+        assert decision.kind == "absent"
+        targets = BootstrapNativeTargetResolutionProjectorV3().project(
+            operation_input=operation,
+            transaction_group_id=operation.dependency_group.group_id,
+            sealed_snapshot=request.sealed_snapshot,
+            effective_read_set=request.effective_read_set,
+            current_planning_state=state,
+            canonical_identity_authority=result,
+        )
+        assert subject_mention not in {item.mention_digest for item in targets.mention_candidates}
+        outcome = BuiltInBootstrapGraphTargetMaterializationPlannerV3().plan(
+            request=request.model_copy(update={
+                "operation_input": operation, "current_planning_state": state,
+                "target_resolution_authority": targets,
+            }),
+        )
+        assert isinstance(outcome, BootstrapNativePlanningUnavailableV3)
+        assert outcome.reason_codes == ("graph_target_missing",)
 
-    assert decision_for(state=request.current_planning_state, scope=prior_authority.authorized_scope_identity).kind == "absent"
+    assert_unresolved(state=request.current_planning_state, scope=prior_authority.authorized_scope_identity)
     claim = next(
         item for item in plan.planning_state_after.records
         if item.record.payload.record_kind == "claim_assertion"
@@ -543,5 +637,5 @@ def test_lifecycle_identity_allocator_reuses_only_one_scoped_prior_claim(
             "record": claim.record.model_copy(update={"record_id": "duplicate:" + claim.record.record_id})
         }))
     })
-    assert decision_for(state=duplicate_state, scope=prior_authority.authorized_scope_identity).kind == "absent"
-    assert decision_for(state=plan.planning_state_after, scope="scope:foreign").kind == "absent"
+    assert_unresolved(state=duplicate_state, scope=prior_authority.authorized_scope_identity)
+    assert_unresolved(state=plan.planning_state_after, scope="scope:foreign")

@@ -2,6 +2,12 @@ from datetime import UTC, datetime
 from hashlib import sha256
 
 import pytest
+from memorii.core.memory_evolution.bootstrap_graph_planning import (
+    SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE,
+    resolve_scoped_ownership_alias,
+    scoped_ownership_alias_revision_id,
+)
+from memorii.core.memory_evolution.directory_source import OwnershipSubjectV1
 from memorii.core.memory_evolution.graph_planning import (
     AbsentPlanningPrecondition,
     DurablePlanningPrecondition,
@@ -21,6 +27,9 @@ from memorii.core.memory_evolution.graph_records import (
     CitationRecord,
     ClaimProjection,
     EntityRevision,
+    GraphReadSet,
+    GraphRecordKind,
+    GraphStateSnapshot,
     ProvenanceRecord,
     ReferenceDispositionRecord,
     RelationRevision,
@@ -28,9 +37,11 @@ from memorii.core.memory_evolution.graph_records import (
     SourceAuthority,
     TypeEvidence,
     canonical_graph_codec_manifest,
+    graph_digest,
     graph_record_id,
 )
 from memorii.core.memory_evolution.identity_lineage import identity_lineage_genesis_digest
+from memorii.core.memory_evolution.scoped_alias_reservation import ScopedExternalAliasReservationV1
 from memorii.core.memory_evolution.semantic_state import (
     CompiledIdentityLineageTransition,
     LineageEntityIdentity,
@@ -76,6 +87,78 @@ def _durable(record: EntityRevision) -> SnapshotGraphRecord:
         persistence_schema_fingerprint=codec.payload_schema_fingerprint,
         record_digest=record.record_digest,
     )
+
+
+def test_scoped_external_ownership_alias_reuses_only_exact_active_target() -> None:
+    subject = OwnershipSubjectV1(
+        connector_namespace="org_directory", tenant_partition_id="tenant",
+        fact_scope="project-evidence", kind="project", external_id="opaque-coordinate",
+    )
+    entity = _durable(_semantic_record(version=1, lifecycle="active", operation_id="source-operation"))
+    manifest = canonical_graph_codec_manifest()
+    codec = next(item for item in manifest.entries if item.record_kind == "alias_revision")
+    alias_id = scoped_ownership_alias_revision_id(subject)
+
+    def alias_record(revision_id: str) -> SnapshotGraphRecord:
+        alias = AliasRevision.create(
+            operation_id="source-operation", record_version=1, codec_fingerprint=codec.codec_fingerprint,
+            alias_revision_id=revision_id, entity_revision_id=entity.record_id, logical_entity_id="entity:alice",
+            alias_namespace=SCOPED_EXTERNAL_OWNERSHIP_ALIAS_NAMESPACE, normalized_alias_key=subject.binding_digest(),
+            source_evidence=(LineageEvidenceReference(source_id="source", start=0, end=5, evidence_digest="1" * 64),),
+        )
+        return SnapshotGraphRecord(
+            record_id=revision_id, record_version=1, payload=alias, record_digest=alias.record_digest,
+            codec_fingerprint=codec.codec_fingerprint, persistence_schema_fingerprint=codec.payload_schema_fingerprint,
+        )
+
+    def snapshot(*records: SnapshotGraphRecord) -> GraphStateSnapshot:
+        values = {
+            "snapshot_token": "ownership-snapshot", "graph_revision": "ownership-revision", "system_as_of": NOW,
+            "records": tuple(sorted(records, key=lambda item: (item.payload_record_kind, item.record_id))),
+            "exact_record_counts_by_kind": tuple(
+                (kind, sum(item.payload_record_kind == kind for item in records))
+                for kind in sorted(GraphRecordKind.__args__)
+            ),
+            "codec_manifest_fingerprint": manifest.manifest_fingerprint,
+            "governance_policy_fingerprints": (),
+            "read_set": GraphReadSet.create(
+                record_keys=tuple(sorted(f"{item.payload_record_kind}:{item.record_id}" for item in records)),
+                partition_versions=(), manifest_fingerprints=(),
+            ),
+        }
+        return GraphStateSnapshot.model_validate(values | {
+            "snapshot_digest": graph_digest(b"memorii.graph-state-snapshot.v1\0", values),
+        })
+
+    alias = alias_record(alias_id)
+    sealed = snapshot(alias, entity)
+    assert resolve_scoped_ownership_alias(subject=subject, snapshot=sealed) == (alias, entity)
+    for changed in ({"kind": "service"}, {"tenant_partition_id": "tenant-2"}, {"fact_scope": "private"}):
+        assert resolve_scoped_ownership_alias(subject=subject.model_copy(update=changed), snapshot=sealed) is None
+    assert resolve_scoped_ownership_alias(subject=subject, snapshot=snapshot(alias)) is None
+    assert resolve_scoped_ownership_alias(
+        subject=subject, snapshot=snapshot(alias, entity, alias_record("duplicate-coordinate")),
+    ) is None
+
+
+def test_scoped_alias_reservation_address_collides_across_independent_attempts() -> None:
+    subject = OwnershipSubjectV1(
+        connector_namespace="org_directory", tenant_partition_id="tenant",
+        fact_scope="project-evidence", kind="project", external_id="opaque-coordinate",
+    )
+
+    def reservation(subject: OwnershipSubjectV1, nonce: str) -> ScopedExternalAliasReservationV1:
+        return ScopedExternalAliasReservationV1.create(
+            transaction_group_id=nonce * 64, operation_execution_id="1" * 64, subject=subject,
+            source_evidence=LineageEvidenceReference(source_id=nonce, start=0, end=5, evidence_digest="2" * 64),
+            alias_revision_id=scoped_ownership_alias_revision_id(subject), logical_entity_id="3" * 64,
+            entity_revision_id="4" * 64,
+        )
+
+    first, competing = reservation(subject, "a"), reservation(subject, "b")
+    assert first.winner_id == competing.winner_id and first.reservation_digest != competing.reservation_digest
+    assert first.winner_id != reservation(subject.model_copy(update={"fact_scope": "private"}), "a").winner_id
+    assert ScopedExternalAliasReservationV1.decode(first.encode()) == first
 
 
 def _planned(record: EntityRevision, group_id: str) -> PlanningSnapshotGraphRecord:

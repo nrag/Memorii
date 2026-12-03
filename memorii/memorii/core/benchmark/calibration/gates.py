@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import random
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from memorii.core.benchmark.artifact_rows import BenchmarkReportSummary, SimScenarioResultRow
 from memorii.core.benchmark.artifact_validation import validate_memory_evolution_run
@@ -23,9 +27,30 @@ from memorii.core.benchmark.calibration.statistics import (
     estimate_live_gate_power,
     seed_cluster_scenario_pass_interval,
 )
+from memorii.core.benchmark.governed_execution_evidence import (
+    GOVERNED_EXECUTION_EVIDENCE_FILENAME,
+    GovernedExecutionEvidence,
+)
+from memorii.core.benchmark.governed_provider_evidence import (
+    GOVERNED_PROVIDER_EVIDENCE_FILENAME,
+    GOVERNED_RUNTIME_RECEIPTS_FILENAME,
+    GovernedProviderEvidence,
+    GovernedRuntimeReceipts,
+    QueryDispatchEvidence,
+)
+from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
+    DirectoryFixtureArchive,
+    DirectoryFixtureInputs,
+)
+from memorii.core.benchmark.memory_evolution_sim.generation import generate_memory_evolution_sim_scenarios
+from memorii.core.benchmark.memory_evolution_sim.judges import judge_sim_checkpoint
+from memorii.core.benchmark.memory_evolution_sim.schemas import JudgeVerdict, LatentGraphScenario
+from memorii.core.benchmark.reproducibility import LiveInstallationSource, file_sha256
+from memorii.domain.enums import ProviderAttemptStatus
 
 NonNegativeCount: TypeAlias = Annotated[int, Field(ge=0)]
 CountMap: TypeAlias = dict[str, NonNegativeCount]
+_WORLD_LIST_ADAPTER = TypeAdapter(list[LatentGraphScenario])
 
 
 class PairedDifferenceInterval(BaseModel):
@@ -115,7 +140,14 @@ def load_live_reports(
     suite: str,
     mode: str,
     profile: str,
+    directory_policy: LiveCertificationPolicy | None = None,
+    directory_enrollment_key: Ed25519PublicKey | None = None,
+    installation_source: LiveInstallationSource | None = None,
+    expected_query_model: str | None = None,
+    expected_execution_identity_digest: str | None = None,
 ) -> list[BenchmarkReportSummary]:
+    if (directory_policy is None) != (directory_enrollment_key is None):
+        raise ValueError("governed live reports require both a fixture policy and a trusted directory enrollment key")
     reports: list[BenchmarkReportSummary] = []
     for report_path in sorted(root.glob(f"{suite}/{mode}/**/report.json")):
         report = validate_memory_evolution_run(report_path.parent, suite=suite)
@@ -129,8 +161,123 @@ def load_live_reports(
             raise ValueError(f"live gate report contains no provider calls: {report_path}")
         if report.mode != mode:
             raise ValueError(f"report mode {report.mode!r} does not match requested mode {mode!r}: {report_path}")
+        worlds = None
+        if directory_policy is not None and directory_enrollment_key is not None:
+            worlds = _validate_live_directory_fixtures(report_path.parent, report, directory_policy, directory_enrollment_key)
+        if installation_source is not None:
+            declared = LiveInstallationSource.model_validate_json((report_path.parent / "installation_source.json").read_bytes())
+            if (
+                declared != installation_source
+                or report.source_revision != declared.revision
+                or report.source_tree_digest != declared.source_tree_digest
+                or report.source_state != "clean"
+            ):
+                raise ValueError(f"live report does not match the expected installed source and wheel: {report_path}")
+            health = report.runtime_provider_health
+            if health is not None and health.model_identity_mismatches:
+                raise ValueError(f"live report used an unverified provider model: {report_path}")
+            if expected_query_model is not None:
+                if health is None or health.provider_metadata.get("model") != expected_query_model:
+                    raise ValueError(f"live report does not match the selected query model: {report_path}")
+                if health.structured_query_attempted_calls <= health.structured_query_failures:
+                    raise ValueError(f"live report has no successful dispatch for the selected query model: {report_path}")
+            if worlds is not None:
+                _validate_live_scenario_results(report, worlds)
+                if expected_query_model is not None:
+                    _validate_live_belief_queries(report_path.parent, report)
+        if expected_execution_identity_digest is not None:
+            execution = GovernedExecutionEvidence.model_validate_json(
+                (report_path.parent / GOVERNED_EXECUTION_EVIDENCE_FILENAME).read_bytes()
+            )
+            if execution.identity.digest() != expected_execution_identity_digest:
+                raise ValueError(f"live report does not match the expected production execution identity: {report_path}")
         reports.append(report)
     return reports
+
+
+def _validate_live_directory_fixtures(
+    run_dir: Path,
+    report: BenchmarkReportSummary,
+    policy: LiveCertificationPolicy,
+    enrollment_key: Ed25519PublicKey,
+) -> list[LatentGraphScenario]:
+    if (report.suite, report.mode, report.profile) != (policy.suite, policy.mode, policy.profile):
+        raise ValueError(f"report does not match the directory fixture policy: {run_dir}")
+    if report.seed not in policy.seeds or report.inference_replicate not in policy.replicates:
+        raise ValueError(f"report seed or replicate is outside the directory fixture policy: {run_dir}")
+    archive_digest = report.fixture_hashes.get("directory_inputs")
+    if archive_digest is None:
+        raise ValueError(f"live gate requires signed directory fixture inputs: {run_dir}")
+    raw_archive = (run_dir / "directory_inputs.json").read_bytes()
+    if sha256(raw_archive).hexdigest() != archive_digest:
+        raise ValueError(f"directory fixture archive does not match the report: {run_dir}")
+    archive = DirectoryFixtureArchive.model_validate_json(raw_archive)
+    if archive.enrollment_public_key != enrollment_key.public_bytes_raw().hex():
+        raise ValueError(f"directory fixture archive uses a different enrollment key: {run_dir}")
+
+    expected_inputs: list[DirectoryFixtureInputs] = []
+    worlds = generate_memory_evolution_sim_scenarios(
+        profile=policy.profile,
+        scenario_count=policy.scenarios_per_replicate,
+        seed=report.seed,
+        min_events=policy.minimum_events,
+        max_events=policy.maximum_events,
+        noise_rate=policy.noise_rate,
+        on_directory_fixture=expected_inputs.append,
+    )
+    if tuple(entry.inputs for entry in archive.entries) != tuple(expected_inputs):
+        raise ValueError(f"directory fixture inputs differ from the approved generator: {run_dir}")
+    original = json.dumps(_WORLD_LIST_ADAPTER.dump_python(worlds, mode="json"), indent=2, sort_keys=True).encode("utf-8")
+    original_digest = sha256(original).hexdigest()
+    if original_digest != report.fixture_hashes.get("latent_graphs") or original_digest != file_sha256(run_dir / "latent_graphs.json"):
+        raise ValueError(f"original benchmark corpus differs from the approved generator: {run_dir}")
+    archive.verify(tuple(tuple(world.observations) for world in worlds), require_signatures=True)
+    return worlds
+
+
+def _validate_live_scenario_results(report: BenchmarkReportSummary, worlds: Sequence[LatentGraphScenario]) -> None:
+    """Join the statistical inputs to the independently regenerated original worlds."""
+    if [row.scenario_id for row in report.scenario_results] != [world.scenario_id for world in worlds]:
+        raise ValueError("live report scenario results differ from the approved corpus")
+    expected_checkpoints = [
+        (world, checkpoint)
+        for world in worlds for checkpoint in sorted(world.checkpoints, key=lambda checkpoint: checkpoint.timestamp)
+    ]
+    if len(report.checkpoint_results) != len(expected_checkpoints) or any(
+        (row.scenario_id, row.family, row.checkpoint_id, row.checkpoint_type, row.query_or_task, row.expected) != (
+            world.scenario_id, world.family, expected.checkpoint_id, expected.checkpoint_type, expected.query_or_task, expected,
+        )
+        for row, (world, expected) in zip(report.checkpoint_results, expected_checkpoints, strict=True)
+    ):
+        raise ValueError("live report checkpoint results differ from the approved corpus")
+    for row, (world, checkpoint) in zip(report.checkpoint_results, expected_checkpoints, strict=True):
+        if row.success and (
+            judge_sim_checkpoint(scenario=world, checkpoint=checkpoint, output=row.output).verdict is not JudgeVerdict.PASS
+        ):
+            raise ValueError("live report passing checkpoint output fails the unchanged judge")
+    passed = Counter(row.scenario_id for row in report.checkpoint_results if row.success)
+    for row, world in zip(report.scenario_results, worlds, strict=True):
+        if (row.family, row.profile, row.semantic_world_fingerprint, row.checkpoint_count, row.checkpoints_passed) != (
+            world.family, world.profile, world.semantic_world_fingerprint, len(world.checkpoints), passed[world.scenario_id],
+        ):
+            raise ValueError("live report scenario outcome disagrees with its approved checkpoint results")
+
+
+def _validate_live_belief_queries(run_dir: Path, report: BenchmarkReportSummary) -> None:
+    receipts = GovernedRuntimeReceipts.model_validate_json((run_dir / GOVERNED_RUNTIME_RECEIPTS_FILENAME).read_bytes())
+    evidence = GovernedProviderEvidence.model_validate_json((run_dir / GOVERNED_PROVIDER_EVIDENCE_FILENAME).read_bytes())
+    scored = {(row.scenario_id, row.checkpoint_id): row for row in report.checkpoint_results}
+    successful = {
+        (attempt.scenario_index, attempt.invocation_id) for attempt in evidence.dispatches
+        if isinstance(attempt, QueryDispatchEvidence) and attempt.status == ProviderAttemptStatus.SUCCEEDED
+    }
+    for read in receipts.checkpoint_reads:
+        row = scored[read.scenario_id, read.checkpoint_id]
+        belief = row.checkpoint_type == "belief_ranking"
+        if read.invocation_id is not None and (not belief or not row.llm_call_made):
+            raise ValueError("live report has query dispatch outside a model-assisted belief checkpoint")
+        if belief and row.success and (read.scenario_index, read.invocation_id) not in successful:
+            raise ValueError("passing belief checkpoint has no successful query dispatch")
 
 
 def evaluate_live_gate(

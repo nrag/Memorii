@@ -10,6 +10,7 @@ integrity (replay equality, Tier A) stays green.
 """
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -33,11 +34,12 @@ from memorii.core.persistence.runtime_contracts import (
     SolverRunRecord,
     TaskRecord,
 )
-from memorii.core.scoped_context.service import _current_eligible
+from memorii.core.scoped_context.service import record_is_current
 from memorii.core.storage_administration.operator import ModeChangeRequest
 from memorii.core.storage_administration.operator_governance import (
     ForgetTargetSelector,
     GovernanceOperator,
+    RetentionPlan,
 )
 from memorii.core.storage_administration.revoked_identity_view import (
     view_from_control_root,
@@ -252,8 +254,8 @@ def test_every_serving_path_agrees_the_revoked_identity_is_gone(tmp_path: Path) 
         # Scoped-context current eligibility: tombstones never serve.
         claim_now = plane.get_record(CLAIM_MEMORY_ID)
         link_now = plane.get_record(LINK_MEMORY_ID)
-        assert _current_eligible(claim_now, NOW) is False
-        assert _current_eligible(link_now, NOW) is False
+        assert record_is_current(claim_now, NOW) is False
+        assert record_is_current(link_now, NOW) is False
 
         # Export: count arithmetic — exactly the revoked task removed.
         export_after = operator.read_export(capability=capability)
@@ -263,12 +265,12 @@ def test_every_serving_path_agrees_the_revoked_identity_is_gone(tmp_path: Path) 
         # revalidation and never sponsors a hypothesis.
         repository = RuntimeStateRepository(service.partition())
         grant = RuntimeReadGrant(
-            grant_id="grant:parity", principal="p", epoch=1,
+            grant_id="grant:parity", principal="p", allowed_task_ids=("task:parity",), epoch=1,
             expires_at=NOW + timedelta(minutes=5),
         )
         envelope = HarnessStateService(
             repository, revoked_view=view_after
-        ).read_state(task_id="task:parity", grant=grant, view="solver")
+        ).read_state(task_id="task:parity", grant=grant, view="solver", now=NOW)
         assert envelope.status == "revalidation_required"
         resume = build_resume_envelope(
             repository, task_id="task:parity", revoked_view=view_after
@@ -278,6 +280,13 @@ def test_every_serving_path_agrees_the_revoked_identity_is_gone(tmp_path: Path) 
         # Tier A stayed green and the epoch increment was consumed.
         status = operator.status()
         assert status.pending_epoch_increments == 0
+        journal, = (service.installation_root / "control" / "suppressions").glob("forget-*.json")
+        os.utime(journal, (0, 0))
+        governance.apply_retention(capability=capability, plan=RetentionPlan(
+            older_than_days=1, eligible_suppression_journals=(journal.name,),
+        ))
+        assert not journal.exists()
+        assert operator.read_export(capability=capability)["tasks"] == []
 
         # No un-forget: the surface has no revocation-removal path, and a
         # fresh view derivation (restart stand-in) still revokes everything.

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
+from importlib.metadata import entry_points
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,6 +33,7 @@ from memorii.integrations.hermes_local_authority import (
 from memorii.integrations.hermes_local_authority import (
     main as memorii_hermes_main,
 )
+from tests.unit.integrations.test_hermes_memory_provider_bridge import bridge_module  # noqa: F401 - pytest fixture
 
 
 def _context(home: Path, *, session_id: str, agent_identity: object | None = "profile:primary") -> SimpleNamespace:
@@ -64,6 +69,510 @@ def _response(_: object, **kwargs: object) -> str:
         '"predicate_anchor_quote":"owner",'
         '"value_quote":"Ada"}]}'
     )
+
+
+def test_installed_hermes_outcome_lookup_joins_the_governed_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from memorii.core.memory_evolution.admission import (
+        SemanticIngestionOutcomeLookupRequest,
+        SemanticIngestionOutcomeLookupResponse,
+    )
+    from memorii.core.memory_evolution.ingestion_contracts import DeliveryIdentity
+    from memorii.core.provider.models import ProviderOperation
+    from memorii.core.semantic_ingestion.openai_responses_project_assertions import OpenAIResponsesApiClient
+    from memorii.core.storage_administration.revoked_identity_view import RevokedIdentities, RevokedIdentityView
+    from memorii.domain.enums import SourceModality
+    from memorii.integrations.authenticated_source import AuthenticatedSourceAdapter, AuthenticatedSourceSubmission
+    from memorii.integrations.hermes_provider import HermesMemoryProvider
+
+    assertion = "Mars Venus 001 project owner is Ada."
+    calls: list[str] = []
+
+    def complete(client: object, **kwargs: object) -> str:
+        calls.append(str(kwargs["source_segment"]))
+        return _response(client, **kwargs)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(OpenAIResponsesApiClient, "complete", complete)
+    authorize_local_level2(hermes_home=tmp_path)
+    factory, = entry_points(group="memorii.hermes.provider_service", name="installed")
+    binding = factory.load()(_context(tmp_path, session_id="session:owner"), enable_ontology_observer=False)
+    runtime = binding.completed_turn_runtime
+    assert runtime is not None
+    try:
+        service = binding.service
+        provider = HermesMemoryProvider(service=service)
+        plane = service._memory_plane
+        atomic = service._semantic_atomic_store
+        now = datetime.now(UTC)
+
+        def issue_ingress(session_id: str):
+            return binding.issue_ingress(SimpleNamespace(
+                hook="sync_turn", session_id=session_id, user_id=binding.absent_author_id,
+                received_at=now, agent_identity="profile:primary",
+            ))
+
+        owner_ingress = issue_ingress("session:owner")
+        publish_terminal = atomic.persist_bootstrap_graph_terminal_v3
+        pending_responses = []
+        pending_snapshots = []
+
+        def inspect_pending(*, request):
+            pending_responses.append(provider.lookup_semantic_ingestion_outcome(
+                SemanticIngestionOutcomeLookupRequest(
+                    delivery_identity=request.operation_fence_binding.delivery_identity,
+                ),
+                authenticated_host_ingress=owner_ingress,
+            ))
+            pending_snapshots.append(plane.read_snapshot())
+            return publish_terminal(request=request)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(atomic, "persist_bootstrap_graph_terminal_v3", inspect_pending)
+            result = AuthenticatedSourceAdapter(service).submit(
+                AuthenticatedSourceSubmission(
+                    operation=ProviderOperation.CHAT_USER_TURN,
+                    content=assertion,
+                    operation_id="test:owner-assertion",
+                    role="user",
+                    session_id="session:owner",
+                    user_id=binding.absent_author_id,
+                    task_id=runtime._project_task_id,
+                    timestamp=now,
+                    source_modality=SourceModality.ASSERTION,
+                ),
+                authenticated_host_ingress=owner_ingress,
+            )
+        pending, = pending_responses
+        assert pending.available and pending.outcome is not None
+        assert pending.outcome.kind == "selected_pipeline_pending"
+        source_id, = result.transcript_ids
+        source = plane.get_record(source_id)
+        assert source is not None
+        request = SemanticIngestionOutcomeLookupRequest(
+            delivery_identity=DeliveryIdentity.model_validate(source.content["source_admission"]["delivery_identity"]),
+        )
+        revision, records = plane.read_snapshot()
+        before_reads = plane.read_write_snapshot()
+        manifest, = (
+            record for record in records
+            if record.content.get("semantic_ingestion_kind") == "bootstrap_graph_v3_terminal_manifest"
+        )
+        locator, = (
+            record for record in records
+            if record.source_kind == "semantic_ingestion_bootstrap_graph_v3_terminal_locator"
+            and record.memory_id.endswith(manifest.content["locator_digest"])
+        )
+        durable_digest = locator.content["reload"]["canonical_source_result"]["result_digest"]
+        terminal = provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress)
+        assert terminal.available and terminal.outcome is not None
+        assert terminal.outcome.kind == "committed_terminal"
+        assert terminal.outcome.source_admission == pending.outcome.source_admission
+        assert terminal.outcome.source_admission.source_id == source_id
+        assert terminal.outcome.source_admission.source_digest == source_admission_source_digest(source)
+        assert terminal.outcome.terminal_result_digest == durable_digest
+        unavailable = SemanticIngestionOutcomeLookupResponse()
+        foreign_ingress = issue_ingress("session:foreign")
+        with monkeypatch.context() as patch:
+            def reject_snapshot(_callback):
+                pytest.fail("foreign ingress opened the outcome snapshot")
+
+            patch.setattr(plane, "read_snapshot_linearized", reject_snapshot)
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=foreign_ingress) == unavailable
+
+        with monkeypatch.context() as patch:
+            revoked = RevokedIdentityView(RevokedIdentities(sources={source_id}))
+            patch.setattr(service, "_catalog_read_suppression_view", lambda _records: revoked)
+
+            def reject_terminal(**_kwargs):
+                pytest.fail("suppressed source opened the terminal")
+
+            patch.setattr(atomic, "reload_admitted_source_terminal_v3", reject_terminal)
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        with monkeypatch.context() as patch:
+            incomplete = tuple(record for record in records if record.memory_id != manifest.memory_id)
+            patch.setattr(plane, "read_snapshot_linearized", lambda callback: callback(revision, incomplete))
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        with monkeypatch.context() as patch:
+            unsealed = tuple(
+                record for record in records if record.source_kind != "semantic_ingestion_source_retention_attestation"
+            )
+            patch.setattr(plane, "read_snapshot_linearized", lambda callback: callback(revision, unsealed))
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        assert source.task_id is not None
+        revoked_task = RevokedIdentityView(RevokedIdentities(tasks={source.task_id}))
+        substituted = tuple(
+            record.model_copy(update={"task_id": None}) if record.memory_id == source_id else record
+            for record in records
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_catalog_read_suppression_view", lambda _records: revoked_task)
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+            patch.setattr(plane, "read_snapshot_linearized", lambda callback: callback(revision, substituted))
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        terminal_kinds = {
+            "semantic_ingestion_bootstrap_graph_v3_terminal_control",
+            "semantic_ingestion_bootstrap_graph_v3_terminal_identity",
+            "semantic_ingestion_bootstrap_graph_v3_terminal_locator",
+            "semantic_ingestion_bootstrap_graph_v3_member",
+        }
+        base_records = tuple(
+            record for record in records
+            if record.source_kind not in terminal_kinds | {
+                "semantic_ingestion_bootstrap_graph_v3_manifest",
+                "semantic_ingestion_prepared_source",
+                "semantic_ingestion_preplanning_control",
+            }
+        )
+        for terminal_kind in sorted(terminal_kinds):
+            incomplete = base_records + (
+                next(record for record in records if record.source_kind == terminal_kind),
+            )
+            with monkeypatch.context() as patch:
+                patch.setattr(
+                    plane, "read_snapshot_linearized",
+                    lambda callback, selected=incomplete: callback(revision, selected),
+                )
+                assert provider.lookup_semantic_ingestion_outcome(
+                    request, authenticated_host_ingress=owner_ingress,
+                ) == unavailable, terminal_kind
+        terminal_member, = (
+            record for record in records
+            if record.source_kind == "semantic_ingestion_bootstrap_graph_v3_member"
+            and record.content["member"]["kind"] == "bootstrap_graph_canonical_source_result"
+        )
+        (pending_revision, pending_records), = pending_snapshots
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                plane, "read_snapshot_linearized",
+                lambda callback: callback(pending_revision, (*pending_records, terminal_member)),
+            )
+            assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == unavailable
+
+        assert provider.lookup_semantic_ingestion_outcome(request, authenticated_host_ingress=owner_ingress) == terminal
+        assert plane.read_write_snapshot() == before_reads
+        assert calls == [assertion]
+    finally:
+        runtime.close()
+
+
+def test_recovered_hermes_completed_turn_uses_the_sealed_writer(tmp_path, monkeypatch, bridge_module) -> None:  # noqa: F811
+    from hashlib import sha256
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from memorii.core.memory_evolution.observation_recovery import (
+        RECOVERY_NATIVE_ENTRY_SOURCE_KIND,
+        NativeObservationRecoveryEntry,
+        ObservationRecoveryTargetManifest,
+        SignedObservationRecoveryTarget,
+        decode_observation_recovery_record,
+        installed_observation_recovery_package_digest,
+    )
+    from memorii.core.memory_plane.models import CanonicalMemoryRecord
+    from memorii.core.persistence.key_owner import LocalSigningKeyOwner
+    from memorii.core.semantic_ingestion.hermes_completed_turn_runtime import HermesCompletedTurnRuntime
+    from memorii.core.semantic_ingestion.openai_responses_project_assertions import OpenAIResponsesApiClient
+    from memorii.core.storage_administration.historical_semantic_receipt import (
+        HistoricalSemanticReceiptIssuer,
+        decode_historical_semantic_receipt,
+    )
+    from memorii.core.storage_administration.managed_spool_selection import register_managed_spool
+    from memorii.core.storage_administration.mode_recovery import change_mode_with_recovery
+    from memorii.core.storage_administration.operator import (
+        ModeChangeRequest,
+        StorageAdministrationOperator,
+        mint_owner_capability,
+    )
+    from memorii.core.storage_administration.operator_backup import BackupRestoreOperator, copy_private_restore_media
+    from memorii.core.storage_administration.operator_governance import ForgetTargetSelector, GovernanceOperator
+    from memorii.core.storage_administration.read_grant_recovery import ReadGrantRecoveryOwner
+    from memorii.core.storage_administration.recovery_authority import RetainedRecoveryTrust
+    from memorii.core.storage_administration.replacement_restore import (
+        PriorHostIsolationAttestation,
+        ReplacementRestorePlan,
+    )
+    from memorii.core.storage_administration.service import StorageAdministrationService
+    from memorii.domain.enums import CommitStatus, MemoryDomain
+    from memorii.integrations.hermes_local_authority import authorize_local_structured_tool
+    from memorii.integrations.hermes_recovery import (
+        HermesRecoveryDeployment,
+        configure_hermes_recovery,
+        load_historical_hermes_replay,
+    )
+    from memorii.stores.sqlite import raw_memory_payloads
+    from memorii.stores.sqlite.private_storage import write_private_file
+    from tests.integration.test_managed_replacement_restore import _CONTROL_KEY, _DATA_KEY, _OWNER, _set_mode
+
+    def operator_command(*args: str | Path, failed: bool = False) -> dict[str, object]:
+        environment = {name: value for name, value in os.environ.items() if name != "OPENAI_API_KEY"}
+        command = Path(sys.executable).with_name("memorii-operator")
+        result = subprocess.run(
+            [str(command), "--installation-root", str(restored), *map(str, args)],
+            capture_output=True, text=True, check=False, timeout=180, env=environment,
+        )
+        if failed:
+            assert result.returncode in (2, 3) and not result.stdout.strip(), result.stderr
+            return {}
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    def completed_turn(binding, *, content: str, session_id: str) -> None:
+        runtime = binding.completed_turn_runtime
+        assert isinstance(runtime, HermesCompletedTurnRuntime)
+        now = datetime.now(UTC)
+        runtime.sync_completed_turn(
+            user_content=content, assistant_content="Understood.",
+            messages=[
+                {"role": "user", "content": content, "timestamp": now.isoformat()},
+                {"role": "assistant", "content": "Understood.", "timestamp": now.isoformat()},
+            ],
+            session_id=session_id, authenticated_author_id=binding.absent_author_id, received_at=now,
+        )
+        runtime.wait_for_idle()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(OpenAIResponsesApiClient, "complete", _response)
+    home, archive = (tmp_path / name for name in ("hermes", "archive"))
+    home.mkdir(mode=0o700)
+    custody_root, keys = (tmp_path / name for name in ("custody", "keys"))
+    custody_root.mkdir(mode=0o700)
+    keys.mkdir(mode=0o700)
+    source_context = _context(home, session_id="session:recovered")
+    restored = source_context.storage_root
+    host_media = tmp_path / "hermes-authority"
+    host_media.mkdir(mode=0o700)
+    with StorageAdministrationService(source_context.storage_root) as source:
+        source.initialize()
+        register_managed_spool(source, capability=mint_owner_capability(source, _OWNER), initializing=True)
+    issued_at = datetime.now(UTC) - timedelta(days=1)
+    authorize_local_level2(hermes_home=home, now=issued_at)
+    authorize_local_structured_tool(hermes_home=home)
+    first = build_local_level2_runtime_binding(source_context, enable_ontology_observer=False)
+    provider = first.service
+    atomic = provider._semantic_atomic_store
+    writer = provider._semantic_writer_admission.current()
+    try:
+        completed_turn(first, content="Mars Venus 001 project owner is Ada.", session_id="session:recovered")
+        assert "Mars Venus 001 project owner is Ada." in first.completed_turn_runtime.prefetch(
+            query="Mars Venus 001 project owner", session_id="session:recovered",
+            authenticated_author_id=first.absent_author_id, now=datetime.now(UTC),
+        )
+        graph = atomic.semantic_replay_authority().graph_state
+        claim, = (row.record_id for row in graph.materialized_records if row.record_kind == "claim_assertion")
+    finally:
+        first.completed_turn_runtime.close()
+        provider._memory_plane._records._administration.close()
+
+    retained_names = ("installation-id", "local-level2.json", "local-operator-context.json")
+    for name in retained_names:
+        copy_private_restore_media(source_context.storage_root / name, host_media / name)
+    profile_file = host_media / "local-level2.json"
+    wrong_profile_file = host_media / "different-profile.json"
+    authorize_local_level2(hermes_home=home, now=issued_at + timedelta(seconds=1))
+    copy_private_restore_media(restored / "local-level2.json", wrong_profile_file)
+    write_private_file(restored / "local-level2.json", profile_file.read_bytes())
+    historical = load_historical_hermes_replay(
+        installation_root=source_context.storage_root, profile_file=profile_file,
+    )
+    with StorageAdministrationService(source_context.storage_root) as source:
+        _set_mode(source, "read_only")
+        capability = mint_owner_capability(source, _OWNER)
+        operator = StorageAdministrationOperator(source)
+        backup = BackupRestoreOperator(operator)
+        backup.create_backup(capability=capability, archive_root=archive, reason="Hermes rehearsal", recovery_key=_DATA_KEY)
+        governance = GovernanceOperator(operator)
+        forget = governance.plan_forget(
+            capability=capability, selectors=(ForgetTargetSelector(selector_kind="claim", selector_id=claim),),
+            scope_note="forget archived Hermes owner claim",
+        )
+        suppression_id = governance.apply_forget(plan=forget, capability=capability).suppression_id
+        signer = source._signer_key_id
+        trust_key = source._signing.public_key_bytes(signer)
+        copy_private_restore_media(source.installation_root / "control" / "keys" / f"{signer}.key", keys / f"{signer}.key")
+        trust = RetainedRecoveryTrust(
+            custody_id="hermes-rehearsal", installation_id=source._control_state().installation_id,
+            repository_id=source._repository_id(), signer_key_id=signer, public_key_hex=trust_key.hex(),
+        )
+        custody = trust.open_custody(custody_root)
+        trust_file, control_key_file = (tmp_path / name for name in ("trust.json", "control.key"))
+        write_private_file(trust_file, trust.model_dump_json().encode(), exclusive=True)
+        write_private_file(control_key_file, _CONTROL_KEY, exclusive=True)
+        receipt_signer = LocalSigningKeyOwner(tmp_path / "receipt-key")
+        receipt_signer.create_key("historical-hermes")
+        issuer = HistoricalSemanticReceiptIssuer(
+            installation_id=trust.installation_id, repository_id=trust.repository_id, custody_id=trust.custody_id,
+            enrollment_revision=1, signer_key_id="historical-hermes", public_key_hex=receipt_signer.public_key_bytes("historical-hermes").hex(),
+        )
+        ReadGrantRecoveryOwner(source, custody=custody, public_key=trust_key, recovery_key=_CONTROL_KEY).register(
+            capability=capability, receipt_issuer=issuer,
+        )
+        backup_plan = backup.plan_restore(capability=capability, archive_root=archive, data_loss_acknowledged=True)
+        replay_image = tmp_path / "verification"
+        backup.apply_restore(capability=capability, plan=backup_plan, staging_root=replay_image, recovery_key=_DATA_KEY)
+        owner_file, archive_plan_file, receipt_file = (
+            tmp_path / name for name in ("hermes-owner", "archive-plan", "historical-receipt")
+        )
+        write_private_file(owner_file, capability.capability_digest.encode("ascii"), exclusive=True)
+        write_private_file(archive_plan_file, backup_plan.model_dump_json().encode(), exclusive=True)
+    media = ("--custody-root", custody_root, "--trust-file", trust_file, "--control-recovery-key-file", control_key_file)
+    issue_receipt = (
+        "--owner-principal", _OWNER, "--capability-file", owner_file, "backup", "issue-historical-receipt",
+        *media, "--plan-file", archive_plan_file, "--staging-root", replay_image,
+        "--receipt-signer-directory", tmp_path / "receipt-key", "--output-file", receipt_file,
+    )
+    replay_option = "--historical-hermes-profile-file"
+    operator_command(*issue_receipt, replay_option, wrong_profile_file, failed=True)
+    assert not receipt_file.exists()
+    operator_command(
+        *issue_receipt, replay_option, profile_file, "--historical-native-deployment-file", wrong_profile_file, failed=True,
+    )
+    assert not receipt_file.exists()
+    issued = operator_command(*issue_receipt, replay_option, profile_file)
+    receipt = decode_historical_semantic_receipt(receipt_file.read_bytes())
+    assert issued == {"status": "issued", "receipt_digest": receipt.digest()}
+    assert receipt.checkpoint_membership is not None
+    source_context.storage_root.rename(tmp_path / "isolated-prior-root")
+
+    target_signer = Ed25519PrivateKey.generate()
+    target_key = target_signer.public_key().public_bytes_raw()
+    manifest = ObservationRecoveryTargetManifest(
+        installation_id=trust.installation_id, repository_id=trust.repository_id,
+        prior_registry_publication_digest=historical.activation_target.publication.publication_manifest.publication_digest,
+        graph_schema_fingerprint=writer.accepted_graph_schema_fingerprint,
+        installed_package_digest=installed_observation_recovery_package_digest(), trusted_key_fingerprint=sha256(target_key).hexdigest(),
+    )
+    target = SignedObservationRecoveryTarget(manifest=manifest, signature_hex=target_signer.sign(manifest.signature_preimage()).hex())
+    isolation = PriorHostIsolationAttestation(
+        installation_id=trust.installation_id, repository_id=trust.repository_id, method="verified_isolation", evidence_digest="f" * 64,
+    )
+    target_file, target_key_file, isolation_file, data_key_file, plan_file = (
+        tmp_path / name for name in ("target", "target-key", "isolation", "data-key", "replacement-plan")
+    )
+    write_private_file(target_file, target.model_dump_json().encode(), exclusive=True)
+    write_private_file(target_key_file, target_key, exclusive=True)
+    write_private_file(isolation_file, isolation.model_dump_json().encode(), exclusive=True)
+    write_private_file(data_key_file, _DATA_KEY, exclusive=True)
+    replacement = (
+        *media, "--archive-root", archive, "--isolation-evidence-file", isolation_file,
+        "--historical-receipt-file", receipt_file, "--semantic-target-file", target_file,
+        "--semantic-target-public-key-file", target_key_file,
+    )
+    preview = operator_command(
+        "backup", "replacement-plan", *replacement, replay_option, profile_file,
+        "--data-loss-acknowledged", "--semantic-suppression-id", suppression_id,
+    )
+    plan = ReplacementRestorePlan.model_validate(preview["plan"])
+    write_private_file(plan_file, plan.model_dump_json().encode(), exclusive=True)
+    stage = (
+        "backup", "replacement-stage", *replacement, "--plan-file", plan_file, "--plan-digest", plan.digest(),
+        "--retained-signing-keys", keys, "--data-recovery-key-file", data_key_file,
+    )
+    operator_command(*stage, replay_option, wrong_profile_file, failed=True)
+    assert not restored.exists()
+    operator_command(*stage, replay_option, profile_file)
+    operator_command("backup", "replacement-seal", *media, replay_option, profile_file)
+    assert operator_command("backup", "replacement-activate", *media, replay_option, profile_file) == {
+        "status": "ready", "mode": "read_only",
+    }
+    for name in retained_names:
+        copy_private_restore_media(host_media / name, restored / name)
+    with StorageAdministrationService(restored) as service:
+        capability = mint_owner_capability(service, _OWNER)
+        change_mode_with_recovery(
+            ReadGrantRecoveryOwner(service, custody=custody, public_key=trust_key, recovery_key=_CONTROL_KEY),
+            ModeChangeRequest(target_mode="active", expected_control_revision=service._control_state().control_revision, reason="Hermes recovery"),
+            operation_id="enable-hermes-rehearsal", capability=capability,
+        )
+
+    deployment = HermesRecoveryDeployment(restored, custody_root, trust_file, control_key_file, capability, historical)
+    sealed = custody.current_sealed()
+
+    drain_owner_file = tmp_path / "drain-owner"
+    write_private_file(drain_owner_file, capability.capability_digest.encode("ascii"), exclusive=True)
+    drain_arguments = [
+        str(Path(sys.executable).with_name("memorii-consume")), "--installation-root", str(restored),
+        "--managed", "--drain", "--owner-principal", _OWNER, "--capability-file", str(drain_owner_file),
+        *map(str, media),
+    ]
+    environment = {name: value for name, value in os.environ.items() if name != "OPENAI_API_KEY"}
+    for replay, succeeds in (((), False), ((replay_option, str(wrong_profile_file)), False),
+                             ((replay_option, str(profile_file)), True)):
+        result = subprocess.run(
+            [*drain_arguments, *replay], capture_output=True, text=True, check=False, timeout=180, env=environment,
+        )
+        if succeeds:
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout) == {"committed": 0, "refused": 0}
+        else:
+            assert result.returncode == 3 and not result.stdout.strip(), result.stderr
+        assert custody.current_sealed() == sealed
+
+    def open_bridge():
+        bridge = bridge_module.MemoriiHermesMemoryProvider()
+        bridge.initialize(
+            "session:recovered", hermes_home=home, user_id="user:ada", agent_identity="profile:primary",
+            platform="cli", agent_context="primary", agent_workspace="hermes",
+        )
+        return bridge
+
+    monkeypatch.setenv("MEMORII_HERMES_CATALOG_READ", "1")
+    with configure_hermes_recovery(deployment):
+        second = open_bridge()
+        try:
+            lookup = {"kind": "predicate_id", "predicate_id": "project_owned_by"}
+            browse = second.browse_catalog({})
+            inspection = second.inspect_catalog_relation(lookup)
+            assert browse.status == "listed" and inspection.status == "matched"
+            with StorageAdministrationService(restored) as separate_writer:
+                separate_writer.publish_memory_plane_batch((CanonicalMemoryRecord(
+                    memory_id="unrelated:catalog:independent", domain=MemoryDomain.TRANSCRIPT,
+                    status=CommitStatus.COMMITTED, text="separate writer",
+                ),))
+
+            def forbid_full_acquisition(*_args, **_kwargs):
+                pytest.fail("recovered catalog metadata read opened a full-verification body")
+
+            with monkeypatch.context() as scoped:
+                scoped.setattr(raw_memory_payloads, "_open_raw_body", forbid_full_acquisition)
+                assert second.browse_catalog({}) == browse
+                assert second.inspect_catalog_relation(lookup) == inspection
+            content = "Mars Venus 001 project status is active."
+            now = datetime.now(UTC).isoformat()
+            messages = [
+                {"role": "user", "content": content, "timestamp": now},
+                {"role": "assistant", "content": "Understood.", "timestamp": now},
+            ]
+            second.on_turn_start(1, content)
+            second.sync_turn(content, "Understood.", session_id="session:recovered", messages=messages)
+            second.on_session_end(messages)
+        finally:
+            second.shutdown()
+        with StorageAdministrationService(restored) as service:
+            native_entries = tuple(
+                decode_observation_recovery_record(row, artifact=NativeObservationRecoveryEntry)
+                for row in service.memory_plane_store().list_records(source_kind=RECOVERY_NATIVE_ENTRY_SOURCE_KIND)
+            )
+            assert sorted(entry.entry.delta.kind for entry in native_entries) == ["source_finalization", "terminal_group"]
+        third = open_bridge()
+        try:
+            assert "Mars Venus 001 project status is active." in third.prefetch("Mars Venus 001 project status")
+            assert "Mars Venus 001 project owner is Ada." not in third.prefetch("Mars Venus 001 project owner")
+            authorization = restored / "local-level2.json"
+            withdrawn = authorization.rename(authorization.with_suffix(".withdrawn"))
+            try:
+                assert third.prefetch("Mars Venus 001 project status") == ""
+                assert third.browse_catalog({}).model_dump(mode="json") == {"status": "unavailable"}
+                assert third.inspect_catalog_relation(lookup).model_dump(mode="json") == {"status": "unavailable"}
+            finally:
+                withdrawn.rename(authorization)
+        finally:
+            third.shutdown()
+    assert custody.current_sealed() == sealed
 
 
 def test_installed_hermes_abstained_turn_is_terminal_and_does_not_block_reopen(
@@ -463,15 +972,51 @@ def test_installed_hermes_completed_turn_commits_and_recalls_after_reopen(
     )
     assert "Mars Venus 001 project owner is Ada." in owner_recall
     assert "Mars Venus 001 project status is active." in status_recall
-    assert (
-        runtime.prefetch(
+    grant_now = datetime.now(UTC)
+    owner_asserted_at = datetime.fromisoformat(first_turn_messages[0]["timestamp"])
+    before_assertion = owner_asserted_at - timedelta(seconds=1)
+    after_assertion = owner_asserted_at + timedelta(seconds=1)
+    extraction_calls = tuple(calls)
+    assert not runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id=operator_id,
+        now=grant_now,
+        reference_time=before_assertion,
+    )
+    assert "Mars Venus 001 project owner is Ada." in runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id=operator_id,
+        now=grant_now,
+        reference_time=after_assertion.astimezone(timezone(timedelta(hours=-8))),
+    )
+    assert not runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id="user:other",
+        now=grant_now,
+        reference_time=after_assertion,
+    )
+    assert not runtime.prefetch(
+        query="Who owns Mars Venus 001?",
+        session_id="session:two",
+        authenticated_author_id=operator_id,
+        now=grant_now - timedelta(minutes=2),
+        reference_time=after_assertion,
+    )
+    for invalid_now, invalid_reference_time in (
+        (grant_now.replace(tzinfo=None), after_assertion),
+        (grant_now, after_assertion.replace(tzinfo=None)),
+    ):
+        assert not runtime.prefetch(
             query="Who owns Mars Venus 001?",
             session_id="session:two",
-            authenticated_author_id="user:other",
-            now=datetime.now(UTC),
+            authenticated_author_id=operator_id,
+            now=invalid_now,
+            reference_time=invalid_reference_time,
         )
-        == ""
-    )
+    assert tuple(calls) == extraction_calls
     before_denials = tuple(record.memory_id for record in first.service._memory_plane.list_records())
     with pytest.raises(ValueError, match="does not end"):
         runtime.sync_completed_turn(

@@ -18,13 +18,17 @@ from memorii.core.memory_plane.models import (
 )
 from memorii.core.memory_plane.store import (
     SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
+    CatalogMetadataSnapshot,
     CheckpointSignatureAuthority,
     GovernedWritePolicy,
     InMemoryMemoryPlaneStore,
+    JsonlMemoryPlaneStore,
+    ManagedCatalogMetadataStore,
     MemoryPlanePrecondition,
     MemoryPlaneStore,
     MemoryPlaneTimedWriteSnapshot,
     MemoryPlaneWriteAuthorization,
+    is_semantic_recovery_checkpoint_secret_purpose,
 )
 from memorii.core.memory_plane.unit_of_work import MemoryPlaneUnitOfWork
 from memorii.core.provider.blocking_policy import evaluate_operation_policy
@@ -120,7 +124,7 @@ class MemoryPlaneService:
         return durable
 
     def load_or_create_protected_secret(self, *, purpose: str, length: int = 32) -> bytes:
-        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE:
+        if purpose == SEMANTIC_CHECKPOINT_SECRET_PURPOSE or is_semantic_recovery_checkpoint_secret_purpose(purpose):
             raise PermissionError("checkpoint signing material is backend-private")
         loader = getattr(self._records, "load_or_create_protected_secret", None)
         if loader is None:
@@ -134,6 +138,8 @@ class MemoryPlaneService:
         self,
         *,
         owner: object,
+        existing_only: bool = False,
+        recovery_id: str | None = None,
     ) -> CheckpointSignatureAuthority:
         claimer = getattr(
             self._records,
@@ -142,7 +148,11 @@ class MemoryPlaneService:
         )
         if claimer is None:
             raise RuntimeError("memory-plane backend has no checkpoint signature owner")
-        authority = claimer(owner=owner)
+        authority = (
+            claimer(owner=owner, existing_only=existing_only)
+            if recovery_id is None
+            else claimer(owner=owner, existing_only=existing_only, recovery_id=recovery_id)
+        )
         if not isinstance(authority, CheckpointSignatureAuthority):
             raise RuntimeError("memory-plane backend returned invalid checkpoint authority")
         return authority
@@ -217,6 +227,10 @@ class MemoryPlaneService:
 
         return self._record_store().read_snapshot()
 
+    @property
+    def uses_jsonl_store(self) -> bool:
+        return isinstance(self._records, JsonlMemoryPlaneStore)
+
     def read_snapshot_linearized(
         self,
         callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
@@ -227,10 +241,54 @@ class MemoryPlaneService:
             raise RuntimeError("linearized reads require the root memory-plane store")
         return self._records.read_snapshot_linearized(callback)
 
+    def read_catalog_metadata_linearized(
+        self,
+        callback: Callable[[int, CatalogMetadataSnapshot], object],
+        *,
+        compatibility: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Use the managed scoped reader when the store owns verified publication."""
+        if self._active_unit_of_work.get() is not None:
+            raise RuntimeError("linearized catalog reads require the root memory-plane store")
+        if isinstance(self._records, ManagedCatalogMetadataStore):
+            return self._records.read_catalog_metadata_linearized(callback)
+        return self.read_snapshot_linearized(compatibility)
+
+    def read_exact_catalog_snapshot(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Verify the complete current publication before exact recall."""
+        if self._active_unit_of_work.get() is not None:
+            raise RuntimeError("linearized catalog reads require the root memory-plane store")
+        if isinstance(self._records, ManagedCatalogMetadataStore):
+            return self._records.read_exact_catalog_snapshot(callback)
+        return self.read_snapshot_linearized(callback)
+
+    def read_verified_write_snapshot_linearized(
+        self, callback: Callable[[int, tuple[CanonicalMemoryRecord, ...]], object],
+    ) -> object:
+        """Release the exact full-write revision under the backend's read fence.
+
+        Managed backends must authenticate their publication before invoking
+        the callback; an unsupported backend is never read through a fallback.
+        """
+        if self._active_unit_of_work.get() is not None:
+            raise RuntimeError("linearized reads require the root memory-plane store")
+        reader = getattr(self._records, "read_verified_write_snapshot_linearized", None)
+        if not callable(reader):
+            raise RuntimeError("verified full-write snapshot is unavailable")
+        return reader(callback)
+
     def read_write_snapshot(self) -> tuple[int, tuple[CanonicalMemoryRecord, ...]]:
         """Return one detached full-write snapshot for a conditional writer."""
 
         return self._record_store().read_write_snapshot()
+
+    def read_retained_write_snapshot(self, *, write_revision: int) -> tuple[CanonicalMemoryRecord, ...]:
+        loader = getattr(self._records, "read_retained_write_snapshot", None)
+        if loader is None:
+            raise RuntimeError("memory-plane backend has no retained write history")
+        return loader(write_revision=write_revision)
 
     def read_timed_write_snapshot(
         self, *, now: Callable[[], datetime]

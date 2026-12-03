@@ -16,6 +16,8 @@ from memorii.core.memory_evolution.admission import (
     PreparedSourceAdmission,
     RetainedSourceOperationAccepted,
     SemanticIngestionSourceReplayRequest,
+    SourceAdmissionAccepted,
+    source_admission_index_record_id,
     source_admission_source_digest,
 )
 from memorii.core.memory_evolution.atomic_store import (
@@ -35,6 +37,16 @@ from memorii.core.memory_evolution.bootstrap_profile import (
     HostVerifiedBootstrapReleaseEvidence,
     VerifiedBootstrapProfile,
 )
+from memorii.core.memory_evolution.directory_report import classify_ownership_report, pack_ownership_report
+from memorii.core.memory_evolution.directory_source import (
+    OWNERSHIP_REPORT_FIELD,
+    OWNERSHIP_SOURCE_FIELD,
+    OwnershipAliasEvidenceV1,
+    VerifiedOwnershipSource,
+    ownership_assertion_spans,
+    pack_ownership_source,
+    read_ownership_source,
+)
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedIngressContext,
     DeliveryIdentity,
@@ -43,11 +55,12 @@ from memorii.core.memory_evolution.ingestion_contracts import (
     encode_typed_value,
 )
 from memorii.core.memory_evolution.ingestion_time_clock import IngestionTimeClock
-from memorii.core.memory_evolution.models import SourceObservation
+from memorii.core.memory_evolution.models import SourceModality, SourceObservation
 from memorii.core.memory_evolution.record_projection import source_observation_from_record
 from memorii.core.memory_evolution.source_admission import (
     DeliveryAuthorizationRequest,
     ProviderEventNormalizer,
+    SourceAdmissionRequest,
     build_admitted_source_record,
     build_step_one_material_from_governance,
     build_structured_step_one_material_from_governance,
@@ -55,6 +68,7 @@ from memorii.core.memory_evolution.source_admission import (
 )
 from memorii.core.memory_evolution.source_governance import derive_source_governance_material
 from memorii.core.memory_evolution.writer_admission import (
+    CatalogBundleLocator,
     SemanticWriterAdmissionError,
     SemanticWriterAdmissionStore,
     SemanticWriterCommitBinding,
@@ -113,6 +127,8 @@ from memorii.core.semantic_ingestion.contracts import (
     SemanticTerminalOutcome,
     SourceAuthority,
     SourceAuthorityEvidence,
+    SourceSemanticContext,
+    SourceSemanticTextProjection,
     SourceSpanReference,
     TextPreparationRequest,
     TimeInterval,
@@ -125,11 +141,15 @@ from memorii.core.semantic_ingestion.coverage_observation import (
     CoverageObservationRepository,
     DiscoveryProcessingState,
     ObserverBindingIdentity,
+    confirm_coverage_observation_retention,
     coverage_observation_record,
     delivery_origin_lineage_digest,
     new_coverage_observation,
 )
 from memorii.core.semantic_ingestion.coverage_observer import CoverageObserverRunner
+from memorii.core.semantic_ingestion.coverage_recurrence import CoverageEvidenceIdentity
+from memorii.core.semantic_ingestion.coverage_validation import pinned_coverage_relations, selected_coverage_catalog
+from memorii.core.semantic_ingestion.egress import ProviderEgressDecision
 from memorii.core.semantic_ingestion.event_replay import SemanticEventReplayError
 from memorii.core.semantic_ingestion.persistence import (
     SemanticAuthorizationReadSetError,
@@ -150,9 +170,12 @@ from memorii.core.semantic_ingestion.source_normalization_stage import (
 from memorii.core.semantic_ingestion.source_preparation import (
     BootstrapTextPreparationProducer,
 )
+from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.domain.enums import (
+    CommitStatus,
     ExtractionRunStatus,
     FinalExtractionSource,
+    MemoryDomain,
     MemoryRecordVisibility,
     ProviderAttemptStatus,
 )
@@ -485,6 +508,8 @@ class ProviderIngestionCoordinator:
             [AuthenticatedIngressContext, ObserverBindingIdentity], bool
         ]
         | None = None,
+        coverage_suppression_view: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
+        coverage_catalog_locator: CatalogBundleLocator | None = None,
     ) -> None:
         self._memory_plane = memory_plane
         self._admission_service = admission_service
@@ -501,6 +526,8 @@ class ProviderIngestionCoordinator:
         self._catalog_selection_repository = catalog_selection_repository
         self._coverage_observer_runner = coverage_observer_runner
         self._coverage_observer_authorizer = coverage_observer_authorizer
+        self._coverage_suppression_view = coverage_suppression_view
+        self._coverage_catalog_locator = coverage_catalog_locator
         if (coverage_observer_runner is None) != (
             coverage_observer_authorizer is None
         ):
@@ -770,10 +797,16 @@ class ProviderIngestionCoordinator:
     def _ingest_semantic_source(
         self,
         result: ProviderSyncResult,
-        pipeline_event: ProviderEvent,
+        pipeline_event: ProviderEvent | VerifiedOwnershipSource,
         *,
         authenticated_ingress: AuthenticatedIngressContext,
         canonical_evidence_arena: CanonicalEvidenceArena,
+        transaction_precondition: Callable[[], None] | None = None,
+        report_alias: OwnershipAliasEvidenceV1 | None = None,
+        report_policy_digest: str | None = None,
+        stop_after_admission: bool = False,
+        ownership_egress: ProviderEgressDecision | None = None,
+        governed_entity_ingestion: bool = False,
     ) -> tuple[ProviderSyncResult, None, None]:
         """Run the governed semantic-source pipeline for one delivery.
 
@@ -786,9 +819,31 @@ class ProviderIngestionCoordinator:
             # This is intentionally a single provider pass. V3 group-CAS
             # recovery never loops back into normalization or admission.
             if True:
-                delivery_event = pipeline_event
+                delivery_event = pipeline_event if isinstance(pipeline_event, ProviderEvent) else None
+                ownership = pipeline_event if isinstance(pipeline_event, VerifiedOwnershipSource) else None
                 try:
-                    request = ProviderEventNormalizer(authenticated_ingress).normalize(delivery_event)
+                    if delivery_event is not None:
+                        request = ProviderEventNormalizer(authenticated_ingress).normalize(delivery_event)
+                        operation_id = delivery_event.event_id
+                        source_reference = operation_id
+                    else:
+                        if ownership is None or transaction_precondition is None:
+                            raise ValueError("ownership source requires current host authorization")
+                        proof = ownership.proof
+                        identity = proof.delivery_identity
+                        operation_id = identity.normalized_delivery_id.value
+                        source_reference = proof.retained_message_reference
+                        request = SourceAdmissionRequest(
+                            delivery_identity=identity,
+                            delivery_key_digest=identity.delivery_key_digest,
+                            required_outcome_scopes=authenticated_ingress.required_outcome_scopes,
+                            source_kind=(
+                                "directory_tool_result" if proof.kind == "directory_tool_completion"
+                                else "host_observed_source"
+                            ),
+                            original_text=ownership.text,
+                            declared_language=authenticated_ingress.language_declaration,
+                        )
                 except ValueError as exc:
                     # A snapshot/delegation event without its host-authenticated
                     # envelope is retained only as provider evidence, never guessed
@@ -807,6 +862,8 @@ class ProviderIngestionCoordinator:
                     )
                 identity = request.delivery_identity
                 source_id = f"semantic_ingestion:source:{identity.delivery_key_digest}"
+                is_report = ownership is not None and ownership.proof.kind == "anonymous_report"
+                is_chat_user_turn = delivery_event is not None and delivery_event.operation.value == "chat_user_turn"
                 # Recovery precedes derivation.  Retained governance material
                 # embeds the winner's retention time, so an exact redelivery
                 # must reuse the winner's retained record and Step-1 material
@@ -825,7 +882,10 @@ class ProviderIngestionCoordinator:
                     # delivery identity alone does not bind the event bytes, so
                     # a substituted delivery must never silently inherit the
                     # winner's retained admission evidence.
-                    if retained_source.text != request.original_text:
+                    if (
+                        retained_source.text != request.original_text
+                        or read_ownership_source(retained_source) != (ownership.proof if ownership is not None else None)
+                    ):
                         raise PreplanningStoreError("atomic admission evidence is partial or mismatched")
                     recovered_observation = source_observation_from_record(retained_source)
                     governed_source = retained_source
@@ -846,6 +906,8 @@ class ProviderIngestionCoordinator:
                     governance_result = derive_source_governance_material(
                         ingress=authenticated_ingress,
                         event=delivery_event,
+                        ownership_source=ownership,
+                        ownership_egress=ownership_egress,
                         source_id=source_id,
                         source_digest=source_digest,
                         received_at=retained_at,
@@ -913,18 +975,23 @@ class ProviderIngestionCoordinator:
                             source_id=source_id,
                             source_digest=source_digest,
                             original_text=request.original_text,
-                            source_reference=delivery_event.event_id,
+                            source_reference=source_reference,
                             governance=governance_result.material,
                         )
                     )
+                    task_id = delivery_event.task_id if delivery_event is not None else None
+                    if ownership is not None:
+                        task_id = ownership.proof.subject.subject.task_id
                     governed_source = build_admitted_source_record(
                         request=request,
                         source_id=source_id,
                         retained_at=retained_at,
                         material=step_one_material,
-                        session_id=delivery_event.session_id,
-                        task_id=delivery_event.task_id,
-                        user_id=delivery_event.user_id,
+                        session_id=delivery_event.session_id if delivery_event is not None else None,
+                        task_id=task_id,
+                        user_id=delivery_event.user_id if delivery_event is not None else (
+                            authenticated_ingress.delivery_principal_binding.principal_subject_id
+                        ),
                         agent_id=authenticated_ingress.authenticated_agent_id,
                     )
                     governed_source = retain_source_authority_evidence(
@@ -935,59 +1002,38 @@ class ProviderIngestionCoordinator:
                     )
                     bootstrap_language_evidence = request.bootstrap_language_evidence
                     projection = step_one_material.semantic_text_projection
-                selected_catalog = None
-                if self._catalog_selection_repository is not None:
-                    try:
-                        self._catalog_selection_repository.resolve_selected_base()
-                        selected_catalog = (
-                            self._catalog_selection_repository.resolve_selected_bundle()
-                        )
-                    except CatalogAuthorityError:
-                        logger.warning("catalog_authority_unavailable_for_coverage_observation")
+                    if ownership is not None:
+                        envelope = governed_source.content["source_admission"]
+                        if not isinstance(envelope, dict):
+                            raise RuntimeError("governed source admission envelope is unavailable")
+                        envelope = {**envelope, OWNERSHIP_SOURCE_FIELD: pack_ownership_source(ownership.proof)}
+                        if is_report and report_alias is not None and report_policy_digest is not None:
+                            if not isinstance(projection, SourceSemanticTextProjection):
+                                raise PreplanningStoreError("ownership report has no governed text projection")
+                            report = classify_ownership_report(
+                                ownership,
+                                retained=projection.retained_text_artifact,
+                                alias=report_alias,
+                                policy_digest=report_policy_digest,
+                            )
+                            if report is not None:
+                                envelope[OWNERSHIP_REPORT_FIELD] = pack_ownership_report(report)
+                        governed_source = governed_source.model_copy(update={
+                            "content": {**governed_source.content, "source_admission": envelope},
+                        })
                 def build_coverage_observation(
                     source: CanonicalMemoryRecord,
                 ) -> CoverageObservation | None:
-                    if selected_catalog is None:
+                    if not is_chat_user_turn or delivery_event is None or source.source_kind != "semantic_ingestion_source":
                         return None
-                    return new_coverage_observation(
+                    return self.prepare_retained_coverage_observation(
                         source_id=source.memory_id,
                         source_digest=source_admission_source_digest(source),
-                        source_span=None,
-                        source_scope_digest=(
-                            authenticated_ingress.required_outcome_scopes.required_scope_set_digest
-                        ),
-                        origin_lineage_digest=(
-                            authenticated_ingress.origin_lineage_evidence.lineage_digest
-                            if authenticated_ingress.origin_lineage_evidence is not None
-                            else delivery_origin_lineage_digest(
-                                principal_binding_digest=(
-                                    identity.delivery_principal_binding_digest
-                                ),
-                                normalized_delivery_id_digest=(
-                                    identity.normalized_delivery_id.normalized_delivery_id_digest
-                                ),
-                            )
-                        ),
                         session_id=delivery_event.session_id,
-                        principal_id=(
-                            authenticated_ingress.delivery_principal_binding.principal_subject_id
-                        ),
-                        agent_id=authenticated_ingress.authenticated_agent_id,
                         observed_at=source.timestamp,
-                        catalog_scope=selected_catalog.catalog.catalog_scope,
-                        catalog_digest=selected_catalog.version.version_digest,
-                        observer_binding=(
-                            self._coverage_observer_runner.binding
-                            if self._coverage_observer_runner is not None
-                            and self._coverage_observer_authorizer is not None
-                            and self._coverage_observer_authorizer(
-                                authenticated_ingress,
-                                self._coverage_observer_runner.binding,
-                            )
-                            else None
-                        ),
+                        ingress=authenticated_ingress, identity=identity,
                     )
-                coverage_observation = build_coverage_observation(governed_source)
+                coverage_observation = build_coverage_observation(governed_source) if include_initial_coverage else None
                 initial_coverage_record = (
                     coverage_observation_record(coverage_observation)
                     if include_initial_coverage and coverage_observation is not None
@@ -996,7 +1042,11 @@ class ProviderIngestionCoordinator:
                 outcome = "unavailable"
                 reason = self._bootstrap_unavailable_reason
                 matched_case_id = None
-                if self._bootstrap_profile is not None:
+                if ownership is not None and (
+                    is_report or (ownership_assertion_spans(ownership) is None and not governed_entity_ingestion)
+                ):
+                    outcome, reason = "unsupported_input", "unsupported_grammar"
+                elif self._bootstrap_profile is not None:
                     outcome, reason, matched_case_id = BootstrapTextPreparationProducer.classify_projection_eligibility(
                         profile=self._bootstrap_profile,
                         ingress=authenticated_ingress,
@@ -1005,8 +1055,8 @@ class ProviderIngestionCoordinator:
 
                 def prepare(
                     *,
-                    operation_id: str = delivery_event.event_id,
-                    normalized_input: bytes = (delivery_event.content or "").encode("utf-8"),
+                    operation_id: str = operation_id,
+                    normalized_input: bytes = request.original_text.encode("utf-8"),
                     source: CanonicalMemoryRecord = governed_source,
                     delivery_identity: DeliveryIdentity = identity,
                     outcome_kind: str = outcome,
@@ -1045,7 +1095,9 @@ class ProviderIngestionCoordinator:
                     )
 
                 try:
-                    prepared_admission = self._admit_with_writer_retry(prepare)
+                    prepared_admission = self._admit_with_writer_retry(
+                        prepare, transaction_precondition=transaction_precondition,
+                    )
                 except PreplanningStoreError as exc:
                     if (
                         not include_initial_coverage
@@ -1061,8 +1113,7 @@ class ProviderIngestionCoordinator:
                     # catalog-pinned coverage member is not part of the
                     # immutable source tuple for this retry.  Reload through
                     # the authenticated replay contract, then verify and reuse
-                    # the winner before adding this caller's observation via
-                    # the independent idempotent repository below.
+                    # the winner and preserve this first caller's distinct pin.
                     recovered_source = self._admission_service.replay_retained_source(
                         SemanticIngestionSourceReplayRequest(delivery_identity=identity),
                         authenticated_ingress=authenticated_ingress,
@@ -1070,6 +1121,7 @@ class ProviderIngestionCoordinator:
                     if (
                         recovered_source is None
                         or recovered_source.text != request.original_text
+                        or read_ownership_source(recovered_source) != (ownership.proof if ownership is not None else None)
                     ):
                         raise
                     recovered_observation = source_observation_from_record(
@@ -1080,7 +1132,6 @@ class ProviderIngestionCoordinator:
                             "retained admitted source has no sealed Step-1 material"
                         ) from exc
                     governed_source = recovered_source
-                    coverage_observation = build_coverage_observation(recovered_source)
                     bootstrap_language_evidence = (
                         recovered_observation.bootstrap_language_evidence
                     )
@@ -1090,33 +1141,28 @@ class ProviderIngestionCoordinator:
                             source=recovered_source,
                             bootstrap_language_evidence=bootstrap_language_evidence,
                             coverage_record=None,
-                        )
+                        ),
+                        transaction_precondition=transaction_precondition,
                     )
-                if coverage_observation is not None:
-                    coverage_head = CoverageObservationRepository(
-                        self._memory_plane
-                    ).create(
-                        coverage_observation
+                    if coverage_observation is not None:
+                        CoverageObservationRepository(self._memory_plane).create(
+                            confirm_coverage_observation_retention(
+                                coverage_observation, source_id=recovered_source.memory_id,
+                                source_digest=source_admission_source_digest(recovered_source), retained_at=recovered_source.timestamp,
+                            )
+                        )
+                if is_chat_user_turn and governed_source.source_kind == "semantic_ingestion_source":
+                    if not include_initial_coverage and (current_observation := build_coverage_observation(governed_source)) is not None:
+                        CoverageObservationRepository(self._memory_plane).create(current_observation)
+                    self.run_retained_coverage(
+                        source_id=governed_source.memory_id,
+                        source_digest=source_admission_source_digest(governed_source),
                     )
-                    if (
-                        self._coverage_observer_runner is not None
-                        and self._coverage_observer_authorizer is not None
-                        and self._coverage_observer_authorizer(
-                            authenticated_ingress,
-                            self._coverage_observer_runner.binding,
-                        )
-                        and coverage_head.processing_state
-                        in {
-                            DiscoveryProcessingState.QUEUED,
-                            DiscoveryProcessingState.CLASSIFIED,
-                            DiscoveryProcessingState.UNAVAILABLE,
-                        }
-                    ):
-                        self._coverage_observer_runner.run(
-                            observation=coverage_head,
-                            source_text=governed_source.text,
-                        )
-                if outcome == "selected_pipeline_pending":
+                if (
+                    outcome == "selected_pipeline_pending"
+                    and not stop_after_admission
+                    and (ownership is None or ownership_egress is not None or governed_entity_ingestion)
+                ):
                     handoff_with_lease = self._bootstrap_prepare_and_handoff(
                         prepared_admission=prepared_admission,
                         authenticated_ingress=authenticated_ingress,
@@ -1292,7 +1338,7 @@ class ProviderIngestionCoordinator:
         finally:
             replan_arenas.close()
 
-    def reconcile(self) -> list[ProviderEvolutionOutcome]:
+    def reconcile(self, *, allow_new_ordinary_proposals: bool = True) -> list[ProviderEvolutionOutcome]:
         """Complete retained found publications from retained durable records.
 
         Admission is marker-keyed: a retained V3 handoff marker, its recovery
@@ -1327,6 +1373,14 @@ class ProviderIngestionCoordinator:
             handoff = self._atomic_store.load_bootstrap_writer_handoff_marker_v3(
                 operation_fence_binding=control.operation_fence
             )
+            if not allow_new_ordinary_proposals:
+                runtime = self._semantic_runtime
+                bundle = runtime.source_normalization_host_bundle if runtime is not None else None
+                if handoff is None or bundle is None or bundle.recovery_repository.reload_found(
+                    recovery_key_digest=handoff.recovery_key_digest,
+                ) is None:
+                    # Keep the pending operation for a later capable host.
+                    continue
             current = self._writer_admission.current()
             expected_writer = control.writer_binding if handoff is None else handoff.writer_commit_binding
             if (
@@ -1359,6 +1413,10 @@ class ProviderIngestionCoordinator:
                                 authenticated_ingress=ingress,
                             )
                         )
+                        if admission is None and ingress is not None:
+                            admission = self._atomic_store.recover_captured_turn_ordinary_operation(
+                                fence=control.operation_fence, authenticated_ingress=ingress,
+                            )
                         handoff_with_lease = (
                             None
                             if admission is None or ingress is None
@@ -1392,6 +1450,7 @@ class ProviderIngestionCoordinator:
                             bootstrap_handoff=bootstrap_handoff,
                             canonical_evidence_arena=canonical_evidence_arena,
                             canonical_evidence_lease=lease,
+                            allow_new_ordinary_proposals=allow_new_ordinary_proposals,
                         )
                     finally:
                         if lease is not None:
@@ -1487,32 +1546,36 @@ class ProviderIngestionCoordinator:
     def _current_writer_binding(self):
         return self._writer_admission.commit_binding(self._writer_admission.current())
 
-    def _admit_with_writer_retry(self, prepare: Callable[[], PreparedSourceAdmission]):
+    def _admit_with_writer_retry(
+        self, prepare: Callable[[], PreparedSourceAdmission], *,
+        transaction_precondition: Callable[[], None] | None = None,
+    ):
         for attempt in range(2):
             prepared = prepare()
             try:
+                kwargs = {} if transaction_precondition is None else {
+                    "transaction_precondition": transaction_precondition,
+                }
                 return self._atomic_store.publish_admitted_source(
                     prepared=prepared,
                     writer_binding=self._current_writer_binding(),
+                    **kwargs,
                 )
             except SemanticWriterAdmissionError as exc:
                 if attempt or "atomic admission index binding is mismatched" not in str(exc):
                     raise
         raise AssertionError("unreachable writer retry loop")
 
-    def _bootstrap_prepare_and_handoff(
+    def _publish_bootstrap_preparation(
         self,
         *,
-        prepared_admission,
+        prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
         authenticated_ingress: AuthenticatedIngressContext,
-        canonical_evidence_arena: CanonicalEvidenceArena,
-    ) -> tuple[BootstrapWriterHandoffResult, CanonicalEvidenceLease | None] | None:
-        """Bridge admitted Step-1 authority to the only writer-start boundary.
-
-        On success the sealed lease stays open for the caller's semantic
-        ingestion pass, mirroring the recovery loop's lease lifetime; every
-        failure path releases it exactly once.
-        """
+    ) -> tuple[
+        PreparedSource, int, BootstrapAdmissionPin, BootstrapAuthenticatedLanguageEvidence,
+        DeliveryAuthorizationRequest, HostVerifiedBootstrapReleaseEvidence,
+    ] | None:
+        """Publish exact retained Step-1 evidence with the current release fence."""
         profile = self._bootstrap_profile
         release_evidence = self._bootstrap_release_evidence
         runtime = self._semantic_runtime
@@ -1526,6 +1589,12 @@ class ProviderIngestionCoordinator:
         observation = self._load_admitted_observation(admission.operation_fence_binding)
         language_evidence = observation.bootstrap_language_evidence
         if language_evidence is None:
+            return None
+        try:
+            release_evidence = self._atomic_store.select_bootstrap_preparation_release(
+                operation_fence=admission.operation_fence_binding, current=release_evidence,
+            )
+        except PreplanningStoreError:
             return None
         authorization = DeliveryAuthorizationRequest(
             delivery_identity=admission.delivery_identity,
@@ -1570,6 +1639,62 @@ class ProviderIngestionCoordinator:
             published_prepared = certified_roundtrip(published)
         except (AttributeError, TypeError, ValueError):
             return None
+        if not isinstance(published_prepared, PreparedSource):
+            return None
+        return published_prepared, prepared_generation, pin, language_evidence, authorization, release_evidence
+
+    def prepare_source_for_replay(
+        self, *, source_id: str, source_digest: str, authenticated_ingress: AuthenticatedIngressContext,
+    ) -> PreparedSource | None:
+        """Recover exact retained Step-1 authority without starting ordinary extraction."""
+        source = self._memory_plane.get_record(source_id)
+        if source is None:
+            return None
+        sealed = self.retained_authenticated_ingress_from_record(source=source, source_digest=source_digest)
+        if (
+            sealed is None
+            or sealed.delivery_principal_binding != authenticated_ingress.delivery_principal_binding
+            or sealed.authenticated_agent_id != authenticated_ingress.authenticated_agent_id
+            or sealed.required_outcome_scopes != authenticated_ingress.required_outcome_scopes
+        ):
+            return None
+        delivery_key = source.content.get("source_admission", {}).get("delivery_key_digest")
+        if not isinstance(delivery_key, str):
+            return None
+        index = self._memory_plane.get_record(source_admission_index_record_id(delivery_key))
+        if index is None:
+            return None
+        fence = OperationFenceBinding.model_validate(index.content.get("operation_fence_binding"))
+        if (fence.source_id, fence.source_digest) != (source_id, source_digest):
+            return None
+        admission = GovernedSourceAdmissionService(self._memory_plane).recover_pending_admission(
+            operation_fence=fence, authenticated_ingress=authenticated_ingress,
+        )
+        if admission is None:
+            return None
+        publication = self._publish_bootstrap_preparation(
+            prepared_admission=admission, authenticated_ingress=authenticated_ingress,
+        )
+        return None if publication is None else publication[0]
+
+    def _bootstrap_prepare_and_handoff(
+        self,
+        *,
+        prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
+        authenticated_ingress: AuthenticatedIngressContext,
+        canonical_evidence_arena: CanonicalEvidenceArena,
+    ) -> tuple[BootstrapWriterHandoffResult, CanonicalEvidenceLease | None] | None:
+        """Bridge admitted Step-1 authority to the only writer-start boundary.
+
+        The caller owns the sealed lease for the semantic ingestion pass.
+        """
+        admission = prepared_admission
+        publication = self._publish_bootstrap_preparation(
+            prepared_admission=admission, authenticated_ingress=authenticated_ingress,
+        )
+        if publication is None:
+            return None
+        published_prepared, prepared_generation, pin, language_evidence, authorization, release_evidence = publication
         retry_assertion = self._atomic_store.assert_current_bootstrap_release(
             authorization=authorization,
             release_evidence=release_evidence,
@@ -1723,6 +1848,7 @@ class ProviderIngestionCoordinator:
         canonical_evidence_lease: CanonicalEvidenceLease | None = None,
         direct_proposal_producer: BootstrapV3ProposalProducer | None = None,
         captured_catalog_pin: CatalogCapturedTurnPin | None = None,
+        allow_new_ordinary_proposals: bool = True,
     ) -> tuple[SemanticTerminalOutcome, _ProviderAuthorizationReadSet | None]:
         """Invoke semantic ingestion only with a current server-owned policy snapshot.
 
@@ -2030,6 +2156,7 @@ class ProviderIngestionCoordinator:
                         operation_fence=operation_fence,
                         initial_control=control,
                         replay=verified_replay,
+                        resume_expired_native=self._atomic_store._permits_registered_native_lease_recovery(operation_fence),
                         execute=lambda current: graph_bundle.execute(
                             request=BootstrapGraphAuthorityRequestV3(
                                 normalization_replay=verified_replay,
@@ -2105,7 +2232,7 @@ class ProviderIngestionCoordinator:
                 temporal_closures=(),
                 attempt_count=0,
             ), None
-        if invocation is None or not isinstance(recovery, BootstrapRecoveryClaimedV3):
+        if invocation is None or not isinstance(recovery, BootstrapRecoveryClaimedV3) or not allow_new_ordinary_proposals:
             return SemanticTerminalOutcome.create(
                 operation_id=operation_id,
                 status="evidence_only",
@@ -2306,6 +2433,7 @@ class ProviderIngestionCoordinator:
         execute: Callable[
             [PreplanningOperationControl], BootstrapGraphDependentCoordinatorResultV3 | None
         ],
+        resume_expired_native: bool = False,
     ) -> BootstrapGraphDependentCoordinatorResultV3 | None:
         """Retry one graph execution only from verified replay and reclaimed authority."""
         if replay is None:
@@ -2313,6 +2441,8 @@ class ProviderIngestionCoordinator:
         execution_control = self._validate_bootstrap_graph_lease_before_execution(
             control=initial_control,
         )
+        if execution_control is None and resume_expired_native:
+            execution_control = self._reclaim_expired_bootstrap_graph_lease(operation_fence=operation_fence)
         if execution_control is None:
             return None
         try:
@@ -2423,11 +2553,20 @@ class ProviderIngestionCoordinator:
         source_id: str,
         source_digest: str,
     ) -> tuple[SourceAuthorityEvidence, AuthenticatedSourceIntervalEvidence | None] | None:
+        source = self._memory_plane.get_record(source_id)
+        if source is None:
+            return None
+        return self._retained_source_evidence_from_record(source=source, source_digest=source_digest)
+
+    @staticmethod
+    def _retained_source_evidence_from_record(
+        *, source: CanonicalMemoryRecord, source_digest: str,
+    ) -> tuple[SourceAuthorityEvidence, AuthenticatedSourceIntervalEvidence | None] | None:
         """Reload only admission-sealed, digest-valid source authority evidence."""
 
-        source = self._memory_plane.get_record(source_id)
-        if source is None or source.source_kind != "semantic_ingestion_source":
+        if source.source_kind != "semantic_ingestion_source":
             return None
+        source_id = source.memory_id
         admission = source.content.get("source_admission")
         if not isinstance(admission, dict):
             return None
@@ -2460,10 +2599,17 @@ class ProviderIngestionCoordinator:
         source_id: str,
         source_digest: str,
     ) -> AuthenticatedIngressContext | None:
-        """Reload the exact host ingress sealed with a retained Hermes source."""
-
         source = self._memory_plane.get_record(source_id)
-        if source is None or source.source_kind != "semantic_ingestion_source":
+        if source is None:
+            return None
+        return self.retained_authenticated_ingress_from_record(source=source, source_digest=source_digest)
+
+    @classmethod
+    def retained_authenticated_ingress_from_record(
+        cls, *, source: CanonicalMemoryRecord, source_digest: str,
+    ) -> AuthenticatedIngressContext | None:
+        """Verify the exact host ingress sealed on a retained source snapshot."""
+        if source.source_kind != "semantic_ingestion_source":
             return None
         admission = source.content.get("source_admission")
         if not isinstance(admission, dict):
@@ -2472,20 +2618,19 @@ class ProviderIngestionCoordinator:
             ingress = AuthenticatedIngressContext.model_validate(admission["retained_authenticated_ingress"])
         except (KeyError, TypeError, ValueError):
             return None
-        evidence = self._authenticated_source_evidence(
-            source_id=source_id,
+        evidence = cls._authenticated_source_evidence(
+            source_id=source.memory_id,
             source_digest=source_digest,
             authenticated_ingress=ingress,
         )
-        retained_evidence = self._retained_source_evidence(
-            source_id=source_id,
+        retained_evidence = cls._retained_source_evidence_from_record(
+            source=source,
             source_digest=source_digest,
         )
         if (
             evidence is None
             or retained_evidence is None
             or evidence != retained_evidence
-            or source_admission_source_digest(source) != source_digest
         ):
             return None
         return ingress
@@ -2498,25 +2643,163 @@ class ProviderIngestionCoordinator:
         if runner is None or authorizer is None:
             return
 
-        def load_authorized_source(source_id: str) -> str | None:
-            source = self._memory_plane.get_record(source_id)
-            if source is None or source.source_kind != "semantic_ingestion_source":
+        _, records = self._memory_plane.read_snapshot()
+        by_id = {record.memory_id: record for record in records}
+        suppression = self._coverage_suppression_view(records) if self._coverage_suppression_view else None
+
+        def can_bind_pending(observation: CoverageObservation) -> bool:
+            locator = self._coverage_catalog_locator
+            if locator is None:
+                return False
+            try:
+                bundle = selected_coverage_catalog(
+                    records, principal_id=observation.principal_id, agent_id=observation.agent_id, locator=locator,
+                )
+            except CatalogAuthorityError:
+                return False
+            return bundle.catalog.catalog_scope == observation.catalog_scope and bundle.version.version_digest == observation.catalog_digest
+
+        def load_authorized_source(observation: CoverageObservation) -> str | None:
+            proof = self.retained_coverage_evidence(observation, by_id, suppression)
+            if proof is None or not authorizer(proof[0], runner.binding):
                 return None
-            source_digest = source_admission_source_digest(source)
-            ingress = self._retained_authenticated_ingress(
-                source_id=source_id,
-                source_digest=source_digest,
-            )
-            if ingress is None or not authorizer(
-                ingress,
-                runner.binding,
-            ):
+            if not self._has_exact_coverage_pin(observation, records):
                 return None
-            return source.text
+            return by_id[observation.source_id].text
 
         runner.recover_interrupted(
-            source_loader=load_authorized_source
+            source_loader=load_authorized_source, can_bind_pending=can_bind_pending,
         )
+
+    def run_retained_coverage(self, *, source_id: str, source_digest: str) -> None:
+        """Run only the recorded exact-binding observation of an admitted source."""
+        runner = self._coverage_observer_runner
+        authorizer = self._coverage_observer_authorizer
+        if runner is None or authorizer is None:
+            return
+        _, records = self._memory_plane.read_snapshot()
+        by_id = {record.memory_id: record for record in records}
+        suppression = self._coverage_suppression_view(records) if self._coverage_suppression_view else None
+        for record in records:
+            observation = CoverageObservationRepository.from_record(record)
+            if (
+                observation is not None and observation.source_id == source_id
+                and observation.source_digest == source_digest and observation.observer_binding == runner.binding
+                and observation.processing_state in {
+                    DiscoveryProcessingState.QUEUED, DiscoveryProcessingState.CLASSIFIED,
+                    DiscoveryProcessingState.UNAVAILABLE,
+                }
+                and (proof := self.retained_coverage_evidence(observation, by_id, suppression)) is not None
+                and authorizer(proof[0], runner.binding)
+                and self._has_exact_coverage_pin(observation, records)
+            ):
+                runner.run(observation=observation, source_text=by_id[source_id].text)
+
+    def _has_exact_coverage_pin(
+        self, observation: CoverageObservation, records: tuple[CanonicalMemoryRecord, ...],
+    ) -> bool:
+        locator = self._coverage_catalog_locator
+        if locator is None:
+            return False
+        return pinned_coverage_relations(observation, records=records, locator=locator) is not None
+
+    def prepare_retained_coverage_observation(
+        self, *, source_id: str, source_digest: str, session_id: str | None, observed_at: datetime,
+        ingress: AuthenticatedIngressContext, identity: DeliveryIdentity,
+        eligible: bool = True,
+    ) -> CoverageObservation | None:
+        repository = self._catalog_selection_repository
+        locator = self._coverage_catalog_locator
+        if repository is None or locator is None:
+            return None
+        principal_id = ingress.delivery_principal_binding.principal_subject_id
+        try:
+            repository.resolve_selected_base()
+            _, records = self._memory_plane.read_snapshot()
+            catalog = selected_coverage_catalog(
+                records, principal_id=principal_id, agent_id=ingress.authenticated_agent_id, locator=locator,
+            )
+        except CatalogAuthorityError:
+            logger.warning("catalog_authority_unavailable_for_coverage_observation")
+            return None
+        runner = self._coverage_observer_runner
+        authorizer = self._coverage_observer_authorizer
+        origin = ingress.origin_lineage_evidence
+        return new_coverage_observation(
+            source_id=source_id, source_digest=source_digest, source_span=None,
+            source_scope_digest=ingress.required_outcome_scopes.required_scope_set_digest,
+            origin_lineage_digest=origin.lineage_digest if origin is not None else delivery_origin_lineage_digest(
+                principal_binding_digest=identity.delivery_principal_binding_digest,
+                normalized_delivery_id_digest=identity.normalized_delivery_id.normalized_delivery_id_digest,
+            ),
+            session_id=session_id, principal_id=principal_id,
+            agent_id=ingress.authenticated_agent_id, observed_at=observed_at,
+            catalog_scope=catalog.catalog.catalog_scope, catalog_digest=catalog.version.version_digest,
+            observer_binding=runner.binding if runner is not None and authorizer is not None and authorizer(ingress, runner.binding) else None,
+            eligible=eligible,
+        )
+
+    @classmethod
+    def retained_coverage_evidence(
+        cls, observation: CoverageObservation, by_id: dict[str, CanonicalMemoryRecord],
+        suppression: RevokedIdentityView | None,
+    ) -> tuple[AuthenticatedIngressContext, CoverageEvidenceIdentity] | None:
+        source = by_id.get(observation.source_id)
+        if (
+            source is None or source.domain is not MemoryDomain.TRANSCRIPT or source.status is not CommitStatus.COMMITTED
+            or source.agent_id != observation.agent_id or source.session_id != observation.session_id
+            or (suppression is not None and (
+                suppression.is_revoked_source(source.memory_id) or suppression.is_revoked_record(source.memory_id)
+                or (source.task_id is not None and suppression.is_revoked_task(source.task_id))
+                or suppression.is_revoked_record(observation.observation_id)
+            ))
+        ):
+            return None
+        admission = source.content.get("source_admission")
+        if not isinstance(admission, dict) or admission.get("source_kind") != "conversation_turn":
+            return None
+        try:
+            ingress = cls.retained_authenticated_ingress_from_record(source=source, source_digest=observation.source_digest)
+            delivery = DeliveryIdentity.model_validate(admission.get("delivery_identity"))
+            retained = source_observation_from_record(source)
+        except (TypeError, ValueError):
+            return None
+        carriers = retained.segment_governance_carriers
+        if (
+            ingress is None or not isinstance(retained.semantic_context, SourceSemanticContext)
+            or not isinstance(carriers, SegmentGovernanceCarrierSet)
+            or not all(segment.modality is SourceModality.ASSERTION for segment in carriers.bindings)
+            or ingress.delivery_principal_binding.principal_subject_id != observation.principal_id
+            or ingress.delivery_principal_binding.binding_digest != delivery.delivery_principal_binding_digest
+            or source.memory_id != f"semantic_ingestion:source:{delivery.delivery_key_digest}"
+            or ingress.authenticated_agent_id != observation.agent_id
+            or ingress.required_outcome_scopes.required_scope_set_digest != observation.source_scope_digest
+            or not set(ingress.required_outcome_scopes.scopes).issubset(ingress.current_authorized_scopes.scopes)
+        ):
+            return None
+        origin = ingress.origin_lineage_evidence
+        lineage = origin.lineage_digest if origin is not None else delivery_origin_lineage_digest(
+            principal_binding_digest=delivery.delivery_principal_binding_digest,
+            normalized_delivery_id_digest=delivery.normalized_delivery_id.normalized_delivery_id_digest,
+        )
+        if lineage != observation.origin_lineage_digest:
+            return None
+        return ingress, CoverageEvidenceIdentity(sha256(source.text.encode("utf-8")).hexdigest(), origin is not None)
+
+    def visible_coverage_evidence(
+        self, observations: tuple[CoverageObservation, ...],
+    ) -> dict[str, CoverageEvidenceIdentity]:
+        _, records = self._memory_plane.read_snapshot()
+        by_id = {record.memory_id: record for record in records}
+        suppression = self._coverage_suppression_view(records) if self._coverage_suppression_view else None
+        authorizer, runner = self._coverage_observer_authorizer, self._coverage_observer_runner
+        if authorizer is None or runner is None:
+            return {}
+        return {
+            observation.observation_id: proof[1] for observation in observations
+            if (proof := self.retained_coverage_evidence(observation, by_id, suppression)) is not None
+            and authorizer(proof[0], runner.binding)
+        }
 
 
 def _governed_source(

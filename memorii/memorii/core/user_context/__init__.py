@@ -4,6 +4,9 @@ from memorii.core.user_context.preference_delegations import (
     new_preference_delegation,
 )
 from memorii.core.user_context.preferences import (
+    ConfirmedPreferenceRequest,
+    ConfirmedPreferenceSelection,
+    ConfirmedPreferenceUnavailable,
     PreferenceAccessGrant,
     PreferenceAccessPolicy,
     PreferenceEvent,
@@ -19,6 +22,9 @@ from memorii.core.user_context.preferences import (
 )
 
 __all__ = [
+    "ConfirmedPreferenceRequest",
+    "ConfirmedPreferenceSelection",
+    "ConfirmedPreferenceUnavailable",
     "PreferenceDelegationRecord",
     "PreferenceDelegationRepository",
     "PreferenceAccessGrant",

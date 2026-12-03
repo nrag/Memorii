@@ -11,14 +11,20 @@ never filtered — only host/operator-serving endpoints consult the view.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+from stat import S_ISDIR
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.storage_administration.suppression_journal import (
+    SuppressionCoordinate,
+    SuppressionRecord,
     read_suppression_records,
 )
+from memorii.domain.enums import CommitStatus, MemoryDomain
 
 _DIRECTIVE_RECORD_PREFIX = "semantic_ingestion:revocation:"
 _DIRECTIVE_RECORD_SOURCE_KIND = "semantic_ingestion_revocation_directive"
@@ -125,12 +131,9 @@ class RevokedIdentityView:
             == "semantic_ingestion_revocation_directive"
         ):
             return False
-        memory_evolution_kind = (
-            record.content.get("memory_evolution_kind")
-            if isinstance(getattr(record, "content", None), dict)
-            else None
-        )
-        if self.is_revoked_record(record.memory_id):
+        content = record.content if isinstance(getattr(record, "content", None), dict) else {}
+        memory_evolution_kind = content.get("memory_evolution_kind")
+        if self.is_revoked_record(record.memory_id) or self.is_revoked_source(record.memory_id):
             return False
         if memory_evolution_kind == "claim_state":
             claim = record.content.get("claim_state") or {}
@@ -142,6 +145,24 @@ class RevokedIdentityView:
             entity_id = link.get("canonical_entity_id")
             if isinstance(entity_id, str) and self.is_revoked_entity(entity_id):
                 return False
+        elif (
+            record.memory_id.startswith("mem:bootstrap-v3:runtime-claim:")
+            or content.get("runtime_context_projection_kind") == "bootstrap_v3_claim_assertion"
+        ):
+            claim_id = content.get("claim_assertion_id")
+            source_id = content.get("source_id")
+            if isinstance(claim_id, str) and self.is_revoked_claim(claim_id):
+                return False
+            if isinstance(source_id, str) and self.is_revoked_source(source_id):
+                return False
+            identity = content.get("claim_identity")
+            key = identity.get("assertion_key_at_recording") if isinstance(identity, dict) else None
+            if isinstance(key, dict):
+                slot, value = key.get("slot"), key.get("value")
+                subject = slot.get("subject_logical_entity_id") if isinstance(slot, dict) else None
+                object_id = value.get("object_logical_entity_id") if isinstance(value, dict) and value.get("object_kind") == "entity" else None
+                if any(isinstance(entity, str) and self.is_revoked_entity(entity) for entity in (subject, object_id)):
+                    return False
         return True
 
     def filter_records(self, records) -> tuple:
@@ -155,8 +176,11 @@ class RevokedIdentityView:
 
 def identities_from_journal(control_root: Path) -> RevokedIdentities:
     """Derive the revoked-identity sets from the typed journal only."""
+    return identities_from_suppression_records(read_suppression_records(control_root))
 
-    records = read_suppression_records(control_root)
+
+def identities_from_suppression_records(records: Iterable[SuppressionRecord]) -> RevokedIdentities:
+    """Derive a serving view from one already sampled set of typed records."""
     entities: set[str] = set()
     claims: set[str] = set()
     sources: set[str] = set()
@@ -186,7 +210,7 @@ def identities_from_journal(control_root: Path) -> RevokedIdentities:
     )
 
 
-def identities_from_directive_records(records) -> RevokedIdentities:
+def identities_from_directive_records(records, *, verify: bool = False) -> RevokedIdentities:
     """Derive the revoked-identity sets from directive index records.
 
     Each enforcement publication writes one content-free index record per
@@ -201,11 +225,23 @@ def identities_from_directive_records(records) -> RevokedIdentities:
     tasks: set[str] = set()
     justifications: set[str] = set()
     for record in records:
-        if not str(record.memory_id).startswith(_DIRECTIVE_RECORD_PREFIX):
+        has_identity = record.memory_id.startswith(_DIRECTIVE_RECORD_PREFIX)
+        has_kind = record.source_kind == _DIRECTIVE_RECORD_SOURCE_KIND
+        if not has_identity and not has_kind:
             continue
-        if str(getattr(record, "source_kind", "")) != _DIRECTIVE_RECORD_SOURCE_KIND:
+        targets = record.content.get("revoked_targets")
+        if verify:
+            if (
+                not has_identity or not has_kind
+                or record.domain is not MemoryDomain.SEMANTIC
+                or record.status is not CommitStatus.COMMITTED
+                or not isinstance(targets, (list, tuple)) or not targets
+            ):
+                raise ValueError("suppression directive index is invalid")
+            targets = tuple(SuppressionCoordinate.model_validate(coordinate).model_dump() for coordinate in targets)
+        if not has_identity or not has_kind:
             continue
-        for coordinate in record.content.get("revoked_targets") or []:
+        for coordinate in targets or ():
             kind = coordinate.get("coordinate_kind")
             identifier = coordinate.get("coordinate_id")
             if not isinstance(identifier, str) or not identifier:
@@ -246,53 +282,22 @@ def view_from_control_root(
     identities = identities_from_journal(control_root)
     archive = Path(control_root) / "suppressions-archive"
     if archive.is_dir():
-        identities = identities.union(_archive_identities(archive))
+        identities = identities.union(identities_from_suppression_records(_read_archive_suppressions(archive)))
     if records:
         identities = identities.union(identities_from_directive_records(records))
     return RevokedIdentityView(identities)
 
 
-def _archive_identities(archive: Path) -> RevokedIdentities:
+def _read_archive_suppressions(archive: Path) -> Iterator[SuppressionRecord]:
     import json as _json
 
-    from memorii.core.storage_administration.suppression_journal import (
-        SuppressionRecord,
-    )
-
-    entities: set[str] = set()
-    claims: set[str] = set()
-    sources: set[str] = set()
-    records: set[str] = set()
-    tasks: set[str] = set()
-    justifications: set[str] = set()
     for path in sorted(archive.glob("forget-*.json")):
         try:
-            entry = SuppressionRecord.model_validate(_json.loads(path.read_text()))
+            yield SuppressionRecord.model_validate(_json.loads(path.read_text()))
         except (OSError, ValueError) as exc:
             raise ValueError(
                 f"retention archive entry is unreadable: {path.name}"
             ) from exc
-        for coordinate in entry.suppressed:
-            if coordinate.coordinate_kind == "entity":
-                entities.add(coordinate.coordinate_id)
-            elif coordinate.coordinate_kind == "claim":
-                claims.add(coordinate.coordinate_id)
-            elif coordinate.coordinate_kind == "source":
-                sources.add(coordinate.coordinate_id)
-            elif coordinate.coordinate_kind == "record":
-                records.add(coordinate.coordinate_id)
-            elif coordinate.coordinate_kind == "task":
-                tasks.add(coordinate.coordinate_id)
-            elif coordinate.coordinate_kind == "justification":
-                justifications.add(coordinate.coordinate_id)
-    return RevokedIdentities(
-        entities=frozenset(entities),
-        claims=frozenset(claims),
-        sources=frozenset(sources),
-        records=frozenset(records),
-        tasks=frozenset(tasks),
-        justifications=frozenset(justifications),
-    )
 
 
 def empty_revoked_view() -> RevokedIdentityView:
@@ -347,6 +352,21 @@ class RefreshingRevokedIdentityView:
             self._view = view_from_control_root(self._control_root)
             self._fingerprint = fingerprint
 
+    def sample_snapshot(self, records: tuple[CanonicalMemoryRecord, ...]) -> RevokedIdentityView:
+        """Sample the current journal, archive and fenced directive records once."""
+        for path in (self._control_root, self._control_root / "suppressions", self._control_root / "suppressions-archive"):
+            try:
+                mode = path.stat().st_mode
+            except FileNotFoundError:
+                continue
+            if not S_ISDIR(mode):
+                raise ValueError("suppression authority directory is invalid")
+            tuple(path.iterdir())
+        journal_view = view_from_control_root(self._control_root)
+        return RevokedIdentityView(
+            journal_view.identities.union(identities_from_directive_records(records, verify=True))
+        )
+
     def is_revoked_entity(self, logical_entity_id: str) -> bool:
         self._refresh()
         return self._view.is_revoked_entity(logical_entity_id)
@@ -387,5 +407,6 @@ __all__ = [
     "empty_revoked_view",
     "identities_from_directive_records",
     "identities_from_journal",
+    "identities_from_suppression_records",
     "view_from_control_root",
 ]

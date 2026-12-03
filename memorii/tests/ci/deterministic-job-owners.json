@@ -36,11 +36,11 @@
       "timeout_minutes": 15,
       "timing_exemption_reason": "Dedicated durable runtime, sidecar and consumer integration journeys with their own timeout budget."
     },
-    "durable-storage-integration": {
-      "runtime_budget_seconds": 600,
-      "timeout_headroom_seconds": 300,
-      "timeout_minutes": 20,
-      "timing_exemption_reason": "Dedicated shared-SQLite storage, migration-recovery and partition provider-path journeys with their own timeout budget."
+    "durable-storage-shards": {
+      "runtime_budget_seconds": 2700,
+      "timeout_headroom_seconds": 900,
+      "timeout_minutes": 60,
+      "timing_exemption_reason": "Dedicated storage and migration journeys use their own measured per-node timing inventory."
     },
     "equal-version-replay-decision": {
       "runtime_budget_seconds": 60,
@@ -91,10 +91,10 @@
       "timing_exemption_reason": "Historical-revision integration recapture requires a dedicated checkout and fetch boundary."
     },
     "scoped-context-integration": {
-      "runtime_budget_seconds": 60,
-      "timeout_headroom_seconds": 540,
-      "timeout_minutes": 10,
-      "timing_exemption_reason": "Real filesystem and Hermes composition, JSONL reopen, and exhaustive temporal roots are isolated from duration-balanced unit shards."
+      "runtime_budget_seconds": 1440,
+      "timeout_headroom_seconds": 360,
+      "timeout_minutes": 30,
+      "timing_exemption_reason": "Real filesystem and Hermes composition, JSONL reopen, and managed v8 bill provisioning and reopen run outside the unit shards. The hosted 146-case suite reached the 15-minute job deadline after setup."
     },
     "semantic-ingestion-acceptance": {
       "runtime_budget_seconds": 600,
@@ -116,8 +116,8 @@
     },
     "semantic-projection-history": {
       "runtime_budget_seconds": 600,
-      "timeout_headroom_seconds": 300,
-      "timeout_minutes": 15,
+      "timeout_headroom_seconds": 900,
+      "timeout_minutes": 25,
       "timing_exemption_reason": "Projection history, scheduling, policy migration, identity lineage, planning, and bootstrap authority form one exhaustive temporal closure outside unit shards."
     },
     "semantic-terminal-persistence": {

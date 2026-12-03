@@ -590,9 +590,9 @@ def test_hermes_trusted_ingress_uses_internal_composite_coordinates() -> None:
         ),
     )
     assert result.blocked_reasons["semantic_ingestion"] == "source_only"
-    # Two trusted turns on one composition retain one catalog selection and
-    # one coverage observation per distinct source alongside governed evidence.
-    kinds = [record.source_kind for record in memory_plane.list_records()]
+    # Both trusted sources are governed. Only the user turn joins discovery.
+    records = memory_plane.list_records()
+    kinds = [record.source_kind for record in records]
     assert sorted(kinds) == sorted(
         ["semantic_ingestion_writer_admission"]
         + [
@@ -605,10 +605,14 @@ def test_hermes_trusted_ingress_uses_internal_composite_coordinates() -> None:
             "semantic_ingestion_profile_selection",
             "semantic_ingestion_profile_verification",
             "semantic_ingestion_profile_outcome",
-            "learned_ontology_coverage_observation_v1",
         ]
         * 2
+        + ["learned_ontology_coverage_observation_v1"]
     )
+    user, = (record for record in records if record.source_kind == "semantic_ingestion_source" and record.text == "Atlas owner is Bob.")
+    coverage, = (record for record in records if record.source_kind == "learned_ontology_coverage_observation_v1")
+    assert coverage.content["observation"]["source_id"] == user.memory_id
+    assert coverage.content["observation"]["source_digest"] == source_admission_source_digest(user)
 
 
 def test_authenticated_metadata_poor_snapshot_is_governed_evidence_only() -> None:

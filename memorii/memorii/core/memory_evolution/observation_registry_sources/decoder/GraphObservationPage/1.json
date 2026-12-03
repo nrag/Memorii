@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.GraphObservationPage.v1","implementation_source_digest":"22f2d0c72280c22443b2b688b506d51f396f0561a26b2deaa2a2d60258b2871c","role":"decoder","schema_id":"GraphObservationPage","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.GraphObservationPage.v1","implementation_source_digest":"853236a6e6ab99d40589c7228f550b58c7825953a673f596e78b77ff3deae324","role":"decoder","schema_id":"GraphObservationPage","schema_version":"1","typed_root_kind":"model"}

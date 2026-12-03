@@ -3,16 +3,105 @@ from __future__ import annotations
 from collections import Counter
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from memorii.core.benchmark.memory_evolution_sim import (
     MEMORY_EVOLUTION_SCENARIO_FAMILIES,
     generate_memory_evolution_sim_scenarios,
     sim_reconstruction_context_for_checkpoint,
+)
+from memorii.core.benchmark.memory_evolution_sim.directory_fixtures import (
+    DIRECTORY_FIXTURE_VERSION,
+    DirectoryFixtureInputs,
+    TaskScopedOwnershipFixtureSource,
 )
 from memorii.core.benchmark.memory_evolution_sim.schemas import LatentEntity, LatentGraphScenario
 from memorii.core.memory_evolution.extraction import models_from_llm_output
 from memorii.core.memory_evolution.models import ExtractionRunStatus, SourceObservation
 from memorii.domain.enums import SourceModality, SourceType
 from tests.unit.core.benchmark.memory_evolution_test_helpers import generate_scenario_by_family
+
+
+def test_versioned_directory_inputs_preserve_the_comparison_corpus_and_bind_receipts() -> None:
+    inputs: list[DirectoryFixtureInputs] = []
+    original = generate_memory_evolution_sim_scenarios(seed=19)
+    versioned = generate_memory_evolution_sim_scenarios(seed=19, on_directory_fixture=inputs.append)
+    assert [scenario.model_dump_json() for scenario in versioned] == [
+        scenario.model_dump_json() for scenario in original
+    ]
+    assert len(inputs) == len(original)
+    assert len({fixture.partition for fixture in inputs}) == len(original)
+    long_horizon_inputs: list[DirectoryFixtureInputs] = []
+    generate_memory_evolution_sim_scenarios(
+        seed=19, profile="long_horizon", on_directory_fixture=long_horizon_inputs.append,
+    )
+    assert {fixture.partition for fixture in inputs}.isdisjoint(
+        fixture.partition for fixture in long_horizon_inputs
+    )
+    key = Ed25519PrivateKey.generate()
+    for scenario, fixture in zip(versioned, inputs, strict=True):
+        assert fixture.version == DIRECTORY_FIXTURE_VERSION
+        invocation = fixture.invocation()
+        directory = invocation.source
+        observation = scenario.observations[directory.observation_index]
+        receipt = invocation.issue_receipt(key)
+        assert receipt.verify(
+            enrollment_key=key.public_key(), expected=invocation, observation=observation,
+            observation_index=directory.observation_index,
+        ) == directory
+        for binding in fixture.sources:
+            bound = scenario.observations[binding.observation_index]
+            assert binding.matches(bound)
+            assert (binding.external_subject_reference == directory.external_subject_reference) == (
+                binding.subject_kind == "project"
+            )
+        scoped = tuple(source for source in fixture.sources if isinstance(source, TaskScopedOwnershipFixtureSource))
+        if scenario.family == "global_vs_task_scoped_preference":
+            source, = scoped
+            bound = scenario.observations[source.observation_index]
+            assert source.observed_task_reference != source.task_id == bound.task_id
+            assert source.fact_scope == f"task:{bound.task_id}"
+            assert source.matches(bound)
+            assert not source.matches(bound.model_copy(update={"task_id": source.observed_task_reference}))
+        else:
+            assert not scoped
+        assert DirectoryFixtureInputs.model_validate_json(fixture.model_dump_json()) == fixture
+        oracle_permutation = observation.model_copy(update={
+            "event_id": "permuted:event", "exposed_claim_ids": ["permuted:claim"],
+            "exposed_entity_ids": ["permuted:entity"], "hidden_distractor_ids": ["permuted:shadow"],
+        })
+        assert receipt.verify(
+            enrollment_key=key.public_key(), expected=invocation, observation=oracle_permutation,
+            observation_index=directory.observation_index,
+        ) == directory
+        for substitution in (
+            {"text": observation.text + " substituted"},
+            {"user_id": "user:foreign"},
+            {"session_id": "session:foreign"},
+            {"task_id": "task:foreign"},
+        ):
+            with pytest.raises(ValueError, match="expected delivery"):
+                receipt.verify(
+                    enrollment_key=key.public_key(), expected=invocation,
+                    observation=observation.model_copy(update=substitution),
+                    observation_index=directory.observation_index,
+                )
+        with pytest.raises(ValueError, match="expected delivery"):
+            receipt.verify(
+                enrollment_key=key.public_key(), expected=invocation, observation=observation,
+                observation_index=directory.observation_index + 1,
+            )
+        with pytest.raises(ValueError, match="expected delivery"):
+            receipt.verify(
+                enrollment_key=key.public_key(),
+                expected=invocation.model_copy(update={"partition": "different-partition"}),
+                observation=observation,
+                observation_index=directory.observation_index,
+            )
+        with pytest.raises(ValueError, match="unauthenticated"):
+            receipt.verify(
+                enrollment_key=Ed25519PrivateKey.generate().public_key(), expected=invocation, observation=observation,
+                observation_index=directory.observation_index,
+            )
 
 
 def test_memory_evolution_sim_smoke_profile_has_required_families() -> None:

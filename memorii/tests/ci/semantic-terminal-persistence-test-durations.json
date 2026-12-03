@@ -167,7 +167,7 @@
     "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_preplanning_terminal_checkpoint_is_illegal_and_cannot_authorize_a_group[foreign-source]": 1.267,
     "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_preplanning_terminal_checkpoint_is_illegal_and_cannot_authorize_a_group[same-source]": 0.281,
     "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_projection_and_claimed_clarification_races_have_one_pointer_winner": 51.495,
-    "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_public_checkpoint_api_exposes_validation_without_signing_material": 0.017,
+    "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_public_checkpoint_api_exposes_validation_without_signing_material": 1.55,
     "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_queue_only_clarification_work_rejects_semantic_or_superseded_closures[jsonl]": 25.597,
     "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_queue_only_clarification_work_rejects_semantic_or_superseded_closures[memory]": 25.28,
     "tests/unit/core/semantic_ingestion/test_semantic_terminal_persistence.py::test_real_terminal_updates_publish_immutable_projection_generations_after_reopen": 6.728,

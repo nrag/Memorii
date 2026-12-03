@@ -1,0 +1,26 @@
+{
+  "assignment_scope": "node",
+  "pytest_args": [
+    "tests/integration/test_partition_storage_recovery.py",
+    "tests/integration/test_incremental_materialization.py",
+    "tests/integration/test_indexed_governed_source_admission.py",
+    "tests/integration/test_partition_generation_selection.py",
+    "tests/integration/test_older_restore_generation.py",
+    "tests/integration/test_managed_replacement_restore.py",
+    "tests/integration/test_active_authority_recovery.py",
+    "tests/integration/test_installation_mode_recovery.py",
+    "tests/integration/test_suppression_recovery.py",
+    "tests/integration/test_shared_sqlite_provider_paths.py",
+    "tests/integration/test_shared_sqlite_semantic_owners.py",
+    "tests/integration/test_memory_plane_migration_recovery.py",
+    "tests/integration/test_forget_enforcement_publication.py",
+    "tests/integration/test_forget_serving_parity.py",
+    "tests/integration/test_forget_forensic_lineage.py",
+    "tests/integration/test_forget_composition_gates.py",
+    "tests/integration/test_forget_parity_family.py"
+  ],
+  "schema_version": 1,
+  "shard_count": 3,
+  "target_seconds": 2700,
+  "timing_manifest": "durable-storage-test-durations.json"
+}

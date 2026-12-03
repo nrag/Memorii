@@ -1,1 +1,1 @@
-{"decoder_id":"memorii.semantic_ingestion.observation.ClaimAssertion.v1","implementation_source_digest":"ada64756fd073f37fea42931cfd7ea407b6f4c9d64afd33a054535118907e215","role":"decoder","schema_id":"ClaimAssertion","schema_version":"1","typed_root_kind":"model"}
+{"decoder_id":"memorii.semantic_ingestion.observation.ClaimAssertion.v1","implementation_source_digest":"c941f44bd0ece7484075eb499a0b7b8bb4e85a9c23b77dff42462770a9686a0f","role":"decoder","schema_id":"ClaimAssertion","schema_version":"1","typed_root_kind":"model"}

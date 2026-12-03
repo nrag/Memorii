@@ -27,6 +27,7 @@ from memorii.core.memory_evolution.ingestion_contracts import (
 )
 
 if TYPE_CHECKING:
+    from memorii.core.memory_evolution.directory_source import HostOwnershipIntakeAuthority
     from memorii.core.semantic_ingestion.contracts import TextPreparationPolicy
 
 _DIGEST = Field(pattern=r"^[0-9a-f]{64}$")
@@ -328,6 +329,7 @@ class HostVerifiedBootstrapMaterial:
     # constructor argument.
     structured_submission_authority_resolver: object | None = None
     structured_submission_authority_resolver_binding_digest: str | None = None
+    ownership_intake_authority: HostOwnershipIntakeAuthority | None = None
 
 
 @dataclass(frozen=True)

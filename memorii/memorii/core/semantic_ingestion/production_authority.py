@@ -32,6 +32,7 @@ from memorii.core.memory_evolution.deployment_authorization import (
     Ed25519DeploymentAuthorizationKeyring,
     InstalledProductionRevocationReader,
 )
+from memorii.core.memory_evolution.directory_source import HostOwnershipIntakeAuthority
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedIngressContextResolver,
     encode_typed_value,
@@ -420,6 +421,10 @@ def build_verified_production_host_authority(
         material is None
         or material.trust_domain != "production"
         or material.release_evidence.trust_domain != "production"
+        or (
+            material.ownership_intake_authority is not None
+            and type(material.ownership_intake_authority) is not HostOwnershipIntakeAuthority
+        )
     ):
         return None
     resolver = material.authenticated_ingress_resolver
@@ -498,6 +503,12 @@ def verified_production_authority_inputs(
         or authority.receipt.trust_domain != "production"
     ):
         raise ValueError("verified production host authority is invalid")
+    ownership = authority._material.ownership_intake_authority
+    if (
+        (ownership is not None and type(ownership) is not HostOwnershipIntakeAuthority)
+        or _material_digest(authority._material) != authority.receipt.verified_material_digest
+    ):
+        raise ValueError("verified production host material is substituted")
     return authority._capability, authority._material, authority._ingress_resolver
 
 
@@ -527,6 +538,8 @@ def _material_digest(material: HostVerifiedBootstrapMaterial) -> str:
         body["structured_submission_authority_resolver_binding_digest"] = (
             material.structured_submission_authority_resolver_binding_digest
         )
+    if material.ownership_intake_authority is not None:
+        body["ownership_intake_authority_binding_digest"] = material.ownership_intake_authority.binding_digest()
     return sha256(
         encode_typed_value(body)
     ).hexdigest()

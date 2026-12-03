@@ -36,7 +36,9 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: memorii/pyproject.toml
+          cache-dependency-path: |
+            memorii/pyproject.toml
+            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package
         working-directory: memorii
@@ -80,11 +82,13 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: memorii/pyproject.toml
+          cache-dependency-path: |
+            memorii/pyproject.toml
+            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package + test deps
         working-directory: memorii
-        run: pip install -e '.[local,dev]'
+        run: pip install -e '.[dev]' -r tests/support/linguistic_dependencies.txt
 
       - name: Build fake-oracle simulator plumbing artifact
         working-directory: memorii
@@ -123,59 +127,102 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.MEMORII_RUN_LIVE_GATES == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       max-parallel: 10
       matrix: ${{ fromJSON(needs.live-certification-policy.outputs.matrix) }}
     env:
-      MEMORII_LLM_PROVIDER: openai
-      MEMORII_LLM_MODEL: ${{ vars.MEMORII_LLM_MODEL }}
-      MEMORII_ENABLE_LIVE_LLM_TESTS: 'true'
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      MEMORII_LLM_MAX_RETRIES: '0'
+      MEMORII_LIVE_DEPLOYMENT_RUN_ID: ${{ vars.MEMORII_LIVE_DEPLOYMENT_RUN_ID }}
+      MEMORII_LIVE_DEPLOYMENT_SHA256: ${{ vars.MEMORII_LIVE_DEPLOYMENT_SHA256 }}
+      MEMORII_LIVE_WHEEL_SHA256: ${{ vars.MEMORII_LIVE_WHEEL_SHA256 }}
+      MEMORII_LIVE_EXECUTION_IDENTITY_SHA256: ${{ vars.MEMORII_LIVE_EXECUTION_IDENTITY_SHA256 }}
 
     steps:
+      - name: Require protected deployment pins
+        shell: bash
+        run: |
+          [[ "$MEMORII_LIVE_DEPLOYMENT_RUN_ID" =~ ^[0-9]+$ ]] ||
+            { echo 'MEMORII_LIVE_DEPLOYMENT_RUN_ID must identify the protected deployment run' >&2; exit 1; }
+          [[ "$MEMORII_LIVE_DEPLOYMENT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo 'MEMORII_LIVE_DEPLOYMENT_SHA256 must pin the protected deployment archive' >&2; exit 1; }
+          [[ "$MEMORII_LIVE_WHEEL_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo 'MEMORII_LIVE_WHEEL_SHA256 must pin the candidate wheel' >&2; exit 1; }
+          [[ "$MEMORII_LIVE_EXECUTION_IDENTITY_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo 'MEMORII_LIVE_EXECUTION_IDENTITY_SHA256 must pin the production execution identity' >&2; exit 1; }
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ env.MEMORII_SOURCE_REVISION }}
+          persist-credentials: false
 
       - name: Verify exact clean source revision
         run: |
           test "$(git rev-parse HEAD)" = "$MEMORII_SOURCE_REVISION"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
 
-      - name: Set up Python
+      - name: Download the protected candidate deployment
+        uses: actions/download-artifact@v4
+        with:
+          name: live-certification-deployment-${{ env.MEMORII_SOURCE_REVISION }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          run-id: ${{ env.MEMORII_LIVE_DEPLOYMENT_RUN_ID }}
+          path: ${{ runner.temp }}/memorii-live-capsule
+
+      - name: Stage the pinned protected deployment
+        id: protected-deployment
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/memorii-live-capsule/deployment.tar"
+          printf '%s  %s\n' "$MEMORII_LIVE_DEPLOYMENT_SHA256" "$archive" | sha256sum -c - > /dev/null
+          helper="$(mktemp "$RUNNER_TEMP/memorii-certification-stage.XXXXXXXX")"
+          tar -xOf "$archive" live_certification_workflow.py > "$helper"
+          mkdir -p /tmp/memorii-live-certification
+          python3 -I -S "$helper" stage \
+            --archive "$archive" --archive-sha256 "$MEMORII_LIVE_DEPLOYMENT_SHA256" \
+            --destination "/tmp/memorii-live-certification/$MEMORII_SOURCE_REVISION" \
+            --repository "$GITHUB_REPOSITORY" --source-revision "$MEMORII_SOURCE_REVISION" \
+            --wheel-sha256 "$MEMORII_LIVE_WHEEL_SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the protected deployment's Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: memorii/pyproject.toml
+          python-version: ${{ steps.protected-deployment.outputs.python_version }}
 
-      - name: Install package + test deps
-        working-directory: memorii
-        run: pip install -e '.[local,dev]'
-
-      - name: Verify live provider configuration
-        working-directory: memorii
-        run: >-
-          python -c
-          "from memorii.core.llm_config import LLMLiveTestConfig, LLMDecisionRuntimeConfig, LLMRuntimeConfig; runtime=LLMRuntimeConfig.from_env(); live=LLMLiveTestConfig.from_env(); assert runtime.provider == 'openai'; assert runtime.model, 'MEMORII_LLM_MODEL repository variable is required'; assert runtime.has_live_provider(); assert live.should_run_live_llm_tests(runtime); assert LLMDecisionRuntimeConfig(mode='hybrid').resolve(runtime) == 'hybrid'"
-
-      - name: Run live runtime smoke
-        working-directory: memorii
-        run: >-
-          python -m memorii.tools.live_certification_policy run-replicate
-          --storage-root .memorii
-          --seed ${{ matrix.seed }}
-          --replicate ${{ matrix.replicate }}
+      - name: Run protected live runtime smoke
+        shell: bash
+        env:
+          MEMORII_LLM_PROVIDER: openai
+          MEMORII_LLM_MODEL: ${{ vars.MEMORII_LLM_MODEL }}
+          MEMORII_ENABLE_LIVE_LLM_TESTS: 'true'
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          MEMORII_LLM_MAX_RETRIES: '0'
+          MEMORII_LIVE_SEED: ${{ matrix.seed }}
+          MEMORII_LIVE_REPLICATE: ${{ matrix.replicate }}
+        run: |
+          archive="$RUNNER_TEMP/memorii-live-capsule/deployment.tar"
+          printf '%s  %s\n' "$MEMORII_LIVE_DEPLOYMENT_SHA256" "$archive" | sha256sum -c - > /dev/null
+          helper="$(mktemp "$RUNNER_TEMP/memorii-certification-run.XXXXXXXX")"
+          tar -xOf "$archive" live_certification_workflow.py > "$helper"
+          python -I -S "$helper" run \
+            --archive "$archive" --archive-sha256 "$MEMORII_LIVE_DEPLOYMENT_SHA256" \
+            --destination "/tmp/memorii-live-certification/$MEMORII_SOURCE_REVISION" \
+            --repository "$GITHUB_REPOSITORY" --source-revision "$MEMORII_SOURCE_REVISION" \
+            --wheel-sha256 "$MEMORII_LIVE_WHEEL_SHA256" \
+            --execution-identity-sha256 "$MEMORII_LIVE_EXECUTION_IDENTITY_SHA256" \
+            --source-checkout "$GITHUB_WORKSPACE" --storage-root "$RUNNER_TEMP/memorii-live-run" \
+            --seed "$MEMORII_LIVE_SEED" --replicate "$MEMORII_LIVE_REPLICATE"
 
       - name: Upload live artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: live-runtime-smoke-reports-${{ matrix.seed }}-${{ matrix.replicate }}
-          path: memorii/.memorii/benchmark_runs
+          path: ${{ runner.temp }}/memorii-live-run/benchmark_runs
           if-no-files-found: warn
 
   live-runtime-gate:
@@ -201,11 +248,13 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: memorii/pyproject.toml
+          cache-dependency-path: |
+            memorii/pyproject.toml
+            memorii/tests/support/linguistic_dependencies.txt
 
       - name: Install package + test deps
         working-directory: memorii
-        run: pip install -e '.[local,dev]'
+        run: pip install -e '.[dev]' -r tests/support/linguistic_dependencies.txt
 
       - name: Download live reports
         uses: actions/download-artifact@v4
@@ -216,10 +265,16 @@ jobs:
 
       - name: Evaluate live statistical gate
         working-directory: memorii
+        env:
+          MEMORII_LIVE_DIRECTORY_ENROLLMENT_PUBLIC_KEY: ${{ vars.MEMORII_LIVE_DIRECTORY_ENROLLMENT_PUBLIC_KEY }}
+          MEMORII_LIVE_WHEEL_SHA256: ${{ vars.MEMORII_LIVE_WHEEL_SHA256 }}
+          MEMORII_LIVE_EXECUTION_IDENTITY_SHA256: ${{ vars.MEMORII_LIVE_EXECUTION_IDENTITY_SHA256 }}
+          MEMORII_LLM_MODEL: ${{ vars.MEMORII_LLM_MODEL }}
         run: >-
           python -m memorii.tools.validate_live_benchmark_gate
           --root .memorii/benchmark_runs
           --source-revision "$MEMORII_SOURCE_REVISION"
+          --source-checkout "$GITHUB_WORKSPACE"
           --output .memorii/benchmark_runs/live_runtime_gate_summary.json
 
       - name: Verify source-bound gate certificate

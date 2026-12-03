@@ -18,7 +18,7 @@ from functools import lru_cache
 from hashlib import sha256
 from threading import local as threading_local
 from types import MappingProxyType
-from typing import Any, Literal, Protocol, SupportsIndex
+from typing import Any, Literal, Never, Protocol, SupportsIndex
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
@@ -1024,17 +1024,28 @@ def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _strict_json(raw: bytes) -> Any:
+def _reject_json_float(_spelling: str) -> Never:
+    raise CanonicalTypedValueError("canonical_float_forbidden")
+
+
+def _reject_json_constant(_spelling: str) -> Never:
+    raise CanonicalTypedValueError("canonical_json_value_invalid")
+
+
+def _parse_strict_json(raw: bytes) -> Any:
     try:
-        decoded = raw.decode("utf-8")
-        _scalar(decoded)
-        value = json.loads(
-            decoded,
+        return json.loads(
+            raw.decode("utf-8"),
             object_pairs_hook=_pairs,
-            parse_float=lambda _: (_ for _ in ()).throw(CanonicalTypedValueError("canonical_float_forbidden")),
+            parse_float=_reject_json_float,
+            parse_constant=_reject_json_constant,
         )
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CanonicalTypedValueError("canonical_bytes_invalid") from exc
+
+
+def _strict_json(raw: bytes) -> Any:
+    value = _parse_strict_json(raw)
     if _json(value) != raw:
         raise CanonicalTypedValueError("canonical_reencode_mismatch")
     return value
@@ -1314,7 +1325,10 @@ def decode_typed_value(
                 raise CanonicalTypedValueError("canonical_typed_value_node_limit")
         if depth_budget is not None and depth > depth_budget:
             raise CanonicalTypedValueError("canonical_typed_value_depth_limit")
-        if value is None or isinstance(value, (bool, str)):
+        if isinstance(value, str):
+            _scalar(value)
+            return value
+        if value is None or isinstance(value, bool):
             return value
         if not isinstance(value, dict) or not isinstance(value.get("$type"), str):
             raise CanonicalTypedValueError("canonical_tag_invalid")
@@ -1393,7 +1407,7 @@ def decode_typed_value(
         return result
 
     try:
-        value = _strict_json(raw)
+        value = _parse_strict_json(raw)
     except RecursionError as exc:
         raise CanonicalTypedValueError("canonical_typed_value_depth_limit") from exc
     if not isinstance(max_nodes, int) and max_nodes is not None:
@@ -1414,12 +1428,8 @@ def decode_typed_value(
         )
     except RecursionError as exc:
         raise CanonicalTypedValueError("canonical_typed_value_depth_limit") from exc
-    # The canonicity cross-check always runs the reference two-phase
-    # traversal: decoded trees are freshly built objects whose entries
-    # would never be replayed, and an unmemoized comparison is the
-    # stronger proof.  Byte-exact inputs already verified by this
-    # operation replay only that proven verdict; parsing and typed
-    # validation still execute in full on every call.
+    # Byte-exact inputs previously verified by this operation replay only
+    # that verdict. Strict parsing and typed validation still run each time.
     scope = (
         current_emission_scope()
         if max_nodes is None and max_depth is None
@@ -1428,7 +1438,16 @@ def decode_typed_value(
     if scope is not None and scope.canonicity_verified(raw):
         return result
     try:
-        if _json(_normalized_typed_json(result)) != raw:
+        # The normalized tree has only fixed ASCII tag object keys. User
+        # map keys and set members already have canonical order in arrays.
+        canonical = json.dumps(
+            _normalized_typed_json(result),
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        if canonical != raw:
             raise CanonicalTypedValueError("canonical_reencode_mismatch")
     except RecursionError as exc:
         raise CanonicalTypedValueError("canonical_typed_value_depth_limit") from exc

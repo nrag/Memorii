@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,9 +11,11 @@ import pytest
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.sqlite_store import SqliteMemoryPlaneStore
 from memorii.core.memory_plane.store import (
+    SEMANTIC_CHECKPOINT_SECRET_PURPOSE,
     InMemoryMemoryPlaneStore,
     MemoryPlaneCorruptionError,
     MemoryPlaneRevisionConflictError,
+    semantic_recovery_checkpoint_secret_purpose,
 )
 from memorii.domain.enums import CommitStatus, MemoryDomain, MemoryRecordVisibility
 from memorii.stores.sqlite.partition import PartitionDataRepository
@@ -73,7 +76,7 @@ def test_record_versions_retain_every_batch(tmp_path: Path) -> None:
     connection = sqlite3.connect(partition_dir / "partition.sqlite3")
     try:
         versions = connection.execute(
-            "SELECT batch_revision, record_json FROM memory_record_versions"
+            "SELECT batch_revision, CAST(body AS TEXT) FROM memory_record_versions JOIN memory_payloads USING (payload_digest)"
             " WHERE memory_id = ? ORDER BY batch_revision",
             ("mem:one",),
         ).fetchall()
@@ -84,6 +87,56 @@ def test_record_versions_retain_every_batch(tmp_path: Path) -> None:
     assert '"third"' in versions[2][1]
     current = store.get_record("mem:one")
     assert current is not None and current.text == "third"
+
+
+def test_retained_write_snapshot_excludes_later_records_and_versions(tmp_path: Path) -> None:
+    root = tmp_path / "history"
+    old = _record("mem:one")
+    control = _internal_record("mem:control")
+    with PartitionDataRepository(root / "partition.sqlite3") as partition:
+        store = SqliteMemoryPlaneStore(partition)
+        store.stage_record(old)
+        store.stage_record(control)
+        store.stage_record(_record("mem:one", marker="next"))
+        store.stage_record(_record("mem:later"))
+
+    with PartitionDataRepository(root / "partition.sqlite3", require_existing=True) as partition:
+        reopened = SqliteMemoryPlaneStore(partition)
+        assert reopened.read_retained_write_snapshot(write_revision=0) == ()
+        assert reopened.read_retained_write_snapshot(write_revision=2) == (control, old)
+        with pytest.raises(MemoryPlaneRevisionConflictError, match="outside canonical history"):
+            reopened.read_retained_write_snapshot(write_revision=5)
+
+
+def test_recovery_checkpoint_key_reopens_without_creating_historical_slot(tmp_path: Path) -> None:
+    root = tmp_path / "keys"
+    recovery_id = "a" * 64
+    purpose = semantic_recovery_checkpoint_secret_purpose(recovery_id)
+    with PartitionDataRepository(root / "partition.sqlite3") as partition:
+        store = SqliteMemoryPlaneStore(partition)
+        with pytest.raises(PermissionError, match="backend-private"):
+            store.load_or_create_protected_secret(purpose=purpose, length=32)
+        with pytest.raises(MemoryPlaneCorruptionError, match="protected secret is unreadable"):
+            store._claim_semantic_checkpoint_signature_authority(
+                owner=store, existing_only=True, recovery_id=recovery_id,
+            )
+        provisioned = store._claim_semantic_checkpoint_signature_authority(
+            owner=store, recovery_id=recovery_id,
+        )
+        signature = provisioned.sign_checkpoint_digest("b" * 64)
+
+    with PartitionDataRepository(root / "partition.sqlite3", require_existing=True) as partition:
+        reopened = SqliteMemoryPlaneStore(partition)
+        verifier = reopened._claim_semantic_checkpoint_signature_authority(
+            owner=reopened, existing_only=True, recovery_id=recovery_id,
+        )
+        assert verifier.key_id.endswith(recovery_id)
+        assert verifier.public_key_fingerprint == provisioned.public_key_fingerprint
+        assert verifier.verify_checkpoint_signature("b" * 64, signature)
+        with pytest.raises(MemoryPlaneCorruptionError, match="protected secret is unreadable"):
+            reopened._claim_semantic_checkpoint_signature_authority(owner=reopened, existing_only=True)
+    historical_name = hashlib.sha256(SEMANTIC_CHECKPOINT_SECRET_PURPOSE.encode()).hexdigest() + ".key"
+    assert not (root / ".protected" / historical_name).exists()
 
 
 def test_second_handle_write_is_visible_and_revalidated(tmp_path: Path) -> None:
@@ -106,7 +159,8 @@ def test_first_insertion_order_survives_updates(tmp_path: Path) -> None:
     store.stage_record(_record("mem:a", marker="updated"))
     store.stage_record(_record("mem:b", marker="updated"))
     assert [record.memory_id for record in store.list_records()] == ["mem:a", "mem:b", "mem:c"]
-    assert store.get_record("mem:a") is not None and store.get_record("mem:a").text == "updated"
+    updated = store.get_record("mem:a")
+    assert updated is not None and updated.text == "updated"
 
 
 def test_list_records_filters_match_the_in_memory_reference(tmp_path: Path) -> None:
@@ -151,7 +205,7 @@ def test_tampered_batch_bytes_fail_closed_on_read_and_write(tmp_path: Path) -> N
 
     connection = sqlite3.connect(partition_dir / "partition.sqlite3")
     try:
-        connection.execute("UPDATE memory_batches SET batch_json = '{\"tampered\": true}' WHERE revision = 1")
+        connection.execute("UPDATE memory_payloads SET body = zeroblob(length(body))")
         connection.commit()
     finally:
         connection.close()
@@ -170,7 +224,7 @@ def test_tampered_checksum_column_fails_closed(tmp_path: Path) -> None:
 
     connection = sqlite3.connect(partition_dir / "partition.sqlite3")
     try:
-        connection.execute("UPDATE memory_batches SET checksum = '0' * 64 WHERE revision = 1")
+        connection.execute("UPDATE memory_batches SET checksum = printf('%064d', 0) WHERE revision = 1")
         connection.commit()
     finally:
         connection.close()
@@ -197,6 +251,36 @@ def test_revision_state_desync_fails_closed(tmp_path: Path) -> None:
         reopened.revision()
 
 
+def test_first_point_read_streams_every_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    partition_dir = tmp_path / "store"
+    store = SqliteMemoryPlaneStore(partition_dir)
+    store.stage_record(_record("mem:first"))
+    store.stage_record(_record("mem:last"))
+    store.partition.close()
+
+    def forbid_materialized_history(*_args: object) -> None:
+        pytest.fail("point read fetched all batch bodies at once")
+
+    monkeypatch.setattr(PartitionDataRepository, "read_batch_rows", forbid_materialized_history)
+    clean = SqliteMemoryPlaneStore(partition_dir)
+    assert clean.get_record("mem:first") is not None
+    clean.partition.close()
+
+    connection = sqlite3.connect(partition_dir / "partition.sqlite3")
+    try:
+        connection.execute("UPDATE memory_batches SET checksum = ? WHERE revision = 2", ("0" * 64,))
+        connection.commit()
+    finally:
+        connection.close()
+
+    reopened = SqliteMemoryPlaneStore(partition_dir)
+    try:
+        with pytest.raises(MemoryPlaneCorruptionError, match="batch checksum mismatch"):
+            reopened.get_record("mem:first")
+    finally:
+        reopened.partition.close()
+
+
 def test_partition_rejects_unknown_future_schema(tmp_path: Path) -> None:
     partition_dir = tmp_path / "store"
     store = SqliteMemoryPlaneStore(partition_dir)
@@ -210,7 +294,7 @@ def test_partition_rejects_unknown_future_schema(tmp_path: Path) -> None:
     finally:
         connection.close()
 
-    with pytest.raises(sqlite3.DatabaseError, match="unsupported partition schema"):
+    with pytest.raises(sqlite3.DatabaseError, match="unsupported or missing partition schema version"):
         SqliteMemoryPlaneStore(partition_dir)
 
 
@@ -235,7 +319,7 @@ def test_batches_are_appended_without_rewriting_history(tmp_path: Path) -> None:
     connection = sqlite3.connect(partition_dir / "partition.sqlite3")
     try:
         first_row = connection.execute(
-            "SELECT rowid, batch_json FROM memory_batches WHERE revision = 1"
+            "SELECT rowid, * FROM memory_batches WHERE revision = 1"
         ).fetchone()
     finally:
         connection.close()
@@ -244,7 +328,7 @@ def test_batches_are_appended_without_rewriting_history(tmp_path: Path) -> None:
     connection = sqlite3.connect(partition_dir / "partition.sqlite3")
     try:
         first_row_after = connection.execute(
-            "SELECT rowid, batch_json FROM memory_batches WHERE revision = 1"
+            "SELECT rowid, * FROM memory_batches WHERE revision = 1"
         ).fetchone()
         count = connection.execute("SELECT COUNT(*) FROM memory_batches").fetchone()[0]
     finally:
