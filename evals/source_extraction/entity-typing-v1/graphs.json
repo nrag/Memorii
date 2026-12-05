@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "purpose": "Bilingual comparison of exact source mentions and open entity types across workplace domains.",
+  "graphs": [
+    {
+      "id": "typing-waterworks-namesake",
+      "intent": "A pump and a valve share the same bare name. Explicit nouns ground each specific type. Spanish reverses the name occurrences while preserving the dependency direction.",
+      "entities": [
+        {"id": "pump", "type": "pump"},
+        {"id": "valve", "type": "valve"}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": "pump", "object_id": "valve"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The pump named Reedglass depends on the valve that is also named Reedglass.",
+          "mentions": {"pump": {"quote": "Reedglass", "occurrence": 1}, "valve": {"quote": "Reedglass", "occurrence": 2}},
+          "evidence": ["pump named Reedglass depends on the valve that is also named Reedglass"]
+        },
+        "es": {
+          "text": "La válvula Reedglass es una dependencia de la bomba que también se llama Reedglass.",
+          "mentions": {"pump": {"quote": "Reedglass", "occurrence": 2}, "valve": {"quote": "Reedglass", "occurrence": 1}},
+          "evidence": ["válvula Reedglass es una dependencia de la bomba que también se llama Reedglass"]
+        }
+      }
+    },
+    {
+      "id": "typing-procurement-records",
+      "intent": "The two separately numbered documents are explicitly an invoice and a contract. The reverse Spanish phrasing preserves which document cites the other.",
+      "entities": [
+        {"id": "invoice", "type": "invoice"},
+        {"id": "contract", "type": "contract"}
+      ],
+      "relationships": [
+        {"predicate": "references", "subject_id": "invoice", "object_id": "contract"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Invoice BN-817 cites contract FL-406.",
+          "mentions": {"invoice": "BN-817", "contract": "FL-406"},
+          "evidence": ["Invoice BN-817 cites contract FL-406"]
+        },
+        "es": {
+          "text": "El contrato FL-406 figura como referencia en la factura BN-817.",
+          "mentions": {"invoice": "BN-817", "contract": "FL-406"},
+          "evidence": ["contrato FL-406 figura como referencia en la factura BN-817"]
+        }
+      }
+    },
+    {
+      "id": "typing-accessibility-software",
+      "intent": "The text names a screen reader and a browser extension rather than two generic software products. The unnamed lab only supplies context.",
+      "entities": [
+        {"id": "reader", "type": "screen_reader"},
+        {"id": "extension", "type": "browser_extension"}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": "reader", "object_id": "extension"}
+      ],
+      "notes": {
+        "en": {
+          "text": "In the accessibility lab, the Hushvale screen reader depends on the Oxbow browser extension.",
+          "mentions": {"reader": "Hushvale", "extension": "Oxbow"},
+          "evidence": ["Hushvale screen reader depends on the Oxbow browser extension"]
+        },
+        "es": {
+          "text": "En el laboratorio de accesibilidad, el lector de pantalla Hushvale depende de la extensión de navegador Oxbow.",
+          "mentions": {"reader": "Hushvale", "extension": "Oxbow"},
+          "evidence": ["lector de pantalla Hushvale depende de la extensión de navegador Oxbow"]
+        }
+      }
+    },
+    {
+      "id": "typing-pottery-workshop",
+      "intent": "The kiln is a specific piece of equipment. Its named workshop is an independently anchored physical place.",
+      "entities": [
+        {"id": "kiln", "type": "kiln"},
+        {"id": "workshop", "type": "workshop"}
+      ],
+      "relationships": [
+        {"predicate": "located_in", "subject_id": "kiln", "object_id": "workshop"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Kiln OT-364 is located in the pottery workshop Moss Fern.",
+          "mentions": {"kiln": "OT-364", "workshop": "Moss Fern"},
+          "evidence": ["Kiln OT-364 is located in the pottery workshop Moss Fern"]
+        },
+        "es": {
+          "text": "El horno para cerámica OT-364 se encuentra en el taller de cerámica Moss Fern.",
+          "mentions": {"kiln": "OT-364", "workshop": "Moss Fern"},
+          "evidence": ["horno para cerámica OT-364 se encuentra en el taller de cerámica Moss Fern"]
+        }
+      }
+    },
+    {
+      "id": "typing-community-organization",
+      "intent": "The association is named but is described only as an organization. No organizational subtype is grounded.",
+      "entities": [
+        {"id": "member", "type": "person"},
+        {"id": "organization", "type": "organization"}
+      ],
+      "relationships": [
+        {"predicate": "member_of", "subject_id": "member", "object_id": "organization"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Cora Eren belongs to the organization Bellquay.",
+          "mentions": {"member": "Cora Eren", "organization": "Bellquay"},
+          "evidence": ["Cora Eren belongs to the organization Bellquay"]
+        },
+        "es": {
+          "text": "Cora Eren forma parte de la organización Bellquay.",
+          "mentions": {"member": "Cora Eren", "organization": "Bellquay"},
+          "evidence": ["Cora Eren forma parte de la organización Bellquay"]
+        }
+      }
+    },
+    {
+      "id": "typing-facility-equipment",
+      "intent": "The equipment tag and facility name each identify a referent, but neither has a grounded subtype.",
+      "entities": [
+        {"id": "equipment", "type": "equipment"},
+        {"id": "facility", "type": "facility"}
+      ],
+      "relationships": [
+        {"predicate": "located_in", "subject_id": "equipment", "object_id": "facility"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The facility Vale Concourse houses the equipment tagged HW-033.",
+          "mentions": {"equipment": "HW-033", "facility": "Vale Concourse"},
+          "evidence": ["facility Vale Concourse houses the equipment tagged HW-033"]
+        },
+        "es": {
+          "text": "El equipamiento con la etiqueta HW-033 está en la instalación Vale Concourse.",
+          "mentions": {"equipment": "HW-033", "facility": "Vale Concourse"},
+          "evidence": ["equipamiento con la etiqueta HW-033 está en la instalación Vale Concourse"]
+        }
+      }
+    },
+    {
+      "id": "typing-broadcast-inventory",
+      "intent": "The inventory fragment names two explicitly typed pieces of broadcast equipment. Adjacent entries do not assert a relationship.",
+      "entities": [
+        {"id": "transmitter", "type": "transmitter"},
+        {"id": "receiver", "type": "receiver"}
+      ],
+      "relationships": [],
+      "notes": {
+        "en": {
+          "text": "Broadcast inventory: transmitter XK-60; receiver NK-200.",
+          "mentions": {"transmitter": "XK-60", "receiver": "NK-200"},
+          "evidence": []
+        },
+        "es": {
+          "text": "Inventario de radiodifusión: transmisor XK-60; receptor NK-200.",
+          "mentions": {"transmitter": "XK-60", "receiver": "NK-200"},
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "typing-warehouse-descriptor",
+      "intent": "The shift-supervisor phrase describes the named person. The warehouse appositive types a different anchored referent. Neither appositive is a separate mention.",
+      "entities": [
+        {"id": "manager", "type": "person"},
+        {"id": "warehouse", "type": "warehouse"}
+      ],
+      "relationships": [
+        {"predicate": "managed_by", "subject_id": "warehouse", "object_id": "manager"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Edda Sorn, the night-shift supervisor, manages Pennant Dock, the distribution warehouse.",
+          "mentions": {"manager": "Edda Sorn", "warehouse": "Pennant Dock"},
+          "evidence": ["Edda Sorn, the night-shift supervisor, manages Pennant Dock"]
+        },
+        "es": {
+          "text": "Edda Sorn, la supervisora del turno de noche, dirige Pennant Dock, el almacén de distribución.",
+          "mentions": {"manager": "Edda Sorn", "warehouse": "Pennant Dock"},
+          "evidence": ["Edda Sorn, la supervisora del turno de noche, dirige Pennant Dock"]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+[
+  {
+    "source": "Ilan Crowe tightened a loose hinge and replaced fuse MK-24.",
+    "language": "en",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Ilan Crowe", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "tightened a loose hinge", "occurrence": 1},
+      {"id": 3, "type": "event", "quote": "replaced fuse MK-24", "occurrence": 1},
+      {"id": 4, "type": "fuse", "quote": "MK-24", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 2, "object_id": 1, "evidence": "Ilan Crowe tightened a loose hinge", "anchor": "tightened", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 3, "object_id": 1, "evidence": "Ilan Crowe tightened a loose hinge and replaced fuse MK-24", "anchor": "replaced", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 3, "object_id": 4, "evidence": "replaced fuse MK-24", "anchor": "replaced", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [
+        {"id": "hinge-completed", "logical_action_id": "hinge-tightening", "action_mention_id": 2, "assertion_quote": "tightened a loose hinge", "state_label": "completed", "state_anchor_quote": "tightened", "roles": [], "temporal_quotes": []},
+        {"id": "fuse-completed", "logical_action_id": "fuse-replacement", "action_mention_id": 3, "assertion_quote": "replaced fuse MK-24", "state_label": "completed", "state_anchor_quote": "replaced", "roles": [], "temporal_quotes": []}
+      ],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "La demostración del proyector tuvo lugar el 19 de enero.",
+    "language": "es",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "event", "quote": "demostración del proyector", "occurrence": 1},
+      {"id": 2, "type": "time_expression", "quote": "19 de enero", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "occurred_at", "subject_id": 1, "object_id": 2, "evidence": "demostración del proyector tuvo lugar el 19 de enero", "anchor": "tuvo lugar", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Mira Sloane will approve permit BJ-602 after the lunch recess. Teo Rask approved permit YL-741.",
+    "language": "en",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Mira Sloane", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "approve permit BJ-602", "occurrence": 1},
+      {"id": 3, "type": "document", "quote": "BJ-602", "occurrence": 1},
+      {"id": 4, "type": "time_expression", "quote": "after the lunch recess", "occurrence": 1},
+      {"id": 5, "type": "person", "quote": "Teo Rask", "occurrence": 1},
+      {"id": 6, "type": "document", "quote": "YL-741", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 2, "object_id": 1, "evidence": "Mira Sloane will approve permit BJ-602", "anchor": "will approve", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 2, "object_id": 3, "evidence": "approve permit BJ-602", "anchor": "approve", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 2, "object_id": 4, "evidence": "approve permit BJ-602 after the lunch recess", "anchor": "after the lunch recess", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "approved_by", "subject_id": 6, "object_id": 5, "evidence": "Teo Rask approved permit YL-741", "anchor": "approved", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [
+        {"id": "permit-planned", "logical_action_id": "permit-approval", "action_mention_id": 2, "assertion_quote": "Mira Sloane will approve permit BJ-602", "state_label": "planned", "state_anchor_quote": "will approve", "roles": [], "temporal_quotes": []}
+      ],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Bosco Rueda declaró: «Marta Nieves ocupa el cargo de síndica municipal. Si cambia el turno, Marta Nieves revisará la orden XF-51».",
+    "language": "es",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Bosco Rueda", "occurrence": 1},
+      {"id": 2, "type": "person", "quote": "Marta Nieves", "occurrence": 1},
+      {"id": 3, "type": "role", "quote": "síndica municipal", "occurrence": 1},
+      {"id": 4, "type": "person", "quote": "Marta Nieves", "occurrence": 2},
+      {"id": 5, "type": "document", "quote": "XF-51", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "has_role", "subject_id": 2, "object_id": 3, "evidence": "Bosco Rueda declaró: «Marta Nieves ocupa el cargo de síndica municipal", "anchor": "ocupa el cargo de", "polarity": "positive", "commitment": "quoted", "attributed_to_id": 1}
+      ],
+      "action_states": [],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "The dataset Winterglass is a prerequisite for the service Current Finch.",
+    "language": "en",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "dataset", "quote": "Winterglass", "occurrence": 1},
+      {"id": 2, "type": "service", "quote": "Current Finch", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": 2, "object_id": 1, "evidence": "Winterglass is a prerequisite for the service Current Finch", "anchor": "is a prerequisite for", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Ivo Canto cotejará el padrón DS-531 mañana al anochecer.",
+    "language": "es",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Ivo Canto", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "cotejará el padrón DS-531", "occurrence": 1},
+      {"id": 3, "type": "document", "quote": "DS-531", "occurrence": 1},
+      {"id": 4, "type": "time_expression", "quote": "mañana al anochecer", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 2, "object_id": 1, "evidence": "Ivo Canto cotejará el padrón DS-531", "anchor": "cotejará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 2, "object_id": 3, "evidence": "cotejará el padrón DS-531", "anchor": "cotejará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 2, "object_id": 4, "evidence": "cotejará el padrón DS-531 mañana al anochecer", "anchor": "mañana al anochecer", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [
+        {"id": "register-planned", "logical_action_id": "register-reconciliation", "action_mention_id": 2, "assertion_quote": "Ivo Canto cotejará el padrón DS-531 mañana al anochecer", "state_label": "planned", "state_anchor_quote": "cotejará", "roles": [{"label": "actor", "endpoint_kind": "actor", "mention_ids": ["1"], "grounding_quotes": ["Ivo Canto"]}], "temporal_quotes": ["mañana al anochecer"]}
+      ],
+      "corrections": [],
+      "retractions": []
+    }
+  }
+]

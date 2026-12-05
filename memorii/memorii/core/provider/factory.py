@@ -47,6 +47,7 @@ from memorii.core.semantic_ingestion.production_authority import (
     build_installed_capability_monitoring_authorities,
 )
 from memorii.core.semantic_ingestion.source_normalization_host import SourceNormalizationHostBundleBuilder
+from memorii.core.semantic_ingestion.stanza_only_execution import StanzaOnlyEnrollment
 from memorii.core.storage_administration.revoked_identity_view import (
     RevokedIdentityServingGate,
     RevokedIdentityView,
@@ -93,6 +94,7 @@ def build_provider_memory_service_from_env(
     revoked_view: RevokedIdentityServingGate,
     catalog_read_suppression_view: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
     semantic_outcome_read_release: Callable[[], AbstractContextManager[None]] | None = None,
+    _stanza_only_enrollment: StanzaOnlyEnrollment | None = None,
 ) -> ProviderMemoryService:
     """Build the source-only governed-source admission provider composition without ambient model dependencies.
 
@@ -183,6 +185,7 @@ def build_provider_memory_service_from_env(
         revoked_view=revoked_view,
         catalog_read_suppression_view=catalog_read_suppression_view,
         semantic_outcome_read_release=semantic_outcome_read_release,
+        _stanza_only_enrollment=_stanza_only_enrollment,
     )
 
 

@@ -1,0 +1,55 @@
+[
+  {
+    "source": "The Mainspring program uses the Mainspring handbook. Custodian of the Mainspring handbook is Imani Cho.",
+    "answer": {"entities": [
+      {"id": 1, "type": "project", "quote": "Mainspring", "occurrence": 1},
+      {"id": 2, "type": "document", "quote": "Mainspring", "occurrence": 2},
+      {"id": 3, "type": "document", "quote": "Mainspring", "occurrence": 3},
+      {"id": 4, "type": "person", "quote": "Imani Cho", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "Paula Mena redactó un resumen y corrigió el boletín Faro Azul.",
+    "answer": {"entities": [
+      {"id": 1, "type": "person", "quote": "Paula Mena", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "redactó un resumen", "occurrence": 1},
+      {"id": 3, "type": "event", "quote": "corrigió el boletín Faro Azul", "occurrence": 1},
+      {"id": 4, "type": "document", "quote": "Faro Azul", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "Could Pilar Devon deliver invoice UL-306 to Aldridge Books? Niko Penn offered to call Vela Freight if needed.",
+    "answer": {"entities": [
+      {"id": 1, "type": "person", "quote": "Pilar Devon", "occurrence": 1},
+      {"id": 2, "type": "document", "quote": "UL-306", "occurrence": 1},
+      {"id": 3, "type": "organization", "quote": "Aldridge Books", "occurrence": 1},
+      {"id": 4, "type": "person", "quote": "Niko Penn", "occurrence": 1},
+      {"id": 5, "type": "organization", "quote": "Vela Freight", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "El 17 de abril se celebró la reunión de inventario con Julio Montes y el equipo Nácar.",
+    "answer": {"entities": [
+      {"id": 1, "type": "time_expression", "quote": "17 de abril", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "reunión de inventario", "occurrence": 1},
+      {"id": 3, "type": "person", "quote": "Julio Montes", "occurrence": 1},
+      {"id": 4, "type": "team", "quote": "Nácar", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "On the morning of 6 August, Serena Holt will calibrate the pressure sensor.",
+    "answer": {"entities": [
+      {"id": 1, "type": "time_expression", "quote": "the morning of 6 August", "occurrence": 1},
+      {"id": 2, "type": "person", "quote": "Serena Holt", "occurrence": 1},
+      {"id": 3, "type": "event", "quote": "calibrate the pressure sensor", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "«¿Conviene trasladar la colección Atlas de Sal al archivo Loma Alta?», preguntó Eva Leal.",
+    "answer": {"entities": [
+      {"id": 1, "type": "asset", "quote": "Atlas de Sal", "occurrence": 1},
+      {"id": 2, "type": "place", "quote": "Loma Alta", "occurrence": 1},
+      {"id": 3, "type": "person", "quote": "Eva Leal", "occurrence": 1}
+    ]}
+  }
+]

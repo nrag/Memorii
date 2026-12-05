@@ -36,6 +36,7 @@ from memorii.core.memory_evolution.admission import (
     RetainedSourceOperationRequest,
     SemanticIngestionOutcomeLookupRequest,
     SemanticIngestionOutcomeLookupResponse,
+    SemanticIngestionPartialOutcomeLookupResponse,
     source_admission_source_bytes,
     source_admission_source_digest,
 )
@@ -266,6 +267,7 @@ from memorii.core.semantic_ingestion.egress import (
     ProviderEgressDecision,
     verify_current_egress,
 )
+from memorii.core.semantic_ingestion.model_prepared_source import ModelPartialPreparedSourceV4, ModelPreparedSourceV3
 from memorii.core.semantic_ingestion.production_authority import (
     VerifiedCapabilityMonitoringAuthority,
     VerifiedProductionHostAuthority,
@@ -276,6 +278,7 @@ from memorii.core.semantic_ingestion.production_authority import (
     verified_production_authority_inputs,
     verified_production_structured_submission_authority_resolver,
 )
+from memorii.core.semantic_ingestion.source_analysis_phase import source_analysis_phase
 from memorii.core.semantic_ingestion.source_normalization_host import (
     SourceNormalizationHostBundleBuilder,
 )
@@ -332,6 +335,7 @@ class IdentityLineageAuditAuthorizer(Protocol):
 
 if TYPE_CHECKING:
     from memorii.core.provider.directory_read import RankedOwnershipEvidenceResponseV1
+    from memorii.core.semantic_ingestion.stanza_only_execution import StanzaOnlyEnrollment
 
 
 @dataclass(frozen=True)
@@ -438,6 +442,7 @@ class ProviderMemoryService:
         _ownership_egress_policy: EgressPolicyProvider | None = None,
         _ownership_read_trust_policy: TrustPolicySnapshot | None = None,
         _governed_entity_statements: bool = False,
+        _stanza_only_enrollment: StanzaOnlyEnrollment | None = None,
     ) -> None:
         if (
             _ownership_source_verifier is not None
@@ -613,6 +618,8 @@ class ProviderMemoryService:
             )
         ):
             verified_material = None
+        if _stanza_only_enrollment is not None and verified_material is None:
+            raise ValueError("Stanza-only extraction requires a verified host")
         self._canonical_evidence_enabled = False
         self._canonical_closure_dispatcher = RetainingCanonicalClosureObservabilityDispatcher()
         self._authenticated_ingress_resolver = None
@@ -914,12 +921,16 @@ class ProviderMemoryService:
             clock=self._clock,
             semantic_policy_provider=semantic_runtime.policy_provider if semantic_runtime is not None else None,
             semantic_runtime=semantic_runtime,
+            bootstrap_projection_classifier=(
+                semantic_runtime.bootstrap_projection_classifier if semantic_runtime is not None else None
+            ),
             canonical_evidence_arena_factory=self._new_canonical_evidence_arena,
             catalog_selection_repository=self._catalog_selection_repository,
             coverage_observer_runner=coverage_observer_runner,
             coverage_observer_authorizer=ontology_observer_authorizer,
             coverage_suppression_view=self._catalog_read_suppression_view,
             coverage_catalog_locator=self._catalog_bundle_locator,
+            stanza_only_enrollment=_stanza_only_enrollment,
         )
         if coverage_observer_runner is not None:
             if isinstance(ontology_observer_capability, LocalDirectRelationObserver):
@@ -1455,6 +1466,7 @@ class ProviderMemoryService:
             },
             authenticated_ingress=ingress,
             canonical_evidence_arena=canonical_evidence_arena,
+            ingress_is_current=lambda: ingress is not None and self._resolve_ingress(authenticated_host_ingress) == ingress,
         )
         self._last_memory_evolution_result = evolution_result
         return result
@@ -1688,6 +1700,32 @@ class ProviderMemoryService:
                 )
         except (OSError, ValueError):
             return SemanticIngestionOutcomeLookupResponse()
+
+    def lookup_partial_semantic_ingestion_outcome(
+        self,
+        request: SemanticIngestionOutcomeLookupRequest,
+        *,
+        authenticated_host_ingress: AuthenticatedHostIngress,
+    ) -> SemanticIngestionPartialOutcomeLookupResponse:
+        """Read a partial source result without interpreting it as fully committed."""
+        release = self._semantic_outcome_read_release if self._memory_plane.uses_jsonl_store else None
+
+        def resolve_current_ingress():
+            return self._resolve_ingress(authenticated_host_ingress)
+
+        try:
+            with release() if release is not None else nullcontext():
+                ingress = resolve_current_ingress()
+                if ingress is None:
+                    return SemanticIngestionPartialOutcomeLookupResponse()
+                return self._semantic_ingestion_admission.lookup_partial(
+                    request, authenticated_ingress=ingress, atomic_store=self._semantic_atomic_store,
+                    sample_revocations=self._catalog_read_suppression_view,
+                    resolve_current_ingress=resolve_current_ingress if release is not None else None,
+                    verified_profile=self._bootstrap_profile,
+                )
+        except (OSError, ValueError):
+            return SemanticIngestionPartialOutcomeLookupResponse()
 
     def submit_structured_fact(
         self,
@@ -2102,6 +2140,844 @@ class ProviderMemoryService:
             suppression_view=self._catalog_read_suppression_view,
         )
 
+    @source_analysis_phase()
+    def read_open_graph(
+        self, request: object, *, authenticated_host_ingress: AuthenticatedHostIngress | None = None,
+        host_read_request: CatalogReadHostRequest | None = None,
+    ):
+        """Read committed source-bound graph claims under the current host scope."""
+        from memorii.core.provider.open_graph_read import (
+            OpenGraphReadRequest,
+            OpenGraphReadResponse,
+            read_open_graph_snapshot,
+        )
+        from memorii.domain.enums import MemoryDomain
+
+        denied = OpenGraphReadResponse(status="denied")
+        unavailable = OpenGraphReadResponse(status="unavailable")
+        authority = self._scoped_read_authority
+        ingress = self._resolve_catalog_read_ingress(authenticated_host_ingress)
+        host = host_read_request
+        if authority is None:
+            return unavailable
+        if ingress is None or host is None:
+            return denied
+        principal, authenticated = ingress.delivery_principal_binding, host.authenticated
+        if (
+            principal.principal_subject_id != authenticated.principal_id
+            or principal.tenant_partition_id != host.installation_partition_id
+            or ingress.authenticated_agent_id != authenticated.agent_id
+            or host.fact_scope not in ingress.current_authorized_scopes.scopes
+            or f"session:{host.session_id}" not in ingress.required_outcome_scopes.scopes
+            or not host.binding_is_current()
+        ):
+            return denied
+        grant = authority.resolve(host.handle, task_id=host.task_id, state_id=host.state_id)
+        if grant is None or not grant.rows or any(
+            row.domain is not MemoryDomain.SEMANTIC
+            or row.user_id != authenticated.principal_id
+            or row.task_id not in (None, host.task_id)
+            or row.agent_id not in (None, authenticated.agent_id)
+            or row.session_id not in (None, host.session_id)
+            for row in grant.rows
+        ):
+            return denied
+        from memorii.core.provider.source_scoped_read_authority import ActiveSourceReadGrant
+
+        active_grant = ActiveSourceReadGrant(
+            authority=authority, host=host, grant=grant,
+            ingress_is_current=lambda: self._resolve_catalog_read_ingress(authenticated_host_ingress) == ingress,
+        )
+        try:
+            query = OpenGraphReadRequest.model_validate(request)
+        except ValidationError:
+            return denied
+
+        def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+            from memorii.core.memory_plane.store import record_digest
+
+            if not active_grant.authorized():
+                return denied, (), ()
+            sampler = self._catalog_read_suppression_view
+            view = sampler(records) if sampler is not None else self._revoked_view
+
+            def allowed(record: CanonicalMemoryRecord) -> bool:
+                if view is None:
+                    return True
+                source_id = record.content.get("source_id")
+                return bool(view.filter_records((record,))) and not (
+                    isinstance(source_id, str)
+                    and (view.is_revoked_source(source_id) or view.is_revoked_record(source_id))
+                )
+
+            date_ids: set[str] = set()
+            clause_ids: set[str] = set()
+            event_fact_ids: set[str] = set()
+            result = read_open_graph_snapshot(
+                records=records, request=query, grant=active_grant.grant, verifier=self._semantic_atomic_store,
+                now=self._now_provider(), record_allowed=allowed, literal_date_evidence_ids=date_ids,
+                source_clause_evidence_ids=clause_ids,
+                source_event_fact_evidence_ids=event_fact_ids,
+            )
+            if not active_grant.authorized():
+                return denied, (), ()
+            by_id = {row.memory_id: row for row in records}
+            if any(key not in by_id for key in date_ids | clause_ids | event_fact_ids):
+                return unavailable, (), ()
+            evidence = tuple(sorted((key, record_digest(by_id[key])) for key in date_ids | clause_ids | event_fact_ids))
+            date_prefixes = ("semantic_ingestion:literal-date-publication:",
+                             "semantic_ingestion:literal-date-publication-v2:")
+            selected_keys = tuple(sorted(
+                [("date", key.removeprefix(prefix)) for key in date_ids for prefix in date_prefixes if key.startswith(prefix)]
+                + [("nominal_date", key.removeprefix("semantic_ingestion:nominal-date-publication-v1:")) for key in date_ids
+                   if key.startswith("semantic_ingestion:nominal-date-publication-v1:")]
+                + [("clause", key.removeprefix("semantic_ingestion:source-clause-publication-v1:")) for key in clause_ids
+                   if key.startswith("semantic_ingestion:source-clause-publication-v1:")]
+                + [("event_fact", key.removeprefix("semantic_ingestion:source-event-fact-publication-v1:")) for key in event_fact_ids
+                   if key.startswith("semantic_ingestion:source-event-fact-publication-v1:")]
+            ))
+            return result, evidence, selected_keys
+
+        try:
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def read_checked(revision, rows):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, rows):
+                        return unavailable, (), ()
+                    return read(revision, rows)
+
+                captured = self._memory_plane.read_snapshot_linearized(read_checked)
+                if not isinstance(captured, tuple) or len(captured) != 3:
+                    return unavailable
+                result, _evidence, selected_keys = captured
+                if not selected_keys:
+                    return result
+                for kind, recovery_key in selected_keys:
+                    loader = (self._semantic_atomic_store.reload_selected_literal_date_operation_inputs if kind == "date"
+                              else self._semantic_atomic_store.reload_selected_source_nominal_date_operation_inputs if kind == "nominal_date"
+                              else self._semantic_atomic_store.reload_selected_source_clause_operation_inputs if kind == "clause"
+                              else self._semantic_atomic_store.reload_selected_source_event_fact_operation_inputs)
+                    if loader(recovery_key_digest=recovery_key) is None:
+                        return unavailable
+
+                def release(revision, rows):
+                    if any(kind == "date" for kind, _ in selected_keys):
+                        self._semantic_atomic_store._require_current_literal_date_selection()
+                    if any(kind == "nominal_date" for kind, _ in selected_keys):
+                        self._semantic_atomic_store._require_current_source_nominal_date_selection()
+                    if any(kind == "clause" for kind, _ in selected_keys):
+                        self._semantic_atomic_store._require_current_source_clause_selection()
+                    if any(kind == "event_fact" for kind, _ in selected_keys):
+                        self._semantic_atomic_store._require_current_source_event_fact_selection()
+                    return result if read_checked(revision, rows) == captured else unavailable
+
+                return self._memory_plane.read_snapshot_linearized(release)
+        except (OSError, RuntimeError, ValueError):
+            return unavailable
+
+    @source_analysis_phase()
+    def read_source_event_states(
+        self, request: object, *, authenticated_host_ingress: AuthenticatedHostIngress | None = None,
+        host_read_request: CatalogReadHostRequest | None = None,
+    ):
+        """Release requalified event states after a protected snapshot recheck."""
+        from memorii.core.memory_evolution.admission import (
+            ProtectedAdmissionIndex,
+            is_protected_admission_record,
+            matches_source_admission_profile_evidence,
+            source_admission_index_record_id,
+            source_admission_record_content_digest,
+        )
+        from memorii.core.memory_evolution.atomic_store import source_retention_seal_member_id
+        from memorii.core.memory_evolution.bootstrap_profile import (
+            GovernedSourceAdmissionFact,
+            ProfileSelectedPipelinePending,
+        )
+        from memorii.core.semantic_ingestion.source_event_state_publication import SourceEventStatePublicationV1
+        from memorii.core.semantic_ingestion.source_event_state_publication_v2 import SourceEventStatePublicationV2
+        from memorii.core.semantic_ingestion.source_event_state_read import (
+            SourceEventStateReadRequest,
+            SourceEventStateReadResult,
+            event_state_terminal_joins,
+            read_source_event_states,
+            read_source_event_states_v2,
+        )
+        from memorii.core.semantic_ingestion.source_event_state_rederivation import InstalledEventStateRederiver
+        from memorii.core.semantic_ingestion.source_event_state_rederivation_v2 import InstalledEventStateRederiverV2
+        from memorii.domain.enums import MemoryDomain
+
+        unavailable = SourceEventStateReadResult(status="unavailable")
+        authority = self._scoped_read_authority
+        ingress = self._resolve_catalog_read_ingress(authenticated_host_ingress)
+        host = host_read_request
+        profile = self._bootstrap_profile
+        sampler = self._catalog_read_suppression_view
+        if authority is None or ingress is None or host is None or profile is None or sampler is None:
+            return unavailable
+        principal, authenticated = ingress.delivery_principal_binding, host.authenticated
+        if (principal.principal_subject_id != authenticated.principal_id
+                or principal.tenant_partition_id != host.installation_partition_id
+                or ingress.authenticated_agent_id != authenticated.agent_id
+                or host.fact_scope not in ingress.current_authorized_scopes.scopes
+                or f"session:{host.session_id}" not in ingress.required_outcome_scopes.scopes
+                or not host.binding_is_current()):
+            return unavailable
+        grant = authority.resolve(host.handle, task_id=host.task_id, state_id=host.state_id)
+        if grant is None or not grant.rows:
+            return unavailable
+        from memorii.core.provider.source_scoped_read_authority import ActiveSourceReadGrant
+
+        active_grant = ActiveSourceReadGrant(
+            authority=authority, host=host, grant=grant,
+            ingress_is_current=lambda: self._resolve_catalog_read_ingress(authenticated_host_ingress) == ingress,
+        )
+        try:
+            query = SourceEventStateReadRequest.model_validate(request)
+        except ValidationError:
+            return unavailable
+
+        def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+            snapshot = {record.memory_id: record for record in records}
+            if len(snapshot) != len(records):
+                return unavailable
+            selected = self._semantic_atomic_store.reload_selected_event_state_publication(
+                recovery_key_digest=query.recovery_key_digest, snapshot_records=snapshot)
+            if selected is None:
+                return unavailable
+            publication, selected_ids = selected
+            if not isinstance(publication, SourceEventStatePublicationV1 | SourceEventStatePublicationV2):
+                return unavailable
+            if isinstance(publication, SourceEventStatePublicationV2):
+                indexes = tuple(snapshot.get(item) for item in selected_ids
+                                if snapshot.get(item) is not None
+                                and snapshot[item].source_kind == "semantic_ingestion_bootstrap_v3_recovery_index")
+                if (len(indexes) != 1 or indexes[0] is None
+                        or indexes[0].content.get("luna_recovery_dispatch_progress")
+                        != publication.overlay.journal.model_dump(mode="json")):
+                    return unavailable
+            fence = publication.operation_fence_binding
+            source = snapshot.get(fence.source_id)
+            index_id = source_admission_index_record_id(fence.delivery_key_digest)
+            index = snapshot.get(index_id)
+            outcome = snapshot.get(index_id + ":outcome")
+            if (source is None or index is None or outcome is None
+                    or not is_protected_admission_record(index, record_id=index_id,
+                        source_kind="semantic_ingestion_admission_index")
+                    or not is_protected_admission_record(outcome, record_id=index_id + ":outcome",
+                        source_kind="semantic_ingestion_profile_outcome")):
+                return unavailable
+            protected = ProtectedAdmissionIndex.model_validate(index.content)
+            required = protected.authorize(delivery=fence.delivery_identity, ingress=ingress)
+            if (required is None or required != ingress.required_outcome_scopes
+                    or protected.operation_fence_binding != fence
+                    or not any(row.domain is MemoryDomain.SEMANTIC and row.task_id == source.task_id
+                        and row.session_id is None and row.user_id == source.user_id and row.agent_id == source.agent_id
+                        and row.execution_node_id is None and row.solver_run_id is None and row.allowed_record_ids is None
+                        for row in active_grant.grant.rows)):
+                return unavailable
+            selected_profile = ProfileSelectedPipelinePending.model_validate(outcome.content)
+            fact = GovernedSourceAdmissionFact(source_id=fence.source_id, source_digest=fence.source_digest,
+                delivery_principal_binding_digest=fence.delivery_principal_binding_digest,
+                delivery_key_digest=fence.delivery_key_digest, required_scope_set_digest=required.required_scope_set_digest,
+                admission_index_digest=source_admission_record_content_digest(index))
+            if (selected_profile.source_admission != fact or not matches_source_admission_profile_evidence(
+                    index_id=index_id, profile=selected_profile, verified=profile, lookup=snapshot.get)):
+                return unavailable
+            terminal = self._semantic_atomic_store.reload_admitted_source_terminal_v3(
+                operation_fence=fence, source=source, required_scopes=required, snapshot=snapshot, verified_profile=profile)
+            if (terminal is None or terminal.terminal_member_schema_version != 3
+                    or terminal.canonical_source_result.canonical_source_result.final_status not in {"fully_committed", "evidence_only"}):
+                return unavailable
+            replay = self._semantic_atomic_store.reload_bootstrap_recovery_replay_v3(
+                recovery_key_digest=query.recovery_key_digest, snapshot_records=snapshot)
+            if replay is None or not event_state_terminal_joins(publication=publication, terminal=terminal, replay=replay):
+                return unavailable
+            terminal_records = self._semantic_atomic_store.admitted_source_terminal_evidence_records(
+                operation_fence=fence, terminal=terminal, snapshot=snapshot)
+            prepared_id = self._semantic_atomic_store._prepared_source_record_id(
+                source.memory_id, fence, snapshot_records=snapshot)
+            prepared_record = snapshot.get(prepared_id)
+            if prepared_record is None:
+                return unavailable
+            prepared = self._semantic_atomic_store._load_prepared_source_record(
+                prepared_record, source.memory_id, fence.source_digest, snapshot_records=snapshot)
+            ids = {*selected_ids, *(item.memory_id for item in terminal_records), source.memory_id, index_id,
+                   index_id + ":outcome", index_id + ":selection", index_id + ":verification", prepared_id,
+                   source_retention_seal_member_id(fence.delivery_key_digest)}
+            if any(item not in snapshot for item in ids):
+                return unavailable
+            closure = tuple(snapshot[item] for item in sorted(ids))
+            rederiver = (getattr(self._semantic_atomic_store, "_event_state_rederiver_v2", None)
+                         if isinstance(publication, SourceEventStatePublicationV2)
+                         else self._semantic_atomic_store._event_state_rederiver)
+            if not isinstance(rederiver, InstalledEventStateRederiver | InstalledEventStateRederiverV2):
+                return unavailable
+            if ((isinstance(publication, SourceEventStatePublicationV2) and not isinstance(rederiver, InstalledEventStateRederiverV2))
+                    or (isinstance(publication, SourceEventStatePublicationV1) and not isinstance(rederiver, InstalledEventStateRederiver))):
+                return unavailable
+            current = rederiver.is_current
+
+            view = sampler(records)
+            if (view.is_revoked_source(source.memory_id) or view.is_revoked_record(source.memory_id)
+                    or (source.task_id is not None and view.is_revoked_task(source.task_id))
+                    or not all(view.keeps_record(item) for item in closure)
+                    or self._resolve_catalog_read_ingress(authenticated_host_ingress) != ingress
+                    or protected.authorize(delivery=fence.delivery_identity, ingress=ingress) != required
+                    or not host.binding_is_current() or not current() or not active_grant.authorized()):
+                return unavailable
+            return publication, source, prepared, closure
+
+        try:
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def capture_checked(revision, records):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, records):
+                        return unavailable
+                    return read(revision, records)
+
+                captured = self._memory_plane.read_snapshot_linearized(capture_checked)
+            if not isinstance(captured, tuple) or len(captured) != 4:
+                return unavailable
+            publication, source, prepared, _closure = captured
+            if isinstance(publication, SourceEventStatePublicationV2):
+                rederiver_v2 = getattr(self._semantic_atomic_store, "_event_state_rederiver_v2", None)
+                if not isinstance(rederiver_v2, InstalledEventStateRederiverV2):
+                    return unavailable
+                candidate = read_source_event_states_v2(publication=publication, request=publication.request,
+                    retained_source=prepared, retained_source_record=source, rederive=rederiver_v2,
+                    authorize=lambda _publication, _retained: active_grant.authorized(), is_current=rederiver_v2.is_current)
+            else:
+                rederiver_v1 = self._semantic_atomic_store._event_state_rederiver
+                if not isinstance(rederiver_v1, InstalledEventStateRederiver):
+                    return unavailable
+                candidate = read_source_event_states(publication=publication, request=publication.request,
+                    retained_source=prepared, retained_source_record=source, rederive=rederiver_v1,
+                    authorize=lambda _publication, _retained: active_grant.authorized(), is_current=rederiver_v1.is_current)
+            if candidate.status != "ok":
+                return unavailable
+            # Model inference must not hold the store lock. Reacquire it to
+            # recheck the entire evidence closure, suppression and authority.
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def release(revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, records):
+                        return unavailable
+                    return candidate if read(revision, records) == captured else unavailable
+
+                return self._memory_plane.read_snapshot_linearized(release)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return unavailable
+
+    @source_analysis_phase()
+    def read_stanza_only_candidates(
+        self, request: object, *, authenticated_host_ingress: AuthenticatedHostIngress | None = None,
+        host_read_request: CatalogReadHostRequest | None = None,
+    ):
+        """Read source-bound candidates under the caller's current source scope."""
+        from memorii.core.memory_evolution.admission import (
+            ProtectedAdmissionIndex,
+            is_protected_admission_record,
+            source_admission_index_record_id,
+            source_admission_source_digest,
+        )
+        from memorii.core.memory_evolution.atomic_store import _control_from_record, _control_id
+        from memorii.core.memory_evolution.writer_admission import has_activated_operation_admission
+        from memorii.core.provider.source_scoped_read_authority import ActiveSourceReadGrant
+        from memorii.core.semantic_ingestion.stanza_only_candidate import (
+            create_stanza_only_candidate,
+            verify_stanza_only_candidate,
+        )
+        from memorii.core.semantic_ingestion.stanza_only_publication import (
+            StanzaOnlyPublicationV1,
+            StanzaOnlyPublicationV2,
+            decode_stanza_only_publication_record,
+            stanza_only_publication_record,
+        )
+        from memorii.core.semantic_ingestion.stanza_only_read import StanzaOnlyReadRequest, StanzaOnlyReadResult
+        from memorii.domain.enums import MemoryDomain
+
+        unavailable = StanzaOnlyReadResult(status="unavailable")
+        authority, host = self._scoped_read_authority, host_read_request
+        ingress = self._resolve_catalog_read_ingress(authenticated_host_ingress)
+        sampler = self._catalog_read_suppression_view
+        enrollment = self._provider_ingestion._stanza_only_enrollment
+        if authority is None or host is None or ingress is None or sampler is None or enrollment is None:
+            return unavailable
+        principal, authenticated = ingress.delivery_principal_binding, host.authenticated
+        if (principal.principal_subject_id != authenticated.principal_id
+                or principal.tenant_partition_id != host.installation_partition_id
+                or ingress.authenticated_agent_id != authenticated.agent_id
+                or host.fact_scope not in ingress.current_authorized_scopes.scopes
+                or f"session:{host.session_id}" not in ingress.required_outcome_scopes.scopes
+                or not host.binding_is_current()):
+            return unavailable
+        grant = authority.resolve(host.handle, task_id=host.task_id, state_id=host.state_id)
+        if grant is None or not grant.rows:
+            return unavailable
+        active_grant = ActiveSourceReadGrant(authority=authority, host=host, grant=grant,
+            ingress_is_current=lambda: self._resolve_catalog_read_ingress(authenticated_host_ingress) == ingress)
+        try:
+            query = StanzaOnlyReadRequest.model_validate(request)
+        except ValidationError:
+            return unavailable
+
+        def capture(_revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+            snapshot = {record.memory_id: record for record in records}
+            if len(snapshot) != len(records):
+                return None
+            if query.source_id is not None:
+                matches = tuple(item for item in records if item.source_kind == "semantic_ingestion_stanza_only_publication"
+                                and item.source_record_ids == [query.source_id])
+                record = matches[0] if len(matches) == 1 else None
+            else:
+                record = snapshot.get(f"semantic_ingestion:stanza-only:{query.operation_fence_digest}")
+            if record is None:
+                return None
+            publication = decode_stanza_only_publication_record(record)
+            fence = publication.operation_fence
+            source = snapshot.get(fence.source_id)
+            index_id = source_admission_index_record_id(fence.delivery_key_digest)
+            index = snapshot.get(index_id)
+            if ((query.operation_fence_digest is not None and fence.binding_digest != query.operation_fence_digest)
+                    or (query.source_id is not None and fence.source_id != query.source_id)
+                    or source is None or index is None
+                    or publication.request.selection_digest != enrollment.selection.selection_digest
+                    or not is_protected_admission_record(index, record_id=index_id,
+                        source_kind="semantic_ingestion_admission_index")
+                    or source_admission_source_digest(source) != fence.source_digest
+                    or stanza_only_publication_record(publication=publication, source=source) != record):
+                return None
+            protected = ProtectedAdmissionIndex.model_validate(index.content)
+            required = protected.authorize(delivery=fence.delivery_identity, ingress=ingress)
+            related = ()
+            if protected.operation_fence_binding != fence:
+                control = snapshot.get(_control_id(fence))
+                link = snapshot.get("semantic_ingestion:retained-source-operation:" + fence.operation_fence_id)
+                if control is None or link is None or not has_activated_operation_admission(
+                    operation_fence=fence, binding=_control_from_record(control).writer_binding,
+                    current=records, governed=[],
+                ):
+                    return None
+                related = (control, link)
+            if (required is None or required != ingress.required_outcome_scopes
+                    or not any(row.domain is MemoryDomain.SEMANTIC and row.task_id == source.task_id
+                        and row.session_id is None and row.user_id == source.user_id and row.agent_id == source.agent_id
+                        and row.execution_node_id is None and row.solver_run_id is None and row.allowed_record_ids is None
+                        for row in active_grant.grant.rows)):
+                return None
+            closure = (source, index, record, *related)
+            view = sampler(records)
+            if (view.is_revoked_source(source.memory_id) or view.is_revoked_record(source.memory_id)
+                    or (source.task_id is not None and view.is_revoked_task(source.task_id))
+                    or not all(view.keeps_record(item) for item in closure)
+                    or not enrollment.is_current() or not host.binding_is_current() or not active_grant.authorized()):
+                return None
+            return publication, source, closure
+
+        try:
+            captured = self._memory_plane.read_snapshot_linearized(capture)
+            if not isinstance(captured, tuple) or len(captured) != 3:
+                return unavailable
+            publication, source, _closure = captured
+            if not isinstance(publication, (StanzaOnlyPublicationV1, StanzaOnlyPublicationV2)) or not isinstance(source, CanonicalMemoryRecord):
+                return unavailable
+            candidate = publication.candidate
+            attempts = len(publication.progress.dispatches)
+            lower = attempts - int(publication.progress.dispatches[-1:] == ("reserved",))
+            if candidate is not None:
+                if (not verify_stanza_only_candidate(candidate=candidate, source_text=source.text)
+                        or (candidate.origin == "stanza" and not enrollment.verify_stanza(candidate, source.text))):
+                    return unavailable
+                if candidate.origin == "luna":
+                    evidence = publication.progress.primary_evidence
+                    if evidence is None or candidate != create_stanza_only_candidate(
+                        source_id=publication.request.source_id, source_digest=publication.request.source_digest,
+                        source_text=source.text, source_start=0, source_end=len(source.text),
+                        language=publication.request.language, selection_digest=publication.request.selection_digest,
+                        origin="luna", proposal=evidence.proposal,
+                    ):
+                        return unavailable
+                result = StanzaOnlyReadResult(status="ok", candidate=candidate,
+                    provider_attempts_lower_bound=lower, provider_attempts_upper_bound=attempts)
+            else:
+                terminal = publication.terminal if isinstance(publication, StanzaOnlyPublicationV2) else None
+                if terminal == "source_only":
+                    result = StanzaOnlyReadResult(status="source_only", provider_attempts_lower_bound=lower,
+                                                  provider_attempts_upper_bound=attempts)
+                elif terminal == "indeterminate":
+                    result = StanzaOnlyReadResult(status="indeterminate", provider_attempts_lower_bound=lower,
+                                                  provider_attempts_upper_bound=attempts)
+                else:
+                    result = StanzaOnlyReadResult(status="pending", provider_attempts_lower_bound=lower,
+                                                  provider_attempts_upper_bound=attempts)
+            if not active_grant.authorized():
+                return unavailable
+            return self._memory_plane.read_snapshot_linearized(lambda revision, records:
+                result if capture(revision, records) == captured else unavailable)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return unavailable
+
+    def read_stanza_only_graph(
+        self, request: object, *, authenticated_host_ingress: AuthenticatedHostIngress | None = None,
+        host_read_request: CatalogReadHostRequest | None = None,
+    ):
+        """Return a graph-shaped view using the existing candidate read grant."""
+        from memorii.core.semantic_ingestion.stanza_only_graph import StanzaCandidateGraphResult, candidate_graph_view
+        from memorii.core.semantic_ingestion.stanza_only_read import StanzaOnlyReadResult
+
+        read = self.read_stanza_only_candidates(request, authenticated_host_ingress=authenticated_host_ingress,
+                                                 host_read_request=host_read_request)
+        if not isinstance(read, StanzaOnlyReadResult):
+            return StanzaCandidateGraphResult(status="unavailable")
+        try:
+            return candidate_graph_view(read)
+        except (TypeError, ValueError):
+            return StanzaCandidateGraphResult(status="unavailable")
+
+    def read_source_mentions(
+        self, request: object, *, authenticated_host_ingress: AuthenticatedHostIngress | None = None,
+        host_read_request: CatalogReadHostRequest | None = None,
+    ):
+        """Release requalified source mentions after a protected snapshot recheck."""
+        from memorii.core.memory_evolution.admission import (
+            ProtectedAdmissionIndex,
+            is_protected_admission_record,
+            matches_source_admission_profile_evidence,
+            source_admission_index_record_id,
+            source_admission_record_content_digest,
+        )
+        from memorii.core.memory_evolution.atomic_store import source_retention_seal_member_id
+        from memorii.core.memory_evolution.bootstrap_profile import (
+            GovernedSourceAdmissionFact,
+            ProfileSelectedPipelinePending,
+        )
+        from memorii.core.semantic_ingestion.source_mention_publication import SourceMentionPublicationV1
+        from memorii.core.semantic_ingestion.source_mention_read import (
+            SourceMentionReadRequest,
+            SourceMentionReadResult,
+            mention_terminal_joins,
+            read_source_mentions,
+        )
+        from memorii.core.semantic_ingestion.source_mention_rederivation import InstalledSourceMentionRederiver
+        from memorii.domain.enums import MemoryDomain
+
+        unavailable = SourceMentionReadResult(status="unavailable")
+        authority = self._scoped_read_authority
+        ingress = self._resolve_catalog_read_ingress(authenticated_host_ingress)
+        host = host_read_request
+        profile = self._bootstrap_profile
+        sampler = self._catalog_read_suppression_view
+        if authority is None or ingress is None or host is None or profile is None or sampler is None:
+            return unavailable
+        principal, authenticated = ingress.delivery_principal_binding, host.authenticated
+        if (principal.principal_subject_id != authenticated.principal_id
+                or principal.tenant_partition_id != host.installation_partition_id
+                or ingress.authenticated_agent_id != authenticated.agent_id
+                or host.fact_scope not in ingress.current_authorized_scopes.scopes
+                or f"session:{host.session_id}" not in ingress.required_outcome_scopes.scopes
+                or not host.binding_is_current()):
+            return unavailable
+        grant = authority.resolve(host.handle, task_id=host.task_id, state_id=host.state_id)
+        if grant is None or not grant.rows:
+            return unavailable
+        from memorii.core.provider.source_scoped_read_authority import ActiveSourceReadGrant
+
+        active_grant = ActiveSourceReadGrant(
+            authority=authority, host=host, grant=grant,
+            ingress_is_current=lambda: self._resolve_catalog_read_ingress(authenticated_host_ingress) == ingress,
+        )
+        try:
+            query = SourceMentionReadRequest.model_validate(request)
+        except ValidationError:
+            return unavailable
+
+        def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+            snapshot = {record.memory_id: record for record in records}
+            if len(snapshot) != len(records):
+                return unavailable
+            selected = self._semantic_atomic_store.reload_selected_mention_publication(
+                recovery_key_digest=query.recovery_key_digest, snapshot_records=snapshot)
+            if selected is None:
+                return unavailable
+            publication, selected_ids = selected
+            if not isinstance(publication, SourceMentionPublicationV1):
+                return unavailable
+            indexes = tuple(snapshot.get(item) for item in selected_ids
+                            if snapshot.get(item) is not None
+                            and snapshot[item].source_kind == "semantic_ingestion_bootstrap_v3_recovery_index")
+            if (len(indexes) != 1 or indexes[0] is None
+                    or indexes[0].content.get("luna_recovery_dispatch_progress")
+                    != publication.overlay.journal.model_dump(mode="json")):
+                return unavailable
+            fence = publication.operation_fence_binding
+            source = snapshot.get(fence.source_id)
+            index_id = source_admission_index_record_id(fence.delivery_key_digest)
+            index = snapshot.get(index_id)
+            outcome = snapshot.get(index_id + ":outcome")
+            if (source is None or index is None or outcome is None
+                    or not is_protected_admission_record(index, record_id=index_id,
+                        source_kind="semantic_ingestion_admission_index")
+                    or not is_protected_admission_record(outcome, record_id=index_id + ":outcome",
+                        source_kind="semantic_ingestion_profile_outcome")):
+                return unavailable
+            protected = ProtectedAdmissionIndex.model_validate(index.content)
+            required = protected.authorize(delivery=fence.delivery_identity, ingress=ingress)
+            if (required is None or required != ingress.required_outcome_scopes
+                    or protected.operation_fence_binding != fence
+                    or not any(row.domain is MemoryDomain.SEMANTIC and row.task_id == source.task_id
+                        and row.session_id is None and row.user_id == source.user_id and row.agent_id == source.agent_id
+                        and row.execution_node_id is None and row.solver_run_id is None and row.allowed_record_ids is None
+                        for row in active_grant.grant.rows)):
+                return unavailable
+            selected_profile = ProfileSelectedPipelinePending.model_validate(outcome.content)
+            fact = GovernedSourceAdmissionFact(source_id=fence.source_id, source_digest=fence.source_digest,
+                delivery_principal_binding_digest=fence.delivery_principal_binding_digest,
+                delivery_key_digest=fence.delivery_key_digest, required_scope_set_digest=required.required_scope_set_digest,
+                admission_index_digest=source_admission_record_content_digest(index))
+            if (selected_profile.source_admission != fact or not matches_source_admission_profile_evidence(
+                    index_id=index_id, profile=selected_profile, verified=profile, lookup=snapshot.get)):
+                return unavailable
+            terminal = self._semantic_atomic_store.reload_admitted_source_terminal_v3(
+                operation_fence=fence, source=source, required_scopes=required, snapshot=snapshot, verified_profile=profile)
+            if (terminal is None or terminal.terminal_member_schema_version != 3
+                    or terminal.canonical_source_result.canonical_source_result.final_status not in {"fully_committed", "evidence_only"}):
+                return unavailable
+            replay = self._semantic_atomic_store.reload_bootstrap_recovery_replay_v3(
+                recovery_key_digest=query.recovery_key_digest, snapshot_records=snapshot)
+            if replay is None or not mention_terminal_joins(publication=publication, terminal=terminal, replay=replay):
+                return unavailable
+            terminal_records = self._semantic_atomic_store.admitted_source_terminal_evidence_records(
+                operation_fence=fence, terminal=terminal, snapshot=snapshot)
+            prepared_id = self._semantic_atomic_store._prepared_source_record_id(
+                source.memory_id, fence, snapshot_records=snapshot)
+            prepared_record = snapshot.get(prepared_id)
+            if prepared_record is None:
+                return unavailable
+            prepared = self._semantic_atomic_store._load_prepared_source_record(
+                prepared_record, source.memory_id, fence.source_digest, snapshot_records=snapshot)
+            ids = {*selected_ids, *(item.memory_id for item in terminal_records), source.memory_id, index_id,
+                   index_id + ":outcome", index_id + ":selection", index_id + ":verification", prepared_id,
+                   source_retention_seal_member_id(fence.delivery_key_digest)}
+            if any(item not in snapshot for item in ids):
+                return unavailable
+            closure = tuple(snapshot[item] for item in sorted(ids))
+            rederiver = self._semantic_atomic_store._mention_rederiver
+            if not isinstance(rederiver, InstalledSourceMentionRederiver):
+                return unavailable
+            current = rederiver.is_current
+
+            view = sampler(records)
+            if (view.is_revoked_source(source.memory_id) or view.is_revoked_record(source.memory_id)
+                    or (source.task_id is not None and view.is_revoked_task(source.task_id))
+                    or not all(view.keeps_record(item) for item in closure)
+                    or self._resolve_catalog_read_ingress(authenticated_host_ingress) != ingress
+                    or protected.authorize(delivery=fence.delivery_identity, ingress=ingress) != required
+                    or not host.binding_is_current() or not current() or not active_grant.authorized()):
+                return unavailable
+            return publication, source, prepared, closure
+
+        try:
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def capture_checked(revision, records):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, records):
+                        return unavailable
+                    return read(revision, records)
+
+                captured = self._memory_plane.read_snapshot_linearized(capture_checked)
+            if not isinstance(captured, tuple) or len(captured) != 4:
+                return unavailable
+            publication, source, prepared, _closure = captured
+            rederiver = self._semantic_atomic_store._mention_rederiver
+            if not isinstance(rederiver, InstalledSourceMentionRederiver):
+                return unavailable
+            candidate = read_source_mentions(publication=publication, request=publication.request,
+                retained_source=prepared, retained_source_record=source, rederive=rederiver,
+                authorize=lambda _publication, _retained: active_grant.authorized(), is_current=rederiver.is_current)
+            if candidate.status != "ok":
+                return unavailable
+            # Model inference must not hold the store lock. Reacquire it to
+            # recheck the entire evidence closure, suppression and authority.
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def release(revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, records):
+                        return unavailable
+                    return candidate if read(revision, records) == captured else unavailable
+
+                return self._memory_plane.read_snapshot_linearized(release)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return unavailable
+
+    @source_analysis_phase()
+    def read_source_syntax(
+        self, request: object, *, authenticated_host_ingress: AuthenticatedHostIngress | None = None,
+        host_read_request: CatalogReadHostRequest | None = None,
+    ):
+        """Release requalified source syntax after a protected snapshot recheck."""
+        from memorii.core.memory_evolution.admission import (
+            ProtectedAdmissionIndex,
+            is_protected_admission_record,
+            matches_source_admission_profile_evidence,
+            source_admission_index_record_id,
+            source_admission_record_content_digest,
+        )
+        from memorii.core.memory_evolution.atomic_store import source_retention_seal_member_id
+        from memorii.core.memory_evolution.bootstrap_profile import (
+            GovernedSourceAdmissionFact,
+            ProfileSelectedPipelinePending,
+        )
+        from memorii.core.semantic_ingestion.source_syntax_publication import SourceSyntaxPublicationV1
+        from memorii.core.semantic_ingestion.source_syntax_read import (
+            SourceSyntaxReadRequest,
+            SourceSyntaxReadResult,
+            read_source_syntax,
+            syntax_terminal_joins,
+        )
+        from memorii.core.semantic_ingestion.source_syntax_rederivation import InstalledSourceSyntaxRederiver
+        from memorii.domain.enums import MemoryDomain
+
+        unavailable = SourceSyntaxReadResult(status="unavailable")
+        authority = self._scoped_read_authority
+        ingress = self._resolve_catalog_read_ingress(authenticated_host_ingress)
+        host = host_read_request
+        profile = self._bootstrap_profile
+        sampler = self._catalog_read_suppression_view
+        if authority is None or ingress is None or host is None or profile is None or sampler is None:
+            return unavailable
+        principal, authenticated = ingress.delivery_principal_binding, host.authenticated
+        if (principal.principal_subject_id != authenticated.principal_id
+                or principal.tenant_partition_id != host.installation_partition_id
+                or ingress.authenticated_agent_id != authenticated.agent_id
+                or host.fact_scope not in ingress.current_authorized_scopes.scopes
+                or f"session:{host.session_id}" not in ingress.required_outcome_scopes.scopes
+                or not host.binding_is_current()):
+            return unavailable
+        grant = authority.resolve(host.handle, task_id=host.task_id, state_id=host.state_id)
+        if grant is None or not grant.rows:
+            return unavailable
+        from memorii.core.provider.source_scoped_read_authority import ActiveSourceReadGrant
+
+        active_grant = ActiveSourceReadGrant(
+            authority=authority, host=host, grant=grant,
+            ingress_is_current=lambda: self._resolve_catalog_read_ingress(authenticated_host_ingress) == ingress,
+        )
+        try:
+            query = SourceSyntaxReadRequest.model_validate(request)
+        except ValidationError:
+            return unavailable
+
+        def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+            snapshot = {record.memory_id: record for record in records}
+            if len(snapshot) != len(records):
+                return unavailable
+            selected = self._semantic_atomic_store.reload_selected_syntax_publication(
+                recovery_key_digest=query.recovery_key_digest, snapshot_records=snapshot)
+            if selected is None:
+                return unavailable
+            publication, selected_ids = selected
+            if not isinstance(publication, SourceSyntaxPublicationV1):
+                return unavailable
+            indexes = tuple(snapshot.get(item) for item in selected_ids
+                            if snapshot.get(item) is not None
+                            and snapshot[item].source_kind == "semantic_ingestion_bootstrap_v3_recovery_index")
+            if (len(indexes) != 1 or indexes[0] is None
+                    or indexes[0].content.get("luna_recovery_dispatch_progress")
+                    != publication.overlay.journal.model_dump(mode="json")):
+                return unavailable
+            fence = publication.operation_fence_binding
+            source = snapshot.get(fence.source_id)
+            index_id = source_admission_index_record_id(fence.delivery_key_digest)
+            index = snapshot.get(index_id)
+            outcome = snapshot.get(index_id + ":outcome")
+            if (source is None or index is None or outcome is None
+                    or not is_protected_admission_record(index, record_id=index_id,
+                        source_kind="semantic_ingestion_admission_index")
+                    or not is_protected_admission_record(outcome, record_id=index_id + ":outcome",
+                        source_kind="semantic_ingestion_profile_outcome")):
+                return unavailable
+            protected = ProtectedAdmissionIndex.model_validate(index.content)
+            required = protected.authorize(delivery=fence.delivery_identity, ingress=ingress)
+            if (required is None or required != ingress.required_outcome_scopes
+                    or protected.operation_fence_binding != fence
+                    or not any(row.domain is MemoryDomain.SEMANTIC and row.task_id == source.task_id
+                        and row.session_id is None and row.user_id == source.user_id and row.agent_id == source.agent_id
+                        and row.execution_node_id is None and row.solver_run_id is None and row.allowed_record_ids is None
+                        for row in active_grant.grant.rows)):
+                return unavailable
+            selected_profile = ProfileSelectedPipelinePending.model_validate(outcome.content)
+            fact = GovernedSourceAdmissionFact(source_id=fence.source_id, source_digest=fence.source_digest,
+                delivery_principal_binding_digest=fence.delivery_principal_binding_digest,
+                delivery_key_digest=fence.delivery_key_digest, required_scope_set_digest=required.required_scope_set_digest,
+                admission_index_digest=source_admission_record_content_digest(index))
+            if (selected_profile.source_admission != fact or not matches_source_admission_profile_evidence(
+                    index_id=index_id, profile=selected_profile, verified=profile, lookup=snapshot.get)):
+                return unavailable
+            terminal = self._semantic_atomic_store.reload_admitted_source_terminal_v3(
+                operation_fence=fence, source=source, required_scopes=required, snapshot=snapshot, verified_profile=profile)
+            if (terminal is None or terminal.terminal_member_schema_version != 3
+                    or terminal.canonical_source_result.canonical_source_result.final_status not in {"fully_committed", "evidence_only"}):
+                return unavailable
+            replay = self._semantic_atomic_store.reload_bootstrap_recovery_replay_v3(
+                recovery_key_digest=query.recovery_key_digest, snapshot_records=snapshot)
+            if replay is None or not syntax_terminal_joins(publication=publication, terminal=terminal, replay=replay):
+                return unavailable
+            terminal_records = self._semantic_atomic_store.admitted_source_terminal_evidence_records(
+                operation_fence=fence, terminal=terminal, snapshot=snapshot)
+            prepared_id = self._semantic_atomic_store._prepared_source_record_id(
+                source.memory_id, fence, snapshot_records=snapshot)
+            prepared_record = snapshot.get(prepared_id)
+            if prepared_record is None:
+                return unavailable
+            prepared = self._semantic_atomic_store._load_prepared_source_record(
+                prepared_record, source.memory_id, fence.source_digest, snapshot_records=snapshot)
+            ids = {*selected_ids, *(item.memory_id for item in terminal_records), source.memory_id, index_id,
+                   index_id + ":outcome", index_id + ":selection", index_id + ":verification", prepared_id,
+                   source_retention_seal_member_id(fence.delivery_key_digest)}
+            if any(item not in snapshot for item in ids):
+                return unavailable
+            closure = tuple(snapshot[item] for item in sorted(ids))
+            rederiver = self._semantic_atomic_store._syntax_rederiver
+            if not isinstance(rederiver, InstalledSourceSyntaxRederiver):
+                return unavailable
+            current = rederiver.is_current
+
+            view = sampler(records)
+            if (view.is_revoked_source(source.memory_id) or view.is_revoked_record(source.memory_id)
+                    or (source.task_id is not None and view.is_revoked_task(source.task_id))
+                    or not all(view.keeps_record(item) for item in closure)
+                    or self._resolve_catalog_read_ingress(authenticated_host_ingress) != ingress
+                    or protected.authorize(delivery=fence.delivery_identity, ingress=ingress) != required
+                    or not host.binding_is_current() or not current() or not active_grant.authorized()):
+                return unavailable
+            return publication, source, prepared, closure
+
+        try:
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def capture_checked(revision, records):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, records):
+                        return unavailable
+                    return read(revision, records)
+
+                captured = self._memory_plane.read_snapshot_linearized(capture_checked)
+            if not isinstance(captured, tuple) or len(captured) != 4:
+                return unavailable
+            publication, source, prepared, _closure = captured
+            rederiver = self._semantic_atomic_store._syntax_rederiver
+            if not isinstance(rederiver, InstalledSourceSyntaxRederiver):
+                return unavailable
+            candidate = read_source_syntax(publication=publication, request=publication.request,
+                retained_source=prepared, retained_source_record=source, rederive=rederiver,
+                authorize=lambda _publication, _retained: active_grant.authorized(), is_current=rederiver.is_current)
+            if candidate.status != "ok":
+                return unavailable
+            # Model inference must not hold the store lock. Reacquire it to
+            # recheck the entire evidence closure, suppression and authority.
+            with self._semantic_atomic_store.partial_snapshot_preflight() as candidates:
+                def release(revision: int, records: tuple[CanonicalMemoryRecord, ...]):
+                    if candidates is not None and not self._semantic_atomic_store.partial_snapshot_matches(candidates, records):
+                        return unavailable
+                    return candidate if read(revision, records) == captured else unavailable
+
+                return self._memory_plane.read_snapshot_linearized(release)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return unavailable
+
     def read_structured_facts(
         self,
         request: StructuredFactReadRequest,
@@ -2245,7 +3121,7 @@ class ProviderMemoryService:
 
     def load_retained_prepared_source(
         self, *, source_id: str, source_digest: str, authenticated_host_ingress: AuthenticatedHostIngress,
-    ) -> PreparedSource | None:
+    ) -> PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4 | None:
         """Load exact prepared evidence for a provider-owned retained replay."""
         runtime = self._provider_ingestion._semantic_runtime
         repository = None if runtime is None else runtime.prepared_source_repository

@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "graphs": [
+    {
+      "id": "val-hatch-service",
+      "intent": "Ground both completed actions sharing one target. The first event mention is a local verb, while the target citation crosses the coordination.",
+      "entities": [
+        {"id": "tech", "type": "person"},
+        {"id": "hatch", "type": "hatch"},
+        {"id": "check", "type": "event", "state": "completed"},
+        {"id": "seal", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "check", "object_id": "tech"},
+        {"predicate": "target", "subject_id": "check", "object_id": "hatch"},
+        {"predicate": "performed_by", "subject_id": "seal", "object_id": "tech"},
+        {"predicate": "target", "subject_id": "seal", "object_id": "hatch"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Ivo Mendel checked and sealed hatch HA-517.",
+          "mentions": {"tech":"Ivo Mendel", "hatch":"HA-517", "check":"checked", "seal":"sealed hatch HA-517"},
+          "evidence": [
+            "Ivo Mendel checked",
+            "checked and sealed hatch HA-517",
+            "Ivo Mendel checked and sealed hatch HA-517",
+            "sealed hatch HA-517"
+          ]
+        },
+        "es": {
+          "text": "Ivo Mendel revisó y selló la escotilla HA-517.",
+          "mentions": {"tech":"Ivo Mendel", "hatch":"HA-517", "check":"revisó", "seal":"selló la escotilla HA-517"},
+          "evidence": [
+            "Ivo Mendel revisó",
+            "revisó y selló la escotilla HA-517",
+            "Ivo Mendel revisó y selló la escotilla HA-517",
+            "selló la escotilla HA-517"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-calendar-exports",
+      "intent": "Retain two genuine completions using the same verb when their source targets differ.",
+      "entities": [
+        {"id": "analyst", "type": "person"},
+        {"id": "summer", "type": "calendar"},
+        {"id": "winter", "type": "calendar"},
+        {"id": "first", "type": "event", "state": "completed"},
+        {"id": "second", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "first", "object_id": "analyst"},
+        {"predicate": "target", "subject_id": "first", "object_id": "summer"},
+        {"predicate": "performed_by", "subject_id": "second", "object_id": "analyst"},
+        {"predicate": "target", "subject_id": "second", "object_id": "winter"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Romi Paz exported calendar CA-177 and exported calendar CA-604.",
+          "mentions": {"analyst":"Romi Paz", "summer":"CA-177", "winter":"CA-604", "first":"exported calendar CA-177", "second":"exported calendar CA-604"},
+          "evidence": [
+            "Romi Paz exported calendar CA-177",
+            "exported calendar CA-177",
+            "Romi Paz exported calendar CA-177 and exported calendar CA-604",
+            "exported calendar CA-604"
+          ]
+        },
+        "es": {
+          "text": "Romi Paz exportó el calendario CA-177 y exportó el calendario CA-604.",
+          "mentions": {"analyst":"Romi Paz", "summer":"CA-177", "winter":"CA-604", "first":"exportó el calendario CA-177", "second":"exportó el calendario CA-604"},
+          "evidence": [
+            "Romi Paz exportó el calendario CA-177",
+            "exportó el calendario CA-177",
+            "Romi Paz exportó el calendario CA-177 y exportó el calendario CA-604",
+            "exportó el calendario CA-604"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-optics-review",
+      "intent": "Represent the completed adjustment and a separate denied approval attached to the actor who denied by action, without another completion.",
+      "entities": [
+        {"id": "adjuster", "type": "person"},
+        {"id": "approver", "type": "person"},
+        {"id": "mirror", "type": "mirror"},
+        {"id": "lens", "type": "lens"},
+        {"id": "align", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "align", "object_id": "adjuster"},
+        {"predicate": "target", "subject_id": "align", "object_id": "mirror"},
+        {"predicate": "approved_by", "subject_id": "lens", "object_id": "approver", "polarity": "negative"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Kea Solís aligned mirror MR-451, while Pax Loera did not approve lens LN-450.",
+          "mentions": {"adjuster":"Kea Solís", "approver":"Pax Loera", "mirror":"MR-451", "lens":"LN-450", "align":"aligned mirror MR-451"},
+          "evidence": [
+            "Kea Solís aligned mirror MR-451",
+            "aligned mirror MR-451",
+            "Pax Loera did not approve lens LN-450"
+          ]
+        },
+        "es": {
+          "text": "Kea Solís alineó el espejo MR-451, mientras que Pax Loera no aprobó la lente LN-450.",
+          "mentions": {"adjuster":"Kea Solís", "approver":"Pax Loera", "mirror":"MR-451", "lens":"LN-450", "align":"alineó el espejo MR-451"},
+          "evidence": [
+            "Kea Solís alineó el espejo MR-451",
+            "alineó el espejo MR-451",
+            "Pax Loera no aprobó la lente LN-450"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-loom-maintenance",
+      "intent": "Exclude the conditional action but preserve its grounded participants and the independently completed action.",
+      "entities": [
+        {"id": "weaver_condition", "type": "person"},
+        {"id": "weaver_done", "type": "person"},
+        {"id": "heddle", "type": "heddle"},
+        {"id": "beam", "type": "beam"},
+        {"id": "tighten", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "tighten", "object_id": "weaver_done"},
+        {"predicate": "target", "subject_id": "tighten", "object_id": "beam"}
+      ],
+      "notes": {
+        "en": {
+          "text": "If a thread breaks, Lía Pardo will replace heddle HD-740. Lía Pardo tightened beam BM-917.",
+          "mentions": {"weaver_condition":{"quote":"Lía Pardo", "occurrence":1}, "weaver_done":{"quote":"Lía Pardo", "occurrence":2}, "heddle":"HD-740", "beam":"BM-917", "tighten":"tightened beam BM-917"},
+          "evidence": [
+            "Lía Pardo tightened beam BM-917",
+            "tightened beam BM-917"
+          ]
+        },
+        "es": {
+          "text": "Si se rompe un hilo, Lía Pardo cambiará el lizo HD-740. Lía Pardo tensó el plegador BM-917.",
+          "mentions": {"weaver_condition":{"quote":"Lía Pardo", "occurrence":1}, "weaver_done":{"quote":"Lía Pardo", "occurrence":2}, "heddle":"HD-740", "beam":"BM-917", "tighten":"tensó el plegador BM-917"},
+          "evidence": [
+            "Lía Pardo tensó el plegador BM-917",
+            "tensó el plegador BM-917"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-nozzle-inspection",
+      "intent": "An accomplished action with a redundant completion description still has one event state.",
+      "entities": [
+        {"id": "inspector", "type": "person"},
+        {"id": "nozzle", "type": "nozzle"},
+        {"id": "inspect", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "inspect", "object_id": "inspector"},
+        {"predicate": "target", "subject_id": "inspect", "object_id": "nozzle"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Nils Vera inspected nozzle NZ-804 from start to finish.",
+          "mentions": {"inspector":"Nils Vera", "nozzle":"NZ-804", "inspect":"inspected nozzle NZ-804"},
+          "evidence": [
+            "Nils Vera inspected nozzle NZ-804",
+            "inspected nozzle NZ-804"
+          ]
+        },
+        "es": {
+          "text": "Nils Vera inspeccionó la boquilla NZ-804 de principio a fin.",
+          "mentions": {"inspector":"Nils Vera", "nozzle":"NZ-804", "inspect":"inspeccionó la boquilla NZ-804"},
+          "evidence": [
+            "Nils Vera inspeccionó la boquilla NZ-804",
+            "inspeccionó la boquilla NZ-804"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-invoice-report",
+      "intent": "Preserve attributed negative payment as a quoted relationship, with no completed payment event.",
+      "entities": [
+        {"id": "reporter", "type": "person"},
+        {"id": "payer", "type": "person"},
+        {"id": "invoice", "type": "invoice"}
+      ],
+      "relationships": [
+        {"predicate": "paid_by", "subject_id": "invoice", "object_id": "payer", "polarity": "negative", "commitment": "quoted", "attributed_to_id": "reporter"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Ames Roldán wrote, “Cleo Serrat did not pay invoice IN-593.”",
+          "mentions": {"reporter":"Ames Roldán", "payer":"Cleo Serrat", "invoice":"IN-593"},
+          "evidence": [
+            "Ames Roldán wrote, “Cleo Serrat did not pay invoice IN-593"
+          ]
+        },
+        "es": {
+          "text": "Ames Roldán escribió: «Cleo Serrat no pagó la factura IN-593».",
+          "mentions": {"reporter":"Ames Roldán", "payer":"Cleo Serrat", "invoice":"IN-593"},
+          "evidence": [
+            "Ames Roldán escribió: «Cleo Serrat no pagó la factura IN-593"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-compressor-dependency",
+      "intent": "Preserve the established dependency direction and both explicit component types.",
+      "entities": [
+        {"id": "cartridge", "type": "cartridge"},
+        {"id": "compressor", "type": "compressor"}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": "cartridge", "object_id": "compressor"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The cartridge CR-250 depends on compressor CP-154.",
+          "mentions": {"cartridge":"CR-250", "compressor":"CP-154"},
+          "evidence": [
+            "cartridge CR-250 depends on compressor CP-154"
+          ]
+        },
+        "es": {
+          "text": "El cartucho CR-250 depende del compresor CP-154.",
+          "mentions": {"cartridge":"CR-250", "compressor":"CP-154"},
+          "evidence": [
+            "cartucho CR-250 depende del compresor CP-154"
+          ]
+        }
+      }
+    },
+    {
+      "id": "val-particle-filtration",
+      "intent": "Preserve a distinct affirmative capability as an open predicate with no event state.",
+      "entities": [
+        {"id": "filter", "type": "filter"},
+        {"id": "particle", "type": "particle"}
+      ],
+      "relationships": [
+        {"predicate": "removes", "subject_id": "filter", "object_id": "particle"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The filter Layton Reed removes particle PT-428.",
+          "mentions": {"filter":"Layton Reed", "particle":"PT-428"},
+          "evidence": [
+            "filter Layton Reed removes particle PT-428"
+          ]
+        },
+        "es": {
+          "text": "El filtro Layton Reed elimina la partícula PT-428.",
+          "mentions": {"filter":"Layton Reed", "particle":"PT-428"},
+          "evidence": [
+            "filtro Layton Reed elimina la partícula PT-428"
+          ]
+        }
+      }
+    }
+  ]
+}

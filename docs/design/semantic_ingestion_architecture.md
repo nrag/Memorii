@@ -3,6 +3,16 @@
 **Document status:** Proposed target architecture for production memory
 ingestion.
 
+**User-directed extraction revision (2026-12-04):** The requested extraction
+path uses a configurable Luna proposer and multilingual Stanza fallback after
+three failed provider attempts. It must not require or run spaCy or an XLM
+role model. Earlier requirements in this document for a spaCy corroboration
+lane or local XLM role model are superseded for this path; historical record
+formats remain readable. Entity types and relationship labels remain open data,
+and source grounding, explicit uncertainty, validation and transactional
+persistence still apply. This decision describes the target and does not claim
+that the revised runtime has already been implemented or evaluated.
+
 Operational observation update: the profile-3 contracts in
 [semantic_ingestion_observation.md](semantic_ingestion_observation.md) supersede
 the corresponding proposed registry publication, shared observation ledger,
@@ -368,8 +378,8 @@ The selected production design **continues to call an LLM for semantic
 understanding**. The LLM may run in-process through a certified local adapter or
 through an explicitly authorized remote adapter. It is a proposal generator,
 not the authority that writes durable graph truth. Each active capability binds
-one exact proposer deployment. An ingestion attempt never falls back from one
-proposer to another.
+one exact proposer deployment. Section 3.20.1 defines the separately
+authorized Luna and Stanza recovery profile and its failure boundary.
 
 For each retained source, the normal active path is:
 
@@ -4692,6 +4702,36 @@ the exact source-bound `allow_verbatim` decision for each request. Missing,
 invalid, unavailable, or revoked remote configuration yields a typed
 non-transport result; it never falls back to local, legacy, or another remote
 capability during that attempt.
+
+#### 3.20.1 Opt-in Luna with local Stanza recovery
+
+An ordinary Hermes Level 2 owner can explicitly authorize a profile that
+selects an exact Luna model release, the pinned English Stanza assets, and the
+installed independent source checker. Source admission binds the profile and
+exact provider model to the current egress decision. This local installation
+profile has its own qualification scope.
+
+The profile reserves at most three SDK dispatches for one admitted request.
+The writer records each permit before dispatch, disables SDK retries, and
+requires a confirmed provider failure before the next dispatch. A completed
+HTTP error response, including a provider credential or authorization error,
+or a terminal failed/cancelled response counts toward the three-call budget;
+it is distinct from a local egress denial
+or an unavailable credential, for which no dispatch may be fabricated. Unknown
+completion leaves the reservation unresolved and closes the source without a
+fact. Valid Luna output can resume normalization from the retained response.
+A valid abstention ends extraction. Rejected model output closes the source
+without a fact. Unavailable credentials and denied or revoked
+authority prevent new provider calls and semantic promotion.
+
+Three confirmed failures can select a local Stanza candidate. The initial
+local allowlist covers one whole-source affirmative English project owner or
+absolute ISO deadline. An independent source analysis must agree on
+the predicate, role direction, and exact source spans. The ordinary governed
+catalog, normalization, and atomic writer still control publication. The
+protected recovery index records dispatch progress and which producer supplied
+the sealed proposal, and replay verifies that record against the retained
+normalization payload.
 
 ### 3.21 Preserve fenced work ownership and bounded recovery
 
@@ -12679,6 +12719,65 @@ paragraph/sentence boundary required by the selected safe segmentation; ties
 choose the shorter window then earliest start. Context may overlap but cannot
 cross the parent projection segment. Both algorithms preserve every parent
 boundary and have no hidden locale, registry, or implementation choice.
+
+#### 4.2.2a Optional model-selected sentence segmentation
+
+An explicitly selected model-backed sentence capability is a separate
+preparation policy and wire family. It does not reinterpret or modify the
+closed V1 `TextPreparationPolicy` or its historical source bytes. The selected
+policy binds the exact sentence-model and tokenizer asset inventories, runtime
+and adapter identities, fixed decision and uncertainty thresholds, and source
+resource limits. Selection is separate from the authenticated source and from
+the selected per-child language pack; it is current only while the selected
+base profile, policy and local assets remain valid.
+
+The model receives only one exact governed projection parent at a time, not
+benchmark labels or an inferred domain vocabulary. Its source-bound proof
+retains the complete quantized character scores, exact policy, parent
+coordinate and content digest, and the derived ordered Unicode and UTF-8
+ranges. All selected ranges together preserve every character of that parent.
+The proof distinguishes the retained source digest from the projection
+artifact digest and its projected-text digest. In a multi-message projection,
+the intervening separator remains in the projection; it does not acquire a
+fabricated message or governance carrier. Each actual child retains its parent
+carrier, exact source mapping and its own source-derived language decision.
+
+If the model reports an uncertain boundary, cannot produce a complete
+source-aligned score sequence, or cannot keep a complete sentence within the
+configured limit, it must not invent a split or promote a semantic fact from
+that unresolved input. The retained source and explicit nonpromoting outcome
+remain available for later processing. A model-selected child may use a
+Stanza configuration that does not re-split the child only when the V3
+analysis request revalidates the selected proof and joins that child's exact
+source, parent, language route, offsets and digest. Unproved V1/V2 requests
+continue to use their original analyzer behavior.
+
+The separate model-prepared source and graph-authority wire versions must
+retain the actual policy and proofs through atomic publication, scoped
+retrieval and reopen/replay. Readers must never substitute a V1 policy or
+interpret a V3 source as a V1 source merely to reuse a codec. The model and
+thresholds are configurable capability data, not a list of supported entity
+types, relationships, or language-specific sentence grammar. The small local
+calibration and 50-note source-only experiments in the active extraction
+WorkPlan are feasibility evidence; they do not establish broad multilingual
+accuracy or model-based semantic truth.
+
+An opt-in partial preparation uses a distinct V4 prepared-source contract. It
+accounts for every governed parent as either exact selected children or an
+explicit unresolved parent or child, with retained source coordinates and the
+selected detector identity. A source with no selected child has an explicit
+empty route-set arm; it never fabricates a language route or a graph group.
+Independently selected siblings may proceed only when publication, terminal
+coverage and reopen/replay preserve the unresolved work and verify the same
+source-bound selector authority. The V4 producer remains disabled by default
+until those paths are connected.
+
+For a same-code configuration change, local enrollment retains verified copies
+of the selected detector, analyzer packs, sentence model, tokenizer and their
+selection records before replacing the active selection. Historical lookup is
+evidence for a source-bound recovery check; it is not permission to submit a new
+source under a superseded selection. Authorization and durable recovery still
+need to join the retained record and its original source identity.
 
 #### 4.2.3 Output contract
 

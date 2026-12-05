@@ -255,6 +255,26 @@ recovery and one bounded monitoring pass before returning the provider. Plain
 observation and ingestion-time attestations remain on-demand authenticated
 calls.
 
+An ordinary Level 2 Hermes installation can opt into Luna with local Stanza
+recovery. Install the `luna-stanza` package extra and stage the pinned English
+assets under `<hermes_home>/memorii/luna-stanza-assets`. The profile verifies
+the assets against its bundled checksums before authorizing the installation.
+Use the reviewed Luna release SHA-256 for that deployment.
+
+```bash
+memorii-hermes authorize-local-luna-stanza \
+  --hermes-home "$hermes_home" \
+  --model-release-sha256 "$luna_release_sha256" \
+  --acknowledge-luna-egress-and-stanza-memory
+```
+
+Restart Hermes after authorization. If three Luna calls fail with confirmed
+retryable errors, Stanza can propose one affirmative English project owner or
+absolute ISO deadline for independent validation. The
+[extraction eval](evals/source_extraction/README.md#governed-luna-and-stanza-recovery)
+exercises the same recovery logic with controlled failures and the frozen
+English and Spanish notes.
+
 The semantic-ingestion component is ready for early real-world Hermes testing.
 This does not certify full agent behavior or a production release. See the
 [Agent Integration Readiness Plan](docs/plans/agent_integration_readiness.md)

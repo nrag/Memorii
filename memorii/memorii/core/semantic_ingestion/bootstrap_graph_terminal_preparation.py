@@ -202,6 +202,10 @@ def build_bootstrap_graph_execution_stage_outcomes(
         for group_id in group_ids
     ):
         target_status[summary] = "not_started"
+    from memorii.core.semantic_ingestion.model_graph_authority import ModelPartialGraphTerminalHostAuthorityV4
+
+    if isinstance(host_authority, ModelPartialGraphTerminalHostAuthorityV4) and target_status[summary] != "not_started":
+        target_status[summary] = "unresolved"
 
     def dependencies(instance: IngestionStageInstanceRef) -> tuple[IngestionStageInstanceRef, ...]:
         values: list[IngestionStageInstanceRef] = []
@@ -236,6 +240,8 @@ def build_bootstrap_graph_execution_stage_outcomes(
         return tuple(sorted(set(values), key=lambda value: encode_typed_value(value.model_dump(mode="python"))))
 
     def artifact_digest(instance: IngestionStageInstanceRef) -> str:
+        if instance == summary and isinstance(host_authority, ModelPartialGraphTerminalHostAuthorityV4):
+            return host_authority.partial_source.preparation_fingerprint
         return contract_digest(
             b"memorii.semantic-ingestion.bootstrap-graph-execution-stage-outcome.v3",
             {
@@ -262,7 +268,8 @@ def build_bootstrap_graph_execution_stage_outcomes(
             outcomes[instance] = IngestionStageOutcome(
                 instance=instance, status=status, started_at=control_epoch.issued_server_time,
                 completed_at=control_epoch.issued_server_time, artifact_digest=artifact_digest(instance),
-                reason_codes=("group_execution_failed",) if status == "failed" else (),
+                reason_codes=(("group_execution_failed",) if status == "failed" else
+                              ("partial_source_unresolved",) if status == "unresolved" else ()),
             )
 
     source_outcomes = _canonical_outcomes(tuple(
@@ -455,6 +462,10 @@ class DeterministicBootstrapGraphTerminalPreparationV3:
             if finalized_failure_group_id is not None
             else self._source_status(constructions)
         )
+        from memorii.core.semantic_ingestion.model_graph_authority import ModelPartialGraphTerminalHostAuthorityV4
+
+        if isinstance(host_authority, ModelPartialGraphTerminalHostAuthorityV4) and status != "failed":
+            status = "partially_committed" if status in {"fully_committed", "partially_committed"} else "unresolved"
         operation_ids = tuple(sorted({
             operation_id
             for member in final_plan.group_members

@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "purpose": "An independently authored bilingual holdout for the few-shot extraction comparison.",
+  "annotation_conventions": "Use the exact name or identifier without its descriptor or quotation marks. Keep articles that are part of proper names. Cite each edge with a single contiguous source span covering its trigger and both mention occurrences, without terminal sentence punctuation.",
+  "graphs": [
+    {
+      "id": "holdout-public-art-atrium",
+      "intent": "The article La belongs to the quoted mural title. The external article and both sets of quotation marks are separate from the names.",
+      "entities": [
+        {"id": "mural", "type": "mural"},
+        {"id": "atrium", "type": "atrium"}
+      ],
+      "relationships": [
+        {"predicate": "located_in", "subject_id": "mural", "object_id": "atrium"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The mural \"La Orilla\" is located in the atrium \"Arco Norte\".",
+          "mentions": {"mural": "La Orilla", "atrium": "Arco Norte"},
+          "evidence": ["mural \"La Orilla\" is located in the atrium \"Arco Norte\""]
+        },
+        "es": {
+          "text": "El mural «La Orilla» se encuentra en el atrio «Arco Norte».",
+          "mentions": {"mural": "La Orilla", "atrium": "Arco Norte"},
+          "evidence": ["mural «La Orilla» se encuentra en el atrio «Arco Norte»"]
+        }
+      }
+    },
+    {
+      "id": "holdout-harvest-machinery",
+      "intent": "Two distinct agricultural machines are explicitly typed by nouns preceding a tag and a name. Neither type needs to be generalized to equipment.",
+      "entities": [
+        {"id": "thresher", "type": "thresher"},
+        {"id": "conveyor", "type": "conveyor"}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": "thresher", "object_id": "conveyor"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Thresher OR-314 depends on the conveyor Ladera Cinco.",
+          "mentions": {"thresher": "OR-314", "conveyor": "Ladera Cinco"},
+          "evidence": ["Thresher OR-314 depends on the conveyor Ladera Cinco"]
+        },
+        "es": {
+          "text": "La trilladora OR-314 depende de la cinta transportadora Ladera Cinco.",
+          "mentions": {"thresher": "OR-314", "conveyor": "Ladera Cinco"},
+          "evidence": ["trilladora OR-314 depende de la cinta transportadora Ladera Cinco"]
+        }
+      }
+    },
+    {
+      "id": "holdout-film-adaptation",
+      "intent": "A film and a novel have the same title. Spanish reverses their mention order while preserving the direction of the adaptation relation.",
+      "entities": [
+        {"id": "film", "type": "film"},
+        {"id": "novel", "type": "novel"}
+      ],
+      "relationships": [
+        {"predicate": "based_on", "subject_id": "film", "object_id": "novel"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The film Cauce de Niebla is based on the novel Cauce de Niebla.",
+          "mentions": {"film": {"quote": "Cauce de Niebla", "occurrence": 1}, "novel": {"quote": "Cauce de Niebla", "occurrence": 2}},
+          "evidence": ["film Cauce de Niebla is based on the novel Cauce de Niebla"]
+        },
+        "es": {
+          "text": "La novela Cauce de Niebla es la base de la película Cauce de Niebla.",
+          "mentions": {"film": {"quote": "Cauce de Niebla", "occurrence": 2}, "novel": {"quote": "Cauce de Niebla", "occurrence": 1}},
+          "evidence": ["novela Cauce de Niebla es la base de la película Cauce de Niebla"]
+        }
+      }
+    },
+    {
+      "id": "holdout-review-committee",
+      "intent": "The article El belongs to an unquoted proper name. The appositive after the name supplies the more specific committee type.",
+      "entities": [
+        {"id": "member", "type": "person"},
+        {"id": "committee", "type": "committee"}
+      ],
+      "relationships": [
+        {"predicate": "member_of", "subject_id": "member", "object_id": "committee"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Malena Piñón serves on El Farallón, the review committee.",
+          "mentions": {"member": "Malena Piñón", "committee": "El Farallón"},
+          "evidence": ["Malena Piñón serves on El Farallón"]
+        },
+        "es": {
+          "text": "Malena Piñón integra El Farallón, el comité de revisión.",
+          "mentions": {"member": "Malena Piñón", "committee": "El Farallón"},
+          "evidence": ["Malena Piñón integra El Farallón"]
+        }
+      }
+    },
+    {
+      "id": "holdout-archive-collection",
+      "intent": "The identifier is described only as a document. The name of the collection is localized across the two notes.",
+      "entities": [
+        {"id": "document", "type": "document"},
+        {"id": "collection", "type": "collection"}
+      ],
+      "relationships": [
+        {"predicate": "part_of", "subject_id": "document", "object_id": "collection"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Document BL-409 is part of the collection Cedar Margin.",
+          "mentions": {"document": "BL-409", "collection": "Cedar Margin"},
+          "evidence": ["Document BL-409 is part of the collection Cedar Margin"]
+        },
+        "es": {
+          "text": "El documento BL-409 forma parte de la colección Margen de Cedro.",
+          "mentions": {"document": "BL-409", "collection": "Margen de Cedro"},
+          "evidence": ["documento BL-409 forma parte de la colección Margen de Cedro"]
+        }
+      }
+    },
+    {
+      "id": "holdout-rail-coupler-replacement",
+      "intent": "A completed maintenance action has an identified performer and a named component type. The component ID appears inside the action phrase and as a separately typed target.",
+      "entities": [
+        {"id": "worker", "type": "person"},
+        {"id": "action", "type": "event", "state": "completed"},
+        {"id": "coupler", "type": "coupler"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "action", "object_id": "worker"},
+        {"predicate": "target", "subject_id": "action", "object_id": "coupler"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Violeta Ruz replaced rail coupler MP-965.",
+          "mentions": {"worker": "Violeta Ruz", "action": "replaced rail coupler MP-965", "coupler": "MP-965"},
+          "evidence": ["Violeta Ruz replaced rail coupler MP-965", "replaced rail coupler MP-965"]
+        },
+        "es": {
+          "text": "Violeta Ruz sustituyó el enganche ferroviario MP-965.",
+          "mentions": {"worker": "Violeta Ruz", "action": "sustituyó el enganche ferroviario MP-965", "coupler": "MP-965"},
+          "evidence": ["Violeta Ruz sustituyó el enganche ferroviario MP-965", "sustituyó el enganche ferroviario MP-965"]
+        }
+      }
+    },
+    {
+      "id": "holdout-device-operation",
+      "intent": "The actor and object are separately named, but only the broad classes organization and device are stated.",
+      "entities": [
+        {"id": "operator", "type": "organization"},
+        {"id": "device", "type": "device"}
+      ],
+      "relationships": [
+        {"predicate": "operator", "subject_id": "device", "object_id": "operator"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The organization Northbar Relay operates device SX-814.",
+          "mentions": {"operator": "Northbar Relay", "device": "SX-814"},
+          "evidence": ["organization Northbar Relay operates device SX-814"]
+        },
+        "es": {
+          "text": "La organización Northbar Relay opera el dispositivo SX-814.",
+          "mentions": {"operator": "Northbar Relay", "device": "SX-814"},
+          "evidence": ["organización Northbar Relay opera el dispositivo SX-814"]
+        }
+      }
+    },
+    {
+      "id": "holdout-park-footbridge",
+      "intent": "The two Spanish names have descriptors on opposite sides. The reserve is only background and is not independently named.",
+      "entities": [
+        {"id": "bridge", "type": "footbridge"},
+        {"id": "ravine", "type": "ravine"}
+      ],
+      "relationships": [
+        {"predicate": "crosses", "subject_id": "bridge", "object_id": "ravine"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The footbridge Vuelta de Sal crosses Canto Hondo, the ravine in the reserve.",
+          "mentions": {"bridge": "Vuelta de Sal", "ravine": "Canto Hondo"},
+          "evidence": ["footbridge Vuelta de Sal crosses Canto Hondo"]
+        },
+        "es": {
+          "text": "La pasarela Vuelta de Sal cruza Canto Hondo, el barranco de la reserva.",
+          "mentions": {"bridge": "Vuelta de Sal", "ravine": "Canto Hondo"},
+          "evidence": ["pasarela Vuelta de Sal cruza Canto Hondo"]
+        }
+      }
+    }
+  ]
+}

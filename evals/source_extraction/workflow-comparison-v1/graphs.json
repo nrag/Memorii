@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "purpose": "Fresh graph-first English and Spanish notes for the direct Luna workflow comparison.",
+  "graphs": [
+    {
+      "id": "workflow-reused-name",
+      "intent": "The project and its dataset share a name. The order of their mentions differs by language.",
+      "entities": [
+        {"id": "project", "type": "project"},
+        {"id": "dataset", "type": "dataset"}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": "project", "object_id": "dataset"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The Kestrel project depends on the Kestrel dataset.",
+          "mentions": {"project": {"quote": "Kestrel", "occurrence": 1}, "dataset": {"quote": "Kestrel", "occurrence": 2}},
+          "evidence": ["The Kestrel project depends on the Kestrel dataset"]
+        },
+        "es": {
+          "text": "El conjunto de datos Kestrel es una dependencia del proyecto Kestrel.",
+          "mentions": {"project": {"quote": "Kestrel", "occurrence": 2}, "dataset": {"quote": "Kestrel", "occurrence": 1}},
+          "evidence": ["El conjunto de datos Kestrel es una dependencia del proyecto Kestrel"]
+        }
+      }
+    },
+    {
+      "id": "workflow-shared-project",
+      "intent": "Two role statements refer to the same project mention in the lead-in.",
+      "entities": [
+        {"id": "project", "type": "project"},
+        {"id": "owner", "type": "person"},
+        {"id": "reviewer", "type": "person"}
+      ],
+      "relationships": [
+        {"predicate": "owner", "subject_id": "project", "object_id": "owner"},
+        {"predicate": "reviewer", "subject_id": "project", "object_id": "reviewer"}
+      ],
+      "notes": {
+        "en": {
+          "text": "For the Bracken Ferry project, Céline Mora is the owner and Darío Reza is the reviewer.",
+          "mentions": {"project": "Bracken Ferry", "owner": "Céline Mora", "reviewer": "Darío Reza"},
+          "evidence": [
+            "For the Bracken Ferry project, Céline Mora is the owner",
+            "For the Bracken Ferry project, Céline Mora is the owner and Darío Reza is the reviewer"
+          ]
+        },
+        "es": {
+          "text": "Del proyecto Bracken Ferry, Céline Mora es la responsable y Darío Reza, el revisor.",
+          "mentions": {"project": "Bracken Ferry", "owner": "Céline Mora", "reviewer": "Darío Reza"},
+          "evidence": [
+            "Del proyecto Bracken Ferry, Céline Mora es la responsable",
+            "Del proyecto Bracken Ferry, Céline Mora es la responsable y Darío Reza, el revisor"
+          ]
+        }
+      }
+    },
+    {
+      "id": "workflow-quoted-denial",
+      "intent": "The quotation denies one affiliation and attributes the denial to its speaker. A separate narrator statement affirms membership on a different team.",
+      "entities": [
+        {"id": "speaker", "type": "person"},
+        {"id": "quoted_member", "type": "person"},
+        {"id": "denied_team", "type": "team"},
+        {"id": "asserted_member", "type": "person"},
+        {"id": "affirmed_team", "type": "team"}
+      ],
+      "relationships": [
+        {
+          "predicate": "member_of",
+          "subject_id": "quoted_member",
+          "object_id": "denied_team",
+          "polarity": "negative",
+          "commitment": "quoted",
+          "attributed_to_id": "speaker"
+        },
+        {"predicate": "member_of", "subject_id": "asserted_member", "object_id": "affirmed_team"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Rina Sol said, \"Celia Mare is not a member of the Glasswing team.\" Celia Mare is a member of the Driftwood team.",
+          "mentions": {
+            "speaker": "Rina Sol", "quoted_member": {"quote": "Celia Mare", "occurrence": 1}, "denied_team": "Glasswing",
+            "asserted_member": {"quote": "Celia Mare", "occurrence": 2}, "affirmed_team": "Driftwood"
+          },
+          "evidence": [
+            "Rina Sol said, \"Celia Mare is not a member of the Glasswing team.\"",
+            "Celia Mare is a member of the Driftwood team"
+          ]
+        },
+        "es": {
+          "text": "Rina Sol dijo: «Celia Mare no forma parte del equipo Glasswing». Celia Mare sí forma parte del equipo Driftwood.",
+          "mentions": {
+            "speaker": "Rina Sol", "quoted_member": {"quote": "Celia Mare", "occurrence": 1}, "denied_team": "Glasswing",
+            "asserted_member": {"quote": "Celia Mare", "occurrence": 2}, "affirmed_team": "Driftwood"
+          },
+          "evidence": [
+            "Rina Sol dijo: «Celia Mare no forma parte del equipo Glasswing»",
+            "Celia Mare sí forma parte del equipo Driftwood"
+          ]
+        }
+      }
+    },
+    {
+      "id": "workflow-offer-and-plan",
+      "intent": "A bare offer only grounds its named actor. The second sentence grounds a committed plan and its assignee.",
+      "entities": [
+        {"id": "volunteer", "type": "person"},
+        {"id": "assignee", "type": "person"},
+        {"id": "plan", "type": "event", "state": "planned"}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": "plan", "object_id": "assignee"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Matías Cerdá offered to update the contact list. Inez Leiva will print the badges.",
+          "mentions": {"volunteer": "Matías Cerdá", "assignee": "Inez Leiva", "plan": "print the badges"},
+          "evidence": ["Inez Leiva will print the badges"]
+        },
+        "es": {
+          "text": "Matías Cerdá se ofreció a actualizar la lista de contactos. Inez Leiva imprimirá las credenciales.",
+          "mentions": {"volunteer": "Matías Cerdá", "assignee": "Inez Leiva", "plan": "imprimirá las credenciales"},
+          "evidence": ["Inez Leiva imprimirá las credenciales"]
+        }
+      }
+    },
+    {
+      "id": "workflow-occurrence-and-action",
+      "intent": "The drill is a dated occurrence. Locking the door is a completed action with a named performer.",
+      "entities": [
+        {"id": "drill", "type": "event"},
+        {"id": "time", "type": "time_expression"},
+        {"id": "performer", "type": "person"},
+        {"id": "action", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "occurred_at", "subject_id": "drill", "object_id": "time"},
+        {"predicate": "performed_by", "subject_id": "action", "object_id": "performer"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The evacuation drill took place at noon. Nadia Serna locked the side door.",
+          "mentions": {"drill": "evacuation drill", "time": "noon", "performer": "Nadia Serna", "action": "locked the side door"},
+          "evidence": ["The evacuation drill took place at noon", "Nadia Serna locked the side door"]
+        },
+        "es": {
+          "text": "El simulacro de evacuación se hizo al mediodía. Nadia Serna cerró con llave la puerta lateral.",
+          "mentions": {
+            "drill": "simulacro de evacuación", "time": "mediodía", "performer": "Nadia Serna",
+            "action": "cerró con llave la puerta lateral"
+          },
+          "evidence": ["El simulacro de evacuación se hizo al mediodía", "Nadia Serna cerró con llave la puerta lateral"]
+        }
+      }
+    },
+    {
+      "id": "workflow-independent-target",
+      "intent": "The sensor has an independent identifier. The generic work area belongs inside the second action phrase. Both actions share the actor mention.",
+      "entities": [
+        {"id": "performer", "type": "person"},
+        {"id": "test", "type": "event", "state": "completed"},
+        {"id": "target", "type": "sensor"},
+        {"id": "clear", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "test", "object_id": "performer"},
+        {"predicate": "target", "subject_id": "test", "object_id": "target"},
+        {"predicate": "performed_by", "subject_id": "clear", "object_id": "performer"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Sira Velasco tested sensor MZ-41 and cleared the work area.",
+          "mentions": {"performer": "Sira Velasco", "test": "tested sensor MZ-41", "target": "MZ-41", "clear": "cleared the work area"},
+          "evidence": [
+            "Sira Velasco tested sensor MZ-41", "tested sensor MZ-41", "Sira Velasco tested sensor MZ-41 and cleared the work area"
+          ]
+        },
+        "es": {
+          "text": "Sira Velasco probó el sensor MZ-41 y despejó la zona de trabajo.",
+          "mentions": {
+            "performer": "Sira Velasco", "test": "probó el sensor MZ-41", "target": "MZ-41", "clear": "despejó la zona de trabajo"
+          },
+          "evidence": [
+            "Sira Velasco probó el sensor MZ-41", "probó el sensor MZ-41",
+            "Sira Velasco probó el sensor MZ-41 y despejó la zona de trabajo"
+          ]
+        }
+      }
+    },
+    {
+      "id": "workflow-future-approval",
+      "intent": "The filing's first mention grounds custody. Its second mention identifies the target of an approval planned for Friday.",
+      "entities": [
+        {"id": "custodian", "type": "person"},
+        {"id": "document_in_custody", "type": "document"},
+        {"id": "approver", "type": "person"},
+        {"id": "approval", "type": "event", "state": "planned"},
+        {"id": "document_for_approval", "type": "document"},
+        {"id": "time", "type": "time_expression"}
+      ],
+      "relationships": [
+        {"predicate": "custodian", "subject_id": "document_in_custody", "object_id": "custodian"},
+        {"predicate": "assigned_to", "subject_id": "approval", "object_id": "approver"},
+        {"predicate": "target", "subject_id": "approval", "object_id": "document_for_approval"},
+        {"predicate": "scheduled_for", "subject_id": "approval", "object_id": "time"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Rosa Llano is the custodian of permit application PA-276. Alma Ríos will approve PA-276 on Friday.",
+          "mentions": {
+            "custodian": "Rosa Llano", "document_in_custody": {"quote": "PA-276", "occurrence": 1},
+            "approver": "Alma Ríos", "approval": "approve PA-276",
+            "document_for_approval": {"quote": "PA-276", "occurrence": 2}, "time": "Friday"
+          },
+          "evidence": [
+            "Rosa Llano is the custodian of permit application PA-276", "Alma Ríos will approve PA-276",
+            "approve PA-276", "approve PA-276 on Friday"
+          ]
+        },
+        "es": {
+          "text": "Rosa Llano tiene bajo su custodia la solicitud de permiso PA-276. El viernes, Alma Ríos aprobará PA-276.",
+          "mentions": {
+            "custodian": "Rosa Llano", "document_in_custody": {"quote": "PA-276", "occurrence": 1},
+            "approver": "Alma Ríos", "approval": "aprobará PA-276",
+            "document_for_approval": {"quote": "PA-276", "occurrence": 2}, "time": "viernes"
+          },
+          "evidence": [
+            "Rosa Llano tiene bajo su custodia la solicitud de permiso PA-276", "Alma Ríos aprobará PA-276",
+            "aprobará PA-276", "El viernes, Alma Ríos aprobará PA-276"
+          ]
+        }
+      }
+    },
+    {
+      "id": "workflow-plain-roles",
+      "intent": "Two explicit role statements form independent graph components.",
+      "entities": [
+        {"id": "member", "type": "person"},
+        {"id": "team", "type": "team"},
+        {"id": "owner", "type": "person"},
+        {"id": "project", "type": "project"}
+      ],
+      "relationships": [
+        {"predicate": "member_of", "subject_id": "member", "object_id": "team"},
+        {"predicate": "owner", "subject_id": "project", "object_id": "owner"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Joel Pons is a member of the Ridge Lantern team. Dalia Viera owns the Hollow Dune project.",
+          "mentions": {"member": "Joel Pons", "team": "Ridge Lantern", "owner": "Dalia Viera", "project": "Hollow Dune"},
+          "evidence": ["Joel Pons is a member of the Ridge Lantern team", "Dalia Viera owns the Hollow Dune project"]
+        },
+        "es": {
+          "text": "Joel Pons forma parte del equipo Ridge Lantern. Dalia Viera es la responsable del proyecto Hollow Dune.",
+          "mentions": {"member": "Joel Pons", "team": "Ridge Lantern", "owner": "Dalia Viera", "project": "Hollow Dune"},
+          "evidence": ["Joel Pons forma parte del equipo Ridge Lantern", "Dalia Viera es la responsable del proyecto Hollow Dune"]
+        }
+      }
+    }
+  ]
+}

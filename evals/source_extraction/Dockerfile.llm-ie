@@ -1,0 +1,6 @@
+FROM memorii-extraction-stanza-only:local
+
+RUN python -m pip install --disable-pip-version-check --no-cache-dir \
+    'llm-inference-engine==0.1.8' 'json-repair==0.64.10' \
+    'nltk==3.10.4' 'nest-asyncio==1.6.0' 'defusedxml==0.7.1' \
+    'llm-ie @ https://files.pythonhosted.org/packages/70/17/4275e585c8ba7c2e7e38de4793e9d61739d63db6f64e2d16a2ce86ec4eb7/llm_ie-1.4.3-py3-none-any.whl#sha256=747043eb154bb0f4c4cf00f862f161983b66f6254b2ce53a6c0eea58aea030c1'

@@ -67,6 +67,7 @@ from memorii.core.memory_evolution.semantic_state import (
     SemanticClaimSlotKey,
     SemanticClaimValueKey,
 )
+from memorii.core.memory_evolution.source_attributed_open_policy import is_source_attributed_open_predicate
 from memorii.core.memory_evolution.transaction_coordinator import SealedGraphStateSnapshot
 from memorii.core.semantic_ingestion.contracts import (
     BootstrapAbsentCanonicalIdentityDecisionV3,
@@ -1180,7 +1181,11 @@ def _claim_identity_for_resolved_fact(
                 subject_logical_entity_id=subject.logical_entity_id,
                 predicate_id=fact.predicate_id,
                 scope_identity=canonical.authorized_scope_identity,
-                qualifier_partition=(),
+                qualifier_partition=(
+                    (("source_id", authority.source_id),)
+                    if is_source_attributed_open_predicate(authority.predicate_state_rule)
+                    else ()
+                ),
             ),
             value=claim_value,
         ),

@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "purpose": "Fresh bilingual holdout for one-call graph reference closure and source-grounded relationship direction.",
+  "annotation_conventions": "Each exact source occurrence may have its own ID. A completed action exists as an event endpoint before roles refer to it. Keep specific relationship meaning and direction, and cite the smallest unique span that retains the trigger, participants, and scope.",
+  "graphs": [
+    {
+      "id": "holdout-waterworks-maintenance",
+      "intent": "Separate two completed events and their role edges when the actor's name repeats.",
+      "entities": [
+        {"id": "actor_one", "type": "person"}, {"id": "actor_two", "type": "person"},
+        {"id": "flush", "type": "event", "state": "completed"},
+        {"id": "replace", "type": "event", "state": "completed"},
+        {"id": "hydrant", "type": "hydrant"}, {"id": "gasket", "type": "gasket"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "flush", "object_id": "actor_one"},
+        {"predicate": "target", "subject_id": "flush", "object_id": "hydrant"},
+        {"predicate": "performed_by", "subject_id": "replace", "object_id": "actor_two"},
+        {"predicate": "target", "subject_id": "replace", "object_id": "gasket"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Nora Beltrán flushed hydrant HY-517. Nora Beltrán replaced gasket GK-604.",
+          "mentions": {
+            "actor_one": {"quote": "Nora Beltrán", "occurrence": 1},
+            "actor_two": {"quote": "Nora Beltrán", "occurrence": 2},
+            "flush": "flushed hydrant HY-517", "replace": "replaced gasket GK-604", "hydrant": "HY-517", "gasket": "GK-604"
+          },
+          "evidence": ["Nora Beltrán flushed hydrant HY-517", "flushed hydrant HY-517", "Nora Beltrán replaced gasket GK-604", "replaced gasket GK-604"]
+        },
+        "es": {
+          "text": "Clara Ibáñez purgó el hidrante HY-517. Clara Ibáñez cambió la junta GK-604.",
+          "mentions": {
+            "actor_one": {"quote": "Clara Ibáñez", "occurrence": 1},
+            "actor_two": {"quote": "Clara Ibáñez", "occurrence": 2},
+            "flush": "purgó el hidrante HY-517", "replace": "cambió la junta GK-604", "hydrant": "HY-517", "gasket": "GK-604"
+          },
+          "evidence": ["Clara Ibáñez purgó el hidrante HY-517", "purgó el hidrante HY-517", "Clara Ibáñez cambió la junta GK-604", "cambió la junta GK-604"]
+        }
+      }
+    },
+    {
+      "id": "holdout-workshop-packing",
+      "intent": "Keep both completed event mentions in a coordinated sentence with different actors and targets.",
+      "entities": [
+        {"id": "glazer", "type": "person"}, {"id": "packer", "type": "person"},
+        {"id": "glaze", "type": "event", "state": "completed"},
+        {"id": "wrap", "type": "event", "state": "completed"},
+        {"id": "bowl", "type": "bowl"}, {"id": "parcel", "type": "parcel"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "glaze", "object_id": "glazer"},
+        {"predicate": "target", "subject_id": "glaze", "object_id": "bowl"},
+        {"predicate": "performed_by", "subject_id": "wrap", "object_id": "packer"},
+        {"predicate": "target", "subject_id": "wrap", "object_id": "parcel"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Mina Téllez glazed bowl BW-295, and Darío Vara wrapped parcel PA-720.",
+          "mentions": {
+            "glazer": "Mina Téllez", "packer": "Darío Vara", "glaze": "glazed bowl BW-295",
+            "wrap": "wrapped parcel PA-720", "bowl": "BW-295", "parcel": "PA-720"
+          },
+          "evidence": ["Mina Téllez glazed bowl BW-295", "glazed bowl BW-295", "Darío Vara wrapped parcel PA-720", "wrapped parcel PA-720"]
+        },
+        "es": {
+          "text": "Mina Téllez esmaltó el cuenco BW-295 y Darío Vara envolvió el paquete PA-720.",
+          "mentions": {
+            "glazer": "Mina Téllez", "packer": "Darío Vara", "glaze": "esmaltó el cuenco BW-295",
+            "wrap": "envolvió el paquete PA-720", "bowl": "BW-295", "parcel": "PA-720"
+          },
+          "evidence": ["Mina Téllez esmaltó el cuenco BW-295", "esmaltó el cuenco BW-295", "Darío Vara envolvió el paquete PA-720", "envolvió el paquete PA-720"]
+        }
+      }
+    },
+    {
+      "id": "holdout-rail-platform-and-depot",
+      "intent": "Represent a departure origin and a current location as distinct relationships on separate mentions of a train.",
+      "entities": [
+        {"id": "departure_train", "type": "train"}, {"id": "location_train", "type": "train"},
+        {"id": "platform", "type": "platform"}, {"id": "depot", "type": "depot"}
+      ],
+      "relationships": [
+        {"predicate": "departs_from", "subject_id": "departure_train", "object_id": "platform"},
+        {"predicate": "located_at", "subject_id": "location_train", "object_id": "depot"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The train Lark Night leaves from the platform Cedar End. The train Lark Night is at the depot Slate Yard.",
+          "mentions": {
+            "departure_train": {"quote": "Lark Night", "occurrence": 1},
+            "location_train": {"quote": "Lark Night", "occurrence": 2}, "platform": "Cedar End", "depot": "Slate Yard"
+          },
+          "evidence": ["train Lark Night leaves from the platform Cedar End", "train Lark Night is at the depot Slate Yard"]
+        },
+        "es": {
+          "text": "El tren Noche de Alondra sale del andén Punta Cedro. El tren Noche de Alondra está en el depósito Patio Pizarra.",
+          "mentions": {
+            "departure_train": {"quote": "Noche de Alondra", "occurrence": 1},
+            "location_train": {"quote": "Noche de Alondra", "occurrence": 2}, "platform": "Punta Cedro", "depot": "Patio Pizarra"
+          },
+          "evidence": ["tren Noche de Alondra sale del andén Punta Cedro", "tren Noche de Alondra está en el depósito Patio Pizarra"]
+        }
+      }
+    },
+    {
+      "id": "holdout-cooperative-distribution",
+      "intent": "Keep publication-to-distributor direction across passive and active language phrasing.",
+      "entities": [{"id": "publication", "type": "publication"}, {"id": "cooperative", "type": "cooperative"}],
+      "relationships": [{"predicate": "distributed_by", "subject_id": "publication", "object_id": "cooperative"}],
+      "notes": {
+        "en": {
+          "text": "The publication Ink Meridian is distributed by the cooperative Third Slope.",
+          "mentions": {"publication": "Ink Meridian", "cooperative": "Third Slope"},
+          "evidence": ["publication Ink Meridian is distributed by the cooperative Third Slope"]
+        },
+        "es": {
+          "text": "La cooperativa Tercer Talud distribuye la publicación Meridiano de Tinta.",
+          "mentions": {"publication": "Meridiano de Tinta", "cooperative": "Tercer Talud"},
+          "evidence": ["cooperativa Tercer Talud distribuye la publicación Meridiano de Tinta"]
+        }
+      }
+    },
+    {
+      "id": "holdout-permit-signature-denial",
+      "intent": "Keep the document-to-signer direction and preserve the speaker and the scope of a quoted denial.",
+      "entities": [
+        {"id": "speaker", "type": "person"}, {"id": "signer", "type": "person"}, {"id": "permit", "type": "permit"}
+      ],
+      "relationships": [
+        {"predicate": "signed_by", "subject_id": "permit", "object_id": "signer",
+         "polarity": "negative", "commitment": "quoted", "attributed_to_id": "speaker"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Jia Moreno said, “Permit PT-631 was not signed by Omar Liu.”",
+          "mentions": {"speaker": "Jia Moreno", "signer": "Omar Liu", "permit": "PT-631"},
+          "evidence": ["Jia Moreno said, “Permit PT-631 was not signed by Omar Liu"]
+        },
+        "es": {
+          "text": "Carla Soler dijo: «Joel Patiño no firmó el permiso PT-631».",
+          "mentions": {"speaker": "Carla Soler", "signer": "Joel Patiño", "permit": "PT-631"},
+          "evidence": ["Carla Soler dijo: «Joel Patiño no firmó el permiso PT-631"]
+        }
+      }
+    },
+    {
+      "id": "holdout-editorial-guidance-origin",
+      "intent": "Keep the derivative-to-source direction when the source appears first in a paraphrase.",
+      "entities": [{"id": "guide", "type": "guide"}, {"id": "handbook", "type": "handbook"}],
+      "relationships": [{"predicate": "based_on", "subject_id": "guide", "object_id": "handbook"}],
+      "notes": {
+        "en": {
+          "text": "The editorial guide Ash Margin takes its rules from the handbook Moss Ledger.",
+          "mentions": {"guide": "Ash Margin", "handbook": "Moss Ledger"},
+          "evidence": ["editorial guide Ash Margin takes its rules from the handbook Moss Ledger"]
+        },
+        "es": {
+          "text": "Del manual Libro de Musgo proceden las reglas de la guía editorial Margen de Ceniza.",
+          "mentions": {"guide": "Margen de Ceniza", "handbook": "Libro de Musgo"},
+          "evidence": ["Del manual Libro de Musgo proceden las reglas de la guía editorial Margen de Ceniza"]
+        }
+      }
+    },
+    {
+      "id": "holdout-conditional-pump-inspection",
+      "intent": "Retain identifiable participants of the conditional sentence and the asserted dependency in the separate sentence.",
+      "entities": [
+        {"id": "person", "type": "person"}, {"id": "pump_first", "type": "pump"},
+        {"id": "pump_second", "type": "pump"}, {"id": "regulator", "type": "regulator"}
+      ],
+      "relationships": [{"predicate": "depends_on", "subject_id": "pump_second", "object_id": "regulator"}],
+      "notes": {
+        "en": {
+          "text": "If it starts raining, Anya Soria will inspect pump PX-384. The pump PX-384 depends on regulator RG-902.",
+          "mentions": {
+            "person": "Anya Soria", "pump_first": {"quote": "PX-384", "occurrence": 1},
+            "pump_second": {"quote": "PX-384", "occurrence": 2}, "regulator": "RG-902"
+          },
+          "evidence": ["pump PX-384 depends on regulator RG-902"]
+        },
+        "es": {
+          "text": "Si empieza a llover, Alba Soria inspeccionará la bomba PX-384. La bomba PX-384 depende del regulador RG-902.",
+          "mentions": {
+            "person": "Alba Soria", "pump_first": {"quote": "PX-384", "occurrence": 1},
+            "pump_second": {"quote": "PX-384", "occurrence": 2}, "regulator": "RG-902"
+          },
+          "evidence": ["bomba PX-384 depende del regulador RG-902"]
+        }
+      }
+    },
+    {
+      "id": "holdout-coating-resistance",
+      "intent": "Use a source-supported relationship outside the small collection of illustrated predicates.",
+      "entities": [{"id": "coating", "type": "coating"}, {"id": "solvent", "type": "solvent"}],
+      "relationships": [{"predicate": "resists", "subject_id": "coating", "object_id": "solvent"}],
+      "notes": {
+        "en": {
+          "text": "The coating Porcelain Wave resists solvent SX-930.",
+          "mentions": {"coating": "Porcelain Wave", "solvent": "SX-930"},
+          "evidence": ["coating Porcelain Wave resists solvent SX-930"]
+        },
+        "es": {
+          "text": "El recubrimiento Ola de Porcelana resiste el disolvente SX-930.",
+          "mentions": {"coating": "Ola de Porcelana", "solvent": "SX-930"},
+          "evidence": ["recubrimiento Ola de Porcelana resiste el disolvente SX-930"]
+        }
+      }
+    }
+  ]
+}

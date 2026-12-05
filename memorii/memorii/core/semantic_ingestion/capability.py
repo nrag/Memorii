@@ -53,6 +53,7 @@ from memorii.core.semantic_ingestion.contracts import (
     TextPreparationPolicy,
     contract_digest,
 )
+from memorii.core.semantic_ingestion.model_sentence_segmentation import SentenceSegmentationPolicy
 from memorii.core.semantic_ingestion.source_normalization_host import (
     SourceNormalizationHostBundle,
     SourceNormalizationHostBundleBuilder,
@@ -148,7 +149,8 @@ class AuthorizedSemanticIngestionRuntime:
     policy_provider: SemanticPipelinePolicyProvider
     text_preparation_service: TextPreparationService | None = None
     prepared_source_repository: PreparedSourceRepository | None = None
-    text_preparation_policy: TextPreparationPolicy | None = None
+    text_preparation_policy: TextPreparationPolicy | SentenceSegmentationPolicy | None = None
+    bootstrap_projection_classifier: Callable[..., tuple[str, str | None, str | None]] | None = None
     source_normalization_host_bundle: SourceNormalizationHostBundle | None = None
     bootstrap_graph_host_bundle: BootstrapGraphHostBundle | None = None
     writer_admission: SemanticWriterAdmissionStore | None = None
@@ -363,6 +365,7 @@ class BuiltInLocalHostSemanticIngestionCapability:
     source_normalization_host_bundle_builder_factory: (
         Callable[[MemoryPlaneService], SourceNormalizationHostBundleBuilder] | None
     ) = None
+    detected_preparation_factory: Callable[[VerifiedBootstrapProfile], object] | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -508,6 +511,15 @@ class BuiltInLocalHostSemanticIngestionCapability:
             graph_bundle = BootstrapGraphHostBundle(atomic_store=store)
         else:
             graph_bundle = self.bootstrap_graph_host_bundle_builder.build(atomic_store=store)
+        detected_preparation = None
+        if self.detected_preparation_factory is not None:
+            from memorii.core.semantic_ingestion.source_preparation import BootstrapDetectedTextPreparationProducer
+
+            detected_preparation = self.detected_preparation_factory(bootstrap_profile)
+            authorizes_preparation = getattr(self.current_bootstrap_release_verifier, "authorizes_detected_preparation", None)
+            if (not isinstance(detected_preparation, BootstrapDetectedTextPreparationProducer)
+                    or not callable(authorizes_preparation) or not authorizes_preparation(detected_preparation)):
+                raise ValueError("detected preparation does not match the verified selected capability")
         runtime = build_authorized_local_semantic_runtime(
             authorization_bytes=self.authorization_bytes,
             authorization_verifier=self.authorization_verifier,
@@ -525,6 +537,7 @@ class BuiltInLocalHostSemanticIngestionCapability:
                 if self.conflict_authority_bootstrap_factory is not None
                 else None
             ),
+            detected_preparation_producer=detected_preparation,
         )
         return runtime
 
@@ -545,6 +558,7 @@ def build_authorized_local_semantic_runtime(
     conflict_authority_bootstrap: (
         Callable[[SemanticConflictAuthorityAdministrationGrant], None] | None
     ) = None,
+    detected_preparation_producer: object | None = None,
 ) -> AuthorizedSemanticIngestionRuntime:
     """Build the ordinary zero-egress production semantic ingestion composition."""
 
@@ -565,12 +579,25 @@ def build_authorized_local_semantic_runtime(
                 writer_admission.current()
             ),
         )
-        text_preparation_service = TextPreparationService.for_verified_bootstrap_profile(
-            profile=bootstrap_profile,
-            repository=prepared_source_repository,
-        )
+        if detected_preparation_producer is None:
+            text_preparation_service = TextPreparationService.for_verified_bootstrap_profile(
+                profile=bootstrap_profile, repository=prepared_source_repository,
+            )
+        else:
+            from memorii.core.semantic_ingestion.source_preparation import BootstrapDetectedTextPreparationProducer
+
+            if (not isinstance(detected_preparation_producer, BootstrapDetectedTextPreparationProducer)
+                    or detected_preparation_producer.profile != bootstrap_profile):
+                raise ValueError("detected preparation does not bind the verified bootstrap profile")
+            text_preparation_service = TextPreparationService(
+                producer=detected_preparation_producer, repository=prepared_source_repository,
+            )
+        from memorii.core.semantic_ingestion.model_source_preparation import ModelTextPreparationProducer
+
         text_preparation_policy = (
-            bootstrap_profile.artifacts.profile_manifest.preparation_policy
+            detected_preparation_producer.model_preparation_policy
+            if isinstance(detected_preparation_producer, ModelTextPreparationProducer)
+            else bootstrap_profile.artifacts.profile_manifest.preparation_policy
         )
     if source_normalization_host_bundle is not None and atomic_store is None:
         raise ValueError(
@@ -585,6 +612,10 @@ def build_authorized_local_semantic_runtime(
         text_preparation_service=text_preparation_service,
         prepared_source_repository=prepared_source_repository,
         text_preparation_policy=text_preparation_policy,
+        bootstrap_projection_classifier=(
+            detected_preparation_producer.classify_detected_projection
+            if detected_preparation_producer is not None else None
+        ),
         source_normalization_host_bundle=source_normalization_host_bundle,
         bootstrap_graph_host_bundle=bootstrap_graph_host_bundle,
         writer_admission=writer_admission,

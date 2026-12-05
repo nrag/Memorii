@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import TYPE_CHECKING
 
 from memorii.core.memory_evolution.bootstrap_graph_planning import (
     BootstrapCanonicalIdentityBindingAllocationProjectorV3,
@@ -63,6 +64,7 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapNativeOperationArtifactClosureV3,
     BootstrapNativeOperationCompilationV3,
     BootstrapNativeOperationEffectMaterializationV3,
+    BootstrapNativeOperationReductionInputV3,
     BootstrapNativeOperationTerminalV3,
     BootstrapNativeTargetPlanningRequestV3,
     BootstrapNoReservationUseV3,
@@ -73,14 +75,86 @@ from memorii.core.semantic_ingestion.contracts import (
     GraphDependentExecutionPolicyReferenceV3,
     GraphSemanticSnapshotBundleV3,
     OperationCapabilityExecutionBinding,
+    PreparedSource,
     canonical_contract_value,
     contract_digest,
     decode_bootstrap_graph_atomic_member_payload_v3,
 )
 
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.model_prepared_source import (
+        ModelPartialPreparedSourceV4,
+        ModelPreparedSourceV3,
+    )
+
+
+def _merge_literal_date_inputs(
+    base: tuple[BootstrapNativeOperationReductionInputV3, ...],
+    additions: tuple[object, ...],
+) -> tuple[BootstrapNativeOperationReductionInputV3, ...]:
+    """Add independently qualified source authority without replacing other operations."""
+    result = {item.operation_id: item for item in base}
+    if len(result) != len(base):
+        raise ValueError("normalization repeats an operation identity")
+    for item in additions:
+        if not isinstance(item, BootstrapNativeOperationReductionInputV3):
+            raise ValueError("selected source operation has an invalid type")
+        prior = result.get(item.operation_id)
+        if (prior is None or prior.model_dump(exclude={"planning_construction_authority", "input_digest"})
+                != item.model_dump(exclude={"planning_construction_authority", "input_digest"})
+                or item.planning_construction_authority is None
+                or (prior.planning_construction_authority is not None and prior != item)):
+            raise ValueError("selected source operation conflicts with normalization")
+        result[item.operation_id] = item
+    return tuple(result[item.operation_id] for item in base)
+
+
+def _selected_graph_operation_inputs(
+    *, atomic_store: object, recovery_key_digest: str,
+    base: tuple[BootstrapNativeOperationReductionInputV3, ...],
+) -> tuple[BootstrapNativeOperationReductionInputV3, ...]:
+    """Reconstruct each selected source authority before allocating graph identities."""
+    reload_nominal = getattr(atomic_store, "reload_selected_nominal_operation_inputs", None)
+    nominal = None if reload_nominal is None else reload_nominal(recovery_key_digest=recovery_key_digest)
+    inputs = base if nominal is None else nominal
+    for name in (
+        "reload_selected_literal_date_operation_inputs",
+        "reload_selected_source_clause_operation_inputs",
+        "reload_selected_source_event_fact_operation_inputs",
+        "reload_selected_source_nominal_date_operation_inputs",
+    ):
+        loader = getattr(atomic_store, name, None)
+        selected = None if loader is None else loader(recovery_key_digest=recovery_key_digest)
+        if selected is not None:
+            inputs = _merge_literal_date_inputs(inputs, selected)
+    return inputs
+
 
 def _digest(value: object) -> str:
     return sha256(repr(value).encode("utf-8")).hexdigest()
+
+
+def _terminal_prepared_source(
+    *, request: BootstrapGraphAuthorityRequestV3, atomic_store: object,
+) -> PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4:
+    """Join the source's own versioned evidence to the store-verified record."""
+    from memorii.core.semantic_ingestion.detected_source_contracts import PreparedSourceV2, validated_v1_graph_view
+    from memorii.core.semantic_ingestion.model_prepared_source import (
+        ModelPartialPreparedSourceV4,
+        ModelPreparedSourceV3,
+    )
+
+    terminal_source = request.prepared_source
+    if isinstance(terminal_source, PreparedSourceV2 | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4):
+        original = terminal_source
+        terminal_source = atomic_store.load_bootstrap_graph_prepared_view(
+            source_id=request.prepared_source.source_id, source_digest=request.prepared_source.source_digest,
+            operation_fence_binding=request.operation_fence_binding,
+        )
+        expected = original if isinstance(original, ModelPreparedSourceV3 | ModelPartialPreparedSourceV4) else validated_v1_graph_view(original)
+        if terminal_source is None or terminal_source != expected:
+            raise ValueError("detected graph source differs from retained admission and detector proof")
+    return terminal_source
 
 
 def _active_capability_bindings(
@@ -582,17 +656,35 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
                 operation_lease_binding=request.operation_lease_binding,
                 operation_fence_binding=request.operation_fence_binding, writer_commit_binding=request.writer_commit_binding,
             )
-            prepared_terminal = BootstrapGraphPreparedSourceTerminalAuthorityV3.create(
-                prepared_source=request.prepared_source,
+            from memorii.core.semantic_ingestion.model_graph_authority import (
+                ModelGraphAuthorityProjection,
+                ModelGraphAuthorityWriteRequest,
+                ModelGraphPreparedSourceAuthority,
+            )
+            from memorii.core.semantic_ingestion.model_prepared_source import (
+                ModelPartialPreparedSourceV4,
+                ModelPreparedSourceV3,
+            )
+
+            terminal_source = _terminal_prepared_source(request=request, atomic_store=atomic_store)
+            is_model_source = isinstance(terminal_source, ModelPreparedSourceV3 | ModelPartialPreparedSourceV4)
+            terminal_class = (ModelGraphPreparedSourceAuthority if is_model_source
+                              else BootstrapGraphPreparedSourceTerminalAuthorityV3)
+            projection_class = (ModelGraphAuthorityProjection if is_model_source
+                                else BootstrapGraphTransactionAuthorityProjectionV3)
+            write_class = (ModelGraphAuthorityWriteRequest if is_model_source
+                           else BootstrapGraphTransactionAuthorityWriteRequestV3)
+            prepared_terminal = terminal_class.create(
+                prepared_source=terminal_source,
                 execution_graph=CANONICAL_INGESTION_EXECUTION_GRAPH,
             )
-            authority_projection = BootstrapGraphTransactionAuthorityProjectionV3.create(
+            authority_projection = projection_class.create(
                 normalization_authority=normalization_authority,
                 graph_authority=authority,
                 prepared_source_terminal=prepared_terminal,
             )
             authority_reload = authority_repository.publish_or_reload(
-                request=BootstrapGraphTransactionAuthorityWriteRequestV3.create(
+                request=write_class.create(
                     authority_projection=authority_projection,
                     delivery_principal_binding_digest=request.operation_fence_binding.delivery_principal_binding_digest,
                     required_outcome_scopes=request.required_outcome_scopes,
@@ -686,7 +778,10 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
                 reference_ledger_digest=reference_integrity.ledger_digest,
             ), system_as_of=graph_snapshot.system_as_of,
         )
-        operation_inputs = reduction_reload.authority_member.operation_inputs
+        operation_inputs = _selected_graph_operation_inputs(
+            atomic_store=atomic_store, recovery_key_digest=request.normalization_replay.recovery_key_digest,
+            base=reduction_reload.authority_member.operation_inputs,
+        )
         initial_state = GraphPlanningState.create(base_snapshot_digest=sealed_snapshot.snapshot_digest, records=(), codec_manifest_fingerprint=authority.snapshot.graph_snapshot.codec_manifest_fingerprint, applied_planned_delta_digests=())
         canonical_reload = None
         if operation_inputs:
@@ -723,7 +818,12 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
                 operation_fence=request.operation_fence_binding,
             )
         )
-        host = BootstrapGraphTerminalHostAuthorityV3.create(
+        from memorii.core.semantic_ingestion.model_graph_authority import ModelPartialGraphTerminalHostAuthorityV4
+        from memorii.core.semantic_ingestion.model_prepared_source import ModelPartialPreparedSourceV4
+
+        host_class = (ModelPartialGraphTerminalHostAuthorityV4 if isinstance(source, ModelPartialPreparedSourceV4)
+                      else BootstrapGraphTerminalHostAuthorityV3)
+        host = host_class.create(
             source_id=source.source_id, source_digest=source.source_digest,
             preparation_fingerprint=source.preparation_fingerprint,
             delivery_principal_binding_digest=request.operation_fence_binding.delivery_principal_binding_digest,
@@ -742,6 +842,7 @@ class _BuiltInBootstrapGraphExecutionBuilderV3:
             )),
             required_outcome_scopes=artifact.required_outcome_scopes,
             operation_fence_binding=request.operation_fence_binding,
+            **({"partial_source": source} if isinstance(source, ModelPartialPreparedSourceV4) else {}),
         )
         source_intent_factory = atomic_store.source_observation_intent_factory()
         coordinator = BootstrapGraphDependentCoordinatorV3(

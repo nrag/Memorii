@@ -1,0 +1,265 @@
+#!/bin/sh
+set -eu
+
+level="e2e"
+if [ "${1:-}" = class ] || [ "${1:-}" = e2e ]; then
+  level="$1"
+  shift
+fi
+mode="${1:-}"
+case "$mode" in
+  live) mode="open-live" ;;
+  fallback) mode="open-fallback" ;;
+  project-live) mode="live" ;;
+  project-fallback) mode="fallback" ;;
+  open-live|open-fallback) ;;
+  open-candidate) [ "$level" = class ] || { echo "open-candidate is class-only" >&2; exit 2; } ;;
+  *) echo "Usage: $0 [class|e2e] live|fallback|project-live|project-fallback|open-candidate [results-directory]" >&2; exit 2 ;;
+esac
+repo_dir="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+if [ "$#" -ge 2 ]; then
+  mkdir -p "$2"
+  results_dir="$(CDPATH= cd -- "$2" && pwd)"
+else
+  results_dir="$(mktemp -d "${TMPDIR:-/tmp}/memorii-extraction-eval.XXXXXX")"
+fi
+result_name="$mode.json"
+runner="run_extraction_evals.py"
+if [ "$level" = class ]; then
+  result_name="class-$mode.json"
+  runner="run_class_extraction_evals.py"
+fi
+if [ -e "$results_dir/$result_name" ]; then
+  echo "Result already exists: $results_dir/$result_name" >&2
+  exit 2
+fi
+if ! docker image inspect memorii-extraction-eval:local >/dev/null 2>&1; then
+  docker build --platform linux/arm64 -f "$repo_dir/evals/source_extraction/Dockerfile" \
+    -t memorii-extraction-eval:local "$repo_dir/evals/source_extraction"
+fi
+echo "Results will be saved in $results_dir/$result_name"
+if [ "$mode" = live ] || [ "$mode" = open-live ]; then
+  set -- -it
+else
+  set -- --network none
+fi
+if [ "$mode" = open-live ] || [ "$mode" = open-fallback ]; then
+  for name in MEMORII_OPEN_GRAPH_CONFIG MEMORII_OPEN_GRAPH_ASSETS MEMORII_SPACY_PYTHON \
+    MEMORII_FASTTEXT_PYTHON MEMORII_NUMPY1_PYTHON; do
+    eval 'value=${'"$name"':-}'
+    if [ -z "$value" ]; then echo "Set $name for the open graph profile" >&2; exit 2; fi
+  done
+  set -- "$@" --mount "type=bind,source=$MEMORII_OPEN_GRAPH_CONFIG,target=/open-graph-config.json,readonly" \
+    --mount "type=bind,source=$MEMORII_OPEN_GRAPH_ASSETS,target=/open-graph-assets,readonly" \
+    --mount "type=bind,source=$MEMORII_SPACY_PYTHON,target=/language-spacy,readonly" \
+    --mount "type=bind,source=$MEMORII_FASTTEXT_PYTHON,target=/language-fasttext,readonly" \
+    --mount "type=bind,source=$MEMORII_NUMPY1_PYTHON,target=/language-numpy,readonly" \
+    -e PYTHONPATH=/language-numpy:/language-fasttext:/language-spacy
+  if [ -n "${MEMORII_SENTENCE_ASSETS:-}${MEMORII_SENTENCE_POLICY:-}${MEMORII_SENTENCE_PYTHON:-}" ]; then
+    for name in MEMORII_SENTENCE_ASSETS MEMORII_SENTENCE_POLICY MEMORII_SENTENCE_PYTHON; do
+      eval 'value=${'"$name"':-}'
+      if [ -z "$value" ]; then echo "Set $name to enable model sentence preparation" >&2; exit 2; fi
+    done
+    set -- "$@" --mount "type=bind,source=$MEMORII_SENTENCE_ASSETS,target=/sentence-assets,readonly" \
+      --mount "type=bind,source=$MEMORII_SENTENCE_POLICY,target=/sentence-policy.json,readonly" \
+      --mount "type=bind,source=$MEMORII_SENTENCE_PYTHON,target=/sentence-python,readonly" \
+      -e PYTHONPATH=/language-numpy:/language-fasttext:/language-spacy:/sentence-python \
+      -e MEMORII_SENTENCE_ENABLED=1 -e HF_HUB_OFFLINE=1
+    if [ -n "${MEMORII_SENTENCE_COMPAT_PYTHON:-}" ]; then
+      set -- "$@" --mount "type=bind,source=$MEMORII_SENTENCE_COMPAT_PYTHON,target=/sentence-compat,readonly" \
+        -e PYTHONPATH=/language-numpy:/sentence-compat:/language-fasttext:/language-spacy:/sentence-python
+    fi
+  fi
+  if [ "${MEMORII_PARTIAL_SOURCES:-0}" = 1 ] && [ "$level" = e2e ]; then
+    if [ -z "${MEMORII_SENTENCE_ASSETS:-}" ] || [ -z "${MEMORII_SENTENCE_POLICY:-}" ]; then
+      echo "Set sentence assets and policy to select partial sources" >&2; exit 2
+    fi
+    set -- "$@" -e MEMORII_PARTIAL_SOURCES=1
+  fi
+  if [ -n "${MEMORII_NOMINAL_CONFIG:-}${MEMORII_NOMINAL_PYTHON:-}" ]; then
+    if [ -z "${MEMORII_NOMINAL_CONFIG:-}" ]; then
+      echo "Set MEMORII_NOMINAL_CONFIG to enable the experimental nominal capability" >&2; exit 2
+    fi
+    python_path=/language-numpy:/language-fasttext:/language-spacy
+    if [ -n "${MEMORII_SENTENCE_PYTHON:-}" ]; then
+      python_path="$python_path:/sentence-python"
+      if [ -n "${MEMORII_SENTENCE_COMPAT_PYTHON:-}" ]; then
+        python_path="/language-numpy:/sentence-compat:/language-fasttext:/language-spacy:/sentence-python"
+      fi
+    fi
+    if [ -n "${MEMORII_NOMINAL_PYTHON:-}" ]; then
+      set -- "$@" --mount "type=bind,source=$MEMORII_NOMINAL_PYTHON,target=/nominal-python,readonly"
+      python_path="$python_path:/nominal-python"
+    fi
+    set -- "$@" --mount "type=bind,source=$MEMORII_NOMINAL_CONFIG,target=/nominal-config.json,readonly" \
+      -e "PYTHONPATH=$python_path" -e MEMORII_NOMINAL_ENABLED=1 -e HF_HUB_OFFLINE=1
+  fi
+  if [ -n "${MEMORII_EVENT_STATE_CONFIG:-}" ]; then
+    set -- "$@" --mount "type=bind,source=$MEMORII_EVENT_STATE_CONFIG,target=/event-state-config.json,readonly" \
+      -e MEMORII_EVENT_STATE_ENABLED=1
+  fi
+  if [ "${MEMORII_EVENT_FACTS:-0}" = 1 ]; then
+    if [ -z "${MEMORII_EVENT_STATE_CONFIG:-}" ]; then
+      echo "Event facts require MEMORII_EVENT_STATE_CONFIG" >&2; exit 2
+    fi
+    set -- "$@" -e MEMORII_EVENT_FACTS=1
+  fi
+  if [ "${MEMORII_SOURCE_MENTIONS:-0}" = 1 ]; then
+    set -- "$@" -e MEMORII_SOURCE_MENTIONS=1
+  fi
+  if [ -n "${MEMORII_RESEARCH_NER_LABEL_MAP:-}" ]; then
+    if [ "$level" != class ] || [ "$mode" != open-fallback ] || [ "${MEMORII_SOURCE_MENTIONS:-0}" != 1 ]; then
+      echo "Research NER mapping requires class fallback and MEMORII_SOURCE_MENTIONS=1" >&2; exit 2
+    fi
+    set -- "$@" --mount "type=bind,source=$MEMORII_RESEARCH_NER_LABEL_MAP,target=/research-ner-label-map.json,readonly" \
+      -e MEMORII_RESEARCH_NER_LABEL_MAP_ENABLED=1
+  fi
+  if [ -n "${MEMORII_SOURCE_SYNTAX_CONFIG:-}" ]; then
+    if [ "${MEMORII_SOURCE_MENTIONS:-0}" != 1 ]; then
+      echo "Set MEMORII_SOURCE_MENTIONS=1 to enable source syntax" >&2; exit 2
+    fi
+    set -- "$@" --mount "type=bind,source=$MEMORII_SOURCE_SYNTAX_CONFIG,target=/source-syntax-config.json,readonly" \
+      -e MEMORII_SOURCE_SYNTAX_ENABLED=1
+  fi
+  if [ -n "${MEMORII_SOURCE_CLAUSE_CONFIG:-}" ]; then
+    set -- "$@" --mount "type=bind,source=$MEMORII_SOURCE_CLAUSE_CONFIG,target=/source-clause-config.json,readonly" \
+      -e MEMORII_SOURCE_CLAUSE_ENABLED=1
+  fi
+  if [ "${MEMORII_SOURCE_LITERAL_DATES:-0}" = 1 ]; then
+    if [ -z "${MEMORII_SOURCE_LITERAL_DATE_CONFIG:-}" ]; then
+      echo "Set MEMORII_SOURCE_LITERAL_DATE_CONFIG to select V2 date language packs" >&2; exit 2
+    fi
+    set -- "$@" --mount "type=bind,source=$MEMORII_SOURCE_LITERAL_DATE_CONFIG,target=/source-date-config.json,readonly" \
+      -e MEMORII_SOURCE_LITERAL_DATES=1
+  fi
+  if [ -n "${MEMORII_SOURCE_NOMINAL_DATE_CONFIG:-}" ]; then
+    if [ "${MEMORII_SOURCE_LITERAL_DATES:-0}" != 1 ]; then
+      echo "Nominal dates require MEMORII_SOURCE_LITERAL_DATES=1" >&2; exit 2
+    fi
+    set -- "$@" --mount "type=bind,source=$MEMORII_SOURCE_NOMINAL_DATE_CONFIG,target=/source-nominal-date-config.json,readonly" \
+      -e MEMORII_SOURCE_NOMINAL_DATE_ENABLED=1
+  fi
+fi
+dataset_path="${MEMORII_EXTRACTION_DATASET:-}"
+dataset_digest="${MEMORII_EXTRACTION_DATASET_SHA256:-}"
+if [ -n "$dataset_path" ] || [ -n "$dataset_digest" ]; then
+  if [ -z "$dataset_path" ] || [ -z "$dataset_digest" ] || [ ! -f "$dataset_path" ]; then
+    echo "Set MEMORII_EXTRACTION_DATASET to a file and MEMORII_EXTRACTION_DATASET_SHA256 to its digest" >&2
+    exit 2
+  fi
+  dataset_path="$(CDPATH= cd -- "$(dirname -- "$dataset_path")" && pwd)/$(basename -- "$dataset_path")"
+  set -- "$@" --mount "type=bind,source=$dataset_path,target=/custom-labels.jsonl,readonly" \
+    -e "MEMORII_EXTRACTION_DATASET_SHA256=$dataset_digest"
+fi
+if [ "$mode" = open-candidate ]; then
+  for name in MEMORII_LANGUAGE_MODEL MEMORII_LANGUAGE_MODEL_SHA256 MEMORII_LANGUAGE_PACKS \
+    MEMORII_STANZA_ASSETS MEMORII_FASTTEXT_PYTHON MEMORII_NUMPY1_PYTHON \
+    MEMORII_LANGUAGE_MIN_PROBABILITY_PPM MEMORII_LANGUAGE_MIN_MARGIN_PPM; do
+    eval 'value=${'"$name"':-}'
+    if [ -z "$value" ]; then echo "Set $name for open-candidate" >&2; exit 2; fi
+  done
+  set -- "$@" --mount "type=bind,source=$MEMORII_LANGUAGE_MODEL,target=/language-model,readonly" \
+    --mount "type=bind,source=$MEMORII_LANGUAGE_PACKS,target=/language-packs.json,readonly" \
+    --mount "type=bind,source=$MEMORII_STANZA_ASSETS,target=/language-stanza,readonly" \
+    --mount "type=bind,source=$MEMORII_FASTTEXT_PYTHON,target=/language-fasttext,readonly" \
+    --mount "type=bind,source=$MEMORII_NUMPY1_PYTHON,target=/language-numpy,readonly" \
+    -e PYTHONPATH=/language-numpy:/language-fasttext \
+    -e MEMORII_LANGUAGE_MODEL_SHA256 -e MEMORII_LANGUAGE_MIN_PROBABILITY_PPM -e MEMORII_LANGUAGE_MIN_MARGIN_PPM
+fi
+docker run --rm "$@" --platform linux/arm64 --cpus 4 --memory 5g \
+  -e MEMORII_EXTRACTION_MODEL -e MEMORII_EXTRACTION_CASE_TIMEOUT -e MEMORII_EXTRACTION_LIMIT \
+  --mount "type=bind,source=$repo_dir,target=/repo,readonly" \
+  --mount "type=bind,source=$results_dir,target=/out" \
+  -e OMP_NUM_THREADS=2 memorii-extraction-eval:local sh -ec '
+    cp -a /repo/memorii /tmp/memorii-build
+    # A copied setuptools build directory can contain older generated source
+    # with newer timestamps, causing the installed evaluation to use stale code.
+    rm -rf /tmp/memorii-build/build
+    cp -a /repo/acceptance /tmp/acceptance
+    cd /tmp/memorii-build
+    python -m pip install --root-user-action ignore --no-index --no-build-isolation --no-deps .
+    cd /tmp
+    python /repo/evals/source_extraction/verify_installed_source.py /tmp/memorii-build/memorii
+    # The class evaluator uses a synthetic source-input fixture, but the
+    # extraction classes themselves must come from the installed wheel.
+    mkdir -p /tmp/extraction-eval-fixtures/tests/fixtures/semantic_ingestion
+    cp /repo/memorii/tests/__init__.py /tmp/extraction-eval-fixtures/tests/
+    cp /repo/memorii/tests/fixtures/__init__.py /tmp/extraction-eval-fixtures/tests/fixtures/
+    cp /repo/memorii/tests/fixtures/semantic_ingestion/source_normalization_fixture_builder.py \
+      /tmp/extraction-eval-fixtures/tests/fixtures/semantic_ingestion/
+    cp /repo/memorii/tests/fixtures/semantic_ingestion/clean_room_request_fixture.py \
+      /tmp/extraction-eval-fixtures/tests/fixtures/semantic_ingestion/
+    export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}/tmp/extraction-eval-fixtures"
+    export MEMORII_REQUIRE_INSTALLED=1
+    cd /tmp
+    case "$1" in
+      open-live|open-fallback)
+        mode="${1#open-}"; runner="$2"; result="$3"
+        isolation=""
+        if [ "$runner" = run_extraction_evals.py ]; then isolation="--isolate-cases"; fi
+        set --
+        if [ "${MEMORII_SENTENCE_ENABLED:-}" = 1 ]; then
+          set -- "$@" --sentence-assets /sentence-assets --sentence-policy /sentence-policy.json
+        fi
+        if [ "$runner" = run_extraction_evals.py ] && [ "${MEMORII_PARTIAL_SOURCES:-0}" = 1 ]; then
+          set -- "$@" --partial-sources
+        fi
+        if [ "${MEMORII_NOMINAL_ENABLED:-}" = 1 ]; then
+          set -- "$@" --nominal-config /nominal-config.json
+        fi
+        if [ "${MEMORII_EVENT_STATE_ENABLED:-}" = 1 ]; then
+          set -- "$@" --event-state-config /event-state-config.json
+        fi
+        if [ "${MEMORII_EVENT_FACTS:-0}" = 1 ]; then
+          set -- "$@" --event-facts
+        fi
+        if [ "${MEMORII_SOURCE_MENTIONS:-0}" = 1 ]; then
+          set -- "$@" --source-mentions
+        fi
+        if [ "${MEMORII_RESEARCH_NER_LABEL_MAP_ENABLED:-0}" = 1 ]; then
+          set -- "$@" --research-ner-label-map /research-ner-label-map.json
+        fi
+        if [ "${MEMORII_SOURCE_SYNTAX_ENABLED:-0}" = 1 ]; then
+          set -- "$@" --source-syntax-config /source-syntax-config.json
+        fi
+        if [ "${MEMORII_SOURCE_CLAUSE_ENABLED:-0}" = 1 ]; then
+          set -- "$@" --source-clause-config /source-clause-config.json
+        fi
+        if [ "${MEMORII_SOURCE_LITERAL_DATES:-0}" = 1 ]; then
+          set -- "$@" --source-literal-dates --source-literal-date-config /source-date-config.json
+        fi
+        if [ "${MEMORII_SOURCE_NOMINAL_DATE_ENABLED:-0}" = 1 ]; then
+          set -- "$@" --source-nominal-date-config /source-nominal-date-config.json
+        fi
+        if [ -n "${MEMORII_EXTRACTION_LIMIT:-}" ]; then
+          set -- "$@" --limit "$MEMORII_EXTRACTION_LIMIT"
+        fi
+        if [ "$runner" = run_extraction_evals.py ] && [ -n "${MEMORII_EXTRACTION_CASE_TIMEOUT:-}" ]; then
+          set -- "$@" --case-timeout "$MEMORII_EXTRACTION_CASE_TIMEOUT"
+        fi
+        if [ -n "${MEMORII_EXTRACTION_DATASET_SHA256:-}" ]; then
+          set -- "$@" --dataset /custom-labels.jsonl --dataset-sha256 "$MEMORII_EXTRACTION_DATASET_SHA256"
+        fi
+        exec python -B -W error "/repo/evals/source_extraction/$runner" --mode "$mode" \
+          --assets /open-graph-assets --open-profile-config /open-graph-config.json --output "/out/$result" $isolation "$@"
+        ;;
+    esac
+    if [ "$1" = open-candidate ]; then
+      set -- "$@" --language-model /language-model --language-model-sha256 "$MEMORII_LANGUAGE_MODEL_SHA256" \
+        --language-packs /language-packs.json --language-min-probability-ppm "$MEMORII_LANGUAGE_MIN_PROBABILITY_PPM" \
+        --language-min-margin-ppm "$MEMORII_LANGUAGE_MIN_MARGIN_PPM"
+      if [ -n "${MEMORII_EXTRACTION_DATASET_SHA256:-}" ]; then
+        set -- "$@" --dataset /custom-labels.jsonl --dataset-sha256 "$MEMORII_EXTRACTION_DATASET_SHA256"
+      fi
+      mode="$1"; runner="$2"; result="$3"; shift 3
+      exec python -B -W error "/repo/evals/source_extraction/$runner" --mode "$mode" \
+        --assets /language-stanza --output "/out/$result" "$@"
+    fi
+    if [ -n "${MEMORII_EXTRACTION_DATASET_SHA256:-}" ]; then
+      exec python -B -W error "/repo/evals/source_extraction/$2" \
+        --mode "$1" --project-profile --assets /tmp/memorii-assets/stanza --output "/out/$3" \
+        --dataset /custom-labels.jsonl --dataset-sha256 "$MEMORII_EXTRACTION_DATASET_SHA256"
+    fi
+    exec python -B -W error "/repo/evals/source_extraction/$2" \
+      --mode "$1" --project-profile --assets /tmp/memorii-assets/stanza --output "/out/$3"
+  ' sh "$mode" "$runner" "$result_name"

@@ -24,6 +24,7 @@ class PromptOwner(StrEnum):
     LLM_PROMOTION_DECISION_ADAPTER = "LLMPromotionAssessmentAdapter"
     LLM_RETRIEVAL_RELEVANCE_DECISION_ADAPTER = "LLMRetrievalRelevanceDecisionAdapter"
     SEMANTIC_INGESTION_PROPOSER = "SemanticIngestionProposer"
+    STANZA_ONLY_LUNA_TRANSPORT = "StanzaOnlyLunaTransport"
     STRUCTURED_QUERY_ANALYSIS_PROVIDER = "PromptBackedStructuredQueryAnalysisProvider"
 
 
@@ -170,6 +171,11 @@ def prompt_runtime_registrations() -> dict[str, PromptRuntimeRegistration]:
         _registration(
             "semantic_ingestion_proposal:v1",
             PromptOwner.SEMANTIC_INGESTION_PROPOSER,
+            semantic_contract=PromptSemanticContract.NONE,
+        ),
+        _registration(
+            "luna_graph_extraction:v1",
+            PromptOwner.STANZA_ONLY_LUNA_TRANSPORT,
             semantic_contract=PromptSemanticContract.NONE,
         ),
     ]

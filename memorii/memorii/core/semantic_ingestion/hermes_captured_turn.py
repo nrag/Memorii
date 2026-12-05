@@ -10,9 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from memorii.core.memory_evolution.admission import PreparedSourceAdmission
 from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
-from memorii.core.semantic_ingestion.contracts import TextPreparationRequest
 from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
-from memorii.core.semantic_ingestion.source_preparation import TextPreparationService
+from memorii.core.semantic_ingestion.source_preparation import TextPreparationService, make_text_preparation_request
 
 
 class HermesCapturedTurnLedger(BaseModel):
@@ -137,7 +136,7 @@ class HermesCapturedTurnSourceOwner:
         initial_coverage: CoverageObservation | None = None,
     ):
         prepared = self._preparation.prepare(
-            TextPreparationRequest(observation=admission.accepted.observation, policy=self._policy)
+            make_text_preparation_request(observation=admission.accepted.observation, policy=self._policy)
         )
         if (
             ledger.source_id != prepared.source_id

@@ -1,0 +1,2318 @@
+{
+  "schema_id": "memorii.persona-starter-vocabulary.v1",
+  "version": 1,
+  "status": "experimental_unvalidated",
+  "purpose": "Research data for comparing open source-extraction candidates against persona needs.",
+  "usage_constraints": [
+    "Candidate lexemes are non-authoritative lexical hints, not regexes, grammar rules, an allowlist, runtime behavior, or validation evidence.",
+    "Entity and relation names remain open-ended; unfamiliar labels must not be discarded.",
+    "Source-grounded meaning, direction, scope, lifecycle, uncertainty, and authorization require separate validation.",
+    "Coverage codes on relations come directly from the design ledger; entity coverage codes are derived from explicit endpoint names.",
+    "Surface phrase orientation is unresolved: for example, owns and owned by express opposite surface roles; no semantic direction or grammar is inferred from a hint."
+  ],
+  "sources": [
+    "docs/design/learned_ontology.md",
+    "docs/design/learned_ontology_base_catalog.md"
+  ],
+  "entity_types": [
+    {
+      "source_id": "Person",
+      "meaning": "A human individual.",
+      "candidate_lexemes": {
+        "en": [
+          "person",
+          "individual",
+          "contact",
+          "customer",
+          "employee",
+          "family member"
+        ],
+        "es": [
+          "persona",
+          "individuo",
+          "contacto",
+          "cliente",
+          "empleado",
+          "familiar"
+        ]
+      },
+      "coverage_codes": [
+        "CONTENT",
+        "DESIGN",
+        "EM",
+        "EXEC",
+        "FIN",
+        "H10",
+        "H5",
+        "H6",
+        "H9",
+        "HR",
+        "IT",
+        "LEGAL",
+        "MKT",
+        "OPS",
+        "PM",
+        "SALES",
+        "SALESOPS",
+        "SUP",
+        "UX"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Organization",
+      "meaning": "An organization or institution.",
+      "candidate_lexemes": {
+        "en": [
+          "organization",
+          "company",
+          "institution",
+          "business",
+          "school",
+          "supplier",
+          "vendor"
+        ],
+        "es": [
+          "organizaci\u00f3n",
+          "empresa",
+          "instituci\u00f3n",
+          "negocio",
+          "escuela",
+          "proveedor",
+          "empresa proveedora"
+        ]
+      },
+      "coverage_codes": [
+        "CONTENT",
+        "EXEC",
+        "FIN",
+        "H5",
+        "H6",
+        "HR",
+        "IT",
+        "LEGAL",
+        "MKT",
+        "OPS",
+        "PM",
+        "SALES",
+        "SALESOPS",
+        "SUP",
+        "UX"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Vendor or supplier may identify an organization or a person in a role; the word alone does not establish either."
+    },
+    {
+      "source_id": "Group",
+      "meaning": "A group of people or organizations.",
+      "candidate_lexemes": {
+        "en": [
+          "group",
+          "team",
+          "household",
+          "department",
+          "crew",
+          "family"
+        ],
+        "es": [
+          "grupo",
+          "equipo",
+          "hogar",
+          "departamento",
+          "plantilla",
+          "familia"
+        ]
+      },
+      "coverage_codes": [
+        "DESIGN",
+        "EXEC",
+        "FIN",
+        "H1",
+        "H5",
+        "H6",
+        "H9",
+        "HR",
+        "OPS",
+        "PM",
+        "SALES",
+        "SALESOPS",
+        "SUP",
+        "UX"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "The Spanish word equipo may mean a team or equipment; household can denote a Household subtype or a dwelling, and family can refer to people or relationships."
+    },
+    {
+      "source_id": "Role",
+      "meaning": "A particular role assignment, bound to its holder and scope.",
+      "candidate_lexemes": {
+        "en": [
+          "role",
+          "position",
+          "owner",
+          "reviewer",
+          "supplier",
+          "vendor",
+          "assignee",
+          "caregiver"
+        ],
+        "es": [
+          "cargo",
+          "funci\u00f3n",
+          "responsable",
+          "revisor",
+          "proveedor",
+          "asignado",
+          "cuidador"
+        ]
+      },
+      "coverage_codes": [
+        "HR"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Vendor, supplier, owner, reviewer and assignee may identify a role, person or organization; a title alone does not establish a role assignment."
+    },
+    {
+      "source_id": "Project",
+      "meaning": "A bounded undertaking, including work or home projects.",
+      "candidate_lexemes": {
+        "en": [
+          "project",
+          "campaign",
+          "initiative",
+          "launch",
+          "trip"
+        ],
+        "es": [
+          "proyecto",
+          "campa\u00f1a",
+          "iniciativa",
+          "lanzamiento",
+          "viaje"
+        ]
+      },
+      "coverage_codes": [
+        "CS",
+        "DATA",
+        "EXEC",
+        "H6",
+        "MKT",
+        "PM",
+        "SE",
+        "SRE",
+        "SUP"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "WorkItem",
+      "meaning": "A unit of real-world work, not a native execution-plan node.",
+      "candidate_lexemes": {
+        "en": [
+          "task",
+          "work item",
+          "action item",
+          "follow-up",
+          "repair",
+          "call"
+        ],
+        "es": [
+          "tarea",
+          "actividad",
+          "tarea pendiente",
+          "seguimiento",
+          "reparaci\u00f3n",
+          "llamada"
+        ]
+      },
+      "coverage_codes": [
+        "EXEC",
+        "H2",
+        "H7",
+        "H9",
+        "MKT",
+        "OPS",
+        "QA",
+        "SE",
+        "SRE",
+        "SUP"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Call or follow-up can mean a planned task, a completed event or a message; the word alone does not establish completion."
+    },
+    {
+      "source_id": "Goal",
+      "meaning": "An objective or intended outcome.",
+      "candidate_lexemes": {
+        "en": [
+          "goal",
+          "objective",
+          "target",
+          "aim"
+        ],
+        "es": [
+          "meta",
+          "objetivo",
+          "prop\u00f3sito"
+        ]
+      },
+      "coverage_codes": [
+        "EXEC",
+        "MKT",
+        "PM"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Decision",
+      "meaning": "An observed decision, not a solver conclusion.",
+      "candidate_lexemes": {
+        "en": [
+          "decision",
+          "choice",
+          "resolution",
+          "approval"
+        ],
+        "es": [
+          "decisi\u00f3n",
+          "elecci\u00f3n",
+          "resoluci\u00f3n",
+          "aprobaci\u00f3n"
+        ]
+      },
+      "coverage_codes": [
+        "DATA",
+        "EXEC",
+        "H7",
+        "QA"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Issue",
+      "meaning": "A problem or issue affecting some target.",
+      "candidate_lexemes": {
+        "en": [
+          "issue",
+          "problem",
+          "incident",
+          "bug",
+          "complaint",
+          "blocker"
+        ],
+        "es": [
+          "problema",
+          "incidencia",
+          "incidente",
+          "error",
+          "reclamaci\u00f3n",
+          "bloqueo"
+        ]
+      },
+      "coverage_codes": [
+        "DATA",
+        "EXEC",
+        "H7",
+        "MKT",
+        "QA",
+        "SRE",
+        "SUP"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Incident may name a problem or an event; it does not by itself establish which."
+    },
+    {
+      "source_id": "Event",
+      "meaning": "An occurrence, planned or observed, with source-grounded context.",
+      "candidate_lexemes": {
+        "en": [
+          "event",
+          "meeting",
+          "call",
+          "follow-up",
+          "appointment",
+          "incident",
+          "interview",
+          "visit"
+        ],
+        "es": [
+          "evento",
+          "reuni\u00f3n",
+          "llamada",
+          "seguimiento",
+          "cita",
+          "incidente",
+          "entrevista",
+          "visita"
+        ]
+      },
+      "coverage_codes": [
+        "H3",
+        "MKT",
+        "SUP",
+        "UX"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Call, follow-up, appointment or incident can also refer to work, a message, a problem or a non-occurrence; source context determines the candidate."
+    },
+    {
+      "source_id": "Place",
+      "meaning": "A physical place or location.",
+      "candidate_lexemes": {
+        "en": [
+          "place",
+          "location",
+          "address",
+          "office",
+          "venue"
+        ],
+        "es": [
+          "lugar",
+          "ubicaci\u00f3n",
+          "direcci\u00f3n",
+          "oficina",
+          "sede"
+        ]
+      },
+      "coverage_codes": [
+        "H1",
+        "H3",
+        "IT"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Document",
+      "meaning": "An identifiable referent document, distinct from its source record.",
+      "candidate_lexemes": {
+        "en": [
+          "document",
+          "report",
+          "invoice",
+          "policy document",
+          "specification",
+          "receipt",
+          "draft"
+        ],
+        "es": [
+          "documento",
+          "informe",
+          "factura",
+          "documento de pol\u00edtica",
+          "especificaci\u00f3n",
+          "recibo",
+          "borrador"
+        ]
+      },
+      "coverage_codes": [
+        "CONTENT",
+        "DATA",
+        "DESIGN",
+        "FIN"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Invoice can refer to a document or an obligation; a policy document is distinct from a policy rule or its applicability."
+    },
+    {
+      "source_id": "Message",
+      "meaning": "An identifiable message, distinct from its source record.",
+      "candidate_lexemes": {
+        "en": [
+          "message",
+          "email",
+          "follow-up",
+          "text message",
+          "notification"
+        ],
+        "es": [
+          "mensaje",
+          "correo",
+          "seguimiento",
+          "mensaje de texto",
+          "notificaci\u00f3n"
+        ]
+      },
+      "coverage_codes": [
+        "SUP"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Follow-up can refer to an action, an event or a message; message content and recipient require evidence."
+    },
+    {
+      "source_id": "ProductService",
+      "meaning": "A product or service.",
+      "candidate_lexemes": {
+        "en": [
+          "product",
+          "service",
+          "software",
+          "subscription service",
+          "utility"
+        ],
+        "es": [
+          "producto",
+          "servicio",
+          "programa",
+          "servicio de suscripci\u00f3n",
+          "servicio p\u00fablico"
+        ]
+      },
+      "coverage_codes": [
+        "CS",
+        "DATA",
+        "MKT",
+        "SRE"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Asset",
+      "meaning": "An identifiable asset, such as equipment or a repository.",
+      "candidate_lexemes": {
+        "en": [
+          "asset",
+          "equipment",
+          "device",
+          "repository",
+          "vehicle"
+        ],
+        "es": [
+          "activo",
+          "equipo",
+          "dispositivo",
+          "repositorio",
+          "veh\u00edculo"
+        ]
+      },
+      "coverage_codes": [
+        "CS",
+        "DATA",
+        "H5",
+        "IT",
+        "SRE"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "The Spanish word equipo can mean equipment or a team; vehicle and repository need source context to identify an asset."
+    },
+    {
+      "source_id": "Agreement",
+      "meaning": "An agreement between parties.",
+      "candidate_lexemes": {
+        "en": [
+          "agreement",
+          "contract",
+          "subscription",
+          "lease",
+          "warranty"
+        ],
+        "es": [
+          "acuerdo",
+          "contrato",
+          "suscripci\u00f3n",
+          "arrendamiento",
+          "garant\u00eda"
+        ]
+      },
+      "coverage_codes": [
+        "CS",
+        "DATA",
+        "LEGAL"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Account",
+      "meaning": "An account identified with its provider.",
+      "candidate_lexemes": {
+        "en": [
+          "account",
+          "customer account",
+          "service account"
+        ],
+        "es": [
+          "cuenta",
+          "cuenta de cliente",
+          "cuenta de servicio"
+        ]
+      },
+      "coverage_codes": [
+        "CS",
+        "SALESOPS"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Obligation",
+      "meaning": "An obligation or amount owed.",
+      "candidate_lexemes": {
+        "en": [
+          "obligation",
+          "bill",
+          "invoice",
+          "payment obligation"
+        ],
+        "es": [
+          "obligaci\u00f3n",
+          "factura",
+          "recibo",
+          "obligaci\u00f3n de pago"
+        ]
+      },
+      "coverage_codes": [
+        "DATA",
+        "FIN",
+        "H4"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "Invoice, bill or payment can denote an obligation, document, proposed payment or payment event; none alone proves payment."
+    },
+    {
+      "source_id": "Opportunity",
+      "meaning": "An opportunity such as a sales opportunity.",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity",
+          "prospect",
+          "sales prospect",
+          "job opportunity"
+        ],
+        "es": [
+          "oportunidad",
+          "prospecto",
+          "oportunidad comercial",
+          "oportunidad laboral"
+        ]
+      },
+      "coverage_codes": [
+        "SALES"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    },
+    {
+      "source_id": "Animal",
+      "meaning": "An animal identified using distinguishing source evidence.",
+      "candidate_lexemes": {
+        "en": [
+          "animal",
+          "pet",
+          "dog",
+          "cat"
+        ],
+        "es": [
+          "animal",
+          "mascota",
+          "perro",
+          "gato"
+        ]
+      },
+      "coverage_codes": [
+        "H9"
+      ],
+      "coverage_note": "Derived from explicit relation endpoints; entity declarations do not themselves assign coverage codes.",
+      "ambiguity_note": "A surface term may describe multiple entity types or a non-entity; type and identity require source context."
+    }
+  ],
+  "entity_subtypes": [
+    {
+      "source_id": "Household",
+      "parent_id": "Group",
+      "meaning": "A household as a particular group.",
+      "candidate_lexemes": {
+        "en": [
+          "household",
+          "family household"
+        ],
+        "es": [
+          "hogar",
+          "unidad familiar"
+        ]
+      },
+      "coverage_codes": [
+        "H1"
+      ],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "Household may denote a group, dwelling or shared finances; family may describe relationships rather than a household."
+    },
+    {
+      "source_id": "Appointment",
+      "parent_id": "Event",
+      "meaning": "An appointment as a particular event.",
+      "candidate_lexemes": {
+        "en": [
+          "appointment",
+          "scheduled visit"
+        ],
+        "es": [
+          "cita",
+          "visita programada"
+        ]
+      },
+      "coverage_codes": [
+        "H3"
+      ],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "Appointment can also name a role assignment; scheduling does not imply attendance."
+    },
+    {
+      "source_id": "Chore",
+      "parent_id": "WorkItem",
+      "meaning": "A chore as a particular work item.",
+      "candidate_lexemes": {
+        "en": [
+          "chore",
+          "household task"
+        ],
+        "es": [
+          "quehacer",
+          "tarea dom\u00e9stica"
+        ]
+      },
+      "coverage_codes": [
+        "H2"
+      ],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "A task mention does not establish assignment, deadline or completion."
+    },
+    {
+      "source_id": "Subscription",
+      "parent_id": "Agreement",
+      "meaning": "A subscription as a particular agreement.",
+      "candidate_lexemes": {
+        "en": [
+          "subscription",
+          "subscription agreement"
+        ],
+        "es": [
+          "suscripci\u00f3n",
+          "contrato de suscripci\u00f3n"
+        ]
+      },
+      "coverage_codes": [
+        "H4"
+      ],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "Subscription may refer to the agreement, service, account or recurring payment."
+    },
+    {
+      "source_id": "Bill",
+      "parent_id": "Obligation",
+      "meaning": "A bill as a particular obligation.",
+      "candidate_lexemes": {
+        "en": [
+          "bill",
+          "amount due"
+        ],
+        "es": [
+          "factura",
+          "recibo",
+          "importe adeudado"
+        ]
+      },
+      "coverage_codes": [
+        "H4"
+      ],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "A bill or invoice may be an obligation or a document and does not prove payment."
+    },
+    {
+      "source_id": "Vehicle",
+      "parent_id": "Asset",
+      "meaning": "A vehicle as a particular asset.",
+      "candidate_lexemes": {
+        "en": [
+          "vehicle",
+          "car"
+        ],
+        "es": [
+          "veh\u00edculo",
+          "coche"
+        ]
+      },
+      "coverage_codes": [],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "A vehicle mention does not prove ownership, location or maintenance responsibility."
+    },
+    {
+      "source_id": "Recipe",
+      "parent_id": "Document",
+      "meaning": "A recipe as a particular document.",
+      "candidate_lexemes": {
+        "en": [
+          "recipe",
+          "cooking instructions"
+        ],
+        "es": [
+          "receta",
+          "instrucciones de cocina"
+        ]
+      },
+      "coverage_codes": [],
+      "coverage_note": "Home journey association from the coverage table; subtype declarations have no directly assigned coverage codes.",
+      "ambiguity_note": "Recipe can refer to a written document, a procedure or a prescription, depending on context."
+    }
+  ],
+  "relations": [
+    {
+      "source_id": "member_of",
+      "direction": "Person -> Group or Organization",
+      "meaning": "Person belongs to the named group, not merely attends its event.",
+      "candidate_lexemes": {
+        "en": [
+          "member of",
+          "belongs to"
+        ],
+        "es": [
+          "miembro de",
+          "pertenece a"
+        ]
+      },
+      "coverage_codes": [
+        "HR"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "has_role",
+      "direction": "Person or Organization -> Role",
+      "meaning": "Subject holds the named role; title mention alone is insufficient.",
+      "candidate_lexemes": {
+        "en": [
+          "holds the role",
+          "serves as"
+        ],
+        "es": [
+          "tiene el cargo",
+          "desempe\u00f1a la funci\u00f3n"
+        ]
+      },
+      "coverage_codes": [
+        "HR"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "role_scoped_to",
+      "direction": "Role -> Group or Organization",
+      "meaning": "The particular role assignment applies within the named group.",
+      "candidate_lexemes": {
+        "en": [
+          "role within",
+          "role at"
+        ],
+        "es": [
+          "cargo en",
+          "funci\u00f3n dentro de"
+        ]
+      },
+      "coverage_codes": [
+        "HR"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "reports_to",
+      "direction": "Person -> Person",
+      "meaning": "Explicit reporting line; project collaboration is insufficient.",
+      "candidate_lexemes": {
+        "en": [
+          "reports to",
+          "supervised by"
+        ],
+        "es": [
+          "reporta a",
+          "supervisado por"
+        ]
+      },
+      "coverage_codes": [
+        "EM"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "group_part_of",
+      "direction": "Group -> Group or Organization",
+      "meaning": "Explicit organizational containment, acyclic under the active graph.",
+      "candidate_lexemes": {
+        "en": [
+          "part of",
+          "division of"
+        ],
+        "es": [
+          "forma parte de",
+          "divisi\u00f3n de"
+        ]
+      },
+      "coverage_codes": [
+        "OPS"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "parent_of",
+      "direction": "Person -> Person",
+      "meaning": "Source identifies subject as parent of object, with direction preserved.",
+      "candidate_lexemes": {
+        "en": [
+          "parent of",
+          "mother of",
+          "father of"
+        ],
+        "es": [
+          "progenitor de",
+          "madre de",
+          "padre de"
+        ]
+      },
+      "coverage_codes": [
+        "H10"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "partner_of",
+      "direction": "Person -> Person",
+      "meaning": "Source asserts a current or historical partnership; symmetry is a read mapping, not a second fabricated assertion.",
+      "candidate_lexemes": {
+        "en": [
+          "partner of",
+          "spouse of"
+        ],
+        "es": [
+          "pareja de",
+          "c\u00f3nyuge de"
+        ]
+      },
+      "coverage_codes": [
+        "H10"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "sibling_of",
+      "direction": "Person -> Person",
+      "meaning": "Source asserts sibling relationship; symmetry is a read mapping.",
+      "candidate_lexemes": {
+        "en": [
+          "sibling of",
+          "brother of",
+          "sister of"
+        ],
+        "es": [
+          "hermano de",
+          "hermana de"
+        ]
+      },
+      "coverage_codes": [
+        "H10"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "caregiver_for",
+      "direction": "Person -> Person",
+      "meaning": "Explicit caregiving responsibility, distinct from family relationship.",
+      "candidate_lexemes": {
+        "en": [
+          "cares for",
+          "caregiver for"
+        ],
+        "es": [
+          "cuida de",
+          "cuidador de"
+        ]
+      },
+      "coverage_codes": [
+        "H10"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "project_owned_by",
+      "direction": "Project -> Person, Group, or Organization",
+      "meaning": "Accountable project owner, not any participant.",
+      "candidate_lexemes": {
+        "en": [
+          "project owner",
+          "accountable for the project",
+          "owner",
+          "owns",
+          "owned by"
+        ],
+        "es": [
+          "responsable del proyecto",
+          "a cargo del proyecto",
+          "responsable",
+          "propietario",
+          "es due\u00f1o de",
+          "a cargo de"
+        ]
+      },
+      "coverage_codes": [
+        "PM",
+        "H6"
+      ],
+      "ambiguity_note": "Owner, owns and responsable may denote ownership, a role, responsibility or another entity. The surface roles of owns and owned by are opposite; neither a phrase nor word order alone establishes the project-to-owner direction."
+    },
+    {
+      "source_id": "project_advances_goal",
+      "direction": "Project -> Goal",
+      "meaning": "Project is explicitly connected to the goal.",
+      "candidate_lexemes": {
+        "en": [
+          "advances the goal",
+          "supports the objective"
+        ],
+        "es": [
+          "contribuye al objetivo",
+          "apoya la meta"
+        ]
+      },
+      "coverage_codes": [
+        "PM"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "project_has_work_item",
+      "direction": "Project -> WorkItem",
+      "meaning": "Work item belongs to this project, not just mentioned alongside it.",
+      "candidate_lexemes": {
+        "en": [
+          "project task",
+          "work item in the project"
+        ],
+        "es": [
+          "tarea del proyecto",
+          "trabajo del proyecto"
+        ]
+      },
+      "coverage_codes": [
+        "SE"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "work_item_assigned_to",
+      "direction": "WorkItem -> Person or Group",
+      "meaning": "Explicit assignee; creator and commenter are not assignees.",
+      "candidate_lexemes": {
+        "en": [
+          "assigned to",
+          "assignee",
+          "assigned",
+          "responsible for",
+          "handle"
+        ],
+        "es": [
+          "asignado a",
+          "persona asignada",
+          "asignado",
+          "responsable de",
+          "encargarse de"
+        ]
+      },
+      "coverage_codes": [
+        "OPS"
+      ],
+      "ambiguity_note": "Responsible, handle or encargarse de can describe intent, capability, a role, or other responsibilities; these terms do not establish assignment, completion, a named vendor, or argument direction."
+    },
+    {
+      "source_id": "work_item_depends_on",
+      "direction": "WorkItem -> WorkItem",
+      "meaning": "Directed dependency; self-edge and cycle reject.",
+      "candidate_lexemes": {
+        "en": [
+          "depends on",
+          "blocked by"
+        ],
+        "es": [
+          "depende de",
+          "bloqueado por"
+        ]
+      },
+      "coverage_codes": [
+        "OPS"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "work_item_due_on",
+      "direction": "WorkItem -> LocalDate",
+      "meaning": "Due date, distinct from creation or completion date.",
+      "candidate_lexemes": {
+        "en": [
+          "due on",
+          "deadline",
+          "due date"
+        ],
+        "es": [
+          "vence el",
+          "fecha l\u00edmite",
+          "fecha de vencimiento"
+        ]
+      },
+      "coverage_codes": [
+        "H2"
+      ],
+      "ambiguity_note": "A deadline may apply to another work item or be a creation or completion date; do not infer the relation from the date alone."
+    },
+    {
+      "source_id": "work_item_status",
+      "direction": "WorkItem -> StatusText",
+      "meaning": "Explicit current workflow status with catalog-bound vocabulary.",
+      "candidate_lexemes": {
+        "en": [
+          "status",
+          "marked complete"
+        ],
+        "es": [
+          "estado",
+          "marcado como completado"
+        ]
+      },
+      "coverage_codes": [
+        "SE"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "goal_owned_by",
+      "direction": "Goal -> Person, Group, or Organization",
+      "meaning": "Responsible goal owner, not beneficiary.",
+      "candidate_lexemes": {
+        "en": [
+          "goal owner",
+          "responsible for the goal"
+        ],
+        "es": [
+          "responsable del objetivo",
+          "a cargo de la meta"
+        ]
+      },
+      "coverage_codes": [
+        "EXEC"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "decision_made_by",
+      "direction": "Decision -> Person, Group, or Organization",
+      "meaning": "Decision authority, not a participant expressing preference.",
+      "candidate_lexemes": {
+        "en": [
+          "decided by",
+          "decision maker"
+        ],
+        "es": [
+          "decidido por",
+          "responsable de la decisi\u00f3n"
+        ]
+      },
+      "coverage_codes": [
+        "EXEC"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "decision_concerns",
+      "direction": "Decision -> Project, WorkItem, Issue, or Goal",
+      "meaning": "Decision explicitly addresses the target.",
+      "candidate_lexemes": {
+        "en": [
+          "decision about",
+          "decision concerns"
+        ],
+        "es": [
+          "decisi\u00f3n sobre",
+          "decisi\u00f3n relativa a"
+        ]
+      },
+      "coverage_codes": [
+        "EXEC"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "decision_supersedes",
+      "direction": "Decision -> Decision",
+      "meaning": "Later decision explicitly replaces earlier one; self-edge/cycle reject.",
+      "candidate_lexemes": {
+        "en": [
+          "replaces the decision",
+          "supersedes"
+        ],
+        "es": [
+          "sustituye la decisi\u00f3n",
+          "reemplaza"
+        ]
+      },
+      "coverage_codes": [
+        "EXEC"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "issue_reported_by",
+      "direction": "Issue -> Person or Organization",
+      "meaning": "Reporter of issue, distinct from owner or resolver.",
+      "candidate_lexemes": {
+        "en": [
+          "reported by",
+          "issue reporter"
+        ],
+        "es": [
+          "informado por",
+          "reportado por"
+        ]
+      },
+      "coverage_codes": [
+        "SUP"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "issue_affects",
+      "direction": "Issue -> Project, ProductService, Asset, or WorkItem",
+      "meaning": "Explicit affected target; a nearby mention does not suffice.",
+      "candidate_lexemes": {
+        "en": [
+          "affects",
+          "impacts",
+          "affected by",
+          "affected service"
+        ],
+        "es": [
+          "afecta a",
+          "impacta en",
+          "afectado por",
+          "servicio afectado"
+        ]
+      },
+      "coverage_codes": [
+        "SRE"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "issue_resolved_by",
+      "direction": "Issue -> WorkItem or Decision",
+      "meaning": "Named resolution action or decision, not a proposed fix.",
+      "candidate_lexemes": {
+        "en": [
+          "resolved by",
+          "fixed by"
+        ],
+        "es": [
+          "resuelto por",
+          "solucionado por"
+        ]
+      },
+      "coverage_codes": [
+        "QA",
+        "H7"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "event_participant",
+      "direction": "Event -> Person, Group, or Organization",
+      "meaning": "Attendee or participant, not merely an invitee unless source confirms attendance.",
+      "candidate_lexemes": {
+        "en": [
+          "attended",
+          "participant",
+          "attendee",
+          "participated in"
+        ],
+        "es": [
+          "asisti\u00f3",
+          "participante",
+          "asistente",
+          "particip\u00f3 en"
+        ]
+      },
+      "coverage_codes": [
+        "UX"
+      ],
+      "ambiguity_note": "Participant or attendee may refer to invitation or intended attendance rather than confirmed attendance."
+    },
+    {
+      "source_id": "event_time",
+      "direction": "Event -> TimeInterval",
+      "meaning": "Scheduled or observed interval with explicit temporal basis.",
+      "candidate_lexemes": {
+        "en": [
+          "scheduled for",
+          "takes place at",
+          "appointment time",
+          "scheduled time"
+        ],
+        "es": [
+          "programado para",
+          "se celebra el",
+          "hora de la cita",
+          "hora programada"
+        ]
+      },
+      "coverage_codes": [
+        "H3"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "event_place",
+      "direction": "Event -> Place",
+      "meaning": "Event location, not author's location.",
+      "candidate_lexemes": {
+        "en": [
+          "held at",
+          "location of the event"
+        ],
+        "es": [
+          "se celebra en",
+          "lugar del evento"
+        ]
+      },
+      "coverage_codes": [
+        "H3"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "event_concerns",
+      "direction": "Event -> Project, WorkItem, Goal, or Issue",
+      "meaning": "Event topic or purpose.",
+      "candidate_lexemes": {
+        "en": [
+          "meeting about",
+          "event concerning"
+        ],
+        "es": [
+          "reuni\u00f3n sobre",
+          "evento relativo a"
+        ]
+      },
+      "coverage_codes": [
+        "MKT"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "document_authored_by",
+      "direction": "Document -> Person or Organization",
+      "meaning": "Authorship evidenced by document or explicit attribution.",
+      "candidate_lexemes": {
+        "en": [
+          "authored by",
+          "written by"
+        ],
+        "es": [
+          "redactado por",
+          "escrito por"
+        ]
+      },
+      "coverage_codes": [
+        "CONTENT"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "document_about",
+      "direction": "Document -> Project, ProductService, Issue, Decision, Asset, Agreement, or Obligation",
+      "meaning": "Referent document materially concerns target; casual citation is insufficient.",
+      "candidate_lexemes": {
+        "en": [
+          "document about",
+          "report on",
+          "policy document about",
+          "invoice concerning"
+        ],
+        "es": [
+          "documento sobre",
+          "informe sobre",
+          "documento de pol\u00edtica sobre",
+          "factura relativa a"
+        ]
+      },
+      "coverage_codes": [
+        "DATA"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "document_version_of",
+      "direction": "Document -> Document",
+      "meaning": "Source-backed version lineage; self-edge/cycle reject.",
+      "candidate_lexemes": {
+        "en": [
+          "version of",
+          "revision of"
+        ],
+        "es": [
+          "versi\u00f3n de",
+          "revisi\u00f3n de"
+        ]
+      },
+      "coverage_codes": [
+        "CONTENT"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "document_approved_by",
+      "direction": "Document -> Person or Group",
+      "meaning": "Explicit approval of this version by authorized approver.",
+      "candidate_lexemes": {
+        "en": [
+          "approved by",
+          "signed off by"
+        ],
+        "es": [
+          "aprobado por",
+          "autorizado por"
+        ]
+      },
+      "coverage_codes": [
+        "DESIGN"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "message_sent_by",
+      "direction": "Message -> Person or Organization",
+      "meaning": "Sender grounded in message metadata or authenticated source.",
+      "candidate_lexemes": {
+        "en": [
+          "sent by",
+          "message from"
+        ],
+        "es": [
+          "enviado por",
+          "mensaje de"
+        ]
+      },
+      "coverage_codes": [
+        "SUP"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "message_sent_to",
+      "direction": "Message -> Person, Group, or Organization",
+      "meaning": "Addressed recipient, distinct from copied text mentions.",
+      "candidate_lexemes": {
+        "en": [
+          "sent to",
+          "addressed to"
+        ],
+        "es": [
+          "enviado a",
+          "dirigido a"
+        ]
+      },
+      "coverage_codes": [
+        "SUP"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "message_about",
+      "direction": "Message -> Project, WorkItem, Issue, or Event",
+      "meaning": "Message topic grounded in its content.",
+      "candidate_lexemes": {
+        "en": [
+          "message about",
+          "email about"
+        ],
+        "es": [
+          "mensaje sobre",
+          "correo sobre"
+        ]
+      },
+      "coverage_codes": [
+        "SUP"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "product_provided_by",
+      "direction": "ProductService -> Person or Organization",
+      "meaning": "Supplier/provider of product or service, not customer.",
+      "candidate_lexemes": {
+        "en": [
+          "provided by",
+          "service provider",
+          "vendor",
+          "supplier",
+          "provides"
+        ],
+        "es": [
+          "proporcionado por",
+          "proveedor del servicio",
+          "proveedor",
+          "suministrador",
+          "proporciona"
+        ]
+      },
+      "coverage_codes": [
+        "MKT"
+      ],
+      "ambiguity_note": "Vendor or supplier may identify a person, organization or role and does not alone establish provision of a particular product or service."
+    },
+    {
+      "source_id": "asset_owned_by",
+      "direction": "Asset -> Person, Group, or Organization",
+      "meaning": "Ownership, distinct from possession or maintenance.",
+      "candidate_lexemes": {
+        "en": [
+          "owned by",
+          "property of"
+        ],
+        "es": [
+          "propiedad de",
+          "pertenece a"
+        ]
+      },
+      "coverage_codes": [
+        "H5"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "asset_located_at",
+      "direction": "Asset -> Place",
+      "meaning": "Current physical location; movement supersedes prior value.",
+      "candidate_lexemes": {
+        "en": [
+          "located at",
+          "stored at"
+        ],
+        "es": [
+          "ubicado en",
+          "guardado en"
+        ]
+      },
+      "coverage_codes": [
+        "IT"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "asset_maintained_by",
+      "direction": "Asset -> Person or Organization",
+      "meaning": "Maintenance responsibility, distinct from ownership.",
+      "candidate_lexemes": {
+        "en": [
+          "maintained by",
+          "serviced by"
+        ],
+        "es": [
+          "mantenido por",
+          "mantenimiento a cargo de"
+        ]
+      },
+      "coverage_codes": [
+        "IT"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "agreement_party",
+      "direction": "Agreement -> Person or Organization",
+      "meaning": "Party to agreement; mere mention in document is insufficient.",
+      "candidate_lexemes": {
+        "en": [
+          "party to the agreement",
+          "contracting party"
+        ],
+        "es": [
+          "parte del acuerdo",
+          "parte contratante"
+        ]
+      },
+      "coverage_codes": [
+        "LEGAL"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "agreement_governs",
+      "direction": "Agreement -> ProductService, Asset, Project, or Account",
+      "meaning": "Agreement explicitly governs target.",
+      "candidate_lexemes": {
+        "en": [
+          "governs",
+          "covered by the agreement"
+        ],
+        "es": [
+          "rige",
+          "cubierto por el acuerdo"
+        ]
+      },
+      "coverage_codes": [
+        "CS"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "account_held_by",
+      "direction": "Account -> Person, Group, or Organization",
+      "meaning": "Account holder, not user merely accessing account.",
+      "candidate_lexemes": {
+        "en": [
+          "account holder",
+          "held by"
+        ],
+        "es": [
+          "titular de la cuenta",
+          "cuenta a nombre de"
+        ]
+      },
+      "coverage_codes": [
+        "SALESOPS"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "account_with",
+      "direction": "Account -> Organization",
+      "meaning": "Institution or provider maintaining the account.",
+      "candidate_lexemes": {
+        "en": [
+          "account with",
+          "account provider"
+        ],
+        "es": [
+          "cuenta en",
+          "proveedor de la cuenta"
+        ]
+      },
+      "coverage_codes": [
+        "SALESOPS"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "obligation_owed_by",
+      "direction": "Obligation -> Person, Group, or Organization",
+      "meaning": "Debtor or obligated party.",
+      "candidate_lexemes": {
+        "en": [
+          "owed by",
+          "debtor"
+        ],
+        "es": [
+          "adeudado por",
+          "deudor"
+        ]
+      },
+      "coverage_codes": [
+        "FIN"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "obligation_owed_to",
+      "direction": "Obligation -> Person or Organization",
+      "meaning": "Creditor or beneficiary.",
+      "candidate_lexemes": {
+        "en": [
+          "owed to",
+          "creditor",
+          "vendor",
+          "supplier"
+        ],
+        "es": [
+          "adeudado a",
+          "acreedor",
+          "proveedor"
+        ]
+      },
+      "coverage_codes": [
+        "FIN"
+      ],
+      "ambiguity_note": "Vendor, supplier or creditor is not by itself evidence that a particular obligation is owed to that party."
+    },
+    {
+      "source_id": "obligation_due_on",
+      "direction": "Obligation -> LocalDate",
+      "meaning": "Due date of obligation, not invoice issue date.",
+      "candidate_lexemes": {
+        "en": [
+          "payment due",
+          "due on",
+          "bill due date",
+          "invoice due date"
+        ],
+        "es": [
+          "pago pendiente para",
+          "vence el",
+          "fecha de vencimiento de la factura",
+          "vencimiento del recibo"
+        ]
+      },
+      "coverage_codes": [
+        "H4"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "obligation_amount",
+      "direction": "Obligation -> Money",
+      "meaning": "Amount and currency of this obligation; revision preserves old amount.",
+      "candidate_lexemes": {
+        "en": [
+          "amount owed",
+          "total due"
+        ],
+        "es": [
+          "importe adeudado",
+          "total a pagar"
+        ]
+      },
+      "coverage_codes": [
+        "FIN"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "obligation_payment_evidence",
+      "direction": "Obligation -> Document",
+      "meaning": "Payment receipt or record linked to obligation; evidence does not itself settle it.",
+      "candidate_lexemes": {
+        "en": [
+          "payment receipt",
+          "proof of payment"
+        ],
+        "es": [
+          "recibo de pago",
+          "comprobante de pago"
+        ]
+      },
+      "coverage_codes": [
+        "FIN"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "opportunity_owned_by",
+      "direction": "Opportunity -> Person or Group",
+      "meaning": "Responsible opportunity owner.",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity owner",
+          "responsible for the opportunity"
+        ],
+        "es": [
+          "responsable de la oportunidad",
+          "a cargo de la oportunidad"
+        ]
+      },
+      "coverage_codes": [
+        "SALES"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "opportunity_with",
+      "direction": "Opportunity -> Person or Organization",
+      "meaning": "Counterparty to opportunity, not the owner.",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity with",
+          "counterparty"
+        ],
+        "es": [
+          "oportunidad con",
+          "contraparte"
+        ]
+      },
+      "coverage_codes": [
+        "SALES"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "opportunity_stage",
+      "direction": "Opportunity -> StatusText",
+      "meaning": "Versioned stage value; a proposed stage is not current.",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity stage",
+          "sales stage"
+        ],
+        "es": [
+          "etapa de la oportunidad",
+          "fase de venta"
+        ]
+      },
+      "coverage_codes": [
+        "SALES"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "group_resides_at",
+      "direction": "Group -> Place",
+      "meaning": "Household or other group residence; visiting is insufficient.",
+      "candidate_lexemes": {
+        "en": [
+          "resides at",
+          "household address"
+        ],
+        "es": [
+          "reside en",
+          "domicilio del hogar"
+        ]
+      },
+      "coverage_codes": [
+        "H1"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "animal_cared_for_by",
+      "direction": "Animal -> Person or Group",
+      "meaning": "Explicit care responsibility, distinct from ownership.",
+      "candidate_lexemes": {
+        "en": [
+          "cares for the animal",
+          "animal caregiver"
+        ],
+        "es": [
+          "cuida al animal",
+          "cuidador del animal"
+        ]
+      },
+      "coverage_codes": [
+        "H9"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    },
+    {
+      "source_id": "animal_care_task",
+      "direction": "Animal -> WorkItem",
+      "meaning": "Care task concerning the named animal.",
+      "candidate_lexemes": {
+        "en": [
+          "animal care task",
+          "pet care task"
+        ],
+        "es": [
+          "tarea de cuidado del animal",
+          "tarea de cuidado de la mascota"
+        ]
+      },
+      "coverage_codes": [
+        "H9"
+      ],
+      "ambiguity_note": "Lexemes can express other relations or reverse roles; apply the source meaning and direction above, and do not infer this relation from a phrase alone."
+    }
+  ],
+  "proposed_extensions": [
+    {
+      "suggestion_id": "decision_rationale",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "Decision -> rationale/evidence",
+      "meaning": "The stated reason or evidence for a decision.",
+      "candidate_lexemes": {
+        "en": [
+          "reason for the decision",
+          "decided because"
+        ],
+        "es": [
+          "motivo de la decisi\u00f3n",
+          "se decidi\u00f3 porque"
+        ]
+      },
+      "affected_personas": [
+        "Software Engineer",
+        "Product Manager",
+        "Chief of staff"
+      ],
+      "ambiguity_note": "The surface phrase alone does not establish this meaning, its argument direction, or its applicability."
+    },
+    {
+      "suggestion_id": "evidence_supports_finding",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "Evidence -> finding",
+      "meaning": "Evidence explicitly supports a finding or conclusion.",
+      "candidate_lexemes": {
+        "en": [
+          "evidence supports",
+          "finding supported by"
+        ],
+        "es": [
+          "la evidencia respalda",
+          "hallazgo respaldado por"
+        ]
+      },
+      "affected_personas": [
+        "Researcher or analyst",
+        "IT service operations lead"
+      ],
+      "ambiguity_note": "The surface phrase alone does not establish this meaning, its argument direction, or its applicability."
+    },
+    {
+      "suggestion_id": "evidence_refutes_finding",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "Evidence -> finding",
+      "meaning": "Evidence explicitly contradicts or refutes a finding or conclusion.",
+      "candidate_lexemes": {
+        "en": [
+          "evidence refutes",
+          "contradicted by"
+        ],
+        "es": [
+          "la evidencia refuta",
+          "contradicho por"
+        ]
+      },
+      "affected_personas": [
+        "Researcher or analyst",
+        "IT service operations lead"
+      ],
+      "ambiguity_note": "The surface phrase alone does not establish this meaning, its argument direction, or its applicability."
+    },
+    {
+      "suggestion_id": "policy_applies_to",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "Policy -> case/person/work item",
+      "meaning": "A policy is stated to apply within the specified scope and time.",
+      "candidate_lexemes": {
+        "en": [
+          "policy applies to",
+          "covered by the policy"
+        ],
+        "es": [
+          "la pol\u00edtica se aplica a",
+          "cubierto por la pol\u00edtica"
+        ]
+      },
+      "affected_personas": [
+        "Human Resources Business Partner",
+        "Customer support specialist",
+        "Finance controller"
+      ],
+      "ambiguity_note": "The surface phrase alone does not establish this meaning, its argument direction, or its applicability."
+    },
+    {
+      "suggestion_id": "exception_applies_to",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "Exception -> case/person/work item",
+      "meaning": "An explicit exception applies within the specified scope and time.",
+      "candidate_lexemes": {
+        "en": [
+          "exception applies to",
+          "exempt from"
+        ],
+        "es": [
+          "la excepci\u00f3n se aplica a",
+          "exento de"
+        ]
+      },
+      "affected_personas": [
+        "Personal assistant for home",
+        "Sales or Account Executive",
+        "Human Resources Business Partner"
+      ],
+      "ambiguity_note": "The surface phrase alone does not establish this meaning, its argument direction, or its applicability."
+    },
+    {
+      "suggestion_id": "commitment_to",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "No binary direction prescribed: preserve actor, action, and recipient as separate source-grounded roles.",
+      "meaning": "An explicit promise or commitment with independently source-grounded actor, action and recipient roles when each is stated.",
+      "candidate_lexemes": {
+        "en": [
+          "promised to",
+          "committed to"
+        ],
+        "es": [
+          "prometi\u00f3",
+          "se comprometi\u00f3 a"
+        ]
+      },
+      "affected_personas": [
+        "Sales or Account Executive",
+        "Chief of staff",
+        "Customer support specialist"
+      ],
+      "ambiguity_note": "A promise can omit its recipient or action; do not invent a missing role, claim completion, or convert these roles into one binary edge."
+    },
+    {
+      "suggestion_id": "constraint_applies_to",
+      "status": "unapproved_suggestion_not_catalog_id",
+      "direction": "Constraint -> project/person/work item",
+      "meaning": "A stated constraint applies to a specified subject and context.",
+      "candidate_lexemes": {
+        "en": [
+          "constraint on",
+          "must not exceed"
+        ],
+        "es": [
+          "restricci\u00f3n sobre",
+          "no debe superar"
+        ]
+      },
+      "affected_personas": [
+        "Product Manager",
+        "Software Engineer",
+        "Personal assistant for home"
+      ],
+      "ambiguity_note": "The surface phrase alone does not establish this meaning, its argument direction, or its applicability."
+    }
+  ],
+  "known_gaps": [
+    "Preference is a separate user-context record, not one of the 53 semantic relations.",
+    "The catalog describes no standalone evidence-support or evidence-refutation relation.",
+    "Current mappings do not supply generic correction, attribution, uncertainty, action-state, or temporal qualifier contracts."
+  ],
+  "qualifier_hints": {
+    "status": "experimental_unvalidated_non_authoritative",
+    "usage_note": "Open illustrative lexical hints only; not an allowlist, parser grammar, proof, semantic classifier, or basis for inferring scope or direction. Unknown qualifiers remain allowed.",
+    "items": [
+      {
+        "hint_id": "time_expression",
+        "meaning": "A source expression referring to a date, time, interval or relative time.",
+        "candidate_lexemes": {
+          "en": [
+            "today",
+            "tomorrow",
+            "last week",
+            "in the morning"
+          ],
+          "es": [
+            "hoy",
+            "ma\u00f1ana",
+            "la semana pasada",
+            "por la ma\u00f1ana"
+          ]
+        },
+        "ambiguity_note": "Relative expressions require an explicit temporal anchor; the same expression can have different referents."
+      },
+      {
+        "hint_id": "due_time",
+        "meaning": "A stated deadline or due time for a specific item or obligation.",
+        "candidate_lexemes": {
+          "en": [
+            "due",
+            "deadline",
+            "by Friday"
+          ],
+          "es": [
+            "vence",
+            "fecha l\u00edmite",
+            "para el viernes"
+          ]
+        },
+        "ambiguity_note": "A mentioned time may be an event, creation or completion time rather than a due time."
+      },
+      {
+        "hint_id": "event_time",
+        "meaning": "A stated scheduled or observed time for an event.",
+        "candidate_lexemes": {
+          "en": [
+            "scheduled for",
+            "took place on",
+            "at noon"
+          ],
+          "es": [
+            "programado para",
+            "tuvo lugar el",
+            "al mediod\u00eda"
+          ]
+        },
+        "ambiguity_note": "An event time is not automatically a deadline, and a schedule is not proof the event occurred."
+      },
+      {
+        "hint_id": "planned",
+        "meaning": "A stated prospective or intended action or event.",
+        "candidate_lexemes": {
+          "en": [
+            "plans to",
+            "intends to",
+            "will"
+          ],
+          "es": [
+            "planea",
+            "tiene intenci\u00f3n de",
+            "har\u00e1"
+          ]
+        },
+        "ambiguity_note": "Future or intention language does not prove an assignment, commitment or completed action."
+      },
+      {
+        "hint_id": "completed",
+        "meaning": "An action explicitly described as completed.",
+        "candidate_lexemes": {
+          "en": [
+            "completed",
+            "finished",
+            "done"
+          ],
+          "es": [
+            "complet\u00f3",
+            "termin\u00f3",
+            "hecho"
+          ]
+        },
+        "ambiguity_note": "A past reference or a word such as done can describe a proposal, negation or quoted statement rather than a completed action."
+      },
+      {
+        "hint_id": "negation",
+        "meaning": "An explicit negation affecting a source assertion.",
+        "candidate_lexemes": {
+          "en": [
+            "not",
+            "never",
+            "did not"
+          ],
+          "es": [
+            "no",
+            "nunca",
+            "no hizo"
+          ]
+        },
+        "ambiguity_note": "The scope of negation must be established from context; a token can apply to only part of a sentence."
+      },
+      {
+        "hint_id": "conditionality",
+        "meaning": "A statement presented as conditional or hypothetical.",
+        "candidate_lexemes": {
+          "en": [
+            "if",
+            "unless",
+            "would"
+          ],
+          "es": [
+            "si",
+            "a menos que",
+            "har\u00eda"
+          ]
+        },
+        "ambiguity_note": "A conditional does not establish that its condition or consequence actually occurred."
+      },
+      {
+        "hint_id": "correction_retraction",
+        "meaning": "An explicit correction, replacement or withdrawal of an earlier statement.",
+        "candidate_lexemes": {
+          "en": [
+            "correction",
+            "instead",
+            "retract"
+          ],
+          "es": [
+            "correcci\u00f3n",
+            "en cambio",
+            "retiro"
+          ]
+        },
+        "ambiguity_note": "Identify the statement being revised and its scope; contrast or a later mention is not necessarily a correction."
+      },
+      {
+        "hint_id": "attribution",
+        "meaning": "A source explicitly attributes a claim to a speaker or document.",
+        "candidate_lexemes": {
+          "en": [
+            "according to",
+            "said",
+            "reported"
+          ],
+          "es": [
+            "seg\u00fan",
+            "dijo",
+            "inform\u00f3"
+          ]
+        },
+        "ambiguity_note": "Attribution distinguishes a speaker\u2019s claim from the author\u2019s asserted fact; names nearby are not necessarily speakers."
+      },
+      {
+        "hint_id": "uncertainty",
+        "meaning": "A source explicitly expresses uncertainty, possibility or lack of knowledge about a claim.",
+        "candidate_lexemes": {
+          "en": [
+            "may",
+            "might",
+            "possibly",
+            "uncertain"
+          ],
+          "es": [
+            "puede que",
+            "quiz\u00e1",
+            "posiblemente",
+            "no se sabe"
+          ]
+        },
+        "ambiguity_note": "Establish which claim the uncertainty qualifies from source context; the word alone does not establish certainty, occurrence or scope."
+      }
+    ]
+  },
+  "proposed_entity_types": {
+    "status": "unapproved_suggestions_not_catalog_ids",
+    "usage_note": "Open candidate concepts for exploration only; these are not schema constraints, a closed type list, validated facts or approved catalog entries.",
+    "items": [
+      {
+        "suggestion_id": "policy",
+        "meaning": "An expressed policy or rule; distinct from a document that describes it.",
+        "candidate_lexemes": {
+          "en": [
+            "policy",
+            "rule"
+          ],
+          "es": [
+            "pol\u00edtica",
+            "norma"
+          ]
+        },
+        "affected_personas": [
+          "Human Resources Business Partner",
+          "Customer support specialist"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "finding",
+        "meaning": "A finding or conclusion that may be supported, revised or disputed.",
+        "candidate_lexemes": {
+          "en": [
+            "finding",
+            "conclusion"
+          ],
+          "es": [
+            "hallazgo",
+            "conclusi\u00f3n"
+          ]
+        },
+        "affected_personas": [
+          "Researcher or analyst",
+          "IT service operations lead"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "evidence",
+        "meaning": "A piece of evidence or observation offered for a claim.",
+        "candidate_lexemes": {
+          "en": [
+            "evidence",
+            "observation"
+          ],
+          "es": [
+            "evidencia",
+            "observaci\u00f3n"
+          ]
+        },
+        "affected_personas": [
+          "Researcher or analyst",
+          "Software Engineer"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "constraint",
+        "meaning": "A stated limit or condition on a person, project or activity.",
+        "candidate_lexemes": {
+          "en": [
+            "constraint",
+            "limitation"
+          ],
+          "es": [
+            "restricci\u00f3n",
+            "limitaci\u00f3n"
+          ]
+        },
+        "affected_personas": [
+          "Product Manager",
+          "Software Engineer"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "exception",
+        "meaning": "A stated exception to a policy, priority or condition.",
+        "candidate_lexemes": {
+          "en": [
+            "exception",
+            "exemption"
+          ],
+          "es": [
+            "excepci\u00f3n",
+            "exenci\u00f3n"
+          ]
+        },
+        "affected_personas": [
+          "Personal assistant for home",
+          "Human Resources Business Partner"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "audience",
+        "meaning": "An intended group of recipients or readers.",
+        "candidate_lexemes": {
+          "en": [
+            "audience",
+            "readership"
+          ],
+          "es": [
+            "audiencia",
+            "p\u00fablico"
+          ]
+        },
+        "affected_personas": [
+          "Marketer",
+          "Chief of staff"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "brief",
+        "meaning": "A creative, project or audience brief as a conceptual work context.",
+        "candidate_lexemes": {
+          "en": [
+            "brief",
+            "creative brief"
+          ],
+          "es": [
+            "brief",
+            "resumen creativo"
+          ]
+        },
+        "affected_personas": [
+          "Marketer",
+          "Product Manager"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      },
+      {
+        "suggestion_id": "commitment",
+        "meaning": "An explicit promise or commitment involving separately grounded roles.",
+        "candidate_lexemes": {
+          "en": [
+            "commitment",
+            "promise"
+          ],
+          "es": [
+            "compromiso",
+            "promesa"
+          ]
+        },
+        "affected_personas": [
+          "Sales or Account Executive",
+          "Chief of staff"
+        ],
+        "ambiguity_note": "A term can refer to another type or a non-entity; source context and independent validation are required."
+      }
+    ]
+  }
+}

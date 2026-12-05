@@ -1,0 +1,168 @@
+[
+  {
+    "split": "training",
+    "group": "standing-and-completed",
+    "language": "en",
+    "source": "The guild Walnut Song issues badge Laminated Star. Nara Quill cleaned tray TY-731.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "guild", "quote": "Walnut Song", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "badge", "quote": "Laminated Star", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "person", "quote": "Nara Quill", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "tray", "quote": "TY-731", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "event", "quote": "cleaned tray TY-731", "occurrence": 1, "state": "completed", "state_anchor": "cleaned", "state_evidence": "Nara Quill cleaned tray TY-731"}
+      ],
+      "relationships": [
+        {"predicate": "issued_by", "subject_id": 2, "object_id": 1, "evidence": "guild Walnut Song issues badge Laminated Star", "anchor": "issues", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 5, "object_id": 3, "evidence": "Nara Quill cleaned tray TY-731", "anchor": "cleaned", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 5, "object_id": 4, "evidence": "cleaned tray TY-731", "anchor": "cleaned", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "standing-and-completed",
+    "language": "es",
+    "source": "El gremio Canto del Nogal emite la insignia Estrella Laminada. Nara Quill limpió la bandeja TY-731.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "guild", "quote": "Canto del Nogal", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "badge", "quote": "Estrella Laminada", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "person", "quote": "Nara Quill", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "tray", "quote": "TY-731", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "event", "quote": "limpió la bandeja TY-731", "occurrence": 1, "state": "completed", "state_anchor": "limpió", "state_evidence": "Nara Quill limpió la bandeja TY-731"}
+      ],
+      "relationships": [
+        {"predicate": "issued_by", "subject_id": 2, "object_id": 1, "evidence": "gremio Canto del Nogal emite la insignia Estrella Laminada", "anchor": "emite", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 5, "object_id": 3, "evidence": "Nara Quill limpió la bandeja TY-731", "anchor": "limpió", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 5, "object_id": 4, "evidence": "limpió la bandeja TY-731", "anchor": "limpió", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "shared-target",
+    "language": "en",
+    "source": "Tavi Bren scanned and archived slide SD-153.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Tavi Bren", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "slide", "quote": "SD-153", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "scanned", "occurrence": 1, "state": "completed", "state_anchor": "scanned", "state_evidence": "Tavi Bren scanned"},
+        {"id": 4, "type": "event", "quote": "archived slide SD-153", "occurrence": 1, "state": "completed", "state_anchor": "archived", "state_evidence": "Tavi Bren scanned and archived slide SD-153"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 3, "object_id": 1, "evidence": "Tavi Bren scanned", "anchor": "scanned", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 3, "object_id": 2, "evidence": "scanned and archived slide SD-153", "anchor": "scanned", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 4, "object_id": 1, "evidence": "Tavi Bren scanned and archived slide SD-153", "anchor": "archived", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 4, "object_id": 2, "evidence": "archived slide SD-153", "anchor": "archived", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "shared-target",
+    "language": "es",
+    "source": "Tavi Bren escaneó y archivó la diapositiva SD-153.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Tavi Bren", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "slide", "quote": "SD-153", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "escaneó", "occurrence": 1, "state": "completed", "state_anchor": "escaneó", "state_evidence": "Tavi Bren escaneó"},
+        {"id": 4, "type": "event", "quote": "archivó la diapositiva SD-153", "occurrence": 1, "state": "completed", "state_anchor": "archivó", "state_evidence": "Tavi Bren escaneó y archivó la diapositiva SD-153"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 3, "object_id": 1, "evidence": "Tavi Bren escaneó", "anchor": "escaneó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 3, "object_id": 2, "evidence": "escaneó y archivó la diapositiva SD-153", "anchor": "escaneó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 4, "object_id": 1, "evidence": "Tavi Bren escaneó y archivó la diapositiva SD-153", "anchor": "archivó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 4, "object_id": 2, "evidence": "archivó la diapositiva SD-153", "anchor": "archivó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "repeated-verb",
+    "language": "en",
+    "source": "Dena Sanz sorted token TK-312 and sorted token TK-802.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Dena Sanz", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "token", "quote": "TK-312", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "token", "quote": "TK-802", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "event", "quote": "sorted token TK-312", "occurrence": 1, "state": "completed", "state_anchor": "sorted token TK-312", "state_evidence": "Dena Sanz sorted token TK-312"},
+        {"id": 5, "type": "event", "quote": "sorted token TK-802", "occurrence": 1, "state": "completed", "state_anchor": "sorted token TK-802", "state_evidence": "Dena Sanz sorted token TK-312 and sorted token TK-802"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 4, "object_id": 1, "evidence": "Dena Sanz sorted token TK-312", "anchor": "sorted token TK-312", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 4, "object_id": 2, "evidence": "sorted token TK-312", "anchor": "sorted token TK-312", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 5, "object_id": 1, "evidence": "Dena Sanz sorted token TK-312 and sorted token TK-802", "anchor": "sorted token TK-802", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 5, "object_id": 3, "evidence": "sorted token TK-802", "anchor": "sorted token TK-802", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "repeated-verb",
+    "language": "es",
+    "source": "Dena Sanz clasificó la ficha TK-312 y clasificó la ficha TK-802.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Dena Sanz", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "token", "quote": "TK-312", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "token", "quote": "TK-802", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "event", "quote": "clasificó la ficha TK-312", "occurrence": 1, "state": "completed", "state_anchor": "clasificó la ficha TK-312", "state_evidence": "Dena Sanz clasificó la ficha TK-312"},
+        {"id": 5, "type": "event", "quote": "clasificó la ficha TK-802", "occurrence": 1, "state": "completed", "state_anchor": "clasificó la ficha TK-802", "state_evidence": "Dena Sanz clasificó la ficha TK-312 y clasificó la ficha TK-802"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 4, "object_id": 1, "evidence": "Dena Sanz clasificó la ficha TK-312", "anchor": "clasificó la ficha TK-312", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 4, "object_id": 2, "evidence": "clasificó la ficha TK-312", "anchor": "clasificó la ficha TK-312", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 5, "object_id": 1, "evidence": "Dena Sanz clasificó la ficha TK-312 y clasificó la ficha TK-802", "anchor": "clasificó la ficha TK-802", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 5, "object_id": 3, "evidence": "clasificó la ficha TK-802", "anchor": "clasificó la ficha TK-802", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "quoted-polarity",
+    "language": "en",
+    "source": "Iria Holt said, “Bela Moss approved requisition RQ-678 but did not approve requisition RQ-921.”",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Iria Holt", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Bela Moss", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "requisition", "quote": "RQ-678", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "requisition", "quote": "RQ-921", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "approved_by", "subject_id": 3, "object_id": 2, "evidence": "Iria Holt said, “Bela Moss approved requisition RQ-678", "anchor": "approved", "polarity": "positive", "commitment": "quoted", "attributed_to_id": 1},
+        {"predicate": "approved_by", "subject_id": 4, "object_id": 2, "evidence": "Iria Holt said, “Bela Moss approved requisition RQ-678 but did not approve requisition RQ-921", "anchor": "did not approve", "polarity": "negative", "commitment": "quoted", "attributed_to_id": 1}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "quoted-polarity",
+    "language": "es",
+    "source": "Iria Holt dijo: «Bela Moss aprobó la solicitud RQ-678, pero no aprobó la solicitud RQ-921».",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Iria Holt", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Bela Moss", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "requisition", "quote": "RQ-678", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "requisition", "quote": "RQ-921", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "approved_by", "subject_id": 3, "object_id": 2, "evidence": "Iria Holt dijo: «Bela Moss aprobó la solicitud RQ-678", "anchor": "aprobó", "polarity": "positive", "commitment": "quoted", "attributed_to_id": 1},
+        {"predicate": "approved_by", "subject_id": 4, "object_id": 2, "evidence": "Iria Holt dijo: «Bela Moss aprobó la solicitud RQ-678, pero no aprobó la solicitud RQ-921", "anchor": "no aprobó", "polarity": "negative", "commitment": "quoted", "attributed_to_id": 1}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]

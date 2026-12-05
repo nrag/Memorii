@@ -1,0 +1,6 @@
+FROM memorii-extraction-eval:local
+
+# Stanza's default local pipelines do not require the optional transformer
+# package. Keep the existing image intact and derive a separate runtime.
+RUN python -m pip uninstall -y transformers && \
+    python -c 'import importlib.util as u; assert all(u.find_spec(n) is None for n in ("spacy", "transformers", "wtpsplit"))'

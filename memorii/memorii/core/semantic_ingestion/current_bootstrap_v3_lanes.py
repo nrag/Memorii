@@ -68,10 +68,10 @@ class CurrentBootstrapV3InstalledLanes:
         )
         self.proposal_capability_fingerprint = self._digest("proposal-capability")
 
-    def stanza(self, request: BootstrapLinguisticAnalysisRequestV3) -> LinguisticAnalysis:
+    def stanza(self, request: BootstrapLinguisticAnalysisRequestV3) -> LinguisticAnalysis | None:
         return self._linguistic(request, expected=self.stanza_manifest)
 
-    def spacy(self, request: BootstrapLinguisticAnalysisRequestV3) -> LinguisticAnalysis:
+    def spacy(self, request: BootstrapLinguisticAnalysisRequestV3) -> LinguisticAnalysis | None:
         return self._linguistic(request, expected=self.spacy_manifest)
 
     def predicate(

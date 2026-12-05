@@ -1,0 +1,278 @@
+{
+  "schema_version": 1,
+  "graphs": [
+    {
+      "id": "test-panel-finishing",
+      "intent": "Separate coordinated action mentions with one shared target and require a literal continuous citation.",
+      "entities": [
+        {"id": "maker", "type": "person"},
+        {"id": "panel", "type": "panel"},
+        {"id": "sand", "type": "event", "state": "completed"},
+        {"id": "varnish", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "sand", "object_id": "maker"},
+        {"predicate": "target", "subject_id": "sand", "object_id": "panel"},
+        {"predicate": "performed_by", "subject_id": "varnish", "object_id": "maker"},
+        {"predicate": "target", "subject_id": "varnish", "object_id": "panel"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Toma Ibarra sanded and varnished panel PL-364.",
+          "mentions": {"maker":"Toma Ibarra", "panel":"PL-364", "sand":"sanded", "varnish":"varnished panel PL-364"},
+          "evidence": [
+            "Toma Ibarra sanded",
+            "sanded and varnished panel PL-364",
+            "Toma Ibarra sanded and varnished panel PL-364",
+            "varnished panel PL-364"
+          ]
+        },
+        "es": {
+          "text": "Toma Ibarra lijó y barnizó el panel PL-364.",
+          "mentions": {"maker":"Toma Ibarra", "panel":"PL-364", "sand":"lijó", "varnish":"barnizó el panel PL-364"},
+          "evidence": [
+            "Toma Ibarra lijó",
+            "lijó y barnizó el panel PL-364",
+            "Toma Ibarra lijó y barnizó el panel PL-364",
+            "barnizó el panel PL-364"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-galley-passes",
+      "intent": "Keep two distinct documented completions with distinct actors and the same object named at separate source occurrences.",
+      "entities": [
+        {"id": "proofreader", "type": "person"},
+        {"id": "reviewer", "type": "person"},
+        {"id": "first_galley", "type": "galley"},
+        {"id": "second_galley", "type": "galley"},
+        {"id": "proofread", "type": "event", "state": "completed"},
+        {"id": "review", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "proofread", "object_id": "proofreader"},
+        {"predicate": "target", "subject_id": "proofread", "object_id": "first_galley"},
+        {"predicate": "performed_by", "subject_id": "review", "object_id": "reviewer"},
+        {"predicate": "target", "subject_id": "review", "object_id": "second_galley"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Asha Ren proofread galley GL-326. Teo Iris reviewed galley GL-326.",
+          "mentions": {"proofreader":"Asha Ren", "reviewer":"Teo Iris", "first_galley":{"quote":"GL-326", "occurrence":1}, "second_galley":{"quote":"GL-326", "occurrence":2}, "proofread":"proofread galley GL-326", "review":"reviewed galley GL-326"},
+          "evidence": [
+            "Asha Ren proofread galley GL-326",
+            "proofread galley GL-326",
+            "Teo Iris reviewed galley GL-326",
+            "reviewed galley GL-326"
+          ]
+        },
+        "es": {
+          "text": "Asha Ren corrigió las pruebas de galera GL-326. Teo Iris revisó las pruebas de galera GL-326.",
+          "mentions": {"proofreader":"Asha Ren", "reviewer":"Teo Iris", "first_galley":{"quote":"GL-326", "occurrence":1}, "second_galley":{"quote":"GL-326", "occurrence":2}, "proofread":"corrigió las pruebas de galera GL-326", "review":"revisó las pruebas de galera GL-326"},
+          "evidence": [
+            "Asha Ren corrigió las pruebas de galera GL-326",
+            "corrigió las pruebas de galera GL-326",
+            "Teo Iris revisó las pruebas de galera GL-326",
+            "revisó las pruebas de galera GL-326"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-charter-and-receipt",
+      "intent": "The denied signature comes before a completed act. Keep negative scope local and cite the shared actor across both clauses when needed.",
+      "entities": [
+        {"id": "clerk", "type": "person"},
+        {"id": "charter", "type": "charter"},
+        {"id": "receipt", "type": "receipt"},
+        {"id": "file", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "signed_by", "subject_id": "charter", "object_id": "clerk", "polarity": "negative"},
+        {"predicate": "performed_by", "subject_id": "file", "object_id": "clerk"},
+        {"predicate": "target", "subject_id": "file", "object_id": "receipt"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Vela Cruz did not sign charter CH-630 but filed receipt RE-505.",
+          "mentions": {"clerk":"Vela Cruz", "charter":"CH-630", "receipt":"RE-505", "file":"filed receipt RE-505"},
+          "evidence": [
+            "Vela Cruz did not sign charter CH-630",
+            "Vela Cruz did not sign charter CH-630 but filed receipt RE-505",
+            "filed receipt RE-505"
+          ]
+        },
+        "es": {
+          "text": "Vela Cruz no firmó la carta orgánica CH-630, pero archivó el recibo RE-505.",
+          "mentions": {"clerk":"Vela Cruz", "charter":"CH-630", "receipt":"RE-505", "file":"archivó el recibo RE-505"},
+          "evidence": [
+            "Vela Cruz no firmó la carta orgánica CH-630",
+            "Vela Cruz no firmó la carta orgánica CH-630, pero archivó el recibo RE-505",
+            "archivó el recibo RE-505"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-buoy-and-barge",
+      "intent": "A reported completion before a conditional action is still the only grounded completion.",
+      "entities": [
+        {"id": "inspector", "type": "person"},
+        {"id": "moorer", "type": "person"},
+        {"id": "buoy", "type": "buoy"},
+        {"id": "barge", "type": "barge"},
+        {"id": "inspect", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "inspect", "object_id": "inspector"},
+        {"predicate": "target", "subject_id": "inspect", "object_id": "buoy"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Mara Soler inspected buoy BY-645. If the ice clears, Ciro Luna will moor barge BG-801.",
+          "mentions": {"inspector":"Mara Soler", "moorer":"Ciro Luna", "buoy":"BY-645", "barge":"BG-801", "inspect":"inspected buoy BY-645"},
+          "evidence": [
+            "Mara Soler inspected buoy BY-645",
+            "inspected buoy BY-645"
+          ]
+        },
+        "es": {
+          "text": "Mara Soler inspeccionó la boya BY-645. Si se despeja el hielo, Ciro Luna amarrará la barcaza BG-801.",
+          "mentions": {"inspector":"Mara Soler", "moorer":"Ciro Luna", "buoy":"BY-645", "barge":"BG-801", "inspect":"inspeccionó la boya BY-645"},
+          "evidence": [
+            "Mara Soler inspeccionó la boya BY-645",
+            "inspeccionó la boya BY-645"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-crate-and-counters",
+      "intent": "Retain an independent completed event and a distinct explicit plan without assigning completion to the plan.",
+      "entities": [
+        {"id": "packer", "type": "person"},
+        {"id": "planner", "type": "person"},
+        {"id": "crate", "type": "crate"},
+        {"id": "wrap", "type": "event", "state": "completed"},
+        {"id": "reset", "type": "event", "state": "planned"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "wrap", "object_id": "packer"},
+        {"predicate": "target", "subject_id": "wrap", "object_id": "crate"},
+        {"predicate": "assigned_to", "subject_id": "reset", "object_id": "planner"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Cora Saín wrapped crate CT-752. Ender Mejía will reset the counters.",
+          "mentions": {"packer":"Cora Saín", "planner":"Ender Mejía", "crate":"CT-752", "wrap":"wrapped crate CT-752", "reset":"reset the counters"},
+          "evidence": [
+            "Cora Saín wrapped crate CT-752",
+            "wrapped crate CT-752",
+            "Ender Mejía will reset the counters"
+          ]
+        },
+        "es": {
+          "text": "Cora Saín envolvió el cajón CT-752. Ender Mejía reiniciará los contadores.",
+          "mentions": {"packer":"Cora Saín", "planner":"Ender Mejía", "crate":"CT-752", "wrap":"envolvió el cajón CT-752", "reset":"reiniciará los contadores"},
+          "evidence": [
+            "Cora Saín envolvió el cajón CT-752",
+            "envolvió el cajón CT-752",
+            "Ender Mejía reiniciará los contadores"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-ramp-and-clearance",
+      "intent": "Keep a completed inspection separate from an attributed denial concerning a different source object.",
+      "entities": [
+        {"id": "inspector", "type": "person"},
+        {"id": "quoted_approver", "type": "person"},
+        {"id": "reporter", "type": "person"},
+        {"id": "ramp", "type": "ramp"},
+        {"id": "permit", "type": "permit"},
+        {"id": "inspect", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "inspect", "object_id": "inspector"},
+        {"predicate": "target", "subject_id": "inspect", "object_id": "ramp"},
+        {"predicate": "approved_by", "subject_id": "permit", "object_id": "quoted_approver", "polarity": "negative", "commitment": "quoted", "attributed_to_id": "reporter"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Sana Rueda inspected ramp RM-850. Leo Vélez wrote, “Sana Rueda did not approve permit PX-114.”",
+          "mentions": {"inspector":{"quote":"Sana Rueda", "occurrence":1}, "quoted_approver":{"quote":"Sana Rueda", "occurrence":2}, "reporter":"Leo Vélez", "ramp":"RM-850", "permit":"PX-114", "inspect":"inspected ramp RM-850"},
+          "evidence": [
+            "Sana Rueda inspected ramp RM-850",
+            "inspected ramp RM-850",
+            "Leo Vélez wrote, “Sana Rueda did not approve permit PX-114"
+          ]
+        },
+        "es": {
+          "text": "Sana Rueda inspeccionó la rampa RM-850. Leo Vélez escribió: «Sana Rueda no aprobó el permiso PX-114».",
+          "mentions": {"inspector":{"quote":"Sana Rueda", "occurrence":1}, "quoted_approver":{"quote":"Sana Rueda", "occurrence":2}, "reporter":"Leo Vélez", "ramp":"RM-850", "permit":"PX-114", "inspect":"inspeccionó la rampa RM-850"},
+          "evidence": [
+            "Sana Rueda inspeccionó la rampa RM-850",
+            "inspeccionó la rampa RM-850",
+            "Leo Vélez escribió: «Sana Rueda no aprobó el permiso PX-114"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-stencil-pattern",
+      "intent": "Preserve derived-work direction when the source comes first in both languages and retain the specific noun types.",
+      "entities": [
+        {"id": "stencil", "type": "stencil"},
+        {"id": "pattern", "type": "pattern"}
+      ],
+      "relationships": [
+        {"predicate": "based_on", "subject_id": "pattern", "object_id": "stencil"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The stencil Falcon Meter served as the basis for the pattern Paper Finch.",
+          "mentions": {"stencil":"Falcon Meter", "pattern":"Paper Finch"},
+          "evidence": [
+            "stencil Falcon Meter served as the basis for the pattern Paper Finch"
+          ]
+        },
+        "es": {
+          "text": "La plantilla Medidor Halcón sirvió de base para el patrón Pinzón de Papel.",
+          "mentions": {"stencil":"Medidor Halcón", "pattern":"Pinzón de Papel"},
+          "evidence": [
+            "plantilla Medidor Halcón sirvió de base para el patrón Pinzón de Papel"
+          ]
+        }
+      }
+    },
+    {
+      "id": "test-gallery-mural",
+      "intent": "A containment control should preserve predicate meaning, concept specificity, and exact source spans.",
+      "entities": [
+        {"id": "mural", "type": "mural"},
+        {"id": "gallery", "type": "gallery"}
+      ],
+      "relationships": [
+        {"predicate": "located_in", "subject_id": "mural", "object_id": "gallery"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The mural MN-582 is inside the gallery Slate Wheat.",
+          "mentions": {"mural":"MN-582", "gallery":"Slate Wheat"},
+          "evidence": [
+            "mural MN-582 is inside the gallery Slate Wheat"
+          ]
+        },
+        "es": {
+          "text": "El mural MN-582 está dentro de la galería Trigo Pizarra.",
+          "mentions": {"mural":"MN-582", "gallery":"Trigo Pizarra"},
+          "evidence": [
+            "mural MN-582 está dentro de la galería Trigo Pizarra"
+          ]
+        }
+      }
+    }
+  ]
+}

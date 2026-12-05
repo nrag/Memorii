@@ -66,6 +66,7 @@ from memorii.core.prompts.schema_parity import (
     assert_supported_json_schema,
 )
 from memorii.core.semantic_ingestion.prompt_authority import SemanticPromptProposalEnvelope
+from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph as StanzaOnlyGraphResponse
 from pydantic import BaseModel, ValidationError
 from tests.prompt_contract_manifest import PromptContractManifestEntry, prompt_contract_manifest_by_ref
 
@@ -169,6 +170,7 @@ _OUTPUT_MODELS_BY_REF[PromptBackedStructuredQueryAnalysisProvider.prompt_ref] = 
     PromptBackedStructuredQueryAnalysisProvider.output_model
 )
 _OUTPUT_MODELS_BY_REF["semantic_ingestion_proposal:v1"] = SemanticPromptProposalEnvelope
+_OUTPUT_MODELS_BY_REF["luna_graph_extraction:v1"] = StanzaOnlyGraphResponse
 
 _SEMANTIC_MODELS_BY_REF = {
     "evidence_selection:v1": EvidenceSelectionDecision,

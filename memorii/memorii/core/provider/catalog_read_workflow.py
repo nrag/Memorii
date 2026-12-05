@@ -15,7 +15,7 @@ from memorii.core.memory_evolution.writer_admission import CatalogBundleLocator
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.memory_plane.service import MemoryPlaneService
 from memorii.core.memory_plane.store import CatalogMetadataSnapshot, MemoryPlaneCorruptionError
-from memorii.core.scoped_context.authority import ScopedHostReadAuthority
+from memorii.core.scoped_context.authority import ResolvedScopedReadGrant, ScopedHostReadAuthority
 from memorii.core.semantic_ingestion.catalog_authority import (
     AgentLocalCatalogAuthorityScope,
     AuthenticatedPrincipalAgent,
@@ -68,6 +68,7 @@ class CatalogReadHostRequest:
     authenticated: AuthenticatedPrincipalAgent
     fact_scope: str
     binding_is_current: Callable[[], bool]
+    reauthorize_expired: Callable[[ResolvedScopedReadGrant], ResolvedScopedReadGrant | None] | None = None
 
 
 def current_catalog_grant_states(

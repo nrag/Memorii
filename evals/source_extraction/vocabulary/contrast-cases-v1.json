@@ -1,0 +1,401 @@
+{
+  "schema_id": "memorii.persona-vocabulary-contrast-cases.v1",
+  "status": "author_examples_not_holdout",
+  "purpose": "Review lexical ambiguity and source-grounded direction; not an independent accuracy evaluation or runtime rule set.",
+  "cases": [
+    {
+      "id": "project-owner-en",
+      "language": "en",
+      "persona_id": "product_manager",
+      "source": "The project Larch owner is Mei.",
+      "expected": [
+        {
+          "relation": "project_owned_by",
+          "subject": "Larch",
+          "object": "Mei",
+          "evidence": "The project Larch owner is Mei"
+        }
+      ],
+      "do_not_infer": [
+        "Mei owns every asset associated with Larch."
+      ],
+      "contrast": "An explicit project owner is not merely a project participant."
+    },
+    {
+      "id": "project-owner-es",
+      "language": "es",
+      "persona_id": "product_manager",
+      "source": "La responsable del proyecto Alerce es Mei.",
+      "expected": [
+        {
+          "relation": "project_owned_by",
+          "subject": "Alerce",
+          "object": "Mei",
+          "evidence": "La responsable del proyecto Alerce es Mei"
+        }
+      ],
+      "do_not_infer": [
+        "Mei es propietaria de todos los activos del proyecto."
+      ],
+      "contrast": "La responsabilidad del proyecto no implica propiedad de activos."
+    },
+    {
+      "id": "property-not-project-en",
+      "language": "en",
+      "persona_id": "home_assistant",
+      "source": "Mei owns the bicycle.",
+      "expected": [
+        {
+          "relation": "asset_owned_by",
+          "subject": "bicycle",
+          "object": "Mei",
+          "evidence": "Mei owns the bicycle"
+        }
+      ],
+      "do_not_infer": [
+        "A project owner relationship."
+      ],
+      "contrast": "The same ownership cue can describe an asset, not a project."
+    },
+    {
+      "id": "property-not-project-es",
+      "language": "es",
+      "persona_id": "home_assistant",
+      "source": "La bicicleta pertenece a Mei.",
+      "expected": [
+        {
+          "relation": "asset_owned_by",
+          "subject": "bicicleta",
+          "object": "Mei",
+          "evidence": "La bicicleta pertenece a Mei"
+        }
+      ],
+      "do_not_infer": [
+        "Una relaci\u00f3n de responsable de proyecto."
+      ],
+      "contrast": "Pertenecer puede describir propiedad de un activo, no responsabilidad de proyecto."
+    },
+    {
+      "id": "vendor-call-assignment-en",
+      "language": "en",
+      "persona_id": "technical_program_manager",
+      "source": "Amir will handle the vendor call for Larch.",
+      "expected": [
+        {
+          "relation": "work_item_assigned_to",
+          "subject": "vendor call",
+          "object": "Amir",
+          "evidence": "Amir will handle the vendor call"
+        }
+      ],
+      "expected_state": {
+        "subject": "vendor call",
+        "state": "planned",
+        "cue": "will"
+      },
+      "do_not_infer": [
+        "The vendor's name.",
+        "The call was completed.",
+        "A confirmed commitment or completed call."
+      ],
+      "contrast": "A source-attributed planned assignment candidate does not establish a confirmed commitment, completion, or the identity of an unnamed vendor.",
+      "candidate_status": "unverified_source_attributed_candidate_not_confirmed_commitment"
+    },
+    {
+      "id": "vendor-call-assignment-es",
+      "language": "es",
+      "persona_id": "technical_program_manager",
+      "source": "Amir se encargar\u00e1 de la llamada al proveedor para Alerce.",
+      "expected": [
+        {
+          "relation": "work_item_assigned_to",
+          "subject": "la llamada al proveedor",
+          "object": "Amir",
+          "evidence": "Amir se encargar\u00e1 de la llamada al proveedor"
+        }
+      ],
+      "expected_state": {
+        "subject": "la llamada al proveedor",
+        "state": "planned",
+        "cue": "encargar\u00e1"
+      },
+      "do_not_infer": [
+        "El nombre del proveedor.",
+        "Que la llamada se complet\u00f3.",
+        "Un compromiso confirmado o una llamada completada."
+      ],
+      "contrast": "Una posible asignaci\u00f3n planificada y atribuida a la fuente no demuestra compromiso confirmado, finalizaci\u00f3n ni la identidad de un proveedor no nombrado.",
+      "candidate_status": "unverified_source_attributed_candidate_not_confirmed_commitment"
+    },
+    {
+      "id": "offer-is-not-assignment-en",
+      "language": "en",
+      "persona_id": "customer_service",
+      "source": "Amir offered to handle the vendor call.",
+      "expected": [],
+      "do_not_infer": [
+        "A confirmed work_item_assigned_to relationship.",
+        "A completed call or a named vendor."
+      ],
+      "contrast": "An offer alone is not an accepted assignment."
+    },
+    {
+      "id": "offer-is-not-assignment-es",
+      "language": "es",
+      "persona_id": "customer_service",
+      "source": "Amir ofreci\u00f3 encargarse de la llamada al proveedor.",
+      "expected": [],
+      "do_not_infer": [
+        "Una asignaci\u00f3n confirmada.",
+        "Una llamada completada o un proveedor nombrado."
+      ],
+      "contrast": "Un ofrecimiento no demuestra que se haya aceptado la asignaci\u00f3n."
+    },
+    {
+      "id": "due-not-meeting-time-en",
+      "language": "en",
+      "persona_id": "finance_controller",
+      "source": "The invoice is due on 2026-05-12.",
+      "expected": [
+        {
+          "relation": "obligation_due_on",
+          "subject": "invoice",
+          "object": "2026-05-12",
+          "evidence": "The invoice is due on 2026-05-12"
+        }
+      ],
+      "do_not_infer": [
+        "The invoice was paid.",
+        "A meeting on that date."
+      ],
+      "contrast": "A payment deadline is not a payment event or a meeting."
+    },
+    {
+      "id": "due-not-meeting-time-es",
+      "language": "es",
+      "persona_id": "finance_controller",
+      "source": "La factura vence el 2026-05-12.",
+      "expected": [
+        {
+          "relation": "obligation_due_on",
+          "subject": "factura",
+          "object": "2026-05-12",
+          "evidence": "La factura vence el 2026-05-12"
+        }
+      ],
+      "do_not_infer": [
+        "Que la factura fue pagada.",
+        "Una reuni\u00f3n en esa fecha."
+      ],
+      "contrast": "Una fecha de vencimiento no demuestra el pago ni una reuni\u00f3n."
+    },
+    {
+      "id": "attended-not-invited-en",
+      "language": "en",
+      "persona_id": "recruiter",
+      "source": "June attended the interview.",
+      "expected": [
+        {
+          "relation": "event_participant",
+          "subject": "interview",
+          "object": "June",
+          "evidence": "June attended the interview"
+        }
+      ],
+      "do_not_infer": [
+        "A job offer or acceptance."
+      ],
+      "contrast": "The source asserts attendance rather than an invitation."
+    },
+    {
+      "id": "invited-not-attended-en",
+      "language": "en",
+      "persona_id": "recruiter",
+      "source": "June was invited to the interview.",
+      "expected": [],
+      "do_not_infer": [
+        "An event_participant attendance claim.",
+        "A job offer or acceptance."
+      ],
+      "contrast": "An invitation does not demonstrate attendance."
+    },
+    {
+      "id": "unknown-relation-en",
+      "language": "en",
+      "persona_id": "researcher_analyst",
+      "source": "Sora mentors Ayo.",
+      "expected": [
+        {
+          "relation": "mentors",
+          "subject": "Sora",
+          "object": "Ayo",
+          "evidence": "Sora mentors Ayo",
+          "catalog_status": "unknown_open_label"
+        }
+      ],
+      "do_not_infer": [
+        "A formal reporting line or a registered catalog relation."
+      ],
+      "contrast": "A source-grounded unfamiliar label remains a candidate rather than being forced into reports_to."
+    },
+    {
+      "id": "unknown-relation-es",
+      "language": "es",
+      "persona_id": "researcher_analyst",
+      "source": "Sora orienta a Ayo.",
+      "expected": [
+        {
+          "relation": "orienta",
+          "subject": "Sora",
+          "object": "Ayo",
+          "evidence": "Sora orienta a Ayo",
+          "catalog_status": "unknown_open_label"
+        }
+      ],
+      "do_not_infer": [
+        "Una relaci\u00f3n jer\u00e1rquica formal o un predicado registrado."
+      ],
+      "contrast": "Una etiqueta no registrada debe permanecer como candidata sin forzar una relaci\u00f3n jer\u00e1rquica."
+    },
+    {
+      "id": "attended-en",
+      "language": "en",
+      "persona_id": "ux_researcher",
+      "source": "Mira attended the design meeting.",
+      "expected": [
+        {
+          "relation": "event_participant",
+          "subject": "meeting",
+          "object": "Mira",
+          "evidence": "Mira attended the design meeting"
+        }
+      ],
+      "do_not_infer": [
+        "An invitation to another event."
+      ],
+      "contrast": "Confirmed attendance supports participation; an invitation alone would not."
+    },
+    {
+      "id": "attended-es",
+      "language": "es",
+      "persona_id": "ux_researcher",
+      "source": "Mira asisti\u00f3 a la reuni\u00f3n de dise\u00f1o.",
+      "expected": [
+        {
+          "relation": "event_participant",
+          "subject": "reuni\u00f3n",
+          "object": "Mira",
+          "evidence": "Mira asisti\u00f3 a la reuni\u00f3n de dise\u00f1o"
+        }
+      ],
+      "do_not_infer": [
+        "Una invitaci\u00f3n a otro evento."
+      ],
+      "contrast": "La asistencia confirmada es diferente de una invitaci\u00f3n."
+    },
+    {
+      "id": "mira-invited-not-attended-en",
+      "language": "en",
+      "persona_id": "ux_researcher",
+      "source": "Mira was invited to the design meeting.",
+      "expected": [],
+      "do_not_infer": [
+        "Mira attended the meeting."
+      ],
+      "contrast": "An invitation does not establish attendance."
+    },
+    {
+      "id": "invited-not-attended-es",
+      "language": "es",
+      "persona_id": "ux_researcher",
+      "source": "Mira fue invitada a la reuni\u00f3n de dise\u00f1o.",
+      "expected": [],
+      "do_not_infer": [
+        "Mira asisti\u00f3 a la reuni\u00f3n."
+      ],
+      "contrast": "Una invitaci\u00f3n no demuestra asistencia."
+    },
+    {
+      "id": "named-vendor-en",
+      "language": "en",
+      "persona_id": "customer_success_manager",
+      "source": "The company Pine Supply provides the service.",
+      "expected": [
+        {
+          "relation": "product_provided_by",
+          "subject": "service",
+          "object": "Pine Supply",
+          "evidence": "The company Pine Supply provides the service"
+        }
+      ],
+      "do_not_infer": [
+        "A vendor responsible for unrelated products."
+      ],
+      "contrast": "The named organization explicitly provides this service."
+    },
+    {
+      "id": "named-vendor-es",
+      "language": "es",
+      "persona_id": "customer_success_manager",
+      "source": "La empresa Pine Supply proporciona el servicio.",
+      "expected": [
+        {
+          "relation": "product_provided_by",
+          "subject": "servicio",
+          "object": "Pine Supply",
+          "evidence": "La empresa Pine Supply proporciona el servicio"
+        }
+      ],
+      "do_not_infer": [
+        "Un proveedor responsable de productos no mencionados."
+      ],
+      "contrast": "La organizaci\u00f3n nombrada proporciona expl\u00edcitamente este servicio."
+    },
+    {
+      "id": "unnamed-vendor-en",
+      "language": "en",
+      "persona_id": "customer_service",
+      "source": "The vendor will call tomorrow.",
+      "expected": [],
+      "do_not_infer": [
+        "The vendor has a known name.",
+        "The call has happened."
+      ],
+      "contrast": "A role mention does not name the vendor or establish a completed call."
+    },
+    {
+      "id": "unnamed-vendor-es",
+      "language": "es",
+      "persona_id": "customer_service",
+      "source": "El proveedor llamar\u00e1 ma\u00f1ana.",
+      "expected": [],
+      "do_not_infer": [
+        "El proveedor tiene un nombre conocido.",
+        "La llamada ya ocurri\u00f3."
+      ],
+      "contrast": "La menci\u00f3n de un rol no identifica al proveedor ni prueba que la llamada ocurri\u00f3."
+    },
+    {
+      "id": "possible-handoff-en",
+      "language": "en",
+      "persona_id": "technical_program_manager",
+      "source": "Amir might handle the supplier call.",
+      "expected": [],
+      "do_not_infer": [
+        "A confirmed assignment or completed call."
+      ],
+      "contrast": "A possible future action alone is not a confirmed assignment."
+    },
+    {
+      "id": "possible-handoff-es",
+      "language": "es",
+      "persona_id": "technical_program_manager",
+      "source": "Amir quiz\u00e1 se encargue de la llamada al proveedor.",
+      "expected": [],
+      "do_not_infer": [
+        "Una asignaci\u00f3n confirmada o llamada terminada."
+      ],
+      "contrast": "Una acci\u00f3n futura posible no confirma una asignaci\u00f3n."
+    }
+  ]
+}

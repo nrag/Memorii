@@ -283,6 +283,15 @@ from memorii.core.memory_evolution.writer_admission import (
     bounded_preplanning_ownership_manifest,
 )
 
+def __getattr__(name: str):
+    if name == "extract_parser_source_graph":
+        from memorii.core.memory_evolution.source_graph_parser import extract_parser_source_graph
+
+        globals()[name] = extract_parser_source_graph
+        return extract_parser_source_graph
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 __all__ = [
     "AtomicGenerationMember",
     "BootstrapHandoffAccessDenied",
@@ -487,6 +496,7 @@ __all__ = [
     "BuiltInReferenceKnowledgeProvider",
     "source_observation_from_record",
     "extract_source_graph",
+    "extract_parser_source_graph",
     "build_memory_extractor_from_env",
     "candidate_matches_frame",
     "infer_query_predicate_id",

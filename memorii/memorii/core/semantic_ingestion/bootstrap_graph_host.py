@@ -24,12 +24,13 @@ from memorii.core.semantic_ingestion.contracts import (
     PreparedSource,
     RequiredOutcomeScopeSet,
 )
+from memorii.core.semantic_ingestion.model_prepared_source import ModelPartialPreparedSourceV4, ModelPreparedSourceV3
 
 
 @dataclass(frozen=True)
 class BootstrapGraphAuthorityRequestV3:
     normalization_replay: BootstrapRecoveryReplayRecordV3
-    prepared_source: PreparedSource
+    prepared_source: PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4
     required_outcome_scopes: RequiredOutcomeScopeSet
     operation_fence_binding: OperationFenceBinding
     operation_lease_binding: OperationLeaseBinding
@@ -55,6 +56,18 @@ class BootstrapGraphHostBundle:
     promotion_enabled: bool = True
 
     def execute(
+        self, *, request: BootstrapGraphAuthorityRequestV3,
+    ) -> BootstrapGraphDependentCoordinatorResultV3 | None:
+        from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+
+        if not self.promotion_enabled:
+            return None
+        if isinstance(self.atomic_store, SemanticIngestionAtomicStore):
+            with self.atomic_store.partial_snapshot_preflight():
+                return self._execute_preflighted(request=request)
+        return self._execute_preflighted(request=request)
+
+    def _execute_preflighted(
         self, *, request: BootstrapGraphAuthorityRequestV3,
     ) -> BootstrapGraphDependentCoordinatorResultV3 | None:
         if not self.promotion_enabled:
@@ -97,6 +110,20 @@ class BootstrapGraphHostBundle:
         required_outcome_scopes: RequiredOutcomeScopeSet,
         operation_fence_binding: OperationFenceBinding,
     ) -> object | None:
+        from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+
+        if isinstance(self.atomic_store, SemanticIngestionAtomicStore):
+            with self.atomic_store.partial_snapshot_preflight():
+                return self._reload_terminal_preflighted(normalization_replay=normalization_replay,
+                    required_outcome_scopes=required_outcome_scopes, operation_fence_binding=operation_fence_binding)
+        return self._reload_terminal_preflighted(normalization_replay=normalization_replay,
+            required_outcome_scopes=required_outcome_scopes, operation_fence_binding=operation_fence_binding)
+
+    def _reload_terminal_preflighted(
+        self, *, normalization_replay: BootstrapRecoveryReplayRecordV3,
+        required_outcome_scopes: RequiredOutcomeScopeSet,
+        operation_fence_binding: OperationFenceBinding,
+    ) -> object | None:
         reload_method = getattr(
             self.atomic_store, "reload_bootstrap_graph_terminal_by_recovery_v3", None
         )
@@ -112,6 +139,20 @@ class BootstrapGraphHostBundle:
         )
 
     def reload_retry(
+        self, *, normalization_replay: BootstrapRecoveryReplayRecordV3,
+        required_outcome_scopes: RequiredOutcomeScopeSet,
+        operation_fence_binding: OperationFenceBinding,
+    ) -> BootstrapGraphDurableRetryProgressV3 | None:
+        from memorii.core.memory_evolution.atomic_store import SemanticIngestionAtomicStore
+
+        if isinstance(self.atomic_store, SemanticIngestionAtomicStore):
+            with self.atomic_store.partial_snapshot_preflight():
+                return self._reload_retry_preflighted(normalization_replay=normalization_replay,
+                    required_outcome_scopes=required_outcome_scopes, operation_fence_binding=operation_fence_binding)
+        return self._reload_retry_preflighted(normalization_replay=normalization_replay,
+            required_outcome_scopes=required_outcome_scopes, operation_fence_binding=operation_fence_binding)
+
+    def _reload_retry_preflighted(
         self, *, normalization_replay: BootstrapRecoveryReplayRecordV3,
         required_outcome_scopes: RequiredOutcomeScopeSet,
         operation_fence_binding: OperationFenceBinding,

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
+from typing import TYPE_CHECKING
 
 from memorii.core.memory_evolution.atomic_store import (
     BootstrapWriterHandoffResult,
@@ -65,6 +67,19 @@ from memorii.core.semantic_ingestion.source_normalization_execution import (
 from memorii.core.semantic_ingestion.source_normalization_stage import (
     GraphFreeSourceNormalizationInvocation,
 )
+
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.contracts import PreparedSource
+    from memorii.core.semantic_ingestion.model_prepared_source import (
+        ModelPartialPreparedSourceV4,
+        ModelPreparedSourceV3,
+    )
+    from memorii.core.semantic_ingestion.model_sentence_segmentation import SentenceSegmentationPolicy
+    from memorii.core.semantic_ingestion.source_literal_date_overlay import SourceLiteralDateSelectionV1
+    from memorii.core.semantic_ingestion.source_literal_date_role import SourceLiteralDateSelectionV2
+    from memorii.core.semantic_ingestion.source_literal_v3_lanes import SourceLiteralV3Lanes, SourceLiteralV3LaneSet
+
+logger = logging.getLogger(__name__)
 
 
 class CurrentBootstrapV3QuoteAuthority:
@@ -137,6 +152,9 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         arbitration_policy: SemanticArbitrationPolicyBundle | None = None,
         governed_entity_statements: bool = False,
         governed_branch_actions: bool = False,
+        source_literal_lanes: SourceLiteralV3Lanes | SourceLiteralV3LaneSet | None = None,
+        model_policy_is_current: Callable[[SentenceSegmentationPolicy], bool] | None = None,
+        literal_date_selection: SourceLiteralDateSelectionV1 | SourceLiteralDateSelectionV2 | None = None,
     ) -> None:
         if (atomic_store is None) != (writer_binding is None):
             raise ValueError("Bootstrap V3 dynamic authority store binding is incomplete")
@@ -145,6 +163,8 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         self._materializer = CurrentBootstrapV3RequestMaterializer(
             resource_policy=resource_policy,
             governed_entity_statements=governed_entity_statements, governed_branch_actions=governed_branch_actions,
+            lanes=source_literal_lanes, model_policy_is_current=model_policy_is_current,
+            literal_date_selection=literal_date_selection,
         )
         self._resource_policy = resource_policy
         self._authorization_is_current = authorization_is_current
@@ -153,6 +173,9 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         self._arbitration_policy = arbitration_policy
         self._governed_entity_statements = governed_entity_statements
         self._governed_branch_actions = governed_branch_actions
+        from memorii.core.semantic_ingestion.source_literal_v3_lanes import SourceLiteralV3LaneSet
+
+        self._open_lane_set = source_literal_lanes if isinstance(source_literal_lanes, SourceLiteralV3LaneSet) else None
         self._governed_sources: dict[str, VerifiedOwnershipSource] = {}
         self._materials: dict[str, CurrentBootstrapV3Materialization] = {}
         self.quote_authority = CurrentBootstrapV3QuoteAuthority()
@@ -162,6 +185,17 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         if self._store is not None and self._store is not atomic_store:
             raise ValueError("Bootstrap V3 dynamic authority store is substituted")
         self._store = atomic_store
+
+    def rematerialize_retained_open_source(
+        self, source: PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4,
+    ) -> CurrentBootstrapV3Materialization:
+        """Rebuild source-bound analyzer requests for trusted nominal replay."""
+        if self._open_lane_set is None or not self._authorization_is_current():
+            raise ValueError("selected open source materialization is unavailable")
+        material = self._materializer.materialize(source=source)
+        if material.source != source or not self._authorization_is_current():
+            raise ValueError("selected open source materialization is no longer current")
+        return material
 
     def materialization_for(
         self, request: object
@@ -208,6 +242,8 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
         ):
             return None
         coordinate = invocation.catalog_runtime_coordinate
+        if self._open_lane_set is not None and (coordinate is not None or self._arbitration_policy is not None):
+            return None
         if coordinate is not None and self._arbitration_policy is not None:
             return None
         learned_relation_id: LearnedRelationId | None = None
@@ -314,6 +350,8 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 if retained_source is not None and retained_source.text == invocation.source.semantic_text:
                     direct_source = retained_source
         except (TypeError, ValueError):
+            if self._open_lane_set is not None:
+                logger.warning("detected source authority materialization failed", exc_info=True)
             return None
         if (
             lease != recovery_claim.control_snapshot.control_record.operation_lease_binding
@@ -363,6 +401,12 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
             build_project_assertions_arbitration_policy(at=self._now())
             if self._arbitration_policy is None else self._arbitration_policy
         )
+        if self._open_lane_set is not None:
+            from memorii.core.semantic_ingestion.source_attributed_open_arbitration import (
+                open_source_arbitration_template,
+            )
+
+            policy = open_source_arbitration_template(policy)
         if coordinate is not None and coordinate.selected_version_id == "default-catalog-v1":
             from memorii.core.semantic_ingestion.default_catalog_capability import (
                 selected_default_catalog_temporal_rules,
@@ -424,9 +468,10 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 arbitration_as_of=policy.arbitration_as_of,
             )
         registry_body = {
-            "registry_revision": "bootstrap-v3-project-assertions-v1",
+            "registry_revision": ("bootstrap-v3-open-graph-v2" if self._open_lane_set is not None
+                                  else "bootstrap-v3-project-assertions-v1"),
             "capabilities": (CapabilityRegistryEntry(
-                capability_id="project_assertions",
+                capability_id="open_graph" if self._open_lane_set is not None else "project_assertions",
                 capability_fingerprint=proposal.proposal_capability_fingerprint,
             ),),
         }
@@ -453,7 +498,13 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
                 b"memorii.semantic-ingestion.graph-dependent-execution-policy.v1", execution_body
             ),
         )
-        if coordinate is not None and coordinate.selected_version_id == "default-catalog-v1":
+        if self._open_lane_set is not None:
+            from memorii.core.memory_evolution.source_attributed_open_policy import (
+                source_attributed_open_predicate_template,
+            )
+
+            state_rules = (source_attributed_open_predicate_template(),)
+        elif coordinate is not None and coordinate.selected_version_id == "default-catalog-v1":
             from memorii.core.semantic_ingestion.default_catalog_capability import (
                 selected_default_catalog_state_rules,
             )
@@ -486,6 +537,8 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
             action_policy_fingerprint = BRANCH_ACTION_POLICY_FINGERPRINT
         planning_body = {
             "predicate_registry_fingerprint": (
+                self._open_lane_set.selection.selection_digest
+                if self._open_lane_set is not None else
                 proposal.predicate_catalog.catalog_fingerprint
                 if self._governed_entity_statements or self._governed_branch_actions
                 else self._resource_policy.catalog_digest
@@ -516,14 +569,39 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
             "graph_dependent_execution_policy": execution,
             "bootstrap_planning_policy_authority": planning,
         }
-        derivation_wire = SourceNormalizationDerivationAuthority.model_construct(
+        from memorii.core.semantic_ingestion.model_prepared_source import (
+            ModelPartialPreparedSourceV4,
+            ModelPreparedSourceV3,
+        )
+
+        if isinstance(invocation.source, ModelPreparedSourceV3 | ModelPartialPreparedSourceV4):
+            from memorii.core.semantic_ingestion.model_materialization_contracts import (
+                ModelNormalizationAuthorityBundleV3,
+                ModelNormalizationDerivationAuthorityV3,
+            )
+
+            derivation_type = ModelNormalizationDerivationAuthorityV3
+            derivation_domain = b"memorii.semantic-ingestion.model-normalization-derivation-authority.v3"
+            bundle_type = ModelNormalizationAuthorityBundleV3
+        elif self._open_lane_set is not None:
+            from memorii.core.semantic_ingestion.detected_materialization_contracts import (
+                DetectedNormalizationAuthorityBundleV2,
+                DetectedNormalizationDerivationAuthorityV2,
+            )
+
+            derivation_type = DetectedNormalizationDerivationAuthorityV2
+            derivation_domain = b"memorii.semantic-ingestion.detected-normalization-derivation-authority.v2"
+            bundle_type = DetectedNormalizationAuthorityBundleV2
+        else:
+            derivation_type = SourceNormalizationDerivationAuthority
+            derivation_domain = b"memorii.semantic-ingestion.source-normalization-derivation-authority.v1"
+            bundle_type = SourceNormalizationAuthorityBundle
+        derivation_wire = derivation_type.model_construct(
             **derivation_body, authority_digest="0" * 64
         ).model_dump(mode="python", exclude={"authority_digest"}, exclude_none=True)
-        derivation = SourceNormalizationDerivationAuthority(
+        derivation = derivation_type(
             **derivation_body,
-            authority_digest=contract_digest(
-                b"memorii.semantic-ingestion.source-normalization-derivation-authority.v1", derivation_wire
-            ),
+            authority_digest=contract_digest(derivation_domain, derivation_wire),
         )
         publication = SourceNormalizationPublicationAuthority(
             source_id=invocation.source.source_id, source_digest=invocation.source.source_digest,
@@ -534,7 +612,7 @@ class CurrentBootstrapV3DynamicAuthorityProvider:
             expected_operation_generation=operation_generation,
             expected_artifact_generation=artifact_generation,
         )
-        return SourceNormalizationAuthorityBundle(derivation=derivation, publication=publication)
+        return bundle_type(derivation=derivation, publication=publication)
 
     def _digest(self, label: str) -> str:
         return contract_digest(

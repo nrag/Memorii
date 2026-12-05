@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "purpose": "Fresh bilingual holdout for coordinated events, independently identified targets, and open source-grounded entity typing.",
+  "annotation_conventions": "Represent each asserted action with its own event mention and state. Reuse a single mention for a shared source occurrence, and cite the shortest unique contiguous source span retaining the participants, trigger, and scope. Identify a target by its exact name or code and use its explicit source type. Keep conditional participants without asserting completion.",
+  "graphs": [
+    {
+      "id": "holdout-floral-preparation",
+      "intent": "Keep both completed actions when one actor is expressed only once and each clause has an identified target.",
+      "entities": [
+        {"id": "florist", "type": "person"}, {"id": "stem", "type": "stem"}, {"id": "wreath", "type": "wreath"},
+        {"id": "trim", "type": "event", "state": "completed"}, {"id": "soak", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "trim", "object_id": "florist"},
+        {"predicate": "target", "subject_id": "trim", "object_id": "stem"},
+        {"predicate": "performed_by", "subject_id": "soak", "object_id": "florist"},
+        {"predicate": "target", "subject_id": "soak", "object_id": "wreath"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Elian Ríos trimmed stem ST-471 and soaked wreath WR-806.",
+          "mentions": {"florist": "Elian Ríos", "stem": "ST-471", "wreath": "WR-806", "trim": "trimmed stem ST-471", "soak": "soaked wreath WR-806"},
+          "evidence": ["Elian Ríos trimmed stem ST-471", "trimmed stem ST-471", "Elian Ríos trimmed stem ST-471 and soaked wreath WR-806", "soaked wreath WR-806"]
+        },
+        "es": {
+          "text": "Nela Garrido recortó el tallo ST-471 y sumergió la corona WR-806.",
+          "mentions": {"florist": "Nela Garrido", "stem": "ST-471", "wreath": "WR-806", "trim": "recortó el tallo ST-471", "soak": "sumergió la corona WR-806"},
+          "evidence": ["Nela Garrido recortó el tallo ST-471", "recortó el tallo ST-471", "Nela Garrido recortó el tallo ST-471 y sumergió la corona WR-806", "sumergió la corona WR-806"]
+        }
+      }
+    },
+    {
+      "id": "holdout-milling-station",
+      "intent": "Bind each event to its own actor and specifically named mill component across clause coordination.",
+      "entities": [
+        {"id": "miller_one", "type": "person"}, {"id": "miller_two", "type": "person"},
+        {"id": "sieve", "type": "sieve"}, {"id": "hopper", "type": "hopper"},
+        {"id": "rinse", "type": "event", "state": "completed"}, {"id": "fill", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "rinse", "object_id": "miller_one"},
+        {"predicate": "target", "subject_id": "rinse", "object_id": "sieve"},
+        {"predicate": "performed_by", "subject_id": "fill", "object_id": "miller_two"},
+        {"predicate": "target", "subject_id": "fill", "object_id": "hopper"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Suri Dávila rinsed sieve SV-701, and Oren Suárez filled hopper HP-502.",
+          "mentions": {"miller_one": "Suri Dávila", "miller_two": "Oren Suárez", "sieve": "SV-701", "hopper": "HP-502", "rinse": "rinsed sieve SV-701", "fill": "filled hopper HP-502"},
+          "evidence": ["Suri Dávila rinsed sieve SV-701", "rinsed sieve SV-701", "Oren Suárez filled hopper HP-502", "filled hopper HP-502"]
+        },
+        "es": {
+          "text": "Suri Dávila enjuagó el tamiz SV-701 y Oren Suárez llenó la tolva HP-502.",
+          "mentions": {"miller_one": "Suri Dávila", "miller_two": "Oren Suárez", "sieve": "SV-701", "hopper": "HP-502", "rinse": "enjuagó el tamiz SV-701", "fill": "llenó la tolva HP-502"},
+          "evidence": ["Suri Dávila enjuagó el tamiz SV-701", "enjuagó el tamiz SV-701", "Oren Suárez llenó la tolva HP-502", "llenó la tolva HP-502"]
+        }
+      }
+    },
+    {
+      "id": "holdout-dough-preparation",
+      "intent": "Reuse one target occurrence when two verbs share it, while giving each action its own source span.",
+      "entities": [
+        {"id": "baker", "type": "person"}, {"id": "dough", "type": "dough"},
+        {"id": "knead", "type": "event", "state": "completed"}, {"id": "chill", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "knead", "object_id": "baker"},
+        {"predicate": "target", "subject_id": "knead", "object_id": "dough"},
+        {"predicate": "performed_by", "subject_id": "chill", "object_id": "baker"},
+        {"predicate": "target", "subject_id": "chill", "object_id": "dough"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Odel Rojas kneaded and chilled dough DH-210.",
+          "mentions": {"baker": "Odel Rojas", "dough": "DH-210", "knead": "kneaded", "chill": "chilled dough DH-210"},
+          "evidence": ["Odel Rojas kneaded", "kneaded and chilled dough DH-210", "Odel Rojas kneaded and chilled dough DH-210", "chilled dough DH-210"]
+        },
+        "es": {
+          "text": "Odel Rojas amasó y enfrió la masa DH-210.",
+          "mentions": {"baker": "Odel Rojas", "dough": "DH-210", "knead": "amasó", "chill": "enfrió la masa DH-210"},
+          "evidence": ["Odel Rojas amasó", "amasó y enfrió la masa DH-210", "Odel Rojas amasó y enfrió la masa DH-210", "enfrió la masa DH-210"]
+        }
+      }
+    },
+    {
+      "id": "holdout-album-care",
+      "intent": "Keep the asserted action and independently identified objects while leaving the coordinated conditional action unasserted.",
+      "entities": [
+        {"id": "person", "type": "person"}, {"id": "album", "type": "album"}, {"id": "sleeve", "type": "sleeve"},
+        {"id": "shelve", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "shelve", "object_id": "person"},
+        {"predicate": "target", "subject_id": "shelve", "object_id": "album"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Gala Soto shelved album AB-042 and would mend sleeve SL-721 if a seam split.",
+          "mentions": {"person": "Gala Soto", "album": "AB-042", "sleeve": "SL-721", "shelve": "shelved album AB-042"},
+          "evidence": ["Gala Soto shelved album AB-042", "shelved album AB-042"]
+        },
+        "es": {
+          "text": "Gala Soto guardó el álbum AB-042 y remendaría la funda SL-721 si se abriera una costura.",
+          "mentions": {"person": "Gala Soto", "album": "AB-042", "sleeve": "SL-721", "shelve": "guardó el álbum AB-042"},
+          "evidence": ["Gala Soto guardó el álbum AB-042", "guardó el álbum AB-042"]
+        }
+      }
+    },
+    {
+      "id": "holdout-banner-and-pennant",
+      "intent": "Keep a completed action and a separate negative relationship on the new object without assigning completion to the denial.",
+      "entities": [
+        {"id": "artisan", "type": "person"}, {"id": "banner", "type": "banner"}, {"id": "pennant", "type": "pennant"},
+        {"id": "stitch", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "stitch", "object_id": "artisan"},
+        {"predicate": "target", "subject_id": "stitch", "object_id": "banner"},
+        {"predicate": "approved_by", "subject_id": "pennant", "object_id": "artisan", "polarity": "negative"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Elián Ponce stitched banner BN-503 but did not approve pennant PN-904.",
+          "mentions": {"artisan": "Elián Ponce", "banner": "BN-503", "pennant": "PN-904", "stitch": "stitched banner BN-503"},
+          "evidence": ["Elián Ponce stitched banner BN-503", "stitched banner BN-503", "Elián Ponce stitched banner BN-503 but did not approve pennant PN-904"]
+        },
+        "es": {
+          "text": "Elián Ponce cosió la pancarta BN-503 pero no aprobó el banderín PN-904.",
+          "mentions": {"artisan": "Elián Ponce", "banner": "BN-503", "pennant": "PN-904", "stitch": "cosió la pancarta BN-503"},
+          "evidence": ["Elián Ponce cosió la pancarta BN-503", "cosió la pancarta BN-503", "Elián Ponce cosió la pancarta BN-503 pero no aprobó el banderín PN-904"]
+        }
+      }
+    },
+    {
+      "id": "holdout-winch-dependency",
+      "intent": "Use a broad entity type where the source gives only asset, and use the appositive noun for the independently named dependency.",
+      "entities": [{"id": "asset", "type": "asset"}, {"id": "winch", "type": "winch"}],
+      "relationships": [{"predicate": "depends_on", "subject_id": "asset", "object_id": "winch"}],
+      "notes": {
+        "en": {
+          "text": "The asset SF-100 depends on Harrow Four, a portable winch.",
+          "mentions": {"asset": "SF-100", "winch": "Harrow Four"},
+          "evidence": ["asset SF-100 depends on Harrow Four"]
+        },
+        "es": {
+          "text": "El activo SF-100 depende de Rastro Cuatro, un cabrestante portátil.",
+          "mentions": {"asset": "SF-100", "winch": "Rastro Cuatro"},
+          "evidence": ["activo SF-100 depende de Rastro Cuatro"]
+        }
+      }
+    },
+    {
+      "id": "holdout-poster-storyboard",
+      "intent": "Keep distinct source document types and preserve derivative-to-source direction when textual order reverses.",
+      "entities": [{"id": "poster", "type": "poster"}, {"id": "storyboard", "type": "storyboard"}],
+      "relationships": [{"predicate": "based_on", "subject_id": "poster", "object_id": "storyboard"}],
+      "notes": {
+        "en": {
+          "text": "The poster Lime Harbor is based on the storyboard Amber Veil.",
+          "mentions": {"poster": "Lime Harbor", "storyboard": "Amber Veil"},
+          "evidence": ["poster Lime Harbor is based on the storyboard Amber Veil"]
+        },
+        "es": {
+          "text": "El guion gráfico Velo Ámbar sirvió de base para el cartel Puerto Lima.",
+          "mentions": {"poster": "Puerto Lima", "storyboard": "Velo Ámbar"},
+          "evidence": ["guion gráfico Velo Ámbar sirvió de base para el cartel Puerto Lima"]
+        }
+      }
+    },
+    {
+      "id": "holdout-hangar-containment",
+      "intent": "Preserve the established containment relation on unfamiliar named entities, with scope grounded in the place noun.",
+      "entities": [{"id": "mural", "type": "mural"}, {"id": "hangar", "type": "hangar"}],
+      "relationships": [{"predicate": "located_in", "subject_id": "mural", "object_id": "hangar"}],
+      "notes": {
+        "en": {
+          "text": "The hangar Dew Rib contains the mural Cedar Tern.",
+          "mentions": {"mural": "Cedar Tern", "hangar": "Dew Rib"},
+          "evidence": ["hangar Dew Rib contains the mural Cedar Tern"]
+        },
+        "es": {
+          "text": "El mural Charrán de Cedro está dentro del hangar Nervio de Rocío.",
+          "mentions": {"mural": "Charrán de Cedro", "hangar": "Nervio de Rocío"},
+          "evidence": ["mural Charrán de Cedro está dentro del hangar Nervio de Rocío"]
+        }
+      }
+    }
+  ]
+}

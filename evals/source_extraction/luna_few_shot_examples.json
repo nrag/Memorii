@@ -1,0 +1,59 @@
+[
+  {
+    "language": "en",
+    "source": "The microscope Meridian depends on the centrifuge Vega.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "microscope", "quote": "Meridian", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "centrifuge", "quote": "Vega", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": 1, "object_id": 2, "evidence": "The microscope Meridian depends on the centrifuge Vega", "anchor": "depends on", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "language": "es",
+    "source": "Faro, la biblioteca, está en el edificio Marea.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "library", "quote": "Faro", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "building", "quote": "Marea", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "located_at", "subject_id": 1, "object_id": 2, "evidence": "Faro, la biblioteca, está en el edificio Marea", "anchor": "está en", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "language": "en",
+    "source": "The asset Oriel depends on the valve Oriel.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "asset", "quote": "Oriel", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "valve", "quote": "Oriel", "occurrence": 2, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": 1, "object_id": 2, "evidence": "The asset Oriel depends on the valve Oriel", "anchor": "depends on", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "language": "es",
+    "source": "El observatorio La Estrella depende del telescopio Rayo. La Estrella sigue abierto.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "observatory", "quote": "La Estrella", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "telescope", "quote": "Rayo", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "observatory", "quote": "La Estrella", "occurrence": 2, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": 1, "object_id": 2, "evidence": "El observatorio La Estrella depende del telescopio Rayo", "anchor": "depende", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]

@@ -1,0 +1,121 @@
+[
+  {
+    "source": "Dario Finn will reconcile the receipts after lunch on Tuesday.",
+    "language": "en",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Dario Finn", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "reconcile the receipts", "occurrence": 1},
+      {"id": 3, "type": "time_expression", "quote": "after lunch on Tuesday", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 2, "object_id": 1, "evidence": "Dario Finn will reconcile the receipts", "anchor": "will reconcile", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 2, "object_id": 3, "evidence": "reconcile the receipts after lunch on Tuesday", "anchor": "after lunch", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [
+        {"id": "receipt-plan", "logical_action_id": "receipt-reconciliation", "action_mention_id": 2, "assertion_quote": "Dario Finn will reconcile the receipts", "state_label": "planned", "state_anchor_quote": "will reconcile", "roles": [], "temporal_quotes": []}
+      ],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Luz Peralta autorizará la orden PV-603 el primer lunes de mayo.",
+    "language": "es",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Luz Peralta", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "autorizará la orden PV-603", "occurrence": 1},
+      {"id": 3, "type": "document", "quote": "PV-603", "occurrence": 1},
+      {"id": 4, "type": "time_expression", "quote": "el primer lunes de mayo", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 2, "object_id": 1, "evidence": "Luz Peralta autorizará la orden PV-603", "anchor": "autorizará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 2, "object_id": 3, "evidence": "autorizará la orden PV-603", "anchor": "autorizará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 2, "object_id": 4, "evidence": "autorizará la orden PV-603 el primer lunes de mayo", "anchor": "el primer lunes de mayo", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [
+        {"id": "order-plan", "logical_action_id": "order-authorization", "action_mention_id": 2, "assertion_quote": "Luz Peralta autorizará la orden PV-603", "state_label": "planned", "state_anchor_quote": "autorizará", "roles": [], "temporal_quotes": []}
+      ],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Reed Nwosu owns the Fogline initiative and operates the Fen Relay service.",
+    "language": "en",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Reed Nwosu", "occurrence": 1},
+      {"id": 2, "type": "project", "quote": "Fogline", "occurrence": 1},
+      {"id": 3, "type": "service", "quote": "Fen Relay", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "owner", "subject_id": 2, "object_id": 1, "evidence": "Reed Nwosu owns the Fogline", "anchor": "owns", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "operator", "subject_id": 3, "object_id": 1, "evidence": "Reed Nwosu owns the Fogline initiative and operates the Fen Relay", "anchor": "operates", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Elisa Franco pertenece al comité Bruma. Lidia Serra sostuvo que Elisa Franco no pertenece al equipo Junco.",
+    "language": "es",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Elisa Franco", "occurrence": 1},
+      {"id": 2, "type": "team", "quote": "Bruma", "occurrence": 1},
+      {"id": 3, "type": "person", "quote": "Lidia Serra", "occurrence": 1},
+      {"id": 4, "type": "person", "quote": "Elisa Franco", "occurrence": 2},
+      {"id": 5, "type": "team", "quote": "Junco", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "member_of", "subject_id": 1, "object_id": 2, "evidence": "Elisa Franco pertenece al comité Bruma", "anchor": "pertenece", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "member_of", "subject_id": 4, "object_id": 5, "evidence": "Lidia Serra sostuvo que Elisa Franco no pertenece al equipo Junco", "anchor": "no pertenece", "polarity": "negative", "commitment": "reported", "attributed_to_id": 3}
+      ],
+      "action_states": [],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "The pressure test took place on August 18. Ford Chen will clean the intake filter.",
+    "language": "en",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "event", "quote": "pressure test", "occurrence": 1},
+      {"id": 2, "type": "time_expression", "quote": "August 18", "occurrence": 1},
+      {"id": 3, "type": "person", "quote": "Ford Chen", "occurrence": 1},
+      {"id": 4, "type": "event", "quote": "clean the intake filter", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "occurred_at", "subject_id": 1, "object_id": 2, "evidence": "pressure test took place on August 18", "anchor": "took place", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "assigned_to", "subject_id": 4, "object_id": 3, "evidence": "Ford Chen will clean the intake filter", "anchor": "will clean", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [
+        {"id": "filter-plan", "logical_action_id": "filter-cleaning", "action_mention_id": 4, "assertion_quote": "Ford Chen will clean the intake filter", "state_label": "planned", "state_anchor_quote": "will clean", "roles": [], "temporal_quotes": []}
+      ],
+      "corrections": [],
+      "retractions": []
+    }
+  },
+  {
+    "source": "Renata Bois aprobó la licencia ZW-391; Guillermo Paz se ofreció a revisar la licencia RT-627.",
+    "language": "es",
+    "catalogue": {"entities": [
+      {"id": 1, "type": "person", "quote": "Renata Bois", "occurrence": 1},
+      {"id": 2, "type": "document", "quote": "ZW-391", "occurrence": 1},
+      {"id": 3, "type": "person", "quote": "Guillermo Paz", "occurrence": 1},
+      {"id": 4, "type": "document", "quote": "RT-627", "occurrence": 1}
+    ]},
+    "answer": {
+      "relationships": [
+        {"predicate": "approved_by", "subject_id": 2, "object_id": 1, "evidence": "Renata Bois aprobó la licencia ZW-391", "anchor": "aprobó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [],
+      "corrections": [],
+      "retractions": []
+    }
+  }
+]

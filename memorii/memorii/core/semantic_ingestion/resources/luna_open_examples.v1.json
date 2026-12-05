@@ -1,0 +1,912 @@
+[
+  {
+    "source": "Maren Ives owns the Birch Relay project. Niko Beth will file the access request on Thursday.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "person",
+          "quote": "Maren Ives",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "project",
+          "quote": "Birch Relay",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "person",
+          "quote": "Niko Beth",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "event",
+          "quote": "file the access request",
+          "occurrence": 1,
+          "state": "planned",
+          "state_anchor": "will",
+          "state_evidence": "Niko Beth will file the access request on Thursday"
+        },
+        {
+          "id": 5,
+          "type": "time_expression",
+          "quote": "Thursday",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "owner",
+          "subject_id": 2,
+          "object_id": 1,
+          "evidence": "Maren Ives owns the Birch Relay project",
+          "anchor": "owns",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "assigned_to",
+          "subject_id": 4,
+          "object_id": 3,
+          "evidence": "Niko Beth will file the access request",
+          "anchor": "will file",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "scheduled_for",
+          "subject_id": 4,
+          "object_id": 5,
+          "evidence": "file the access request on Thursday",
+          "anchor": "on Thursday",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "El proyecto Relevo Abedul está a cargo de Mara Vidal. El jueves, Nico Tejo registrará el permiso.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "project",
+          "quote": "Relevo Abedul",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "person",
+          "quote": "Mara Vidal",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "time_expression",
+          "quote": "jueves",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "person",
+          "quote": "Nico Tejo",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 5,
+          "type": "event",
+          "quote": "registrará el permiso",
+          "occurrence": 1,
+          "state": "planned",
+          "state_anchor": "registrará",
+          "state_evidence": "El jueves, Nico Tejo registrará el permiso"
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "owner",
+          "subject_id": 1,
+          "object_id": 2,
+          "evidence": "El proyecto Relevo Abedul está a cargo de Mara Vidal",
+          "anchor": "está a cargo de",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "assigned_to",
+          "subject_id": 5,
+          "object_id": 4,
+          "evidence": "Nico Tejo registrará el permiso",
+          "anchor": "registrará",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "scheduled_for",
+          "subject_id": 5,
+          "object_id": 3,
+          "evidence": "El jueves, Nico Tejo registrará el permiso",
+          "anchor": "El jueves",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "The Relay Billing service depends on the Quartz Index service. On Monday, Ari Poe restarted Relay Billing.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "service",
+          "quote": "Relay Billing",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "service",
+          "quote": "Quartz Index",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "time_expression",
+          "quote": "Monday",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "person",
+          "quote": "Ari Poe",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 5,
+          "type": "event",
+          "quote": "restarted Relay Billing",
+          "occurrence": 1,
+          "state": "completed",
+          "state_anchor": "restarted",
+          "state_evidence": "On Monday, Ari Poe restarted Relay Billing"
+        },
+        {
+          "id": 6,
+          "type": "service",
+          "quote": "Relay Billing",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "depends_on",
+          "subject_id": 1,
+          "object_id": 2,
+          "evidence": "The Relay Billing service depends on the Quartz Index service",
+          "anchor": "depends on",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "performed_by",
+          "subject_id": 5,
+          "object_id": 4,
+          "evidence": "Ari Poe restarted Relay Billing",
+          "anchor": "restarted",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "target",
+          "subject_id": 5,
+          "object_id": 6,
+          "evidence": "restarted Relay Billing",
+          "anchor": "restarted",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "occurred_at",
+          "subject_id": 5,
+          "object_id": 3,
+          "evidence": "On Monday, Ari Poe restarted Relay Billing",
+          "anchor": "On Monday",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "El servicio Cobro Puente depende del servicio Índice Cuarzo. El lunes, Vera Lobo reinició Cobro Puente.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "service",
+          "quote": "Cobro Puente",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "service",
+          "quote": "Índice Cuarzo",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "time_expression",
+          "quote": "lunes",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "person",
+          "quote": "Vera Lobo",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 5,
+          "type": "event",
+          "quote": "reinició Cobro Puente",
+          "occurrence": 1,
+          "state": "completed",
+          "state_anchor": "reinició",
+          "state_evidence": "El lunes, Vera Lobo reinició Cobro Puente"
+        },
+        {
+          "id": 6,
+          "type": "service",
+          "quote": "Cobro Puente",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "depends_on",
+          "subject_id": 1,
+          "object_id": 2,
+          "evidence": "El servicio Cobro Puente depende del servicio Índice Cuarzo",
+          "anchor": "depende del",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "performed_by",
+          "subject_id": 5,
+          "object_id": 4,
+          "evidence": "Vera Lobo reinició Cobro Puente",
+          "anchor": "reinició",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "target",
+          "subject_id": 5,
+          "object_id": 6,
+          "evidence": "reinició Cobro Puente",
+          "anchor": "reinició",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "occurred_at",
+          "subject_id": 5,
+          "object_id": 3,
+          "evidence": "El lunes, Vera Lobo reinició Cobro Puente",
+          "anchor": "El lunes",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "Is Tavi North a coach for the Linden team? Tavi North will file the paperwork. The Linden venue opened on Tuesday. Elise is the custodian of catalog KF-44.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "person",
+          "quote": "Tavi North",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "team",
+          "quote": "Linden",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "person",
+          "quote": "Tavi North",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "event",
+          "quote": "file the paperwork",
+          "occurrence": 1,
+          "state": "planned",
+          "state_anchor": "will",
+          "state_evidence": "will file the paperwork"
+        },
+        {
+          "id": 5,
+          "type": "venue",
+          "quote": "Linden",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 6,
+          "type": "event",
+          "quote": "opened",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 7,
+          "type": "time_expression",
+          "quote": "Tuesday",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 8,
+          "type": "person",
+          "quote": "Elise",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 9,
+          "type": "document",
+          "quote": "KF-44",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "assigned_to",
+          "subject_id": 4,
+          "object_id": 3,
+          "evidence": "Tavi North will file the paperwork",
+          "anchor": "will file",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "venue_opening",
+          "subject_id": 5,
+          "object_id": 6,
+          "evidence": "Linden venue opened",
+          "anchor": "opened",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "occurred_at",
+          "subject_id": 6,
+          "object_id": 7,
+          "evidence": "opened on Tuesday",
+          "anchor": "on Tuesday",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "custodian",
+          "subject_id": 9,
+          "object_id": 8,
+          "evidence": "Elise is the custodian of catalog KF-44",
+          "anchor": "is the custodian of",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "Sonia dijo: «Eva no integra el club Vega». Eva archivará los papeles. El teatro Vega abrió el martes. Se dispersaron al anochecer.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "person",
+          "quote": "Sonia",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "person",
+          "quote": "Eva",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "team",
+          "quote": "Vega",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "person",
+          "quote": "Eva",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 5,
+          "type": "event",
+          "quote": "archivará los papeles",
+          "occurrence": 1,
+          "state": "planned",
+          "state_anchor": "archivará",
+          "state_evidence": "Eva archivará los papeles"
+        },
+        {
+          "id": 6,
+          "type": "venue",
+          "quote": "Vega",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 7,
+          "type": "event",
+          "quote": "abrió",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 8,
+          "type": "time_expression",
+          "quote": "martes",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 9,
+          "type": "event",
+          "quote": "Se dispersaron",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 10,
+          "type": "time_expression",
+          "quote": "al anochecer",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "member_of",
+          "subject_id": 2,
+          "object_id": 3,
+          "evidence": "Sonia dijo: «Eva no integra el club Vega»",
+          "anchor": "no integra",
+          "polarity": "negative",
+          "commitment": "quoted",
+          "attributed_to_id": 1
+        },
+        {
+          "predicate": "assigned_to",
+          "subject_id": 5,
+          "object_id": 4,
+          "evidence": "Eva archivará los papeles",
+          "anchor": "archivará",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "venue_opening",
+          "subject_id": 6,
+          "object_id": 7,
+          "evidence": "teatro Vega abrió",
+          "anchor": "abrió",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "occurred_at",
+          "subject_id": 7,
+          "object_id": 8,
+          "evidence": "abrió el martes",
+          "anchor": "el martes",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "occurred_at",
+          "subject_id": 9,
+          "object_id": 10,
+          "evidence": "Se dispersaron al anochecer",
+          "anchor": "al anochecer",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "If the fog lifted, Savin Holt could sketch Bellmere Observatory.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "person",
+          "quote": "Savin Holt",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "facility",
+          "quote": "Bellmere Observatory",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": []
+    }
+  },
+  {
+    "source": "Con más financiación, sería posible invitar a Elia Prado y a la asociación Taller Nácar.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "person",
+          "quote": "Elia Prado",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "organization",
+          "quote": "Taller Nácar",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": []
+    }
+  },
+  {
+    "source": "At sunrise, Orin Vale rinsed the tools. Orin Vale weighed sample BZ-81.",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "time_expression",
+          "quote": "sunrise",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "person",
+          "quote": "Orin Vale",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "event",
+          "quote": "rinsed the tools",
+          "occurrence": 1,
+          "state": "completed",
+          "state_anchor": "rinsed",
+          "state_evidence": "Orin Vale rinsed the tools"
+        },
+        {
+          "id": 4,
+          "type": "person",
+          "quote": "Orin Vale",
+          "occurrence": 2,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 5,
+          "type": "event",
+          "quote": "weighed sample BZ-81",
+          "occurrence": 1,
+          "state": "completed",
+          "state_anchor": "weighed",
+          "state_evidence": "Orin Vale weighed sample BZ-81"
+        },
+        {
+          "id": 6,
+          "type": "sample",
+          "quote": "BZ-81",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "performed_by",
+          "subject_id": 3,
+          "object_id": 2,
+          "evidence": "Orin Vale rinsed the tools",
+          "anchor": "rinsed",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "occurred_at",
+          "subject_id": 3,
+          "object_id": 1,
+          "evidence": "At sunrise, Orin Vale rinsed the tools",
+          "anchor": "At sunrise",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "performed_by",
+          "subject_id": 5,
+          "object_id": 4,
+          "evidence": "Orin Vale weighed sample BZ-81",
+          "anchor": "weighed",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "target",
+          "subject_id": 5,
+          "object_id": 6,
+          "evidence": "weighed sample BZ-81",
+          "anchor": "weighed",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        }
+      ]
+    }
+  },
+  {
+    "source": "Al mediodía hubo una ronda de control. Leda Maurel confirmó que revisará el arnés. Ciro Bas dijo: «Ina Vela no autorizó el registro TZ-62».",
+    "graph": {
+      "entities": [
+        {
+          "id": 1,
+          "type": "time_expression",
+          "quote": "mediodía",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 2,
+          "type": "event",
+          "quote": "ronda de control",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 3,
+          "type": "person",
+          "quote": "Leda Maurel",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 4,
+          "type": "event",
+          "quote": "revisará el arnés",
+          "occurrence": 1,
+          "state": "planned",
+          "state_anchor": "revisará",
+          "state_evidence": "Leda Maurel confirmó que revisará el arnés"
+        },
+        {
+          "id": 5,
+          "type": "person",
+          "quote": "Ciro Bas",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 6,
+          "type": "person",
+          "quote": "Ina Vela",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        },
+        {
+          "id": 7,
+          "type": "document",
+          "quote": "TZ-62",
+          "occurrence": 1,
+          "state": "none",
+          "state_anchor": null,
+          "state_evidence": null
+        }
+      ],
+      "relationships": [
+        {
+          "predicate": "occurred_at",
+          "subject_id": 2,
+          "object_id": 1,
+          "evidence": "Al mediodía hubo una ronda de control",
+          "anchor": "Al mediodía",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "assigned_to",
+          "subject_id": 4,
+          "object_id": 3,
+          "evidence": "Leda Maurel confirmó que revisará el arnés",
+          "anchor": "revisará",
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to_id": null
+        },
+        {
+          "predicate": "approved_by",
+          "subject_id": 7,
+          "object_id": 6,
+          "evidence": "Ciro Bas dijo: «Ina Vela no autorizó el registro TZ-62»",
+          "anchor": "autorizó",
+          "polarity": "negative",
+          "commitment": "quoted",
+          "attributed_to_id": 5
+        }
+      ]
+    }
+  }
+]

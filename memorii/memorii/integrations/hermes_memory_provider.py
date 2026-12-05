@@ -370,6 +370,81 @@ class MemoriiHermesMemoryProvider(MemoryProvider):
         unavailable = StructuredRecallDiagnosisResponse.model_validate({"status": "unavailable"})
         return unavailable if binding is None else self._release_read(lambda: binding.diagnose_structured_recall(request), unavailable)
 
+    def lookup_partial_semantic_ingestion_outcome(self, request: object, *, session_id: str = ""):
+        """Read a partial source outcome through the current Hermes session."""
+        from memorii.core.memory_evolution.admission import SemanticIngestionPartialOutcomeLookupResponse
+
+        runtime = self._completed_turn_runtime
+        reader = getattr(runtime, "lookup_partial_semantic_ingestion_outcome", None) if runtime is not None else None
+        unavailable = SemanticIngestionPartialOutcomeLookupResponse()
+        if not callable(reader):
+            return unavailable
+        result = self._release_read(lambda: reader(
+            request=request, session_id=self._effective_session_id(session_id),
+            authenticated_author_id=self._absent_author_id, now=datetime.now(UTC),
+        ), unavailable)
+        return result if isinstance(result, SemanticIngestionPartialOutcomeLookupResponse) else unavailable
+
+    def read_open_graph(self, request: object, *, session_id: str = ""):
+        """Read source-attributed open claims through the current Hermes session."""
+        from memorii.core.provider.open_graph_read import OpenGraphReadResponse
+
+        runtime = self._completed_turn_runtime
+        reader = getattr(runtime, "read_open_graph", None) if runtime is not None else None
+        unavailable = OpenGraphReadResponse(status="unavailable")
+        if not callable(reader):
+            return unavailable
+        result = self._release_read(lambda: reader(
+            request=request, session_id=self._effective_session_id(session_id),
+            authenticated_author_id=self._absent_author_id, now=datetime.now(UTC),
+        ), unavailable)
+        return result if isinstance(result, OpenGraphReadResponse) else unavailable
+
+    def read_source_event_states(self, request: object, *, session_id: str = ""):
+        """Read source-attributed event states through the current session."""
+        from memorii.core.semantic_ingestion.source_event_state_read import SourceEventStateReadResult
+
+        runtime = self._completed_turn_runtime
+        reader = getattr(runtime, "read_source_event_states", None) if runtime is not None else None
+        unavailable = SourceEventStateReadResult(status="unavailable")
+        if not callable(reader):
+            return unavailable
+        result = self._release_read(lambda: reader(
+            request=request, session_id=self._effective_session_id(session_id),
+            authenticated_author_id=self._absent_author_id, now=datetime.now(UTC),
+        ), unavailable)
+        return result if isinstance(result, SourceEventStateReadResult) else unavailable
+
+    def read_source_mentions(self, request: object, *, session_id: str = ""):
+        """Read source-attributed mentions through the current session."""
+        from memorii.core.semantic_ingestion.source_mention_read import SourceMentionReadResult
+
+        runtime = self._completed_turn_runtime
+        reader = getattr(runtime, "read_source_mentions", None) if runtime is not None else None
+        unavailable = SourceMentionReadResult(status="unavailable")
+        if not callable(reader):
+            return unavailable
+        result = self._release_read(lambda: reader(
+            request=request, session_id=self._effective_session_id(session_id),
+            authenticated_author_id=self._absent_author_id, now=datetime.now(UTC),
+        ), unavailable)
+        return result if isinstance(result, SourceMentionReadResult) else unavailable
+
+    def read_source_syntax(self, request: object, *, session_id: str = ""):
+        """Read source syntax through the current session."""
+        from memorii.core.semantic_ingestion.source_syntax_read import SourceSyntaxReadResult
+
+        runtime = self._completed_turn_runtime
+        reader = getattr(runtime, "read_source_syntax", None) if runtime is not None else None
+        unavailable = SourceSyntaxReadResult(status="unavailable")
+        if not callable(reader):
+            return unavailable
+        result = self._release_read(lambda: reader(
+            request=request, session_id=self._effective_session_id(session_id),
+            authenticated_author_id=self._absent_author_id, now=datetime.now(UTC),
+        ), unavailable)
+        return result if isinstance(result, SourceSyntaxReadResult) else unavailable
+
     def read_structured_facts(
         self, request: StructuredFactReadRequest, *, session_id: str = "",
     ) -> StructuredFactReadResponse:

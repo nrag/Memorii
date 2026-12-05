@@ -1,0 +1,1391 @@
+{
+  "schema_id": "memorii.persona-vocabulary-jobs.v1",
+  "status": "experimental_unvalidated",
+  "source": "docs/design/long_running_release_evaluation.md#persona-coverage",
+  "vocabulary": "persona-starter-v1.json",
+  "purpose": "Trace persona jobs to starter concepts, while recording unmet needs and open labels.",
+  "jobs": [
+    {
+      "persona_id": "home_assistant",
+      "persona": "Personal assistant for home",
+      "job": "Resolve schedule conflicts using standing priorities and continue a draft under current decisions.",
+      "entity_types": [
+        "Person",
+        "Event",
+        "WorkItem",
+        "Document",
+        "Decision",
+        "Place"
+      ],
+      "semantic_relations": [
+        "event_participant",
+        "event_time",
+        "event_place",
+        "work_item_assigned_to",
+        "document_version_of",
+        "decision_supersedes"
+      ],
+      "proposed_extensions": [
+        "exception_applies_to",
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "Confirmed user-context preference and its scope; not a semantic graph relation."
+      ],
+      "unresolved_needs": [
+        "Priority between activities and an explicit schedule conflict are not defined by the existing catalog rows.",
+        "A scheduled or invited event is not proof of participation; attendance requires source evidence."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": [
+        "TimeInterval"
+      ]
+    },
+    {
+      "persona_id": "product_manager",
+      "persona": "Product Manager",
+      "job": "Place a new issue against the agreed MVP and sequence the work toward release.",
+      "entity_types": [
+        "Goal",
+        "Project",
+        "Issue",
+        "WorkItem",
+        "Decision",
+        "Event",
+        "Person",
+        "Group",
+        "Organization"
+      ],
+      "semantic_relations": [
+        "project_owned_by",
+        "project_advances_goal",
+        "project_has_work_item",
+        "work_item_depends_on",
+        "work_item_status",
+        "issue_affects",
+        "decision_concerns"
+      ],
+      "proposed_extensions": [
+        "decision_rationale",
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "Execution state and semantic work-item facts are separate domains."
+      ],
+      "unresolved_needs": [
+        "Priority, milestone completion and MVP inclusion need explicit meanings beyond proximity to a project."
+      ],
+      "catalog_personas": [
+        "Product manager"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "software_engineer",
+      "persona": "Software Engineer",
+      "job": "Carry a design decision and its rationale into new work, and reconsider it when constraints change.",
+      "entity_types": [
+        "Project",
+        "Issue",
+        "WorkItem",
+        "Decision",
+        "Document",
+        "Asset",
+        "Person",
+        "Group"
+      ],
+      "semantic_relations": [
+        "project_has_work_item",
+        "work_item_depends_on",
+        "issue_affects",
+        "document_about",
+        "document_approved_by",
+        "decision_concerns",
+        "decision_supersedes"
+      ],
+      "proposed_extensions": [
+        "decision_rationale",
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "A proposed design or solver hypothesis is not an accepted decision."
+      ],
+      "unresolved_needs": [
+        "A rejected alternative and the condition under which it should be reconsidered need explicit representation."
+      ],
+      "catalog_personas": [
+        "Software engineer"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "sales_account_executive",
+      "persona": "Sales or Account Executive",
+      "job": "Follow through on the right account commitment when a contact or exception changes.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Role",
+        "Account",
+        "Opportunity",
+        "Agreement",
+        "Message",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "opportunity_owned_by",
+        "opportunity_with",
+        "opportunity_stage",
+        "account_held_by",
+        "agreement_party",
+        "message_sent_to",
+        "work_item_assigned_to",
+        "work_item_due_on"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "exception_applies_to"
+      ],
+      "other_memory": [
+        "Retain authorized account communications and commitment history, separate from speculative action state."
+      ],
+      "unresolved_needs": [
+        "The scope and validity of a commitment or exception must be preserved."
+      ],
+      "catalog_personas": [
+        "Sales executive"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate",
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "marketer",
+      "persona": "Marketer",
+      "job": "Continue a campaign using the current audience brief, approved claims and voice.",
+      "entity_types": [
+        "Project",
+        "Group",
+        "Document",
+        "Message",
+        "ProductService",
+        "Decision",
+        "Event",
+        "Person",
+        "Organization"
+      ],
+      "semantic_relations": [
+        "document_authored_by",
+        "document_approved_by",
+        "document_version_of",
+        "document_about",
+        "message_about",
+        "event_concerns",
+        "decision_supersedes"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "An explicit durable voice preference belongs to user-context memory when applicable."
+      ],
+      "unresolved_needs": [
+        "Campaign audience, approved claim and voice applicability lack explicit catalog relation definitions."
+      ],
+      "catalog_personas": [
+        "Marketing manager"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "small_business_owner",
+      "persona": "Small business owner",
+      "job": "Replan after a supplier delay without losing a customer promise or standing purchasing rule.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Role",
+        "Agreement",
+        "Obligation",
+        "Issue",
+        "WorkItem",
+        "ProductService"
+      ],
+      "semantic_relations": [
+        "agreement_party",
+        "agreement_governs",
+        "obligation_owed_by",
+        "obligation_owed_to",
+        "obligation_due_on",
+        "issue_affects",
+        "work_item_assigned_to",
+        "work_item_depends_on"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "Keep confirmed purchasing preferences and source-backed customer communication under their own scopes."
+      ],
+      "unresolved_needs": [
+        "Supplier delay, customer promise and escalation threshold require context and time rather than assuming a generic deadline."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate"
+      ]
+    },
+    {
+      "persona_id": "chief_of_staff",
+      "persona": "Chief of staff to an executive at an S500 firm",
+      "job": "Prepare a correctly scoped briefing and track delegated commitments and revised deadlines.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Project",
+        "WorkItem",
+        "Decision",
+        "Document",
+        "Message"
+      ],
+      "semantic_relations": [
+        "reports_to",
+        "work_item_assigned_to",
+        "work_item_due_on",
+        "work_item_status",
+        "decision_made_by",
+        "document_about",
+        "message_sent_to"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "decision_rationale"
+      ],
+      "other_memory": [
+        "Reader authorization and audience scope come from the host and existing grants, not extracted role labels."
+      ],
+      "unresolved_needs": [
+        "A briefing audience and sensitivity are not inferred from participants or a document title."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate",
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "hr_business_partner",
+      "persona": "Human Resources Business Partner",
+      "job": "Continue a case with the applicable policy and explain a historical decision after a change.",
+      "entity_types": [
+        "Person",
+        "Role",
+        "Issue",
+        "Document",
+        "Decision",
+        "WorkItem",
+        "Event",
+        "Group",
+        "Organization"
+      ],
+      "semantic_relations": [
+        "has_role",
+        "role_scoped_to",
+        "issue_reported_by",
+        "decision_made_by",
+        "decision_concerns",
+        "decision_supersedes",
+        "work_item_assigned_to"
+      ],
+      "proposed_extensions": [
+        "policy_applies_to",
+        "exception_applies_to",
+        "decision_rationale"
+      ],
+      "other_memory": [
+        "Case privacy follows authenticated scope; mentioning a person grants no access."
+      ],
+      "unresolved_needs": [
+        "Policy, case identity, applicability period and recipient authority need explicit definitions."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "recruiter",
+      "persona": "Recruiter",
+      "job": "Reschedule using the correct candidate, requisition, requirements and communication commitments.",
+      "entity_types": [
+        "Person",
+        "Role",
+        "Opportunity",
+        "Event",
+        "Message",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "has_role",
+        "opportunity_with",
+        "event_time",
+        "message_sent_to",
+        "work_item_assigned_to"
+      ],
+      "proposed_extensions": [
+        "commitment_to"
+      ],
+      "other_memory": [
+        "Retain authorized scheduling communications and candidate context, with separate event outcomes."
+      ],
+      "unresolved_needs": [
+        "Availability, invitation and confirmed attendance are distinct; requisition identity needs explicit evidence.",
+        "Recruiting candidate stage is unresolved; the catalog opportunity_stage values are sales-specific and do not represent recruiting stages."
+      ],
+      "catalog_personas": [
+        "Recruiter / HR specialist"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "StatusText",
+        "TimeInterval"
+      ]
+    },
+    {
+      "persona_id": "customer_support",
+      "persona": "Customer support specialist",
+      "job": "Resume a reopened case with prior troubleshooting, promised update and current escalation rule.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Issue",
+        "ProductService",
+        "WorkItem",
+        "Message",
+        "Decision"
+      ],
+      "semantic_relations": [
+        "issue_reported_by",
+        "issue_affects",
+        "issue_resolved_by",
+        "message_sent_by",
+        "message_sent_to",
+        "message_about",
+        "work_item_assigned_to",
+        "work_item_status"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "policy_applies_to"
+      ],
+      "other_memory": [
+        "Retain the original troubleshooting observations and customer communications, distinct from inferred resolution."
+      ],
+      "unresolved_needs": [
+        "Attempted, successful, withdrawn and proposed troubleshooting actions must remain distinguishable."
+      ],
+      "catalog_personas": [
+        "Customer support specialist"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "it_service_operations",
+      "persona": "IT service operations lead",
+      "job": "Continue an incident across shifts using current evidence and unresolved actions.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Issue",
+        "ProductService",
+        "Asset",
+        "WorkItem",
+        "Event",
+        "Document"
+      ],
+      "semantic_relations": [
+        "issue_affects",
+        "asset_maintained_by",
+        "work_item_assigned_to",
+        "work_item_status",
+        "event_concerns",
+        "document_about"
+      ],
+      "proposed_extensions": [
+        "evidence_supports_finding",
+        "evidence_refutes_finding"
+      ],
+      "other_memory": [
+        "Interrupted execution actions use the execution-memory lifecycle."
+      ],
+      "unresolved_needs": [
+        "An incident hypothesis and its ruled-out or unresolved state need representation distinct from a confirmed cause."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": [
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "finance_controller",
+      "persona": "Finance controller",
+      "job": "Prepare a close handoff using the correct reporting period, adjustment and approval.",
+      "entity_types": [
+        "Person",
+        "Account",
+        "Obligation",
+        "Document",
+        "Decision",
+        "Event",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "account_held_by",
+        "obligation_owed_by",
+        "obligation_owed_to",
+        "obligation_due_on",
+        "obligation_amount",
+        "obligation_payment_evidence",
+        "document_approved_by",
+        "work_item_assigned_to"
+      ],
+      "proposed_extensions": [
+        "policy_applies_to",
+        "exception_applies_to"
+      ],
+      "other_memory": [
+        "Money and dates are typed values, not inferred entity identities."
+      ],
+      "unresolved_needs": [
+        "Reporting period, adjustment and unresolved variance need explicit meanings and evidence."
+      ],
+      "catalog_personas": [
+        "Finance / accounting specialist"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate",
+        "Money"
+      ]
+    },
+    {
+      "persona_id": "researcher_analyst",
+      "persona": "Researcher or analyst",
+      "job": "Revise a conclusion after late evidence while preserving provenance and remaining uncertainty.",
+      "entity_types": [
+        "Person",
+        "Document",
+        "Decision",
+        "Asset",
+        "Event",
+        "Issue"
+      ],
+      "semantic_relations": [
+        "document_authored_by",
+        "document_about",
+        "document_version_of",
+        "decision_concerns",
+        "decision_supersedes"
+      ],
+      "proposed_extensions": [
+        "evidence_supports_finding",
+        "evidence_refutes_finding",
+        "decision_rationale"
+      ],
+      "other_memory": [
+        "Attribution, uncertainty, citations and validity time are evidence and belief state, not inferred entity properties."
+      ],
+      "unresolved_needs": [
+        "A finding and a piece of evidence do not yet have approved standalone semantic types or support/refutation relations."
+      ],
+      "catalog_personas": [
+        "Data analyst / scientist"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "customer_service",
+      "persona": "Customer service representative",
+      "job": "Answer a customer inquiry, preserve the promised follow-up and route an unresolved request.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Issue",
+        "ProductService",
+        "Message",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "issue_reported_by",
+        "issue_affects",
+        "message_sent_by",
+        "message_sent_to",
+        "message_about",
+        "work_item_assigned_to",
+        "work_item_due_on"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "policy_applies_to"
+      ],
+      "other_memory": [
+        "Retain source interactions and authorized case context across contacts."
+      ],
+      "unresolved_needs": [
+        "Customer inquiry and service-request categories have no dedicated catalog type; a case is not necessarily a technical defect."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate"
+      ]
+    },
+    {
+      "persona_id": "technical_program_manager",
+      "persona": "Technical program manager",
+      "job": "Coordinate a cross-team milestone, track dependencies and escalate a blocked commitment.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Project",
+        "WorkItem",
+        "Issue",
+        "Event",
+        "Decision"
+      ],
+      "semantic_relations": [
+        "project_has_work_item",
+        "work_item_assigned_to",
+        "work_item_depends_on",
+        "work_item_due_on",
+        "work_item_status",
+        "issue_affects",
+        "event_concerns",
+        "decision_concerns"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "Track execution-plan state separately from observed source claims."
+      ],
+      "unresolved_needs": [
+        "A milestone event is not proof of task completion; blocker severity and cross-team escalation require explicit evidence."
+      ],
+      "catalog_personas": [
+        "Program / operations manager"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate",
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "human_resources",
+      "persona": "Human Resources specialist",
+      "job": "Manage an employee role change, applicable policy and required follow-up with correct scope.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Role",
+        "Document",
+        "WorkItem",
+        "Decision"
+      ],
+      "semantic_relations": [
+        "member_of",
+        "has_role",
+        "role_scoped_to",
+        "document_about",
+        "work_item_assigned_to",
+        "decision_made_by"
+      ],
+      "proposed_extensions": [
+        "policy_applies_to",
+        "exception_applies_to"
+      ],
+      "other_memory": [
+        "Personnel observations require appropriate private scope and source provenance."
+      ],
+      "unresolved_needs": [
+        "Employment action, policy version and effective date are not standalone catalog relations."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "customer_success_manager",
+      "persona": "Customer success manager",
+      "job": "Coordinate a customer renewal, agreement and follow-up when an issue affects service.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Account",
+        "Opportunity",
+        "Agreement",
+        "ProductService",
+        "Issue",
+        "WorkItem",
+        "Message"
+      ],
+      "semantic_relations": [
+        "account_held_by",
+        "account_with",
+        "opportunity_with",
+        "agreement_party",
+        "agreement_governs",
+        "issue_affects",
+        "work_item_assigned_to",
+        "message_sent_to"
+      ],
+      "proposed_extensions": [
+        "commitment_to"
+      ],
+      "other_memory": [
+        "Preserve account-specific scope and historical communications."
+      ],
+      "unresolved_needs": [
+        "Renewal status and customer health are not defined by an account or issue relation."
+      ],
+      "catalog_personas": [
+        "Customer success manager"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "executive_assistant",
+      "persona": "Executive assistant",
+      "job": "Coordinate an executive calendar, briefing logistics and promised follow-ups under delegated authority.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Event",
+        "Place",
+        "WorkItem",
+        "Message",
+        "Document",
+        "Project"
+      ],
+      "semantic_relations": [
+        "event_time",
+        "event_place",
+        "event_participant",
+        "work_item_assigned_to",
+        "work_item_due_on",
+        "message_sent_to",
+        "document_about"
+      ],
+      "proposed_extensions": [
+        "commitment_to",
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "Retain authorized preferences and delegated calendar scope separately."
+      ],
+      "unresolved_needs": [
+        "Scheduling or invitation is not attendance; delegation and briefing audience need source evidence."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate",
+        "TimeInterval"
+      ]
+    },
+    {
+      "persona_id": "engineering_manager",
+      "persona": "Engineering manager",
+      "job": "Track team membership, reporting lines and work ownership while coordinating project progress.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Role",
+        "Project",
+        "WorkItem",
+        "Decision"
+      ],
+      "semantic_relations": [
+        "member_of",
+        "reports_to",
+        "has_role",
+        "role_scoped_to",
+        "project_owned_by",
+        "project_has_work_item",
+        "work_item_status"
+      ],
+      "proposed_extensions": [
+        "decision_rationale"
+      ],
+      "other_memory": [
+        "Preserve historical team membership and decisions."
+      ],
+      "unresolved_needs": [
+        "Reporting lines and project responsibility are distinct."
+      ],
+      "catalog_personas": [
+        "Engineering manager"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "sre_devops",
+      "persona": "SRE / DevOps engineer",
+      "job": "Track a service incident, affected service, maintenance responsibility and follow-up.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Issue",
+        "ProductService",
+        "Asset",
+        "WorkItem",
+        "Document"
+      ],
+      "semantic_relations": [
+        "issue_affects",
+        "asset_maintained_by",
+        "work_item_assigned_to",
+        "work_item_status",
+        "document_about"
+      ],
+      "proposed_extensions": [
+        "evidence_supports_finding",
+        "evidence_refutes_finding"
+      ],
+      "other_memory": [
+        "Retain incident observations and investigation history."
+      ],
+      "unresolved_needs": [
+        "A suspected cause is not a confirmed cause or completed repair."
+      ],
+      "catalog_personas": [
+        "SRE / DevOps engineer"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "qa_engineer",
+      "persona": "QA engineer",
+      "job": "Connect a reported issue to an affected product, test evidence and an actual resolution.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Issue",
+        "ProductService",
+        "WorkItem",
+        "Decision",
+        "Document"
+      ],
+      "semantic_relations": [
+        "issue_reported_by",
+        "issue_affects",
+        "issue_resolved_by",
+        "document_about",
+        "document_authored_by"
+      ],
+      "proposed_extensions": [
+        "evidence_supports_finding",
+        "evidence_refutes_finding"
+      ],
+      "other_memory": [
+        "Retain test observations and execution outcomes separately from proposed fixes."
+      ],
+      "unresolved_needs": [
+        "Test result and coverage are not defined by the catalog relations alone."
+      ],
+      "catalog_personas": [
+        "QA engineer"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "product_designer",
+      "persona": "Product designer",
+      "job": "Continue design work using the correct product, document version, reviewer and approval.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "ProductService",
+        "Document",
+        "Decision",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "document_about",
+        "document_version_of",
+        "document_approved_by",
+        "decision_concerns",
+        "work_item_assigned_to"
+      ],
+      "proposed_extensions": [
+        "decision_rationale"
+      ],
+      "other_memory": [
+        "Preserve decision and approval history for each version."
+      ],
+      "unresolved_needs": [
+        "Reviewer assignment is distinct from approval; no standalone review relation is declared."
+      ],
+      "catalog_personas": [
+        "Product designer"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "ux_researcher",
+      "persona": "UX researcher",
+      "job": "Connect a research session with confirmed participants, relevant product and findings.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Event",
+        "Project",
+        "WorkItem",
+        "Document",
+        "ProductService"
+      ],
+      "semantic_relations": [
+        "event_participant",
+        "event_concerns",
+        "event_time",
+        "document_about",
+        "document_authored_by"
+      ],
+      "proposed_extensions": [
+        "evidence_supports_finding",
+        "evidence_refutes_finding"
+      ],
+      "other_memory": [
+        "Preserve consent, source provenance and session history."
+      ],
+      "unresolved_needs": [
+        "Invitation or scheduling is not confirmed attendance; finding and evidence types are unapproved suggestions."
+      ],
+      "catalog_personas": [
+        "UX researcher"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "TimeInterval"
+      ]
+    },
+    {
+      "persona_id": "executive_founder",
+      "persona": "Executive / founder",
+      "job": "Track goals, accountable owners and decisions across projects and agreements.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Goal",
+        "Project",
+        "Decision",
+        "Agreement",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "goal_owned_by",
+        "project_owned_by",
+        "project_advances_goal",
+        "decision_made_by",
+        "decision_concerns",
+        "agreement_party"
+      ],
+      "proposed_extensions": [
+        "decision_rationale",
+        "commitment_to"
+      ],
+      "other_memory": [
+        "Preserve scope, decision history and authorized priorities."
+      ],
+      "unresolved_needs": [
+        "A decision participant is not necessarily the decision maker; strategic priority needs explicit meaning."
+      ],
+      "catalog_personas": [
+        "Executive / founder"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "content_editor",
+      "persona": "Content writer / editor",
+      "job": "Continue a draft using author, version, approval and publication context.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Group",
+        "Document",
+        "Project",
+        "Event"
+      ],
+      "semantic_relations": [
+        "document_authored_by",
+        "document_version_of",
+        "document_approved_by",
+        "document_about",
+        "event_concerns"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Keep editorial preferences in their appropriate user-context lifecycle."
+      ],
+      "unresolved_needs": [
+        "An approval is version-specific; publication and editorial voice lack a dedicated approved relation."
+      ],
+      "catalog_personas": [
+        "Content writer / editor"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "sales_operations",
+      "persona": "Sales operations specialist",
+      "job": "Maintain account and opportunity context and track obligations and follow-up work.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Account",
+        "Opportunity",
+        "Document",
+        "Obligation",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "account_held_by",
+        "account_with",
+        "opportunity_with",
+        "opportunity_stage",
+        "obligation_owed_by",
+        "obligation_due_on",
+        "work_item_assigned_to"
+      ],
+      "proposed_extensions": [
+        "constraint_applies_to"
+      ],
+      "other_memory": [
+        "Keep private account identity and source scope."
+      ],
+      "unresolved_needs": [
+        "An opportunity stage is not an agreement or payment."
+      ],
+      "catalog_personas": [
+        "Sales operations specialist"
+      ],
+      "home_journeys": [],
+      "value_types": [
+        "LocalDate",
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "legal_counsel",
+      "persona": "Legal counsel",
+      "job": "Track agreement parties and obligations alongside relevant document versions and decisions.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Agreement",
+        "Obligation",
+        "Document",
+        "Decision",
+        "Project"
+      ],
+      "semantic_relations": [
+        "agreement_party",
+        "agreement_governs",
+        "obligation_owed_by",
+        "obligation_owed_to",
+        "document_about",
+        "document_version_of",
+        "decision_concerns"
+      ],
+      "proposed_extensions": [
+        "policy_applies_to",
+        "exception_applies_to"
+      ],
+      "other_memory": [
+        "Maintain private scope and source-backed legal document history."
+      ],
+      "unresolved_needs": [
+        "The catalog does not directly link an obligation to its agreement; applicability and legal effect require explicit review."
+      ],
+      "catalog_personas": [
+        "Legal counsel"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "it_security_administrator",
+      "persona": "IT / security administrator",
+      "job": "Track an asset, its location and maintainer while handling a related access issue.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Asset",
+        "Account",
+        "Role",
+        "Issue",
+        "Place"
+      ],
+      "semantic_relations": [
+        "asset_located_at",
+        "asset_maintained_by",
+        "account_held_by",
+        "has_role",
+        "issue_affects"
+      ],
+      "proposed_extensions": [
+        "policy_applies_to"
+      ],
+      "other_memory": [
+        "Keep access authorization distinct from recorded source claims."
+      ],
+      "unresolved_needs": [
+        "A role mention does not grant access; there is no general asset-account authorization edge in the catalog."
+      ],
+      "catalog_personas": [
+        "IT / security administrator"
+      ],
+      "home_journeys": [],
+      "value_types": []
+    },
+    {
+      "persona_id": "home_household",
+      "persona": "Home: household and residence",
+      "job": "Keep household membership and residence current.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Place"
+      ],
+      "semantic_relations": [
+        "member_of",
+        "group_resides_at"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Confirmed user-context preferences remain separate."
+      ],
+      "unresolved_needs": [
+        "A household member does not inherit access to another person\u2019s private data."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H1"
+      ],
+      "value_types": []
+    },
+    {
+      "persona_id": "home_chores",
+      "persona": "Home: chores",
+      "job": "Track a household task and its assignee and due date.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "work_item_assigned_to",
+        "work_item_due_on",
+        "work_item_status"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Keep actual execution outcomes separate from source claims."
+      ],
+      "unresolved_needs": [
+        "A due date or assignment does not establish completion."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H2"
+      ],
+      "value_types": [
+        "LocalDate",
+        "StatusText"
+      ]
+    },
+    {
+      "persona_id": "home_appointments",
+      "persona": "Home: appointments",
+      "job": "Remember an appointment\u2019s time, place and confirmed participants.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Event",
+        "Place"
+      ],
+      "semantic_relations": [
+        "event_time",
+        "event_place",
+        "event_participant"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Use authorized calendar or source context."
+      ],
+      "unresolved_needs": [
+        "Scheduled or invited does not prove attendance."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H3"
+      ],
+      "value_types": [
+        "TimeInterval"
+      ]
+    },
+    {
+      "persona_id": "home_bills",
+      "persona": "Home: bills and subscriptions",
+      "job": "Track an agreement and bill with its responsible party, amount and due date.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Agreement",
+        "Account",
+        "Obligation",
+        "Document",
+        "ProductService"
+      ],
+      "semantic_relations": [
+        "agreement_party",
+        "agreement_governs",
+        "account_with",
+        "obligation_owed_by",
+        "obligation_owed_to",
+        "obligation_due_on",
+        "obligation_amount",
+        "obligation_payment_evidence"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Financial records need private scope and evidence."
+      ],
+      "unresolved_needs": [
+        "A payment receipt is evidence and does not itself settle an obligation."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H4"
+      ],
+      "value_types": [
+        "LocalDate",
+        "Money"
+      ]
+    },
+    {
+      "persona_id": "home_purchases",
+      "persona": "Home: purchases and warranties",
+      "job": "Recall an asset owner and the parties and coverage of an agreement.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Asset",
+        "Agreement"
+      ],
+      "semantic_relations": [
+        "asset_owned_by",
+        "agreement_party",
+        "agreement_governs"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Retain receipt or warranty document provenance."
+      ],
+      "unresolved_needs": [
+        "The catalog does not assert purchase date, purchase price or warranty expiry from an asset mention."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H5"
+      ],
+      "value_types": []
+    },
+    {
+      "persona_id": "home_travel",
+      "persona": "Home: travel plans",
+      "job": "Keep a trip project, accountable owner and scheduled event locations together.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Organization",
+        "Project",
+        "Event",
+        "Place"
+      ],
+      "semantic_relations": [
+        "project_owned_by",
+        "event_time",
+        "event_place",
+        "event_concerns"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Keep travel source documents and authorization in their own scope."
+      ],
+      "unresolved_needs": [
+        "An itinerary or booking relationship is not supplied by the 53-row catalog."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H6"
+      ],
+      "value_types": [
+        "TimeInterval"
+      ]
+    },
+    {
+      "persona_id": "home_maintenance",
+      "persona": "Home: maintenance",
+      "job": "Track an asset maintainer, reported issue and actual resolution.",
+      "entity_types": [
+        "Person",
+        "Organization",
+        "Asset",
+        "Issue",
+        "WorkItem",
+        "Decision"
+      ],
+      "semantic_relations": [
+        "asset_maintained_by",
+        "issue_affects",
+        "issue_reported_by",
+        "issue_resolved_by"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Store repair observations and outcomes independently."
+      ],
+      "unresolved_needs": [
+        "A proposed repair is not a completed resolution."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H7"
+      ],
+      "value_types": []
+    },
+    {
+      "persona_id": "home_preferences",
+      "persona": "Home: personal preferences",
+      "job": "Retain a user\u2019s durable preference with explicit confirmation and scope.",
+      "entity_types": [
+        "Person",
+        "ProductService",
+        "Asset",
+        "Place"
+      ],
+      "semantic_relations": [],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Preference is a separate user-context record with candidate and confirmation lifecycle, not a semantic graph relation."
+      ],
+      "unresolved_needs": [
+        "Source mention alone cannot confirm a preference or authorize another person to read it."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H8"
+      ],
+      "value_types": []
+    },
+    {
+      "persona_id": "home_pets",
+      "persona": "Home: pet care",
+      "job": "Track an animal\u2019s caregiver and associated care work.",
+      "entity_types": [
+        "Person",
+        "Group",
+        "Animal",
+        "WorkItem"
+      ],
+      "semantic_relations": [
+        "animal_cared_for_by",
+        "animal_care_task",
+        "work_item_assigned_to"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Preserve source identity and care history in authorized scope."
+      ],
+      "unresolved_needs": [
+        "An animal name alone does not resolve identity or prove ownership."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H9"
+      ],
+      "value_types": []
+    },
+    {
+      "persona_id": "home_caregiving",
+      "persona": "Home: caregiving and family",
+      "job": "Recognize explicitly stated family and caregiving relationships without conflating them.",
+      "entity_types": [
+        "Person"
+      ],
+      "semantic_relations": [
+        "parent_of",
+        "partner_of",
+        "sibling_of",
+        "caregiver_for"
+      ],
+      "proposed_extensions": [],
+      "other_memory": [
+        "Sensitive personal context and grants remain separate."
+      ],
+      "unresolved_needs": [
+        "Family relationships do not by themselves establish caregiving responsibility or access rights."
+      ],
+      "catalog_personas": [],
+      "home_journeys": [
+        "H10"
+      ],
+      "value_types": []
+    }
+  ],
+  "sources": [
+    "docs/design/long_running_release_evaluation.md#persona-coverage",
+    "docs/design/learned_ontology.md#3-base-ontology-shipped-by-default",
+    "docs/design/learned_ontology_base_catalog.md#relation-ledger"
+  ],
+  "interpretation": "Experimental job-to-concept mapping, not a statement of shipped capabilities, a closed vocabulary, or proof of source semantics. Existing catalog IDs refer to design targets; proposed extensions are unapproved."
+}

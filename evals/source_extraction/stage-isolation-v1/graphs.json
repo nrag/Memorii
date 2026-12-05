@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "purpose": "Independent bilingual notes for comparing mention and assertion stages separately.",
+  "time_attachment": "Use the bare date or time expression as the endpoint. Exclude the date or time from the action mention and state evidence. A time edge cites the event and its time in one contiguous span, including the words joining them.",
+  "graphs": [
+    {
+      "id": "isolation-marine-inputs",
+      "intent": "A named dataset and a distinct sensor identifier have explicit types. The Spanish note presents the dependency in reverse mention order.",
+      "entities": [
+        {"id": "dataset", "type": "dataset"},
+        {"id": "sensor", "type": "sensor"}
+      ],
+      "relationships": [
+        {"predicate": "depends_on", "subject_id": "dataset", "object_id": "sensor"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The plankton dataset Copper Current depends on sensor JX-84.",
+          "mentions": {"dataset": "Copper Current", "sensor": "JX-84"},
+          "evidence": ["Copper Current depends on sensor JX-84"]
+        },
+        "es": {
+          "text": "El sensor JX-84 es una dependencia del conjunto de datos de plancton Copper Current.",
+          "mentions": {"dataset": "Copper Current", "sensor": "JX-84"},
+          "evidence": ["JX-84 es una dependencia del conjunto de datos de plancton Copper Current"]
+        }
+      }
+    },
+    {
+      "id": "isolation-observatory-roles",
+      "intent": "The bare names of a team and a project are the exact endpoints. Their appositives ground the types, and each role has its own citation.",
+      "entities": [
+        {"id": "member", "type": "person"},
+        {"id": "team", "type": "team"},
+        {"id": "owner", "type": "person"},
+        {"id": "project", "type": "project"}
+      ],
+      "relationships": [
+        {"predicate": "member_of", "subject_id": "member", "object_id": "team"},
+        {"predicate": "owner", "subject_id": "project", "object_id": "owner"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Alba Mok belongs to Meridian Lantern, the telescope crew. Victor Amaya is the owner of Clear Horizon, the mapping project.",
+          "mentions": {"member": "Alba Mok", "team": "Meridian Lantern", "owner": "Victor Amaya", "project": "Clear Horizon"},
+          "evidence": ["Alba Mok belongs to Meridian Lantern", "Victor Amaya is the owner of Clear Horizon"]
+        },
+        "es": {
+          "text": "Alba Mok forma parte de Meridian Lantern, el equipo del telescopio. Victor Amaya es el responsable de Clear Horizon, el proyecto cartográfico.",
+          "mentions": {"member": "Alba Mok", "team": "Meridian Lantern", "owner": "Victor Amaya", "project": "Clear Horizon"},
+          "evidence": ["Alba Mok forma parte de Meridian Lantern", "Victor Amaya es el responsable de Clear Horizon"]
+        }
+      }
+    },
+    {
+      "id": "isolation-cinema-close",
+      "intent": "The named screening happened at a stated time and carries no lifecycle state. The two subsequent completed actions share a performer occurrence.",
+      "entities": [
+        {"id": "screening", "type": "event"},
+        {"id": "dusk", "type": "time_expression"},
+        {"id": "attendant", "type": "person"},
+        {"id": "sweeping", "type": "event", "state": "completed"},
+        {"id": "counting", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "occurred_at", "subject_id": "screening", "object_id": "dusk"},
+        {"predicate": "performed_by", "subject_id": "sweeping", "object_id": "attendant"},
+        {"predicate": "performed_by", "subject_id": "counting", "object_id": "attendant"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The Moonlight Screening took place at dusk. Nara Bae swept the aisle and counted the used tickets.",
+          "mentions": {
+            "screening": "Moonlight Screening", "dusk": "dusk", "attendant": "Nara Bae",
+            "sweeping": "swept the aisle", "counting": "counted the used tickets"
+          },
+          "evidence": [
+            "Moonlight Screening took place at dusk", "Nara Bae swept the aisle",
+            "Nara Bae swept the aisle and counted the used tickets"
+          ]
+        },
+        "es": {
+          "text": "La Proyección Luz de Luna se celebró al anochecer. Nara Bae barrió el pasillo y contó las entradas usadas.",
+          "mentions": {
+            "screening": "Proyección Luz de Luna", "dusk": "anochecer", "attendant": "Nara Bae",
+            "sweeping": "barrió el pasillo", "counting": "contó las entradas usadas"
+          },
+          "evidence": [
+            "Proyección Luz de Luna se celebró al anochecer", "Nara Bae barrió el pasillo",
+            "Nara Bae barrió el pasillo y contó las entradas usadas"
+          ]
+        }
+      }
+    },
+    {
+      "id": "isolation-freight-target",
+      "intent": "An individually identified document belongs inside the scanning action and is also a separate target. The generic crate is part of the sealing action phrase only.",
+      "entities": [
+        {"id": "scanner", "type": "person"},
+        {"id": "scanning", "type": "event", "state": "completed"},
+        {"id": "manifest", "type": "document"},
+        {"id": "packer", "type": "person"},
+        {"id": "sealing", "type": "event", "state": "completed"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "scanning", "object_id": "scanner"},
+        {"predicate": "target", "subject_id": "scanning", "object_id": "manifest"},
+        {"predicate": "performed_by", "subject_id": "sealing", "object_id": "packer"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Maite Urrutia scanned the cargo manifest MF-902. Edson Iriarte sealed the crate.",
+          "mentions": {
+            "scanner": "Maite Urrutia", "scanning": "scanned the cargo manifest MF-902", "manifest": "MF-902",
+            "packer": "Edson Iriarte", "sealing": "sealed the crate"
+          },
+          "evidence": [
+            "Maite Urrutia scanned the cargo manifest MF-902", "scanned the cargo manifest MF-902",
+            "Edson Iriarte sealed the crate"
+          ]
+        },
+        "es": {
+          "text": "Maite Urrutia escaneó el manifiesto de carga MF-902. Edson Iriarte selló la caja.",
+          "mentions": {
+            "scanner": "Maite Urrutia", "scanning": "escaneó el manifiesto de carga MF-902", "manifest": "MF-902",
+            "packer": "Edson Iriarte", "sealing": "selló la caja"
+          },
+          "evidence": [
+            "Maite Urrutia escaneó el manifiesto de carga MF-902", "escaneó el manifiesto de carga MF-902",
+            "Edson Iriarte selló la caja"
+          ]
+        }
+      }
+    },
+    {
+      "id": "isolation-sluice-review",
+      "intent": "The shared lead-in anchors both roles. The reviewer claim is negative and quoted, with the speaker and both endpoints inside its full contiguous citation.",
+      "entities": [
+        {"id": "project", "type": "project"},
+        {"id": "owner", "type": "person"},
+        {"id": "speaker", "type": "person"},
+        {"id": "reviewer", "type": "person"}
+      ],
+      "relationships": [
+        {"predicate": "owner", "subject_id": "project", "object_id": "owner"},
+        {
+          "predicate": "reviewer", "subject_id": "project", "object_id": "reviewer",
+          "polarity": "negative", "commitment": "quoted", "attributed_to_id": "speaker"
+        }
+      ],
+      "notes": {
+        "en": {
+          "text": "For the Umber Sluice project, Ari Lozano is the owner; Lian Roca said, \"Inez Vale is not the reviewer for this project.\"",
+          "mentions": {"project": "Umber Sluice", "owner": "Ari Lozano", "speaker": "Lian Roca", "reviewer": "Inez Vale"},
+          "evidence": [
+            "For the Umber Sluice project, Ari Lozano is the owner",
+            "For the Umber Sluice project, Ari Lozano is the owner; Lian Roca said, \"Inez Vale is not the reviewer for this project.\""
+          ]
+        },
+        "es": {
+          "text": "En el proyecto Umber Sluice, Ari Lozano es el responsable; Lian Roca dijo: «Inez Vale no es la revisora de este proyecto».",
+          "mentions": {"project": "Umber Sluice", "owner": "Ari Lozano", "speaker": "Lian Roca", "reviewer": "Inez Vale"},
+          "evidence": [
+            "En el proyecto Umber Sluice, Ari Lozano es el responsable",
+            "En el proyecto Umber Sluice, Ari Lozano es el responsable; Lian Roca dijo: «Inez Vale no es la revisora de este proyecto»"
+          ]
+        }
+      }
+    },
+    {
+      "id": "isolation-collection-plan",
+      "intent": "The first ledger occurrence grounds ownership. The second occurrence grounds the planned action's target. The future verb grounds the state and the adjacent date grounds the scheduling edge.",
+      "entities": [
+        {"id": "team", "type": "team"},
+        {"id": "owned_ledger", "type": "document"},
+        {"id": "assignee", "type": "person"},
+        {"id": "digitization", "type": "event", "state": "planned"},
+        {"id": "target_ledger", "type": "document"},
+        {"id": "date", "type": "time_expression"}
+      ],
+      "relationships": [
+        {"predicate": "owner", "subject_id": "owned_ledger", "object_id": "team"},
+        {"predicate": "assigned_to", "subject_id": "digitization", "object_id": "assignee"},
+        {"predicate": "target", "subject_id": "digitization", "object_id": "target_ledger"},
+        {"predicate": "scheduled_for", "subject_id": "digitization", "object_id": "date"}
+      ],
+      "notes": {
+        "en": {
+          "text": "The Lithograph Guild team owns inventory ledger IL-906. Tomás Vale will digitize inventory ledger IL-906 on September 14.",
+          "mentions": {
+            "team": "Lithograph Guild", "owned_ledger": {"quote": "IL-906", "occurrence": 1},
+            "assignee": "Tomás Vale", "digitization": "digitize inventory ledger IL-906",
+            "target_ledger": {"quote": "IL-906", "occurrence": 2}, "date": "September 14"
+          },
+          "evidence": [
+            "Lithograph Guild team owns inventory ledger IL-906", "Tomás Vale will digitize inventory ledger IL-906",
+            "digitize inventory ledger IL-906", "digitize inventory ledger IL-906 on September 14"
+          ]
+        },
+        "es": {
+          "text": "El libro de inventario IL-906 pertenece al equipo Lithograph Guild. Tomás Vale digitalizará el libro de inventario IL-906 el 14 de septiembre.",
+          "mentions": {
+            "team": "Lithograph Guild", "owned_ledger": {"quote": "IL-906", "occurrence": 1},
+            "assignee": "Tomás Vale", "digitization": "digitalizará el libro de inventario IL-906",
+            "target_ledger": {"quote": "IL-906", "occurrence": 2}, "date": "14 de septiembre"
+          },
+          "evidence": [
+            "libro de inventario IL-906 pertenece al equipo Lithograph Guild", "Tomás Vale digitalizará el libro de inventario IL-906",
+            "digitalizará el libro de inventario IL-906", "digitalizará el libro de inventario IL-906 el 14 de septiembre"
+          ]
+        }
+      }
+    }
+  ]
+}

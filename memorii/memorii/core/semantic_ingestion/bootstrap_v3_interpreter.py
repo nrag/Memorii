@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from memorii.core.semantic_ingestion.bootstrap_v3_member_identity import bootstrap_v3_operation_member_digest
 from memorii.core.semantic_ingestion.contracts import (
     BootstrapAnalysisLaneResultV3,
     BootstrapAnalyzerRoleInterpretationV3,
@@ -22,6 +23,7 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapPreAlignmentOperationSubjectSetV3,
     BootstrapPreAlignmentOperationSubjectV3,
     BootstrapProposalCoverageAuditV3,
+    BootstrapProposalOperationMemberV3,
     BootstrapProposalRunPayloadV3,
     BootstrapSemanticScopeConsensusV3,
     BootstrapSourceDependencyGroupV3,
@@ -327,8 +329,8 @@ class BootstrapV3GraphFreeInterpreter:
         return BootstrapV3GraphFreeInterpretation(bundle=bundle, alignment=alignment)
 
 
-def _member_digest(member: object) -> str:
-    return next(getattr(member, name) for name in type(member).model_fields if name.endswith("_digest") and name not in {"logical_action_digest", "execution_branch_digest"})
+def _member_digest(member: BootstrapProposalOperationMemberV3) -> str:
+    return bootstrap_v3_operation_member_digest(member)
 
 
 def _anchor(member: object):

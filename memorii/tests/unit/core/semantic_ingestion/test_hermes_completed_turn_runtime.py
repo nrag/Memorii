@@ -130,6 +130,7 @@ def _active_capture_runtime() -> HermesCompletedTurnRuntime:
 
 def test_prefetch_reads_ordinary_claims_without_structured_tool_authority() -> None:
     runtime = object.__new__(HermesCompletedTurnRuntime)
+    runtime._enable_open_graph_read = False
     runtime._authenticated_author_id = "operator:ada"
     runtime._authenticated_agent_id = "agent:a"
     runtime._project_task_id = "task:a"
@@ -1589,6 +1590,23 @@ def test_persistent_recovery_failure_remains_visible_without_rescheduling() -> N
     assert first.value.__cause__ is second.value.__cause__
     assert recovery_calls == ["attempted"]
     assert len(runtime._failures) == 2
+    assert runtime._work.empty()
+
+
+@pytest.mark.parametrize("status", ["unsupported", "uncertain"])
+def test_detected_language_failure_is_visible_without_recovery_or_provider_call(status) -> None:
+    from memorii.core.semantic_ingestion.source_preparation import DetectedLanguageSelectionError
+
+    runtime = _worker_runtime()
+    calls = []
+    runtime._process = lambda _work: (_ for _ in ()).throw(DetectedLanguageSelectionError(status))
+    runtime._recover_pending = lambda: calls.append("recovery")
+    runtime._enqueue(_CompletedTurnWork(admitted=object(), ingress=object()))
+    runtime._enqueue(hermes_runtime_module._RecoverySweep())
+    with pytest.raises(RuntimeError, match=f"source language selection: {status}"):
+        runtime.wait_for_idle(timeout=1.0)
+    runtime.wait_for_idle(timeout=1.0)
+    assert calls == ["recovery"]
     assert runtime._work.empty()
 
 

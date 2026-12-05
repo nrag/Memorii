@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "purpose": "Fresh English and Spanish cases for separate entity typing and relationship prompt comparisons.",
+  "annotation_conventions": "Use source-supported English type names and exact identifying spans. A relation uses the shortest unique contiguous citation that retains its endpoints, trigger and governing scope. Type descriptors outside that span still support typing. Require the participants of each explicit graph relationship to be independently identifiable.",
+  "graphs": [
+    {
+      "id": "holdout-ambulance-repeater",
+      "intent": "A named referent is typed by a trailing apposition. The dependency citation can end at the name.",
+      "entities": [{"id": "vehicle", "type": "ambulance"}, {"id": "relay", "type": "repeater"}],
+      "relationships": [{"predicate": "depends_on", "subject_id": "vehicle", "object_id": "relay"}],
+      "notes": {
+        "en": {
+          "text": "The ambulance Osprey Six depends on Slate Spur, a repeater.",
+          "mentions": {"vehicle": "Osprey Six", "relay": "Slate Spur"},
+          "evidence": ["ambulance Osprey Six depends on Slate Spur"]
+        },
+        "es": {
+          "text": "La ambulancia Garza Seis depende de Espolón Pizarra, un repetidor.",
+          "mentions": {"vehicle": "Garza Seis", "relay": "Espolón Pizarra"},
+          "evidence": ["ambulancia Garza Seis depende de Espolón Pizarra"]
+        }
+      }
+    },
+    {
+      "id": "holdout-product-distributor",
+      "intent": "The source identifies an organization and a product. The activity supports the distributor relationship while each source-supported type stays broad.",
+      "entities": [{"id": "product", "type": "product"}, {"id": "org", "type": "organization"}],
+      "relationships": [{"predicate": "distributed_by", "subject_id": "product", "object_id": "org"}],
+      "notes": {
+        "en": {
+          "text": "The product KT-908 is distributed by the organization Hazel Current.",
+          "mentions": {"product": "KT-908", "org": "Hazel Current"},
+          "evidence": ["product KT-908 is distributed by the organization Hazel Current"]
+        },
+        "es": {
+          "text": "La organización Corriente Avellana distribuye el producto KT-908.",
+          "mentions": {"product": "KT-908", "org": "Corriente Avellana"},
+          "evidence": ["organización Corriente Avellana distribuye el producto KT-908"]
+        }
+      }
+    },
+    {
+      "id": "holdout-vault-containment",
+      "intent": "Explicit enclosure gives a containment edge, while site-level location gives a distinct edge. The vault name occurs twice with separate source spans.",
+      "entities": [
+        {"id": "seal", "type": "seal"},
+        {"id": "vault_first", "type": "vault"},
+        {"id": "vault_second", "type": "vault"},
+        {"id": "station", "type": "station"}
+      ],
+      "relationships": [
+        {"predicate": "located_in", "subject_id": "seal", "object_id": "vault_first"},
+        {"predicate": "located_at", "subject_id": "vault_second", "object_id": "station"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Inside the vault Lowwater lies the bronze seal BR-208. The vault Lowwater is at the station Cinder Wharf.",
+          "mentions": {
+            "seal": "BR-208", "vault_first": {"quote": "Lowwater", "occurrence": 1},
+            "vault_second": {"quote": "Lowwater", "occurrence": 2}, "station": "Cinder Wharf"
+          },
+          "evidence": ["Inside the vault Lowwater lies the bronze seal BR-208", "vault Lowwater is at the station Cinder Wharf"]
+        },
+        "es": {
+          "text": "Dentro de la cámara acorazada Bajamar está el sello de bronce BR-208. La cámara acorazada Bajamar se ubica en el emplazamiento de la estación Muelle de Ceniza.",
+          "mentions": {
+            "seal": "BR-208", "vault_first": {"quote": "Bajamar", "occurrence": 1},
+            "vault_second": {"quote": "Bajamar", "occurrence": 2}, "station": "Muelle de Ceniza"
+          },
+          "evidence": [
+            "Dentro de la cámara acorazada Bajamar está el sello de bronce BR-208",
+            "cámara acorazada Bajamar se ubica en el emplazamiento de la estación Muelle de Ceniza"
+          ]
+        }
+      }
+    },
+    {
+      "id": "holdout-checklist-origin",
+      "intent": "The derivative points to its source regardless of their grammatical order.",
+      "entities": [{"id": "checklist", "type": "checklist"}, {"id": "protocol", "type": "protocol"}],
+      "relationships": [{"predicate": "based_on", "subject_id": "checklist", "object_id": "protocol"}],
+      "notes": {
+        "en": {
+          "text": "The checklist Blue Interval takes its content from the protocol Zero Crossing.",
+          "mentions": {"checklist": "Blue Interval", "protocol": "Zero Crossing"},
+          "evidence": ["checklist Blue Interval takes its content from the protocol Zero Crossing"]
+        },
+        "es": {
+          "text": "El protocolo Cruce Cero sirvió de base para la lista de control Intervalo Azul.",
+          "mentions": {"checklist": "Intervalo Azul", "protocol": "Cruce Cero"},
+          "evidence": ["protocolo Cruce Cero sirvió de base para la lista de control Intervalo Azul"]
+        }
+      }
+    },
+    {
+      "id": "holdout-antenna-calibration",
+      "intent": "One completed action has different evidence spans for its actor and its target.",
+      "entities": [
+        {"id": "person", "type": "person"}, {"id": "action", "type": "event", "state": "completed"},
+        {"id": "antenna", "type": "antenna"}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": "action", "object_id": "person"},
+        {"predicate": "target", "subject_id": "action", "object_id": "antenna"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Iona Greaves recalibrated antenna FH-963.",
+          "mentions": {"person": "Iona Greaves", "action": "recalibrated antenna FH-963", "antenna": "FH-963"},
+          "evidence": ["Iona Greaves recalibrated antenna FH-963", "recalibrated antenna FH-963"]
+        },
+        "es": {
+          "text": "Inés Pardo recalibró la antena FH-963.",
+          "mentions": {"person": "Inés Pardo", "action": "recalibró la antena FH-963", "antenna": "FH-963"},
+          "evidence": ["Inés Pardo recalibró la antena FH-963", "recalibró la antena FH-963"]
+        }
+      }
+    },
+    {
+      "id": "holdout-quoted-signature-denial",
+      "intent": "Retain the speaker, attribution and negative scope so a shortened citation cannot imply an affirmative signing.",
+      "entities": [
+        {"id": "speaker", "type": "person"}, {"id": "signer", "type": "person"}, {"id": "waiver", "type": "waiver"}
+      ],
+      "relationships": [
+        {"predicate": "signed_by", "subject_id": "waiver", "object_id": "signer",
+         "polarity": "negative", "commitment": "quoted", "attributed_to_id": "speaker"}
+      ],
+      "notes": {
+        "en": {
+          "text": "Ren Ito said, “Pia Caron did not sign waiver WX-472.”",
+          "mentions": {"speaker": "Ren Ito", "signer": "Pia Caron", "waiver": "WX-472"},
+          "evidence": ["Ren Ito said, “Pia Caron did not sign waiver WX-472"]
+        },
+        "es": {
+          "text": "Luz Ferrer dijo: «Ada Solís no firmó la exención WX-472».",
+          "mentions": {"speaker": "Luz Ferrer", "signer": "Ada Solís", "waiver": "WX-472"},
+          "evidence": ["Luz Ferrer dijo: «Ada Solís no firmó la exención WX-472"]
+        }
+      }
+    },
+    {
+      "id": "holdout-conditional-ferry",
+      "intent": "A conditional action preserves its named participants without asserting an event or assignment. A separate present-tense route description supplies a factual edge.",
+      "entities": [
+        {"id": "person", "type": "person"}, {"id": "ferry_first", "type": "ferry"},
+        {"id": "ferry_second", "type": "ferry"}, {"id": "terminal", "type": "terminal"}
+      ],
+      "relationships": [{"predicate": "departs_from", "subject_id": "ferry_second", "object_id": "terminal"}],
+      "notes": {
+        "en": {
+          "text": "If the wind drops, Talia Mercer will dock the ferry Eider Nine. The ferry Eider Nine departs from the terminal Red Sound.",
+          "mentions": {
+            "person": "Talia Mercer", "ferry_first": {"quote": "Eider Nine", "occurrence": 1},
+            "ferry_second": {"quote": "Eider Nine", "occurrence": 2}, "terminal": "Red Sound"
+          },
+          "evidence": ["ferry Eider Nine departs from the terminal Red Sound"]
+        },
+        "es": {
+          "text": "Si amaina el viento, Talia Mercer atracará el transbordador Éider Nueve. El transbordador Éider Nueve zarpa de la terminal Estrecho Rojo.",
+          "mentions": {
+            "person": "Talia Mercer", "ferry_first": {"quote": "Éider Nueve", "occurrence": 1},
+            "ferry_second": {"quote": "Éider Nueve", "occurrence": 2}, "terminal": "Estrecho Rojo"
+          },
+          "evidence": ["transbordador Éider Nueve zarpa de la terminal Estrecho Rojo"]
+        }
+      }
+    },
+    {
+      "id": "holdout-unnamed-pump-dependency",
+      "intent": "A uniquely described unnamed pump is a dependency endpoint. Its chamber supplies identifying context within that mention.",
+      "entities": [{"id": "sensor", "type": "sensor"}, {"id": "pump", "type": "pump"}],
+      "relationships": [{"predicate": "depends_on", "subject_id": "sensor", "object_id": "pump"}],
+      "notes": {
+        "en": {
+          "text": "The sensor LC-306 depends on the only pump in the intake chamber.",
+          "mentions": {"sensor": "LC-306", "pump": "only pump in the intake chamber"},
+          "evidence": ["sensor LC-306 depends on the only pump in the intake chamber"]
+        },
+        "es": {
+          "text": "El sensor LC-306 depende de la única bomba de la cámara de admisión.",
+          "mentions": {"sensor": "LC-306", "pump": "única bomba de la cámara de admisión"},
+          "evidence": ["sensor LC-306 depende de la única bomba de la cámara de admisión"]
+        }
+      }
+    }
+  ]
+}

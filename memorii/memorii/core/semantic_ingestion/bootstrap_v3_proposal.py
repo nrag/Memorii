@@ -12,9 +12,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from hashlib import sha256
+from typing import Protocol
 
 from memorii.core.memory_evolution.ingestion_contracts import encode_typed_value
 from memorii.core.memory_evolution.models import ClaimValueType
+from memorii.core.semantic_ingestion.bootstrap_v3_member_identity import bootstrap_v3_legacy_member_ordering_digest
 from memorii.core.semantic_ingestion.contracts import (
     BootstrapNormalizedProposalV3,
     BootstrapProposalActionRecordSelectorV3,
@@ -49,6 +51,20 @@ from memorii.core.semantic_ingestion.contracts import (
     SourceSpanReference,
     contract_digest,
 )
+from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
+    LunaMentionProposalProvenanceV3,
+    LunaRecoveryDispatchBatch,
+    LunaRecoveryDispatchBatchV2,
+    LunaRecoveryDispatchBatchV3,
+    LunaRecoveryDispatchProgressV3,
+    LunaStanzaProposalProvenance,
+    parse_luna_dispatch_batch,
+    parse_luna_dispatch_progress,
+)
+from memorii.core.semantic_ingestion.luna_stanza_recovery import (
+    LunaDispatchJournal,
+    LunaStanzaRecoveryResult,
+)
 from memorii.core.semantic_ingestion.proposal_adapter import (
     ProjectionQuoteVerificationAuthority,
     ProposalNormalizationError,
@@ -60,6 +76,13 @@ BootstrapV3ProposalTransport = Callable[
 ]
 
 logger = logging.getLogger(__name__)
+
+
+class RecoverableProposalSource(Protocol):
+    def propose(
+        self, *, request: BootstrapSemanticProposalRequestV3, journal: LunaDispatchJournal,
+        allow_dispatch: bool = True,
+    ) -> LunaStanzaRecoveryResult | None: ...
 
 
 def normalize_bootstrap_provider_proposal(
@@ -266,12 +289,21 @@ def normalize_bootstrap_provider_proposal(
     route = segment.bootstrap_projection.bootstrap_route
     # Context can overlap across prepared segments. The predicate belongs to
     # exactly one owned segment, even when either context can resolve its quote.
-    owned_facts = tuple(
-        value for value in facts_by_local.values()
-        if route.unicode_scalar_start <= value.predicate_anchor.span.projection_span.start
-        and value.predicate_anchor.span.projection_span.end <= route.unicode_scalar_end
-    )
-    members = [*owned_facts, *corrections, *retractions, *actions, *identities]
+    def owns_anchor(item: BootstrapProposalOperationMemberV3) -> bool:
+        anchor = next(getattr(item, field) for field in (
+            "predicate_anchor", "correction_anchor", "retraction_anchor", "action_anchor", "identity_anchor"
+        ) if getattr(item, field, None) is not None)
+        projection_span = anchor.span.projection_span
+        return (
+            route.unicode_scalar_start <= projection_span.start
+            and projection_span.end <= route.unicode_scalar_end
+        )
+
+    members = [
+        member for member in (*facts_by_local.values(), *corrections, *retractions, *actions, *identities)
+        if owns_anchor(member)
+    ]
+    had_members = bool(facts_by_local or corrections or retractions or actions or identities)
     counts = {
         "fact": len(facts_by_local), "correction": len(corrections), "retraction": len(retractions),
         "action_state": len(actions), "identity": len(identities),
@@ -290,7 +322,7 @@ def normalize_bootstrap_provider_proposal(
         anchor = next(getattr(value, field) for field in (
             "predicate_anchor", "correction_anchor", "retraction_anchor", "action_anchor", "identity_anchor"
         ) if getattr(value, field, None) is not None)
-        digest = next(getattr(value, field) for field in type(value).model_fields if field.endswith("_digest") and field not in {"logical_action_digest", "execution_branch_digest"})
+        digest = bootstrap_v3_legacy_member_ordering_digest(value)
         return ranks[value.kind], anchor.item_digest, digest
     members = tuple(sorted(members, key=member_key))
     return BootstrapNormalizedProposalV3.create(
@@ -299,7 +331,7 @@ def normalize_bootstrap_provider_proposal(
         bootstrap_analysis_provenance=provenance,
         mentions=tuple(sorted(mentions.values(), key=lambda value: (value.mention_span.reference_digest, value.mention_digest))),
         operation_members=members,
-        status="abstained" if provider.abstained or (facts_by_local and not members) else "complete",
+        status="abstained" if provider.abstained or (had_members and not members) else "complete",
         originating_attempt_digest=originating_attempt_digest,
         payload_limit_policy_digest=policy.policy_digest,
         payload_limit_authority_digest=payload_limit_authority.authority_digest,
@@ -355,6 +387,263 @@ def seal_bootstrap_proposal_run(
              "normalized_proposal_digests": tuple(item.proposal_digest for item in proposals)},
         ),
     )
+
+
+class _SegmentDispatchJournal:
+    """Project a single segment's journal into a source-wide atomic journal."""
+
+    def __init__(self, *, journal: LunaDispatchJournal, request_digests: tuple[str, ...], request_digest: str) -> None:
+        self._journal = journal
+        self._request_digests = request_digests
+        self._request_digest = request_digest
+
+    def read(self) -> tuple[bool, object]:
+        readable, stored = self._journal.read()
+        if not readable or stored is None:
+            return readable, None
+        try:
+            batch = parse_luna_dispatch_batch(stored)
+        except (TypeError, ValueError):
+            return False, None
+        if batch.request_digests != self._request_digests:
+            return False, None
+        segment = next((item for item in batch.segments if item.request_digest == self._request_digest), None)
+        return True, None if segment is None else segment.model_dump(mode="json")
+
+    def advance(self, *, expected: object, updated: object) -> bool:
+        readable, stored = self._journal.read()
+        if not readable:
+            return False
+        try:
+            kind = updated.get("kind") if isinstance(updated, dict) else None
+            batch_type = (LunaRecoveryDispatchBatchV3 if kind == "mention_qualification_v3"
+                          else LunaRecoveryDispatchBatchV2 if kind == "open_qualification_v2"
+                          else LunaRecoveryDispatchBatch)
+            batch = (batch_type(request_digests=self._request_digests)
+                     if stored is None else parse_luna_dispatch_batch(stored))
+            if batch.request_digests != self._request_digests:
+                return False
+            values = list(batch.segments)
+            index = self._request_digests.index(self._request_digest)
+            previous = values[index].model_dump(mode="json") if index < len(values) else None
+            if previous != expected:
+                return False
+            progress = parse_luna_dispatch_progress(updated)
+            if progress.request_digest != self._request_digest:
+                return False
+            if index == len(values):
+                values.append(progress)
+            elif index < len(values):
+                values[index] = progress
+            else:
+                return False
+            next_batch = type(batch).model_validate({"request_digests": self._request_digests, "segments": tuple(values)})
+        except (TypeError, ValueError):
+            return False
+        return self._journal.advance(expected=stored, updated=next_batch.model_dump(mode="json"))
+
+
+def _merge_segment_payloads(
+    payloads: tuple[BootstrapProposalRunPayloadV3, ...],
+) -> BootstrapProposalRunPayloadV3:
+    first = payloads[0]
+    transports = []
+    attempts = []
+    proposals = []
+    provenances = []
+    for payload in payloads:
+        if (
+            payload.source_id, payload.source_digest, payload.preparation_fingerprint,
+            payload.payload_limit_policy_digest, payload.payload_limit_authority_digest,
+        ) != (
+            first.source_id, first.source_digest, first.preparation_fingerprint,
+            first.payload_limit_policy_digest, first.payload_limit_authority_digest,
+        ):
+            raise ProposalNormalizationError("segment payload authorities do not match")
+        transports.extend(payload.transport_requests)
+        local = tuple(BootstrapProposalAttemptV3.create(
+            attempt_ordinal=len(attempts) + index, transport_request_digest=item.transport_request_digest,
+            provider_response_digest=item.provider_response_digest, transport_status=item.transport_status,
+        ) for index, item in enumerate(payload.proposal_attempts))
+        attempts.extend(local)
+        original, = payload.normalized_proposals
+        proposal = BootstrapNormalizedProposalV3.create(**{
+            **original.model_dump(mode="python", exclude={"schema_version", "proposal_digest", "originating_attempt_digest"}),
+            "originating_attempt_digest": local[-1].attempt_digest,
+        })
+        proposals.append(proposal)
+        provenances.extend(payload.bootstrap_analysis_provenances)
+    return BootstrapProposalRunPayloadV3.create(
+        source_id=first.source_id, source_digest=first.source_digest,
+        preparation_fingerprint=first.preparation_fingerprint,
+        bootstrap_analysis_provenances=tuple(provenances), transport_requests=tuple(transports),
+        proposal_attempts=tuple(attempts), normalized_proposals=tuple(proposals),
+        payload_limit_policy_digest=first.payload_limit_policy_digest,
+        payload_limit_authority_digest=first.payload_limit_authority_digest,
+        attempt_closure_digest=contract_digest(
+            b"memorii.semantic-ingestion.bootstrap-proposal-attempt-closure.v3",
+            {"transport_request_digests": tuple(item.request_digest for item in transports),
+             "attempt_digests": tuple(item.attempt_digest for item in attempts),
+             "normalized_proposal_digests": tuple(item.proposal_digest for item in proposals)},
+        ),
+    )
+
+
+class RecoverableBootstrapV3ProposalProducer:
+    """Seal the authorized primary or independent recovery through V3 normalization."""
+
+    def __init__(
+        self,
+        *,
+        recovery: RecoverableProposalSource,
+        resolve_quote: SpanResolver,
+        projection_quote_verifier: ProjectionQuoteVerificationAuthority,
+        enable_mention_only: bool = False,
+    ) -> None:
+        self._recovery = recovery
+        self._resolve_quote = resolve_quote
+        self._projection_quote_verifier = projection_quote_verifier
+        self._enable_mention_only = enable_mention_only
+
+    def produce(
+        self,
+        *,
+        requests: tuple[BootstrapSemanticProposalRequestV3, ...],
+        payload_limit_authority: BootstrapV3PayloadLimitAuthority,
+        journal: LunaDispatchJournal,
+        allow_dispatch: bool,
+    ) -> BootstrapProposalRunPayloadV3 | None:
+        policy = payload_limit_authority.policy
+        if (
+            not requests or len(requests) > policy.max_normalized_proposals
+            or 4 * len(requests) > policy.max_proposal_attempts
+            or requests != tuple(sorted(requests, key=lambda value: value.segment.segment_id))
+        ):
+            return None
+        if len(requests) == 1:
+            return self._produce_one(
+                request=requests[0], payload_limit_authority=payload_limit_authority,
+                journal=journal, allow_dispatch=allow_dispatch,
+            )
+        request_digests = tuple(request.request_digest for request in requests)
+        payloads = []
+        for request in requests:
+            payload = self._produce_one(
+                request=request, payload_limit_authority=payload_limit_authority,
+                journal=_SegmentDispatchJournal(journal=journal, request_digests=request_digests, request_digest=request.request_digest),
+                allow_dispatch=allow_dispatch,
+            )
+            if payload is None:
+                return None
+            payloads.append(payload)
+        return _merge_segment_payloads(tuple(payloads))
+
+    def _produce_one(
+        self, *, request: BootstrapSemanticProposalRequestV3, payload_limit_authority: BootstrapV3PayloadLimitAuthority,
+        journal: LunaDispatchJournal, allow_dispatch: bool,
+    ) -> BootstrapProposalRunPayloadV3 | None:
+        policy = payload_limit_authority.policy
+        result = self._recovery.propose(request=request, journal=journal, allow_dispatch=allow_dispatch)
+        if result is None:
+            return None
+        progress = result.dispatch_progress
+        provenance = request.bootstrap_analysis_provenance
+        transport_fields = {
+            "source_id": request.segment.source_id,
+            "source_digest": request.segment.source_digest,
+            "preparation_fingerprint": request.segment.preparation_fingerprint,
+            "provenance_keys": (provenance.provenance_digest,),
+            "prompt_registration_digest": request.registered_prompt.prompt_registration_digest,
+        }
+        remote = BootstrapProposalTransportRequestV3.create(
+            **transport_fields,
+            request_bytes_digest=sha256(encode_typed_value(request.model_dump(mode="python"))).hexdigest(),
+        )
+        selected = remote
+        transports = (remote,)
+        failure_count = len(progress.dispatches) - 1
+        if result.origin != "luna":
+            failure_count = len(progress.dispatches)
+            selected = BootstrapProposalTransportRequestV3.create(
+                **transport_fields,
+                request_bytes_digest=progress.local_input_digest(result.origin, result.analyzer_manifest_digest),
+            )
+            transports = (remote, selected)
+        failed_attempts = tuple(
+            BootstrapProposalAttemptV3.create(
+                attempt_ordinal=ordinal,
+                transport_request_digest=remote.request_digest,
+                provider_response_digest=progress.unsuccessful_dispatch_digest(ordinal),
+                transport_status="failed" if progress.dispatches[ordinal] == "retryable_failure" else "rejected",
+            )
+            for ordinal in range(failure_count)
+        )
+        artifact_digest = result.artifact_digest
+        success = BootstrapProposalAttemptV3.create(
+            attempt_ordinal=failure_count, transport_request_digest=selected.request_digest,
+            provider_response_digest=artifact_digest, transport_status="succeeded",
+        )
+        attempts = (*failed_attempts, success)
+
+        def resolve_owned_quote(quote: str, context: SourceSpanReference, owned: bool) -> SourceSpanReference:
+            span = self._resolve_quote(quote, context, owned)
+            route = request.segment.bootstrap_projection.bootstrap_route
+            if not (
+                route.unicode_scalar_start <= span.projection_span.start
+                and span.projection_span.end <= route.unicode_scalar_end
+            ):
+                raise ProposalNormalizationError("bootstrap quote falls outside the owned source segment")
+            return span
+
+        selected_provider = result.proposal
+        mention_only = bool(result.origin in {"luna", "stanza"} and not selected_provider.abstained
+            and selected_provider.mentions and not (selected_provider.facts or selected_provider.corrections
+                or selected_provider.retractions or selected_provider.action_states or selected_provider.identity_operations))
+        if mention_only and not (self._enable_mention_only and isinstance(progress, LunaRecoveryDispatchProgressV3)):
+            return None
+        if mention_only:
+            # V3's graph-operation algebra calls this an abstention; the
+            # selected mention outcome is separately bound by the V3 journal.
+            selected_provider = ProviderSemanticProposal.model_validate({
+                **selected_provider.model_dump(mode="python"), "abstained": True,
+            })
+        proposal = normalize_bootstrap_provider_proposal(
+            provider=selected_provider, request=request, originating_attempt_digest=success.attempt_digest,
+            resolve_quote=resolve_owned_quote, projection_quote_verifier=self._projection_quote_verifier,
+            payload_limit_authority=payload_limit_authority,
+        )
+        if result.origin == "stanza" and proposal.status != "complete" and not mention_only:
+            return None
+        payload = BootstrapProposalRunPayloadV3.create(
+            source_id=payload_limit_authority.source_id, source_digest=payload_limit_authority.source_digest,
+            preparation_fingerprint=payload_limit_authority.preparation_fingerprint,
+            bootstrap_analysis_provenances=(provenance,), transport_requests=transports,
+            proposal_attempts=attempts, normalized_proposals=(proposal,),
+            payload_limit_policy_digest=policy.policy_digest,
+            payload_limit_authority_digest=payload_limit_authority.authority_digest,
+            attempt_closure_digest=contract_digest(
+                b"memorii.semantic-ingestion.bootstrap-proposal-attempt-closure.v3",
+                {"transport_request_digests": tuple(item.request_digest for item in transports),
+                 "attempt_digests": tuple(item.attempt_digest for item in attempts),
+                 "normalized_proposal_digests": (proposal.proposal_digest,)},
+            ),
+        )
+        origin_values = {"origin": result.origin, "remote_transport_digest": remote.request_digest,
+                         "analyzer_manifest_digest": result.analyzer_manifest_digest, "artifact_digest": artifact_digest,
+                         "payload_digest": payload.payload_digest}
+        origin = (LunaMentionProposalProvenanceV3(**origin_values, outcome="mentions" if mention_only else "operations")
+                  if isinstance(progress, LunaRecoveryDispatchProgressV3) else LunaStanzaProposalProvenance(**origin_values))
+        sealed = type(progress).model_validate({
+            "profile_digest": progress.profile_digest, "request_digest": progress.request_digest,
+            "dispatches": progress.dispatches, "primary_evidence": progress.primary_evidence, "proposal": origin,
+        })
+        if not sealed.validates_payload(payload):
+            return None
+        if progress != sealed and not journal.advance(
+            expected=progress.model_dump(mode="json"), updated=sealed.model_dump(mode="json"),
+        ):
+            return None
+        return payload
 
 
 class SealedBootstrapV3ProposalProducer:

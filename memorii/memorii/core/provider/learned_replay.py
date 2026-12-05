@@ -30,6 +30,7 @@ from memorii.core.semantic_ingestion.learned_relation_registry import (
     direct_learned_relation_roles,
     registered_learned_relation,
 )
+from memorii.core.semantic_ingestion.model_prepared_source import ModelPartialPreparedSourceV4, ModelPreparedSourceV3
 
 
 def mentors_replay_arguments(prepared: PreparedSource) -> dict[str, object]:
@@ -37,7 +38,8 @@ def mentors_replay_arguments(prepared: PreparedSource) -> dict[str, object]:
 
 
 def learned_replay_arguments(
-    prepared: PreparedSource, *, relation_id: LearnedRelationId, entity_subtype: bool = False,
+    prepared: PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4, *,
+    relation_id: LearnedRelationId, entity_subtype: bool = False,
 ) -> dict[str, object]:
     """Materialize the verified catalog's direct relation from retained evidence."""
     relation = registered_learned_relation(relation_id)

@@ -15,6 +15,7 @@ from memorii.core.memory_plane.store import (
     JsonlMemoryPlaneStore,
     MemoryPlanePrecondition,
     MemoryPlaneWriteAuthorization,
+    RecordDigestPrecondition,
 )
 from memorii.core.provider.models import ProviderOperation
 from memorii.core.provider.service import ProviderMemoryService
@@ -30,6 +31,7 @@ from memorii.core.semantic_ingestion.contracts import (
     ProviderSemanticProposal,
     contract_digest,
 )
+from memorii.core.semantic_ingestion.luna_recovery_dispatch import LunaRecoveryDispatchProgress
 from tests.unit.core.semantic_ingestion.test_semantic_provider_composition import (
     TEST_NOW,
     DeterministicTestHostBootstrapMaterialVerifier,
@@ -231,6 +233,125 @@ def test_jsonl_live_claim_denies_second_probe_and_stale_renewal(tmp_path) -> Non
     )
     assert isinstance(stale_fence, BootstrapRecoveryUnavailableV3)
     assert stale_fence.reason == "stale_predecessor"
+
+
+def test_luna_dispatch_journal_uses_the_existing_claimed_recovery_index(tmp_path) -> None:
+    service, repository = _pending_claim_service(tmp_path)
+    claim = _pending_claim(service)
+    profile_digest, request_digest = "a" * 64, "b" * 64
+    progress = LunaRecoveryDispatchProgress(profile_digest=profile_digest, request_digest=request_digest)
+    assert repository.read_luna_dispatches(claim=claim) == (True, None)
+    previous = None
+    for _ in range(3):
+        reserved = progress.reserve()
+        assert reserved is not None
+        wire_reserved = reserved.model_dump(mode="json")
+        assert repository.advance_luna_dispatches(claim=claim, expected=previous, updated=wire_reserved)
+        assert not repository.begin_provider_attempt(claim=claim)
+        assert not repository.advance_luna_dispatches(claim=claim, expected=previous, updated=wire_reserved)
+        assert repository.read_luna_dispatches(claim=claim) == (True, wire_reserved)
+        completed = reserved.complete("retryable_failure")
+        assert completed is not None
+        previous = completed.model_dump(mode="json")
+        assert repository.advance_luna_dispatches(claim=claim, expected=wire_reserved, updated=previous)
+        progress = completed
+    assert progress.recovery_permitted
+    assert repository.read_luna_dispatches(claim=claim) == (True, previous)
+    assert not repository.advance_luna_dispatches(
+        claim=claim, expected=previous,
+        updated={"profile_digest": profile_digest, "request_digest": request_digest, "dispatches": ["reserved"]},
+    )
+
+
+def test_multi_segment_journal_cas_enforces_one_ordered_budget(tmp_path) -> None:
+    from memorii.core.semantic_ingestion.luna_recovery_dispatch import LunaRecoveryDispatchBatch
+
+    service, repository = _pending_claim_service(tmp_path)
+    claim = _pending_claim(service)
+    first = LunaRecoveryDispatchProgress(profile_digest="a" * 64, request_digest="b" * 64)
+    second = LunaRecoveryDispatchProgress(profile_digest="a" * 64, request_digest="c" * 64)
+    reserved = first.reserve()
+    assert reserved is not None
+    batch = LunaRecoveryDispatchBatch(request_digests=(first.request_digest, second.request_digest), segments=(reserved,))
+    initial = batch.model_dump(mode="json")
+    assert repository.advance_luna_dispatches(claim=claim, expected=None, updated=initial)
+    assert repository.read_luna_dispatches(claim=claim) == (True, initial)
+    assert not repository.begin_provider_attempt(claim=claim)
+    assert not service._semantic_atomic_store.can_resume_bootstrap_luna_dispatches(
+        recovery_key_digest=claim.recovery_key_digest, profile_digest="a" * 64,
+    )
+    assert service._semantic_atomic_store.can_resume_bootstrap_luna_dispatches(
+        recovery_key_digest=claim.recovery_key_digest, profile_digest="a" * 64, allow_incomplete_batch=True,
+    )
+    assert not service._semantic_atomic_store.can_resume_bootstrap_luna_dispatches(
+        recovery_key_digest=claim.recovery_key_digest, profile_digest="d" * 64, allow_incomplete_batch=True,
+    )
+    completed = reserved.complete("retryable_failure")
+    assert completed is not None
+    updated = batch.model_copy(update={"segments": (completed,)}).model_dump(mode="json")
+    assert repository.advance_luna_dispatches(claim=claim, expected=initial, updated=updated)
+    assert not repository.advance_luna_dispatches(claim=claim, expected=initial, updated=updated)
+    second_reservation = second.reserve()
+    assert second_reservation is not None
+    premature = batch.model_copy(update={"segments": (completed, second_reservation)}).model_dump(mode="json")
+    assert not repository.advance_luna_dispatches(claim=claim, expected=updated, updated=premature)
+    assert repository.read_luna_dispatches(claim=claim) == (True, updated)
+
+
+@pytest.mark.parametrize("authorized", [True, False])
+def test_expired_luna_claim_recovery_requires_same_live_profile(tmp_path, monkeypatch, authorized) -> None:
+    service, repository = _pending_claim_service(tmp_path, recovery_lease_duration=timedelta(minutes=2))
+    claim = _pending_claim(service)
+    profile_digest = "a" * 64
+    reserved = LunaRecoveryDispatchProgress(profile_digest=profile_digest, request_digest="b" * 64).reserve()
+    assert reserved is not None
+    saved = reserved.model_dump(mode="json")
+    assert repository.advance_luna_dispatches(claim=claim, expected=None, updated=saved)
+    store = service._semantic_atomic_store
+    store.bind_luna_recovery_authority(
+        profile_digest=profile_digest if authorized else "c" * 64, is_current=lambda: True,
+    )
+    expires = claim.control_snapshot.control_record.operation_lease_binding.lease_expires_at
+    monkeypatch.setattr(store, "_now", lambda: expires)
+    result = repository.probe(probe=_probe_from_service(service), server_time=expires, monotonic_tick=180)
+    if not authorized:
+        assert isinstance(result, BootstrapRecoveryUnavailableV3) and result.reason == "lease_unavailable"
+        return
+    assert isinstance(result, BootstrapRecoveryClaimedV3)
+    assert result.claim.claim_nonce != claim.claim_nonce
+    assert repository.read_luna_dispatches(claim=result.claim) == (True, saved)
+
+
+@pytest.mark.parametrize("race", ["operation_digest", "expired_claim"])
+def test_luna_dispatch_cas_checks_the_same_live_operation_and_lease(tmp_path, monkeypatch, race) -> None:
+    service, repository = _pending_claim_service(tmp_path)
+    claim = _pending_claim(service)
+    reserved = LunaRecoveryDispatchProgress(profile_digest="a" * 64, request_digest="b" * 64).reserve()
+    assert reserved is not None
+    original = service._memory_plane.conditionally_write_records
+    calls = 0
+    server_time = TEST_NOW
+    monkeypatch.setattr(repository._atomic_store, "_now", lambda: server_time)
+
+    def race_at_write(records, *, preconditions, authorization):
+        nonlocal calls, server_time
+        calls += 1
+        recovery_guard, operation_guard = preconditions
+        assert isinstance(operation_guard, RecordDigestPrecondition)
+        assert operation_guard.memory_id != recovery_guard.memory_id
+        if race == "operation_digest":
+            replaced = RecordDigestPrecondition(memory_id=operation_guard.memory_id, expected_digest="0" * 64)
+            return original(records, preconditions=(recovery_guard, replaced), authorization=authorization)
+        server_time = claim.expires_server_time
+        try:
+            return original(records, preconditions=preconditions, authorization=authorization)
+        finally:
+            server_time = TEST_NOW
+
+    monkeypatch.setattr(service._memory_plane, "conditionally_write_records", race_at_write)
+    assert not repository.advance_luna_dispatches(claim=claim, expected=None, updated=reserved.model_dump(mode="json"))
+    assert calls == 1
+    assert repository.read_luna_dispatches(claim=claim) == (True, None)
 
 
 def test_recovery_renewal_rejects_a_control_substituted_from_another_operation(

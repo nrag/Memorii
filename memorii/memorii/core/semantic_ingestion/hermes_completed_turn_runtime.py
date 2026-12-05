@@ -15,7 +15,11 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_hex
 
-from memorii.core.memory_evolution.admission import GovernedSourceAdmissionService, SourceAdmissionAccepted
+from memorii.core.memory_evolution.admission import (
+    GovernedSourceAdmissionService,
+    RetainedSourceOperationAccepted,
+    SourceAdmissionAccepted,
+)
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
@@ -54,7 +58,6 @@ from memorii.core.semantic_ingestion.contracts import (
     ProviderFact,
     ProviderMention,
     ProviderSemanticProposal,
-    TextPreparationRequest,
     VerbatimTextArtifactMappingProof,
 )
 from memorii.core.semantic_ingestion.coverage_observation import CoverageObservation
@@ -85,8 +88,13 @@ from memorii.core.semantic_ingestion.learned_relation_registry import (
     LearnedRelationId,
     registered_learned_relation,
 )
+from memorii.core.semantic_ingestion.model_source_preparation import ModelSentenceSelectionError
 from memorii.core.semantic_ingestion.reports_to_capability import (
     validate_reports_to_tool_proposal,
+)
+from memorii.core.semantic_ingestion.source_preparation import (
+    DetectedLanguageSelectionError,
+    make_text_preparation_request,
 )
 from memorii.core.semantic_ingestion.structured_fact_read import (
     StructuredFactReadRequest,
@@ -524,10 +532,23 @@ def _default_catalog_fact_only_proposal_schema() -> dict[str, object]:
 
 
 @dataclass(frozen=True)
+class HermesCompletedTurnReceipt:
+    """Opaque source coordinate for a separately authorized candidate read."""
+
+    source_id: str
+
+
+@dataclass(frozen=True)
 class _CompletedTurnWork:
     admitted: HermesCompletedTurnAdmission
     ingress: AuthenticatedIngressContext
     captured_user_admission: SourceAdmissionAccepted | None = None
+
+
+@dataclass(frozen=True)
+class _CapturedStanzaWork:
+    admission: RetainedSourceOperationAccepted
+    ingress: AuthenticatedIngressContext
 
 
 @dataclass(frozen=True)
@@ -576,6 +597,7 @@ class HermesCompletedTurnRuntime:
         is_forwarded_origin: Callable[[object | None], bool] | None = None,
         ordinary_extraction_is_configured: Callable[[], bool] | None = None,
         paired_evaluation_relation_id: LearnedRelationId | None = None,
+        enable_open_graph_read: bool = False,
     ) -> None:
         self._service = service
         self._installation_id = installation_id
@@ -591,8 +613,9 @@ class HermesCompletedTurnRuntime:
         self._preference_service = preference_service
         self._is_forwarded_origin = is_forwarded_origin
         self._paired_evaluation_relation_id = paired_evaluation_relation_id
+        self._enable_open_graph_read = enable_open_graph_read
         self._ordinary_extraction_is_configured = ordinary_extraction_is_configured or (lambda: True)
-        self._work: queue.Queue[_CompletedTurnWork | _RecoverySweep | _StopWorker] = queue.Queue()
+        self._work: queue.Queue[_CompletedTurnWork | _CapturedStanzaWork | _RecoverySweep | _StopWorker] = queue.Queue()
         self._condition = threading.Condition()
         self._outstanding = 0
         self._failures: list[BaseException] = []
@@ -1498,7 +1521,7 @@ class HermesCompletedTurnRuntime:
         received_at: datetime,
         origin_receipt: object | None = None,
         unverified_parent: bool = False,
-    ) -> None:
+    ) -> HermesCompletedTurnReceipt:
         """Synchronously retain the user source before Hermes can dispatch tools."""
         author = authenticated_author_id.strip()
         if (
@@ -1524,7 +1547,7 @@ class HermesCompletedTurnRuntime:
                     and active.turn_ordinal == turn_ordinal
                     and active.message_digest == digest
                 ):
-                    return
+                    return HermesCompletedTurnReceipt(source_id=active.ledger.source_id)
                 self._active_turn_ambiguous = True
                 raise ValueError("Hermes overlapping turn context is ambiguous")
 
@@ -1588,12 +1611,22 @@ class HermesCompletedTurnRuntime:
             session_id=session_id, observed_at=received_at, ingress=ingress, identity=identity,
             eligible=not unverified_parent and (self._is_forwarded_origin is None or not self._is_forwarded_origin(origin_receipt)),
         )
-        prepared_source = runtime.text_preparation_service.prepare(
-            TextPreparationRequest(
-                observation=prepared_admission.accepted.observation,
-                policy=runtime.text_preparation_policy,
+        enrollment = coordinator._stanza_only_enrollment
+        if enrollment is not None:
+            from memorii.core.semantic_ingestion.stanza_only_capture import StanzaOnlyCapturedSourceV1
+
+            if not enrollment.is_current():
+                raise ValueError("Stanza-only source selection is unavailable")
+            prepared_source = StanzaOnlyCapturedSourceV1.for_source(
+                source_id=prepared_admission.accepted.source_id, source_digest=prepared_admission.accepted.source_digest,
+                source_text=message, selection_digest=enrollment.selection.selection_digest)
+        else:
+            prepared_source = runtime.text_preparation_service.prepare(
+                make_text_preparation_request(
+                    observation=prepared_admission.accepted.observation,
+                    policy=runtime.text_preparation_policy,
+                )
             )
-        )
         ledger = HermesCapturedTurnLedger(
             installation_id=self._installation_id,
             session_id=session_id,
@@ -1606,15 +1639,21 @@ class HermesCompletedTurnRuntime:
             preparation_fingerprint=prepared_source.preparation_fingerprint,
             captured_at=received_at,
         )
-        owner = HermesCapturedTurnSourceOwner(
-            atomic_store=self._service._semantic_atomic_store,
-            preparation=runtime.text_preparation_service,
-            policy=runtime.text_preparation_policy,
-            writer_binding=lambda: self._service._semantic_writer_admission.commit_binding(
-                self._service._semantic_writer_admission.current()
-            ),
-        )
-        owner.capture(admission=prepared_admission, ledger=ledger, initial_coverage=observation)
+        if enrollment is not None:
+            self._service._semantic_atomic_store.publish_admitted_source_with_prepared_source(
+                prepared=prepared_admission, prepared_source=prepared_source, capture_ledger=ledger,
+                writer_binding=self._service._semantic_writer_admission.commit_binding(
+                    self._service._semantic_writer_admission.current()), initial_coverage=observation)
+        else:
+            owner = HermesCapturedTurnSourceOwner(
+                atomic_store=self._service._semantic_atomic_store,
+                preparation=runtime.text_preparation_service,
+                policy=runtime.text_preparation_policy,
+                writer_binding=lambda: self._service._semantic_writer_admission.commit_binding(
+                    self._service._semantic_writer_admission.current()
+                ),
+            )
+            owner.capture(admission=prepared_admission, ledger=ledger, initial_coverage=observation)
         coordinator.run_retained_coverage(source_id=ledger.source_id, source_digest=ledger.source_digest)
         with self._condition:
             if self._active_turn is not None:
@@ -1629,6 +1668,7 @@ class HermesCompletedTurnRuntime:
                 generation=token_hex(16),
                 expires_at=received_at + _CAPTURED_TURN_TTL,
             )
+        return HermesCompletedTurnReceipt(source_id=ledger.source_id)
 
     def complete_captured_turn(
         self,
@@ -1732,7 +1772,10 @@ class HermesCompletedTurnRuntime:
                 # The ordinary operation has a distinct retained-source fence;
                 # recovery owns it rather than reusing the capture admission's
                 # source-only operation.
-                self._enqueue(_RecoverySweep())
+                if self._service._provider_ingestion._stanza_only_enrollment is not None:
+                    self._enqueue(_CapturedStanzaWork(admission=ordinary, ingress=ingress))
+                else:
+                    self._enqueue(_RecoverySweep())
         finally:
             with self._condition:
                 self._active_turn = None
@@ -1751,7 +1794,7 @@ class HermesCompletedTurnRuntime:
         received_at: datetime,
         unverified_parent: bool = False,
         origin_receipt: object | None = None,
-    ) -> None:
+    ) -> HermesCompletedTurnReceipt:
         with self._condition:
             if self._closed:
                 raise RuntimeError("Hermes semantic worker is closed")
@@ -1835,8 +1878,11 @@ class HermesCompletedTurnRuntime:
                 ),
             )
             if ordinary is not None:
-                self._enqueue(_RecoverySweep())
-            return
+                if self._service._provider_ingestion._stanza_only_enrollment is not None:
+                    self._enqueue(_CapturedStanzaWork(admission=ordinary, ingress=ingress))
+                else:
+                    self._enqueue(_RecoverySweep())
+            return HermesCompletedTurnReceipt(source_id=durable_capture.source_id)
         if origin_receipt is not None:
             host_ingress = self._issue_host_ingress(
                 session_id, author, completed_at, origin_receipt, sha256(user_content.encode("utf-8")).hexdigest(),
@@ -1889,8 +1935,9 @@ class HermesCompletedTurnRuntime:
             atomic_store=self._service._semantic_atomic_store, writer_binding=binding
         ).admit(request, prepare_coverage=prepare_coverage)
         self._enqueue(_CompletedTurnWork(admitted=admitted, ingress=ingress))
+        return HermesCompletedTurnReceipt(source_id=admitted.normalization_inputs.source_admissions[0].source_id)
 
-    def _enqueue(self, work: _CompletedTurnWork | _RecoverySweep) -> None:
+    def _enqueue(self, work: _CompletedTurnWork | _CapturedStanzaWork | _RecoverySweep) -> None:
         with self._condition:
             if self._closed:
                 raise RuntimeError("Hermes semantic worker is closed")
@@ -1907,16 +1954,23 @@ class HermesCompletedTurnRuntime:
                 if isinstance(work, _RecoverySweep):
                     self._recover_pending()
                     with self._condition:
-                        # A successful reconciliation resolves every retained
-                        # post-admission failure before a caller can observe idle.
-                        self._failures.clear()
+                        # Reconciliation resolves recoverable work failures; a
+                        # language selection failure remains visible to the caller.
+                        self._failures[:] = [
+                            failure for failure in self._failures
+                            if isinstance(failure, (DetectedLanguageSelectionError, ModelSentenceSelectionError))
+                        ]
+                elif isinstance(work, _CapturedStanzaWork):
+                    self._process_stanza_only(work.admission, work.ingress)
                 else:
                     self._process(work)
             except Exception as exc:
                 logger.exception("hermes_completed_turn_semantic_worker_failed")
                 with self._condition:
                     self._failures.append(exc)
-                if isinstance(work, _CompletedTurnWork):
+                if isinstance(work, (_CompletedTurnWork, _CapturedStanzaWork)) and not isinstance(
+                    exc, (DetectedLanguageSelectionError, ModelSentenceSelectionError),
+                ):
                     # A work failure can leave admitted V3 state pending after
                     # its lease. Reconcile once; a failed sweep stays visible
                     # and never schedules an unbounded recovery loop.
@@ -1948,16 +2002,57 @@ class HermesCompletedTurnRuntime:
         deadline = time.monotonic() + 65.0
         while True:
             self._require_current_authority()
+            coordinator = self._service._provider_ingestion
+            stanza_pending = False
+            if coordinator._stanza_only_enrollment is not None and self._ordinary_extraction_is_configured():
+                def authority_is_current() -> bool:
+                    try:
+                        self._require_current_authority()
+                    except (OSError, RuntimeError, ValueError):
+                        return False
+                    return True
+
+                stanza_pending = coordinator.reconcile_stanza_only(authority_is_current=authority_is_current)
             outcomes = (
-                self._service.reconcile_memory_evolution() if self._ordinary_extraction_is_configured()
+                self._service.reconcile_memory_evolution()
+                if self._ordinary_extraction_is_configured()
+                and coordinator._stanza_only_enrollment is None
                 else self._service.reconcile_memory_evolution(allow_new_ordinary_proposals=False)
             )
             retryable = [outcome for outcome in outcomes if outcome.retryable]
-            if not retryable:
+            if not retryable and not stanza_pending:
                 return
             if time.monotonic() >= deadline:
                 raise RuntimeError("Hermes semantic recovery remained pending")
             time.sleep(1.0)
+
+    def _process_stanza_only(
+        self, admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
+        ingress: AuthenticatedIngressContext,
+    ) -> None:
+        from memorii.core.memory_evolution.record_projection import source_observation_from_record
+        from memorii.core.provider.models import ProviderSyncResult
+
+        source = self._service._memory_plane.get_record(admission.source_id)
+        if source is None:
+            raise RuntimeError("Hermes admitted source is unavailable")
+        projection = source_observation_from_record(source).semantic_text_projection
+        if projection is None:
+            raise RuntimeError("Hermes admitted source projection is unavailable")
+
+        def authority_is_current() -> bool:
+            try:
+                self._require_current_authority()
+            except (OSError, RuntimeError, ValueError):
+                return False
+            return True
+
+        outcome, _, _ = self._service._provider_ingestion._run_stanza_only_source(
+            result=ProviderSyncResult(), event=None, admission=admission, source=source,
+            projection=projection, ingress=ingress, ingress_is_current=authority_is_current,
+        )
+        if outcome.blocked_reasons.get("semantic_ingestion") == "candidate_unavailable":
+            raise RuntimeError("Hermes source candidate extraction is unavailable")
 
     def _process(self, work: _CompletedTurnWork) -> None:
         ingress = work.ingress
@@ -1970,14 +2065,22 @@ class HermesCompletedTurnRuntime:
             coordinator.run_retained_coverage(source_id=user_admission.source_id, source_digest=user_admission.source_digest)
         if not self._ordinary_extraction_is_configured():
             return
+        if coordinator._stanza_only_enrollment is not None:
+            self._process_stanza_only(user_admission, ingress)
+            return
         with self._service._new_canonical_evidence_arena() as arena:
             handoff_with_lease = coordinator._bootstrap_prepare_and_handoff(
                 prepared_admission=user_admission,
                 authenticated_ingress=ingress,
                 canonical_evidence_arena=arena,
+                **({"raise_detected_language_failure": True} if self._enable_open_graph_read else {}),
             )
             if handoff_with_lease is None:
                 raise ValueError("Hermes completed-turn Bootstrap handoff is unavailable")
+            from memorii.core.semantic_ingestion.model_graph_authority import ModelAllUnresolvedTerminalV1
+
+            if isinstance(handoff_with_lease, ModelAllUnresolvedTerminalV1):
+                return
             handoff, evidence_lease = handoff_with_lease
             try:
                 terminal, guard = coordinator._run_semantic_ingestion(
@@ -2009,6 +2112,9 @@ class HermesCompletedTurnRuntime:
                 self._condition.wait(remaining)
             if self._failures:
                 failure = self._failures[0]
+                if isinstance(failure, (DetectedLanguageSelectionError, ModelSentenceSelectionError)):
+                    self._failures.pop(0)
+                    raise RuntimeError(f"Hermes semantic worker failed: {failure}") from failure
                 raise RuntimeError("Hermes semantic worker failed") from failure
 
     def prefetch(
@@ -2083,7 +2189,38 @@ class HermesCompletedTurnRuntime:
             self._scoped_read_authority.revoke(handle)
         if activation.status not in {ScopedContextStatus.COMPLETE, ScopedContextStatus.PARTIAL_OPTIONAL}:
             return ""
-        return "\n".join(item.rendered_text for item in activation.optional_items)
+        items = activation.optional_items
+        if not items:
+            return ""
+        if not self._enable_open_graph_read:
+            return "\n".join(item.rendered_text for item in items)
+        from memorii.core.provider.open_graph_read import OpenGraphEntity, OpenGraphReadRequest
+
+        graph = self.read_open_graph(
+            request=OpenGraphReadRequest(projection_ids=tuple(item.record_id for item in items)),
+            session_id=session_id, authenticated_author_id=author, now=now,
+        )
+        suggestions = {claim.projection_id: claim for claim in graph.claims} if graph.status == "ok" else {}
+        rendered = []
+        remaining = 4096 - len("\n".join(item.rendered_text for item in items).encode("utf-8"))
+        for item in items:
+            claim = suggestions.get(item.record_id)
+            labels = () if claim is None else tuple(
+                f"{entity.mention}: {entity.proposed_type}"
+                for entity in (claim.subject, claim.object)
+                if isinstance(entity, OpenGraphEntity) and entity.proposed_type is not None
+            )
+            extra = "" if claim is None or not labels else (
+                "\nUnverified proposed entity types: " + "; ".join(labels)
+                + f"\nSource: {claim.source_id} [{claim.quote_start}:{claim.quote_end}]"
+            )
+            extra_size = len(extra.encode("utf-8"))
+            if extra_size > remaining:
+                extra = ""
+            else:
+                remaining -= extra_size
+            rendered.append(item.rendered_text + extra)
+        return "\n".join(rendered)
 
     def lookup_structured_fact_status(
         self,
@@ -2114,6 +2251,265 @@ class HermesCompletedTurnRuntime:
         if response.operation_id is not None:
             result["operation_id"] = response.operation_id
         return result
+
+    def lookup_partial_semantic_ingestion_outcome(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Read an exact partial source outcome through authenticated Hermes ingress."""
+        from memorii.core.memory_evolution.admission import (
+            SemanticIngestionOutcomeLookupRequest,
+            SemanticIngestionPartialOutcomeLookupResponse,
+        )
+
+        author = authenticated_author_id.strip()
+        if (not isinstance(request, SemanticIngestionOutcomeLookupRequest)
+                or author != self._authenticated_author_id or not session_id.strip() or now.utcoffset() is None):
+            return SemanticIngestionPartialOutcomeLookupResponse()
+        self._require_current_authority()
+        return self._service.lookup_partial_semantic_ingestion_outcome(
+            request, authenticated_host_ingress=self._issue_host_ingress(session_id, author, now),
+        )
+
+    def read_open_graph(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Expose source-bound generic claims under a short-lived Hermes grant."""
+        from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest
+        from memorii.core.provider.open_graph_read import OpenGraphReadResponse
+        from memorii.core.semantic_ingestion.catalog_authority import AuthenticatedPrincipalAgent
+
+        author = authenticated_author_id.strip()
+        if author != self._authenticated_author_id or not session_id.strip() or now.utcoffset() is None:
+            return OpenGraphReadResponse(status="denied")
+        self._require_current_authority()
+        state_id = sha256((f"memorii.hermes.open-graph-read.v1:{session_id}:{token_hex(16)}").encode()).hexdigest()
+        handle = self._scoped_read_authority.provision(
+            host_task_id=self._project_task_id, host_state_id=state_id,
+            rows=(ScopedNamespaceGrantRow(
+                domain=MemoryDomain.SEMANTIC, task_id=self._project_task_id,
+                user_id=author, agent_id=self._authenticated_agent_id,
+            ),),
+            expires_at=now.replace(microsecond=0) + timedelta(minutes=1),
+        )
+
+        def current() -> bool:
+            try:
+                self._require_current_authority()
+            except (OSError, ValueError):
+                return False
+            return True
+
+        def reauthorize_expired(grant):
+            if not current():
+                return None
+            refreshed = self._scoped_read_authority.reauthorize_expired(handle, grant=grant)
+            return refreshed if current() else None
+
+        try:
+            host = CatalogReadHostRequest(
+                handle=handle, task_id=self._project_task_id, state_id=state_id,
+                installation_partition_id=f"local:{self._installation_id}", session_id=session_id,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=author, agent_id=self._authenticated_agent_id),
+                fact_scope=f"user:{author}", binding_is_current=current, reauthorize_expired=reauthorize_expired,
+            )
+            return self._service.read_open_graph(
+                request, host_read_request=host,
+                authenticated_host_ingress=self._issue_host_ingress(session_id, author, now),
+            )
+        finally:
+            self._scoped_read_authority.revoke(handle)
+
+    def read_source_event_states(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Read a source-attributed event state under a short-lived Hermes grant."""
+        from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest
+        from memorii.core.semantic_ingestion.catalog_authority import AuthenticatedPrincipalAgent
+        from memorii.core.semantic_ingestion.source_event_state_read import SourceEventStateReadResult
+
+        author = authenticated_author_id.strip()
+        if author != self._authenticated_author_id or not session_id.strip() or now.utcoffset() is None:
+            return SourceEventStateReadResult(status="unavailable")
+        self._require_current_authority()
+        state_id = sha256((f"memorii.hermes.event-state-read.v1:{session_id}:{token_hex(16)}").encode()).hexdigest()
+        handle = self._scoped_read_authority.provision(
+            host_task_id=self._project_task_id, host_state_id=state_id,
+            rows=(ScopedNamespaceGrantRow(domain=MemoryDomain.SEMANTIC, task_id=self._project_task_id,
+                user_id=author, agent_id=self._authenticated_agent_id),),
+            expires_at=now.replace(microsecond=0) + timedelta(minutes=1),
+        )
+
+        def current() -> bool:
+            try:
+                self._require_current_authority()
+            except (OSError, ValueError):
+                return False
+            return True
+
+        def reauthorize_expired(grant):
+            if not current():
+                return None
+            refreshed = self._scoped_read_authority.reauthorize_expired(handle, grant=grant)
+            return refreshed if current() else None
+
+        try:
+            host = CatalogReadHostRequest(handle=handle, task_id=self._project_task_id, state_id=state_id,
+                installation_partition_id=f"local:{self._installation_id}", session_id=session_id,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=author, agent_id=self._authenticated_agent_id),
+                fact_scope=f"user:{author}", binding_is_current=current, reauthorize_expired=reauthorize_expired)
+            return self._service.read_source_event_states(
+                request, host_read_request=host,
+                authenticated_host_ingress=self._issue_host_ingress(session_id, author, now),
+            )
+        finally:
+            self._scoped_read_authority.revoke(handle)
+
+    def read_stanza_only_candidates(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Read unverified source candidates through a scoped Hermes grant."""
+        from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest
+        from memorii.core.semantic_ingestion.catalog_authority import AuthenticatedPrincipalAgent
+        from memorii.core.semantic_ingestion.stanza_only_read import StanzaOnlyReadResult
+
+        author = authenticated_author_id.strip()
+        if author != self._authenticated_author_id or not session_id.strip() or now.utcoffset() is None:
+            return StanzaOnlyReadResult(status="unavailable")
+        self._require_current_authority()
+        state_id = sha256((f"memorii.hermes.stanza-read.v1:{session_id}:{token_hex(16)}").encode()).hexdigest()
+        handle = self._scoped_read_authority.provision(host_task_id=self._project_task_id, host_state_id=state_id,
+            rows=(ScopedNamespaceGrantRow(domain=MemoryDomain.SEMANTIC, task_id=self._project_task_id,
+                user_id=author, agent_id=self._authenticated_agent_id),),
+            expires_at=now.replace(microsecond=0) + timedelta(minutes=1))
+
+        def current() -> bool:
+            try:
+                self._require_current_authority()
+            except (OSError, RuntimeError, ValueError):
+                return False
+            return True
+
+        def reauthorize_expired(grant):
+            if not current():
+                return None
+            refreshed = self._scoped_read_authority.reauthorize_expired(handle, grant=grant)
+            return refreshed if current() else None
+
+        try:
+            host = CatalogReadHostRequest(handle=handle, task_id=self._project_task_id, state_id=state_id,
+                installation_partition_id=f"local:{self._installation_id}", session_id=session_id,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=author, agent_id=self._authenticated_agent_id),
+                fact_scope=f"user:{author}", binding_is_current=current, reauthorize_expired=reauthorize_expired)
+            return self._service.read_stanza_only_candidates(request, host_read_request=host,
+                authenticated_host_ingress=self._issue_host_ingress(session_id, author, now))
+        finally:
+            self._scoped_read_authority.revoke(handle)
+
+    def read_stanza_only_graph(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Read an explicitly unverified graph under the same source grant."""
+        from memorii.core.semantic_ingestion.stanza_only_graph import StanzaCandidateGraphResult, candidate_graph_view
+        from memorii.core.semantic_ingestion.stanza_only_read import StanzaOnlyReadResult
+
+        read = self.read_stanza_only_candidates(request=request, session_id=session_id,
+            authenticated_author_id=authenticated_author_id, now=now)
+        if not isinstance(read, StanzaOnlyReadResult):
+            return StanzaCandidateGraphResult(status="unavailable")
+        try:
+            return candidate_graph_view(read)
+        except (TypeError, ValueError):
+            return StanzaCandidateGraphResult(status="unavailable")
+
+    def read_source_mentions(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Read a source-attributed mention under a short-lived Hermes grant."""
+        from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest
+        from memorii.core.semantic_ingestion.catalog_authority import AuthenticatedPrincipalAgent
+        from memorii.core.semantic_ingestion.source_mention_read import SourceMentionReadResult
+
+        author = authenticated_author_id.strip()
+        if author != self._authenticated_author_id or not session_id.strip() or now.utcoffset() is None:
+            return SourceMentionReadResult(status="unavailable")
+        self._require_current_authority()
+        state_id = sha256((f"memorii.hermes.mention-read.v1:{session_id}:{token_hex(16)}").encode()).hexdigest()
+        handle = self._scoped_read_authority.provision(
+            host_task_id=self._project_task_id, host_state_id=state_id,
+            rows=(ScopedNamespaceGrantRow(domain=MemoryDomain.SEMANTIC, task_id=self._project_task_id,
+                user_id=author, agent_id=self._authenticated_agent_id),),
+            expires_at=now.replace(microsecond=0) + timedelta(minutes=1),
+        )
+
+        def current() -> bool:
+            try:
+                self._require_current_authority()
+            except (OSError, ValueError):
+                return False
+            return True
+
+        def reauthorize_expired(grant):
+            if not current():
+                return None
+            refreshed = self._scoped_read_authority.reauthorize_expired(handle, grant=grant)
+            return refreshed if current() else None
+
+        try:
+            host = CatalogReadHostRequest(handle=handle, task_id=self._project_task_id, state_id=state_id,
+                installation_partition_id=f"local:{self._installation_id}", session_id=session_id,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=author, agent_id=self._authenticated_agent_id),
+                fact_scope=f"user:{author}", binding_is_current=current, reauthorize_expired=reauthorize_expired)
+            return self._service.read_source_mentions(
+                request, host_read_request=host,
+                authenticated_host_ingress=self._issue_host_ingress(session_id, author, now),
+            )
+        finally:
+            self._scoped_read_authority.revoke(handle)
+
+    def read_source_syntax(
+        self, *, request: object, session_id: str, authenticated_author_id: str, now: datetime,
+    ):
+        """Read a source syntax under a short-lived Hermes grant."""
+        from memorii.core.provider.catalog_read_workflow import CatalogReadHostRequest
+        from memorii.core.semantic_ingestion.catalog_authority import AuthenticatedPrincipalAgent
+        from memorii.core.semantic_ingestion.source_syntax_read import SourceSyntaxReadResult
+
+        author = authenticated_author_id.strip()
+        if author != self._authenticated_author_id or not session_id.strip() or now.utcoffset() is None:
+            return SourceSyntaxReadResult(status="unavailable")
+        self._require_current_authority()
+        state_id = sha256((f"memorii.hermes.syntax-read.v1:{session_id}:{token_hex(16)}").encode()).hexdigest()
+        handle = self._scoped_read_authority.provision(
+            host_task_id=self._project_task_id, host_state_id=state_id,
+            rows=(ScopedNamespaceGrantRow(domain=MemoryDomain.SEMANTIC, task_id=self._project_task_id,
+                user_id=author, agent_id=self._authenticated_agent_id),),
+            expires_at=now.replace(microsecond=0) + timedelta(minutes=1),
+        )
+
+        def current() -> bool:
+            try:
+                self._require_current_authority()
+            except (OSError, ValueError):
+                return False
+            return True
+
+        def reauthorize_expired(grant):
+            if not current():
+                return None
+            refreshed = self._scoped_read_authority.reauthorize_expired(handle, grant=grant)
+            return refreshed if current() else None
+
+        try:
+            host = CatalogReadHostRequest(handle=handle, task_id=self._project_task_id, state_id=state_id,
+                installation_partition_id=f"local:{self._installation_id}", session_id=session_id,
+                authenticated=AuthenticatedPrincipalAgent(principal_id=author, agent_id=self._authenticated_agent_id),
+                fact_scope=f"user:{author}", binding_is_current=current, reauthorize_expired=reauthorize_expired)
+            return self._service.read_source_syntax(
+                request, host_read_request=host,
+                authenticated_host_ingress=self._issue_host_ingress(session_id, author, now),
+            )
+        finally:
+            self._scoped_read_authority.revoke(handle)
 
     def read_structured_facts(
         self,

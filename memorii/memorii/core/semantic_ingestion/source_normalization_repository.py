@@ -7,9 +7,10 @@ the exact generation which committed it.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from datetime import datetime
 from hashlib import sha256
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
 from memorii.core.memory_evolution.ingestion_contracts import (
@@ -33,13 +34,45 @@ from memorii.core.semantic_ingestion.contracts import (
     encode_semantic_contract,
 )
 
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.nominal_overlay_atomic import NominalNormalizationPublicationV1
+    from memorii.core.semantic_ingestion.source_clause_overlay import SourceClausePublicationV1
+    from memorii.core.semantic_ingestion.source_event_fact_publication import SourceEventFactPublicationV1
+    from memorii.core.semantic_ingestion.source_event_state_publication import SourceEventStatePublicationV1
+    from memorii.core.semantic_ingestion.source_event_state_publication_v2 import SourceEventStatePublicationV2
+    from memorii.core.semantic_ingestion.source_literal_date_overlay import SourceLiteralDatePublicationV1
+    from memorii.core.semantic_ingestion.source_literal_date_overlay_v2 import SourceLiteralDatePublicationV2
+    from memorii.core.semantic_ingestion.source_mention_publication import SourceMentionPublicationV1
+    from memorii.core.semantic_ingestion.source_nominal_date_publication import SourceNominalDatePublicationV1
+    from memorii.core.semantic_ingestion.source_syntax_publication import SourceSyntaxPublicationV1
+
 BOOTSTRAP_V3_RECOVERY_MAX_TYPED_NODES = 200_000
 BOOTSTRAP_V3_RECOVERY_MAX_TYPED_DEPTH = 128
 
 
 class _AtomicSourceNormalizationStore(Protocol):
+    def selected_sidecar_preflight(
+        self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
+    ) -> AbstractContextManager[None]: ...
+
     def checkpoint_source_progress(
-        self, request: BootstrapSourceNormalizationAtomicWriteRequestV3
+        self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
     ) -> tuple[AtomicGenerationMember, ...]: ...
 
     def get_operation(self, operation_fence: OperationFenceBinding): ...
@@ -60,8 +93,28 @@ class _AtomicSourceNormalizationStore(Protocol):
 class SourceNormalizationStage(Protocol):
     """The typed handoff required before provider graph or terminal work."""
 
+    def selected_sidecar_preflight(
+        self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
+    ) -> AbstractContextManager[None]: ...
+
     def normalize(
         self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
     ) -> BootstrapSourceNormalizationResultV3: ...
 
 
@@ -71,8 +124,51 @@ class AtomicStoreSourceNormalizationRepository:
     def __init__(self, *, atomic_store: _AtomicSourceNormalizationStore) -> None:
         self._atomic_store = atomic_store
 
+    def selected_sidecar_preflight(
+        self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
+    ) -> AbstractContextManager[None]:
+        if source_nominal_date_publication is not None:
+            return self._atomic_store.selected_sidecar_preflight(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication,
+                source_clause_publication=source_clause_publication, source_event_fact_publication=source_event_fact_publication,
+                source_nominal_date_publication=source_nominal_date_publication)
+        if source_event_fact_publication is not None:
+            return self._atomic_store.selected_sidecar_preflight(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication,
+                source_clause_publication=source_clause_publication, source_event_fact_publication=source_event_fact_publication)
+        if source_clause_publication is not None:
+            return self._atomic_store.selected_sidecar_preflight(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication,
+                source_clause_publication=source_clause_publication)
+        if literal_date_publication is not None:
+            return self._atomic_store.selected_sidecar_preflight(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication)
+        return self._atomic_store.selected_sidecar_preflight(request, nominal_publication=nominal_publication,
+            event_state_publication=event_state_publication, mention_publication=mention_publication,
+            syntax_publication=syntax_publication)
+
     def publish_and_reload(
         self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
     ) -> BootstrapSourceNormalizationResultV3:
         """Commit and re-read one exact generation; never rebuild from memory."""
         try:
@@ -82,7 +178,45 @@ class AtomicStoreSourceNormalizationRepository:
         except (AttributeError, TypeError, ValueError) as exc:
             raise ValueError("source normalization request is invalid") from exc
         try:
-            published = self._atomic_store.checkpoint_source_progress(validated)
+            if source_nominal_date_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated,
+                    nominal_publication=nominal_publication, event_state_publication=event_state_publication,
+                    mention_publication=mention_publication, syntax_publication=syntax_publication,
+                    literal_date_publication=literal_date_publication, source_clause_publication=source_clause_publication,
+                    source_event_fact_publication=source_event_fact_publication, source_nominal_date_publication=source_nominal_date_publication)
+            elif source_event_fact_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated,
+                    nominal_publication=nominal_publication, event_state_publication=event_state_publication,
+                    mention_publication=mention_publication, syntax_publication=syntax_publication,
+                    literal_date_publication=literal_date_publication, source_clause_publication=source_clause_publication,
+                    source_event_fact_publication=source_event_fact_publication)
+            elif source_clause_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated,
+                    nominal_publication=nominal_publication, event_state_publication=event_state_publication,
+                    mention_publication=mention_publication, syntax_publication=syntax_publication,
+                    literal_date_publication=literal_date_publication, source_clause_publication=source_clause_publication)
+            elif literal_date_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated,
+                    nominal_publication=nominal_publication, event_state_publication=event_state_publication,
+                    mention_publication=mention_publication, syntax_publication=syntax_publication,
+                    literal_date_publication=literal_date_publication)
+            elif syntax_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated,
+                    nominal_publication=nominal_publication, event_state_publication=event_state_publication,
+                    mention_publication=mention_publication, syntax_publication=syntax_publication)
+            elif mention_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated,
+                    nominal_publication=nominal_publication, event_state_publication=event_state_publication,
+                    mention_publication=mention_publication)
+            elif nominal_publication is not None and event_state_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(
+                    validated, nominal_publication=nominal_publication, event_state_publication=event_state_publication)
+            elif nominal_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated, nominal_publication=nominal_publication)
+            elif event_state_publication is not None:
+                published = self._atomic_store.checkpoint_source_progress(validated, event_state_publication=event_state_publication)
+            else:
+                published = self._atomic_store.checkpoint_source_progress(validated)
             control = self._atomic_store.get_operation(validated.operation_fence_binding)
             reloaded = self._atomic_store.generation_members(
                 validated.operation_fence_binding, control.generation
@@ -298,9 +432,39 @@ class AtomicStoreSourceNormalizationRepository:
 
     def normalize(
         self, request: BootstrapSourceNormalizationAtomicWriteRequestV3,
+        *, nominal_publication: NominalNormalizationPublicationV1 | None = None,
+        event_state_publication: SourceEventStatePublicationV1 | SourceEventStatePublicationV2 | None = None,
+        mention_publication: SourceMentionPublicationV1 | None = None,
+        syntax_publication: SourceSyntaxPublicationV1 | None = None,
+        literal_date_publication: SourceLiteralDatePublicationV1 | SourceLiteralDatePublicationV2 | None = None,
+        source_clause_publication: SourceClausePublicationV1 | None = None,
+        source_event_fact_publication: SourceEventFactPublicationV1 | None = None,
+        source_nominal_date_publication: SourceNominalDatePublicationV1 | None = None,
     ) -> BootstrapSourceNormalizationResultV3:
         """Expose the repository as the concrete non-deriving stage owner."""
-        return self.publish_and_reload(request)
+        if source_nominal_date_publication is not None:
+            return self.publish_and_reload(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication,
+                source_clause_publication=source_clause_publication, source_event_fact_publication=source_event_fact_publication,
+                source_nominal_date_publication=source_nominal_date_publication)
+        if source_event_fact_publication is not None:
+            return self.publish_and_reload(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication,
+                source_clause_publication=source_clause_publication, source_event_fact_publication=source_event_fact_publication)
+        if source_clause_publication is not None:
+            return self.publish_and_reload(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication,
+                source_clause_publication=source_clause_publication)
+        if literal_date_publication is not None:
+            return self.publish_and_reload(request, nominal_publication=nominal_publication,
+                event_state_publication=event_state_publication, mention_publication=mention_publication,
+                syntax_publication=syntax_publication, literal_date_publication=literal_date_publication)
+        return self.publish_and_reload(request, nominal_publication=nominal_publication,
+                                       event_state_publication=event_state_publication,
+                                       mention_publication=mention_publication, syntax_publication=syntax_publication)
 
 class AtomicStoreBootstrapRecoveryClaimRepository:
     """Production recovery probe owner backed by the generation store's CAS."""
@@ -322,6 +486,16 @@ class AtomicStoreBootstrapRecoveryClaimRepository:
 
     def begin_provider_attempt(self, *, claim: BootstrapRecoveryClaimV3) -> bool:
         return self._atomic_store.begin_bootstrap_v3_provider_attempt(claim=claim)
+
+    def read_luna_dispatches(self, *, claim: BootstrapRecoveryClaimV3) -> tuple[bool, object]:
+        return self._atomic_store.read_bootstrap_luna_dispatches(claim=claim)
+
+    def advance_luna_dispatches(
+        self, *, claim: BootstrapRecoveryClaimV3, expected: object, updated: object,
+    ) -> bool:
+        return self._atomic_store.advance_bootstrap_luna_dispatches(
+            claim=claim, expected=expected, updated=updated,
+        )
 
     def reload_found(self, *, recovery_key_digest: str) -> BootstrapSourceNormalizationResultV3 | None:
         """Reload a committed V3 result; never reconstruct or re-run a lane."""

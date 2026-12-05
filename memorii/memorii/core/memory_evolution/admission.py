@@ -7,10 +7,11 @@ responsibilities.
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from datetime import datetime
 from hashlib import sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
@@ -75,6 +76,92 @@ class SemanticIngestionOutcomeLookupResponse(BaseModel):
     outcome: BootstrapProfileOutcome | None = None
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class UnresolvedSourceRangeV1(BaseModel):
+    """One exact range of the governed source projection awaiting processing."""
+
+    parent_segment_id: str = Field(min_length=1)
+    scalar_start: int = Field(ge=0)
+    scalar_end: int = Field(ge=1)
+    byte_start: int = Field(ge=0)
+    byte_end: int = Field(ge=1)
+    quote: str = Field(min_length=1)
+    reason: Literal["sentence_uncertain", "sentence_too_long", "language_uncertain",
+                    "language_unsupported", "language_empty", "language_invalid_input"]
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    @model_validator(mode="after")
+    def validate_range(self) -> UnresolvedSourceRangeV1:
+        if self.scalar_end <= self.scalar_start or self.byte_end <= self.byte_start:
+            raise ValueError("unresolved source range must be nonempty")
+        return self
+
+
+class PartialSourceOutcomeV1(BaseModel):
+    """Distinct partial or unresolved outcome; it never means fully committed."""
+
+    schema_id: Literal["memorii.semantic_ingestion.partial_source_outcome"] = "memorii.semantic_ingestion.partial_source_outcome"
+    schema_version: Literal[1] = 1
+    status: Literal["partially_committed", "unresolved"]
+    source_id: str = Field(min_length=1)
+    source_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    projection_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    operation_fence_binding_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    terminal_result_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    unresolved: tuple[UnresolvedSourceRangeV1, ...] = Field(min_length=1)
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class SemanticIngestionPartialOutcomeLookupResponse(BaseModel):
+    """Non-disclosing result for an explicitly requested partial outcome."""
+
+    available: bool = False
+    outcome: PartialSourceOutcomeV1 | None = None
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    @model_validator(mode="after")
+    def validate_availability(self) -> SemanticIngestionPartialOutcomeLookupResponse:
+        if self.available != (self.outcome is not None):
+            raise ValueError("partial outcome availability must match its payload")
+        return self
+
+
+def _partial_source_outcome(
+    *, source: object, fence: OperationFenceBinding, status: Literal["partially_committed", "unresolved"],
+    terminal_result_digest: str,
+) -> PartialSourceOutcomeV1:
+    """Derive exposed ranges exclusively from the validated retained source."""
+    from memorii.core.semantic_ingestion.model_prepared_source import ModelPartialPreparedSourceV4
+
+    if not isinstance(source, ModelPartialPreparedSourceV4):
+        raise ValueError("partial outcome requires a versioned partial source")
+    source = ModelPartialPreparedSourceV4.model_validate(source.model_dump(mode="python"))
+    if (source.source_id, source.source_digest) != (fence.source_id, fence.source_digest):
+        raise ValueError("partial outcome source does not match its fence")
+    if status == "partially_committed" and not source.segments:
+        raise ValueError("partial commit requires a selected source range")
+    ranges = tuple(
+        UnresolvedSourceRangeV1(
+            parent_segment_id=item.parent_segment_id,
+            scalar_start=item.source_range.scalar_start,
+            scalar_end=item.source_range.scalar_end,
+            byte_start=item.source_range.byte_start,
+            byte_end=item.source_range.byte_end,
+            quote=source.semantic_text[item.source_range.scalar_start:item.source_range.scalar_end],
+            reason=item.reason,
+        )
+        for item in source.unresolved
+    )
+    return PartialSourceOutcomeV1(
+        status=status, source_id=source.source_id, source_digest=source.source_digest,
+        projection_digest=source.semantic_text_projection.projection_digest,
+        operation_fence_binding_digest=fence.binding_digest,
+        terminal_result_digest=terminal_result_digest, unresolved=ranges,
+    )
 
 
 class SourceAdmissionAccepted(BaseModel):
@@ -695,6 +782,164 @@ class GovernedSourceAdmissionService:
         except (MemoryPlaneCorruptionError, OSError, ValueError):
             return unavailable
         return result if isinstance(result, SemanticIngestionOutcomeLookupResponse) else unavailable
+
+    def lookup_partial(
+        self,
+        request: SemanticIngestionOutcomeLookupRequest,
+        *,
+        authenticated_ingress: AuthenticatedIngressContext,
+        atomic_store: SemanticIngestionAtomicStore | None,
+        sample_revocations: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None,
+        resolve_current_ingress: Callable[[], AuthenticatedIngressContext | None] | None,
+        verified_profile: VerifiedBootstrapProfile | None,
+    ) -> SemanticIngestionPartialOutcomeLookupResponse:
+        """Release exact partial coverage under the same admission and scope checks."""
+        from memorii.core.memory_evolution.atomic_store import (
+            _primary_prepared_source_record_id,
+            source_retention_seal_member_id,
+        )
+        from memorii.core.semantic_ingestion.model_graph_authority import ModelAllUnresolvedTerminalV1
+        from memorii.core.semantic_ingestion.model_prepared_source import decode_model_partial_prepared_source_v4
+
+        unavailable = SemanticIngestionPartialOutcomeLookupResponse()
+        if (not self._memory_plane.uses_jsonl_store or atomic_store is None or sample_revocations is None
+                or resolve_current_ingress is None or verified_profile is None):
+            return unavailable
+        delivery = request.delivery_identity
+        index_id = source_admission_index_record_id(delivery.delivery_key_digest)
+        try:
+            index = self._memory_plane.get_record(index_id)
+            if index is None or not is_protected_admission_record(
+                index, record_id=index_id, source_kind="semantic_ingestion_admission_index",
+            ):
+                return unavailable
+            protected = ProtectedAdmissionIndex.model_validate(index.content)
+            required = protected.authorize(delivery=delivery, ingress=authenticated_ingress)
+            if required is None:
+                return unavailable
+            fence = protected.operation_fence_binding
+
+            def read(_revision: int, records: tuple[CanonicalMemoryRecord, ...]) -> SemanticIngestionPartialOutcomeLookupResponse:
+                snapshot = {record.memory_id: record for record in records}
+                if len(snapshot) != len(records) or snapshot.get(index_id) != index:
+                    return unavailable
+                source = snapshot.get(fence.source_id)
+                profile = snapshot.get(f"{index_id}:outcome")
+                prepared = snapshot.get(_primary_prepared_source_record_id(fence.source_id))
+                selection = snapshot.get(f"{index_id}:selection")
+                verification = snapshot.get(f"{index_id}:verification")
+                retention = snapshot.get(source_retention_seal_member_id(fence.delivery_key_digest))
+                if (source is None or profile is None or prepared is None or selection is None
+                        or verification is None or retention is None
+                        or not is_protected_admission_record(
+                            profile, record_id=f"{index_id}:outcome", source_kind="semantic_ingestion_profile_outcome",
+                        )):
+                    return unavailable
+
+                def authorized_now(evidence: tuple[CanonicalMemoryRecord, ...] = ()) -> bool:
+                    current_ingress = resolve_current_ingress()
+                    view = sample_revocations(records)
+                    return (
+                        not view.is_revoked_source(fence.source_id) and not view.is_revoked_record(fence.source_id)
+                        and view.keeps_record(index) and view.keeps_record(profile) and view.keeps_record(source)
+                        and view.keeps_record(prepared) and view.keeps_record(selection)
+                        and view.keeps_record(verification) and view.keeps_record(retention)
+                        and all(snapshot.get(item.memory_id) == item and view.keeps_record(item) for item in evidence)
+                        and (source.task_id is None or not view.is_revoked_task(source.task_id))
+                        and protected.authorize(delivery=delivery, ingress=current_ingress) == required
+                    )
+
+                if not authorized_now():
+                    return unavailable
+                decoded = TypeAdapter(BootstrapProfileOutcome).validate_python(profile.content)
+                expected_admission = GovernedSourceAdmissionFact(
+                    source_id=fence.source_id, source_digest=fence.source_digest,
+                    delivery_principal_binding_digest=fence.delivery_principal_binding_digest,
+                    delivery_key_digest=fence.delivery_key_digest,
+                    required_scope_set_digest=required.required_scope_set_digest,
+                    admission_index_digest=source_admission_record_content_digest(index),
+                )
+                if (not isinstance(decoded, ProfileSelectedPipelinePending)
+                        or decoded.source_admission != expected_admission
+                        or not matches_source_admission_profile_evidence(
+                            index_id=index_id, profile=decoded, verified=verified_profile, lookup=snapshot.get,
+                        )):
+                    return unavailable
+                all_id = "semantic_ingestion:model-all-unresolved:" + fence.operation_fence_id
+                if all_id in snapshot:
+                    evidence = (snapshot[all_id],)
+                    if not authorized_now(evidence):
+                        return unavailable
+                    reload_unresolved = getattr(atomic_store, "reload_admitted_model_all_unresolved", None)
+                    if not callable(reload_unresolved):
+                        return unavailable
+                    terminal = reload_unresolved(
+                        operation_fence=fence, source=source, required_scopes=required,
+                        snapshot=snapshot, verified_profile=verified_profile,
+                    )
+                    if not isinstance(terminal, ModelAllUnresolvedTerminalV1):
+                        return unavailable
+                    closure = getattr(atomic_store, "admitted_model_unresolved_terminal_evidence_records", None)
+                    if not callable(closure):
+                        return unavailable
+                    evidence = closure(terminal=terminal, snapshot=snapshot)
+                    if (not isinstance(evidence, tuple) or not evidence
+                            or any(not isinstance(item, CanonicalMemoryRecord) for item in evidence)
+                            or len({item.memory_id for item in evidence}) != len(evidence)
+                            or not authorized_now(evidence)):
+                        return unavailable
+                    partial = _partial_source_outcome(
+                        source=terminal.source, fence=fence, status="unresolved",
+                        terminal_result_digest=terminal.terminal_digest,
+                    )
+                else:
+                    terminal = atomic_store.reload_admitted_source_terminal_v3(
+                        operation_fence=fence, source=source, required_scopes=required,
+                        snapshot=snapshot, verified_profile=verified_profile,
+                    )
+                    if (terminal is None
+                            or prepared.content.get("prepared_source_codec") not in {
+                                "model_partial_prepared_source.v4", "model_captured_partial_source.v4",
+                            }
+                            or not isinstance(prepared.content.get("prepared_source_wire"), str)):
+                        return unavailable
+                    status = terminal.canonical_source_result.canonical_source_result.final_status
+                    if status != "partially_committed" and status != "unresolved":
+                        return unavailable
+                    prepared_source = decode_model_partial_prepared_source_v4(
+                        base64.b64decode(prepared.content["prepared_source_wire"], validate=True),
+                    )
+                    if (prepared_source.preparation_fingerprint != prepared.content.get("preparation_fingerprint")
+                            or terminal.final_write_identity.preparation_fingerprint != prepared_source.preparation_fingerprint):
+                        return unavailable
+                    closure = getattr(atomic_store, "admitted_source_terminal_evidence_records", None)
+                    if not callable(closure):
+                        return unavailable
+                    evidence = closure(operation_fence=fence, terminal=terminal, snapshot=snapshot)
+                    if (not isinstance(evidence, tuple) or not evidence
+                            or any(not isinstance(item, CanonicalMemoryRecord) for item in evidence)
+                            or len({item.memory_id for item in evidence}) != len(evidence)
+                            or not authorized_now(evidence)):
+                        return unavailable
+                    partial = _partial_source_outcome(
+                        source=prepared_source, fence=fence,
+                        status=status,
+                        terminal_result_digest=terminal.canonical_source_result.result_digest,
+                    )
+                if not authorized_now(evidence):
+                    return unavailable
+                return SemanticIngestionPartialOutcomeLookupResponse(available=True, outcome=partial)
+
+            with atomic_store.partial_snapshot_preflight() as candidates:
+                def read_checked(revision, rows):
+                    if candidates is not None and not atomic_store.partial_snapshot_matches(candidates, rows):
+                        return unavailable
+                    return read(revision, rows)
+
+                result = self._memory_plane.read_snapshot_linearized(read_checked)
+        except (MemoryPlaneCorruptionError, OSError, TypeError, ValueError):
+            return unavailable
+        return result if isinstance(result, SemanticIngestionPartialOutcomeLookupResponse) else unavailable
 
     def _lookup_legacy(
         self,

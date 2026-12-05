@@ -7,9 +7,12 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from datetime import datetime
 from hashlib import sha256
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.stanza_only_execution import StanzaOnlyEnrollment
 
 from memorii.core.memory_evolution.admission import (
     GovernedSourceAdmissionService,
@@ -18,10 +21,12 @@ from memorii.core.memory_evolution.admission import (
     SemanticIngestionSourceReplayRequest,
     SourceAdmissionAccepted,
     source_admission_index_record_id,
+    source_admission_record_content_digest,
     source_admission_source_digest,
 )
 from memorii.core.memory_evolution.atomic_store import (
     BootstrapHandoffAccessDenied,
+    BootstrapPreparedPublishedAuthorityUnavailable,
     BootstrapRetainedPendingAuthorityUnavailable,
     BootstrapWriterHandoffMarkerV3,
     BootstrapWriterHandoffRequest,
@@ -130,9 +135,7 @@ from memorii.core.semantic_ingestion.contracts import (
     SourceSemanticContext,
     SourceSemanticTextProjection,
     SourceSpanReference,
-    TextPreparationRequest,
     TimeInterval,
-    certified_roundtrip,
     contract_digest,
     encode_semantic_contract_result,
 )
@@ -149,8 +152,17 @@ from memorii.core.semantic_ingestion.coverage_observation import (
 from memorii.core.semantic_ingestion.coverage_observer import CoverageObserverRunner
 from memorii.core.semantic_ingestion.coverage_recurrence import CoverageEvidenceIdentity
 from memorii.core.semantic_ingestion.coverage_validation import pinned_coverage_relations, selected_coverage_catalog
+from memorii.core.semantic_ingestion.detected_source_contracts import PreparedSourceV2
 from memorii.core.semantic_ingestion.egress import ProviderEgressDecision
 from memorii.core.semantic_ingestion.event_replay import SemanticEventReplayError
+from memorii.core.semantic_ingestion.model_graph_authority import ModelAllUnresolvedTerminalV1
+from memorii.core.semantic_ingestion.model_prepared_source import (
+    ModelPartialPreparedSourceV4,
+    ModelPreparedSourceV3,
+    encode_model_partial_prepared_source_v4_result,
+    encode_model_prepared_source_v3_result,
+)
+from memorii.core.semantic_ingestion.model_source_preparation import ModelSentenceSelectionError
 from memorii.core.semantic_ingestion.persistence import (
     SemanticAuthorizationReadSetError,
     SemanticIngestionLeaseSession,
@@ -168,7 +180,11 @@ from memorii.core.semantic_ingestion.source_normalization_stage import (
     validate_reloaded_bootstrap_v3_source_normalization_result,
 )
 from memorii.core.semantic_ingestion.source_preparation import (
+    BootstrapDetectedTextPreparationProducer,
     BootstrapTextPreparationProducer,
+    DetectedLanguageSelectionError,
+    make_text_preparation_request,
+    roundtrip_prepared_source,
 )
 from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.domain.enums import (
@@ -510,6 +526,8 @@ class ProviderIngestionCoordinator:
         | None = None,
         coverage_suppression_view: Callable[[tuple[CanonicalMemoryRecord, ...]], RevokedIdentityView] | None = None,
         coverage_catalog_locator: CatalogBundleLocator | None = None,
+        bootstrap_projection_classifier: Callable[..., tuple[str, str | None, str | None]] | None = None,
+        stanza_only_enrollment: StanzaOnlyEnrollment | None = None,
     ) -> None:
         self._memory_plane = memory_plane
         self._admission_service = admission_service
@@ -528,6 +546,8 @@ class ProviderIngestionCoordinator:
         self._coverage_observer_authorizer = coverage_observer_authorizer
         self._coverage_suppression_view = coverage_suppression_view
         self._coverage_catalog_locator = coverage_catalog_locator
+        self._bootstrap_projection_classifier = bootstrap_projection_classifier
+        self._stanza_only_enrollment = stanza_only_enrollment
         if (coverage_observer_runner is None) != (
             coverage_observer_authorizer is None
         ):
@@ -608,6 +628,8 @@ class ProviderIngestionCoordinator:
             )
             if handoff_with_lease is None:
                 return None
+            if isinstance(handoff_with_lease, ModelAllUnresolvedTerminalV1):
+                return None
             handoff, lease = handoff_with_lease
             try:
                 direct_producer = self._direct_bootstrap_proposal_producer(
@@ -671,6 +693,7 @@ class ProviderIngestionCoordinator:
         defer_assertions: bool = False,
         authenticated_ingress: AuthenticatedIngressContext | None = None,
         canonical_evidence_arena: CanonicalEvidenceArena,
+        ingress_is_current: Callable[[], bool] | None = None,
     ) -> tuple[ProviderSyncResult, None, None]:
         result, source_records = self._memory_plane.prepare_provider_event(event)
         metadata_poor = event.operation.value in {"session_end", "pre_compress"}
@@ -792,6 +815,7 @@ class ProviderIngestionCoordinator:
             event,
             authenticated_ingress=authenticated_ingress,
             canonical_evidence_arena=canonical_evidence_arena,
+            ingress_is_current=ingress_is_current,
         )
 
     def _ingest_semantic_source(
@@ -807,6 +831,7 @@ class ProviderIngestionCoordinator:
         stop_after_admission: bool = False,
         ownership_egress: ProviderEgressDecision | None = None,
         governed_entity_ingestion: bool = False,
+        ingress_is_current: Callable[[], bool] | None = None,
     ) -> tuple[ProviderSyncResult, None, None]:
         """Run the governed semantic-source pipeline for one delivery.
 
@@ -1047,7 +1072,9 @@ class ProviderIngestionCoordinator:
                 ):
                     outcome, reason = "unsupported_input", "unsupported_grammar"
                 elif self._bootstrap_profile is not None:
-                    outcome, reason, matched_case_id = BootstrapTextPreparationProducer.classify_projection_eligibility(
+                    classifier = (self._bootstrap_projection_classifier
+                                  or BootstrapTextPreparationProducer.classify_projection_eligibility)
+                    outcome, reason, matched_case_id = classifier(
                         profile=self._bootstrap_profile,
                         ingress=authenticated_ingress,
                         projection=projection,
@@ -1158,6 +1185,19 @@ class ProviderIngestionCoordinator:
                         source_id=governed_source.memory_id,
                         source_digest=source_admission_source_digest(governed_source),
                     )
+                if self._stanza_only_enrollment is not None and not stop_after_admission and delivery_event is not None:
+                    return self._run_stanza_only_source(
+                        result=result, event=delivery_event, admission=prepared_admission,
+                        source=governed_source, projection=projection, ingress=authenticated_ingress,
+                        ingress_is_current=ingress_is_current,
+                    )
+                if (self._stanza_only_enrollment is None and delivery_event is not None
+                        and delivery_event.operation.value in {"chat_user_turn", "chat_assistant_turn"}
+                        and not stop_after_admission):
+                    return (result.model_copy(update={"transcript_ids": [governed_source.memory_id],
+                        "candidate_ids": [], "allowed_candidate_domains": [],
+                        "blocked_reasons": {**result.blocked_reasons,
+                                            "semantic_ingestion": "stanza_only_not_configured"}}), None, None)
                 if (
                     outcome == "selected_pipeline_pending"
                     and not stop_after_admission
@@ -1181,6 +1221,17 @@ class ProviderIngestionCoordinator:
                                     },
                                 }
                             ),
+                            None,
+                            None,
+                        )
+                    if isinstance(handoff_with_lease, ModelAllUnresolvedTerminalV1):
+                        return (
+                            result.model_copy(update={
+                                "transcript_ids": [governed_source.memory_id],
+                                "candidate_ids": [], "allowed_candidate_domains": [],
+                                "blocked_reasons": {**result.blocked_reasons,
+                                                    "semantic_ingestion": "source_preparation_unresolved"},
+                            }),
                             None,
                             None,
                         )
@@ -1338,6 +1389,124 @@ class ProviderIngestionCoordinator:
         finally:
             replan_arenas.close()
 
+    def reconcile_stanza_only(self, *, authority_is_current: Callable[[], bool]) -> bool:
+        """Resume identifiable unfinished source journals without losing wire permits.
+
+        Return whether selected work remains pending. An in-flight reservation
+        is closed as indeterminate; it is never dispatched a second time.
+        """
+        from memorii.core.memory_evolution.admission import ProtectedAdmissionIndex
+        from memorii.core.semantic_ingestion.stanza_only_publication import (
+            StanzaOnlyPublicationV2,
+            decode_stanza_only_publication_record,
+        )
+
+        enrollment = self._stanza_only_enrollment
+        if enrollment is None:
+            return False
+        pending = False
+        for record in self._memory_plane.list_records(source_kind="semantic_ingestion_stanza_only_publication"):
+            try:
+                publication = decode_stanza_only_publication_record(record)
+                if publication.candidate is not None or (
+                    isinstance(publication, StanzaOnlyPublicationV2) and publication.terminal is not None
+                ):
+                    continue
+                fence = publication.operation_fence
+                if (publication.request.selection_digest != enrollment.selection.selection_digest
+                        or not authority_is_current() or not enrollment.is_current()):
+                    pending = True
+                    continue
+                control = self._atomic_store.get_operation(fence)
+                if control.lease is not None and control.lease.expires_at > self._now_provider():
+                    pending = True
+                    continue
+                source = self._memory_plane.get_record(fence.source_id)
+                index = self._memory_plane.get_record(source_admission_index_record_id(fence.delivery_key_digest))
+                if source is None or index is None:
+                    pending = True
+                    continue
+                ingress = self.retained_authenticated_ingress_from_record(source=source, source_digest=fence.source_digest)
+                if ingress is None:
+                    pending = True
+                    continue
+                protected = ProtectedAdmissionIndex.model_validate(index.content)
+                required = protected.authorize(delivery=fence.delivery_identity, ingress=ingress)
+                observation = source_observation_from_record(source)
+                if required is None or required != ingress.required_outcome_scopes or observation.semantic_text_projection is None:
+                    pending = True
+                    continue
+                if protected.operation_fence_binding == fence:
+                    admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted = SourceAdmissionAccepted(
+                        source_id=fence.source_id, source_digest=fence.source_digest, delivery_identity=fence.delivery_identity,
+                        required_outcome_scopes=required, admission_index_digest=source_admission_record_content_digest(index),
+                        operation_fence_binding=fence, observation=observation)
+                else:
+                    recovered = self._atomic_store.recover_captured_turn_ordinary_operation(
+                        fence=fence, authenticated_ingress=ingress)
+                    if recovered is None:
+                        pending = True
+                        continue
+                    admission = recovered
+                result, _, _ = self._run_stanza_only_source(result=ProviderSyncResult(), event=None,
+                    admission=admission, source=source, projection=observation.semantic_text_projection, ingress=ingress,
+                    ingress_is_current=authority_is_current)
+                if result.blocked_reasons.get("semantic_ingestion") == "candidate_unavailable":
+                    pending = True
+            except (OSError, TypeError, ValueError, PreplanningStoreError):
+                pending = True
+        # A crash can occur after admitted operation publication but before
+        # the initial journal. Its retained host classification identifies the
+        # selected route without interpreting an unrelated legacy operation.
+        for record in self._memory_plane.list_records(source_kind="semantic_ingestion_preplanning_control"):
+            try:
+                control = PreplanningOperationControl.model_validate(record.content["control"])
+                fence = control.operation_fence
+                if (control.state != "preplanning" or self._memory_plane.get_record(
+                    "semantic_ingestion:stanza-only:" + fence.binding_digest) is not None):
+                    continue
+                source = self._memory_plane.get_record(fence.source_id)
+                index = self._memory_plane.get_record(source_admission_index_record_id(fence.delivery_key_digest))
+                if source is None or index is None:
+                    continue
+                ingress = self.retained_authenticated_ingress_from_record(source=source, source_digest=fence.source_digest)
+                if ingress is None:
+                    continue
+                governance = ingress.semantic_egress_governance
+                if (governance is None or governance.classification
+                        != "local_level2_stanza_only:v1:" + enrollment.selection.selection_digest):
+                    continue
+                if (not authority_is_current() or not enrollment.is_current()
+                        or (control.lease is not None and control.lease.expires_at > self._now_provider())):
+                    pending = True
+                    continue
+                protected = ProtectedAdmissionIndex.model_validate(index.content)
+                required = protected.authorize(delivery=fence.delivery_identity, ingress=ingress)
+                observation = source_observation_from_record(source)
+                if required is None or required != ingress.required_outcome_scopes or observation.semantic_text_projection is None:
+                    pending = True
+                    continue
+                if protected.operation_fence_binding == fence:
+                    admission = SourceAdmissionAccepted(source_id=fence.source_id, source_digest=fence.source_digest,
+                        delivery_identity=fence.delivery_identity, required_outcome_scopes=required,
+                        admission_index_digest=source_admission_record_content_digest(index),
+                        operation_fence_binding=fence, observation=observation)
+                else:
+                    recovered = self._atomic_store.recover_captured_turn_ordinary_operation(
+                        fence=fence, authenticated_ingress=ingress)
+                    if recovered is None:
+                        pending = True
+                        continue
+                    admission = recovered
+                result, _, _ = self._run_stanza_only_source(result=ProviderSyncResult(), event=None,
+                    admission=admission, source=source, projection=observation.semantic_text_projection, ingress=ingress,
+                    ingress_is_current=authority_is_current)
+                if result.blocked_reasons.get("semantic_ingestion") == "candidate_unavailable":
+                    pending = True
+            except (KeyError, OSError, TypeError, ValueError):
+                pending = True
+        return pending
+
     def reconcile(self, *, allow_new_ordinary_proposals: bool = True) -> list[ProviderEvolutionOutcome]:
         """Complete retained found publications from retained durable records.
 
@@ -1348,6 +1517,20 @@ class ProviderIngestionCoordinator:
         """
         outcomes: list[ProviderEvolutionOutcome] = []
         for record in self._memory_plane.list_records():
+            if record.source_kind == "semantic_ingestion_model_all_unresolved_terminal":
+                from memorii.core.semantic_ingestion.model_graph_authority import decode_all_unresolved_terminal
+
+                try:
+                    candidate = decode_all_unresolved_terminal(bytes.fromhex(record.content["canonical_hex"]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                terminal = self._load_model_all_unresolved(candidate.operation_fence_binding)
+                if terminal == candidate:
+                    outcomes.append(ProviderEvolutionOutcome(
+                        operation_id=candidate.operation_fence_binding.operation_id, status="evolution_pending",
+                        attempt_count=0, failure_code="source_preparation_unresolved", retryable=False,
+                    ))
+                continue
             if record.source_kind != "semantic_ingestion_preplanning_control":
                 continue
             try:
@@ -1355,6 +1538,12 @@ class ProviderIngestionCoordinator:
             except (KeyError, ValueError, TypeError):
                 continue
             if control.state in {"terminal", "lease_recovery_exhausted"}:
+                continue
+            if self._load_model_all_unresolved(control.operation_fence) is not None:
+                outcomes.append(ProviderEvolutionOutcome(
+                    operation_id=control.operation_fence.operation_id, status="evolution_pending",
+                    attempt_count=control.attempt_count, failure_code="source_preparation_unresolved", retryable=False,
+                ))
                 continue
             terminal = self._semantic_terminal_persistence.recover_terminal_artifact(fence=control.operation_fence)
             if terminal is not None:
@@ -1373,12 +1562,20 @@ class ProviderIngestionCoordinator:
             handoff = self._atomic_store.load_bootstrap_writer_handoff_marker_v3(
                 operation_fence_binding=control.operation_fence
             )
+            runtime = self._semantic_runtime
+            bundle = runtime.source_normalization_host_bundle if runtime is not None else None
+            profile_digest = bundle.luna_stanza_profile_digest if bundle is not None else None
             if not allow_new_ordinary_proposals:
-                runtime = self._semantic_runtime
-                bundle = runtime.source_normalization_host_bundle if runtime is not None else None
-                if handoff is None or bundle is None or bundle.recovery_repository.reload_found(
+                if handoff is None or bundle is None:
+                    continue
+                found = bundle.recovery_repository.reload_found(
                     recovery_key_digest=handoff.recovery_key_digest,
-                ) is None:
+                )
+                if found is None and (
+                    profile_digest is None or not self._atomic_store.can_resume_bootstrap_luna_dispatches(
+                        recovery_key_digest=handoff.recovery_key_digest, profile_digest=profile_digest,
+                    )
+                ):
                     # Keep the pending operation for a later capable host.
                     continue
             current = self._writer_admission.current()
@@ -1397,6 +1594,30 @@ class ProviderIngestionCoordinator:
                 observation = self._load_admitted_observation(control.operation_fence)
             except RuntimeError:
                 outcomes.append(self._retryable_outcome(control))
+                continue
+            if not self._retained_ordinary_egress_matches_profile(
+                observation=observation, profile_digest=profile_digest,
+            ) and (
+                handoff is None or bundle is None or bundle.recovery_repository.reload_found(
+                    recovery_key_digest=handoff.recovery_key_digest,
+                ) is None
+            ):
+                continue
+            if (
+                handoff is not None and bundle is not None and profile_digest is not None
+                and control.lease is not None and control.lease.expires_at <= self._now_provider()
+                and (
+                    control.lease_recovery_count >= control.max_lease_recoveries
+                    or not (
+                        self._atomic_store.can_resume_bootstrap_luna_dispatches(
+                            recovery_key_digest=handoff.recovery_key_digest, profile_digest=profile_digest,
+                            allow_incomplete_batch=allow_new_ordinary_proposals,
+                        )
+                        or bundle.recovery_repository.reload_found(recovery_key_digest=handoff.recovery_key_digest)
+                        is not None
+                    )
+                )
+            ):
                 continue
             try:
                 with arena_factory() as canonical_evidence_arena:
@@ -1424,10 +1645,18 @@ class ProviderIngestionCoordinator:
                                 prepared_admission=admission,
                                 authenticated_ingress=ingress,
                                 canonical_evidence_arena=canonical_evidence_arena,
+                                raise_detected_language_failure=True,
                             )
                         )
                         if handoff_with_lease is None:
                             outcomes.append(self._retryable_outcome(control))
+                            continue
+                        if isinstance(handoff_with_lease, ModelAllUnresolvedTerminalV1):
+                            outcomes.append(ProviderEvolutionOutcome(
+                                operation_id=control.operation_fence.operation_id, status="evolution_pending",
+                                attempt_count=control.attempt_count, failure_code="source_preparation_unresolved",
+                                retryable=False,
+                            ))
                             continue
                         bootstrap_handoff, lease = handoff_with_lease
                     else:
@@ -1455,6 +1684,16 @@ class ProviderIngestionCoordinator:
                     finally:
                         if lease is not None:
                             lease.release()
+            except (DetectedLanguageSelectionError, ModelSentenceSelectionError) as exc:
+                outcomes.append(ProviderEvolutionOutcome(
+                    operation_id=control.operation_fence.operation_id,
+                    status="evolution_pending",
+                    attempt_count=control.attempt_count,
+                    failure_code=(f"source_language_{exc.status}" if isinstance(exc, DetectedLanguageSelectionError)
+                                  else f"source_sentence_{exc.status}"),
+                    retryable=False,
+                ))
+                continue
             except OSError:
                 outcomes.append(self._retryable_outcome(control))
                 continue
@@ -1546,6 +1785,50 @@ class ProviderIngestionCoordinator:
     def _current_writer_binding(self):
         return self._writer_admission.commit_binding(self._writer_admission.current())
 
+    def _run_stanza_only_source(
+        self, *, result: ProviderSyncResult, event: ProviderEvent | None,
+        admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
+        source: CanonicalMemoryRecord, projection: object,
+        ingress: AuthenticatedIngressContext, ingress_is_current: Callable[[], bool] | None,
+    ) -> tuple[ProviderSyncResult, None, None]:
+        """Dispatch the selected open-label candidate path after authenticated admission."""
+        from memorii.core.semantic_ingestion.source_language_detection import SourceLanguageDetectorUnavailable
+        from memorii.core.semantic_ingestion.stanza_only_execution import execute_admitted_stanza_only
+
+        enrollment = self._stanza_only_enrollment
+        governance = ingress.semantic_egress_governance
+        permitted = (
+            enrollment is not None and ingress_is_current is not None
+            and isinstance(projection, SourceSemanticTextProjection)
+            and (event is None or (event.operation.value in {"chat_user_turn", "chat_assistant_turn"}
+                                  and source.text == event.content))
+            and ingress.structured_source_envelope is None
+            and self.retained_authenticated_ingress_from_record(source=source, source_digest=admission.source_digest)
+                == ingress
+            and governance is not None and governance.provider == "openai" and governance.model == enrollment.selection.model
+            and len(projection.segment_governance_carriers.bindings) == 1
+            and projection.segment_governance_carriers.bindings[0].egress_disposition == "allow_verbatim"
+        )
+        run = None
+        if permitted and enrollment is not None and ingress_is_current is not None:
+            languages = tuple(pack.language for pack in enrollment.selection.stanza_packs)
+            try:
+                decision = enrollment.detector.detect(source.text, available_languages=languages)
+                language = decision.language if decision.status == "selected" else "und"
+            except (SourceLanguageDetectorUnavailable, OSError):
+                language = "und"
+            assert language is not None
+            run = execute_admitted_stanza_only(store=self._atomic_store, admission=admission,
+                writer=self._current_writer_binding(), source_text=source.text, language=language,
+                selection_digest=enrollment.selection.selection_digest, build_runtime=enrollment.build_runtime,
+                is_current=lambda: ingress_is_current() and enrollment.is_current(),
+                verify_stanza=enrollment.verify_stanza)
+        reason = ("candidate_unavailable" if run is None else
+                  "candidate_unverified" if run.candidate is not None else "candidate_source_only")
+        return (result.model_copy(update={"transcript_ids": [source.memory_id], "candidate_ids": [],
+            "allowed_candidate_domains": [], "blocked_reasons": {**result.blocked_reasons,
+                "semantic_ingestion": reason}}), None, None)
+
     def _admit_with_writer_retry(
         self, prepare: Callable[[], PreparedSourceAdmission], *,
         transaction_precondition: Callable[[], None] | None = None,
@@ -1566,13 +1849,51 @@ class ProviderIngestionCoordinator:
                     raise
         raise AssertionError("unreachable writer retry loop")
 
+    def _load_model_all_unresolved(self, fence: OperationFenceBinding) -> ModelAllUnresolvedTerminalV1 | None:
+        """Find an exact retained unresolved outcome without redispatching work."""
+        try:
+            with self._atomic_store.partial_snapshot_preflight():
+                return self._load_model_all_unresolved_preflighted(fence)
+        except (OSError, ValueError):
+            return None
+
+    def _load_model_all_unresolved_preflighted(self, fence: OperationFenceBinding) -> ModelAllUnresolvedTerminalV1 | None:
+        runtime = self._semantic_runtime
+        release = self._bootstrap_release_evidence
+        if runtime is None or runtime.prepared_source_repository is None or release is None:
+            return None
+        ingress = self._retained_authenticated_ingress(source_id=fence.source_id, source_digest=fence.source_digest)
+        if ingress is None:
+            return None
+        try:
+            source = runtime.prepared_source_repository.load(
+                source_id=fence.source_id, source_digest=fence.source_digest, operation_fence_binding=fence,
+            )
+            if not isinstance(source, ModelPartialPreparedSourceV4) or source.segments:
+                return None
+            release = self._atomic_store.select_bootstrap_preparation_release(operation_fence=fence, current=release)
+            authorization = DeliveryAuthorizationRequest(delivery_identity=fence.delivery_identity, ingress=ingress)
+            assertion = self._atomic_store.assert_current_bootstrap_release(
+                authorization=authorization, release_evidence=release, assertion_phase="prepared_publication",
+            )
+            if assertion is None:
+                return None
+            terminal = self._atomic_store.load_model_all_unresolved_terminal(
+                source=source, operation_fence_binding=fence, authorization=authorization,
+                release_evidence=release, release_assertion=assertion, writer_binding=self._current_writer_binding(),
+            )
+            return terminal if isinstance(terminal, ModelAllUnresolvedTerminalV1) else None
+        except (PreplanningStoreError, TypeError, ValueError):
+            return None
+
     def _publish_bootstrap_preparation(
         self,
         *,
         prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
         authenticated_ingress: AuthenticatedIngressContext,
+        raise_detected_language_failure: bool = False,
     ) -> tuple[
-        PreparedSource, int, BootstrapAdmissionPin, BootstrapAuthenticatedLanguageEvidence,
+        PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4, int, BootstrapAdmissionPin, BootstrapAuthenticatedLanguageEvidence,
         DeliveryAuthorizationRequest, HostVerifiedBootstrapReleaseEvidence,
     ] | None:
         """Publish exact retained Step-1 evidence with the current release fence."""
@@ -1608,7 +1929,12 @@ class ProviderIngestionCoordinator:
         if publication_assertion is None:
             return None
         try:
-            prepared = preparation.prepare(TextPreparationRequest(observation=observation, policy=policy))
+            preparation_request = make_text_preparation_request(observation=observation, policy=policy)
+            prepared = preparation.prepare(preparation_request)
+        except (DetectedLanguageSelectionError, ModelSentenceSelectionError):
+            if raise_detected_language_failure:
+                raise
+            return None
         except ValueError:
             return None
         pin = BootstrapAdmissionPin.create(
@@ -1626,26 +1952,27 @@ class ProviderIngestionCoordinator:
                 authority_pin=pin,
                 release_evidence=release_evidence,
                 language_evidence=language_evidence,
-                segment_proofs=prepared.segment_proofs,
+                segment_proofs=(prepared.detected_proofs if isinstance(prepared, (PreparedSourceV2, ModelPreparedSourceV3, ModelPartialPreparedSourceV4))
+                                else prepared.segment_proofs),
                 operation_fence_binding=admission.operation_fence_binding,
                 authorization=authorization,
                 release_assertion=publication_assertion,
             )
         except (PreplanningStoreError, ValueError):
             return None
-        if isinstance(published, BootstrapRetainedPendingAuthorityUnavailable):
+        if isinstance(published, BootstrapRetainedPendingAuthorityUnavailable | BootstrapPreparedPublishedAuthorityUnavailable):
             return None
         try:
-            published_prepared = certified_roundtrip(published)
+            published_prepared = roundtrip_prepared_source(published)
         except (AttributeError, TypeError, ValueError):
             return None
-        if not isinstance(published_prepared, PreparedSource):
+        if not isinstance(published_prepared, (PreparedSource, ModelPreparedSourceV3, ModelPartialPreparedSourceV4)):
             return None
         return published_prepared, prepared_generation, pin, language_evidence, authorization, release_evidence
 
     def prepare_source_for_replay(
         self, *, source_id: str, source_digest: str, authenticated_ingress: AuthenticatedIngressContext,
-    ) -> PreparedSource | None:
+    ) -> PreparedSource | ModelPreparedSourceV3 | ModelPartialPreparedSourceV4 | None:
         """Recover exact retained Step-1 authority without starting ordinary extraction."""
         source = self._memory_plane.get_record(source_id)
         if source is None:
@@ -1683,7 +2010,8 @@ class ProviderIngestionCoordinator:
         prepared_admission: SourceAdmissionAccepted | RetainedSourceOperationAccepted,
         authenticated_ingress: AuthenticatedIngressContext,
         canonical_evidence_arena: CanonicalEvidenceArena,
-    ) -> tuple[BootstrapWriterHandoffResult, CanonicalEvidenceLease | None] | None:
+        raise_detected_language_failure: bool = False,
+    ) -> tuple[BootstrapWriterHandoffResult, CanonicalEvidenceLease | None] | ModelAllUnresolvedTerminalV1 | None:
         """Bridge admitted Step-1 authority to the only writer-start boundary.
 
         The caller owns the sealed lease for the semantic ingestion pass.
@@ -1691,10 +2019,26 @@ class ProviderIngestionCoordinator:
         admission = prepared_admission
         publication = self._publish_bootstrap_preparation(
             prepared_admission=admission, authenticated_ingress=authenticated_ingress,
+            raise_detected_language_failure=raise_detected_language_failure,
         )
         if publication is None:
             return None
         published_prepared, prepared_generation, pin, language_evidence, authorization, release_evidence = publication
+        if isinstance(published_prepared, ModelPartialPreparedSourceV4) and not published_prepared.segments:
+            assertion = self._atomic_store.assert_current_bootstrap_release(
+                authorization=authorization, release_evidence=release_evidence, assertion_phase="prepared_publication",
+            )
+            if assertion is None:
+                return None
+            try:
+                terminal = self._atomic_store.publish_model_all_unresolved_terminal(
+                    source=published_prepared, operation_fence_binding=admission.operation_fence_binding,
+                    authorization=authorization, release_evidence=release_evidence, release_assertion=assertion,
+                    writer_binding=self._current_writer_binding(),
+                )
+                return terminal if isinstance(terminal, ModelAllUnresolvedTerminalV1) else None
+            except (PreplanningStoreError, ValueError):
+                return None
         retry_assertion = self._atomic_store.assert_current_bootstrap_release(
             authorization=authorization,
             release_evidence=release_evidence,
@@ -1703,10 +2047,20 @@ class ProviderIngestionCoordinator:
         if retry_assertion is None:
             return None
         current = self._writer_admission.current()
-        staged = encode_semantic_contract_result(
-            published_prepared,
-            canonical_staging=canonical_evidence_arena if canonical_evidence_arena.enabled else None,
+        from memorii.core.semantic_ingestion.detected_source_contracts import (
+            PreparedSourceV2,
+            encode_prepared_source_v2_result,
         )
+
+        staging = canonical_evidence_arena if canonical_evidence_arena.enabled else None
+        if isinstance(published_prepared, ModelPartialPreparedSourceV4):
+            staged = encode_model_partial_prepared_source_v4_result(published_prepared, canonical_staging=staging)
+        elif isinstance(published_prepared, ModelPreparedSourceV3):
+            staged = encode_model_prepared_source_v3_result(published_prepared, canonical_staging=staging)
+        elif isinstance(published_prepared, PreparedSourceV2):
+            staged = encode_prepared_source_v2_result(published_prepared, canonical_staging=staging)
+        else:
+            staged = encode_semantic_contract_result(published_prepared, canonical_staging=staging)
         lease = None
         if canonical_evidence_arena.enabled:
             binding = canonical_evidence_arena.bind_and_seal(
@@ -1793,10 +2147,11 @@ class ProviderIngestionCoordinator:
             )
             if prepared is None:
                 return None
-            prepared = certified_roundtrip(prepared)
+            prepared = roundtrip_prepared_source(prepared)
         except (AttributeError, TypeError, ValueError):
             return None
-        assert isinstance(prepared, PreparedSource)
+        if not isinstance(prepared, (PreparedSource, ModelPreparedSourceV3, ModelPartialPreparedSourceV4)):
+            return None
         if (
             prepared.source_id != handoff_marker.source_id
             or prepared.source_digest != handoff_marker.source_digest
@@ -1810,10 +2165,20 @@ class ProviderIngestionCoordinator:
             or handoff_marker.writer_commit_binding.expected_writer_epoch != current.writer_epoch
         ):
             return None
-        staged = encode_semantic_contract_result(
-            prepared,
-            canonical_staging=canonical_evidence_arena if canonical_evidence_arena.enabled else None,
+        from memorii.core.semantic_ingestion.detected_source_contracts import (
+            PreparedSourceV2,
+            encode_prepared_source_v2_result,
         )
+
+        staging = canonical_evidence_arena if canonical_evidence_arena.enabled else None
+        if isinstance(prepared, ModelPartialPreparedSourceV4):
+            staged = encode_model_partial_prepared_source_v4_result(prepared, canonical_staging=staging)
+        elif isinstance(prepared, ModelPreparedSourceV3):
+            staged = encode_model_prepared_source_v3_result(prepared, canonical_staging=staging)
+        elif isinstance(prepared, PreparedSourceV2):
+            staged = encode_prepared_source_v2_result(prepared, canonical_staging=staging)
+        else:
+            staged = encode_semantic_contract_result(prepared, canonical_staging=staging)
         if not canonical_evidence_arena.enabled:
             return None
         binding = canonical_evidence_arena.bind_and_seal(
@@ -1968,12 +2333,21 @@ class ProviderIngestionCoordinator:
             )
         except ValueError:
             prepared_source = None
+        expected_text = observation.text
+        if isinstance(prepared_source, (ModelPreparedSourceV3, ModelPartialPreparedSourceV4)):
+            projection = observation.semantic_text_projection
+            if not isinstance(projection, SourceSemanticTextProjection) or prepared_source.semantic_text_projection != projection:
+                prepared_source = None
+            else:
+                expected_text = projection.projection_text
         if (
             prepared_source is None
-            or prepared_source.status != "complete"
+            or (prepared_source.status != "complete" and not (
+                isinstance(prepared_source, ModelPartialPreparedSourceV4) and prepared_source.segments
+            ))
             or prepared_source.source_id != observation.source_id
             or prepared_source.source_digest != observation.source_digest
-            or prepared_source.semantic_text != observation.text
+            or prepared_source.semantic_text != expected_text
         ):
             return SemanticTerminalOutcome.create(
                 operation_id=operation_id,
@@ -2156,7 +2530,12 @@ class ProviderIngestionCoordinator:
                         operation_fence=operation_fence,
                         initial_control=control,
                         replay=verified_replay,
-                        resume_expired_native=self._atomic_store._permits_registered_native_lease_recovery(operation_fence),
+                        resume_expired_lease=(
+                            self._atomic_store._permits_registered_native_lease_recovery(operation_fence)
+                            or self._atomic_store.permits_luna_graph_lease_recovery(
+                                recovery_key_digest=recovery.recovery_key_digest, operation_fence=operation_fence,
+                            )
+                        ),
                         execute=lambda current: graph_bundle.execute(
                             request=BootstrapGraphAuthorityRequestV3(
                                 normalization_replay=verified_replay,
@@ -2232,7 +2611,14 @@ class ProviderIngestionCoordinator:
                 temporal_closures=(),
                 attempt_count=0,
             ), None
-        if invocation is None or not isinstance(recovery, BootstrapRecoveryClaimedV3) or not allow_new_ordinary_proposals:
+        resume_without_dispatch = (
+            not allow_new_ordinary_proposals and host_bundle.luna_stanza_profile_digest is not None
+            and direct_proposal_producer is None
+        )
+        if (
+            invocation is None or not isinstance(recovery, BootstrapRecoveryClaimedV3)
+            or (not allow_new_ordinary_proposals and not resume_without_dispatch)
+        ):
             return SemanticTerminalOutcome.create(
                 operation_id=operation_id,
                 status="evidence_only",
@@ -2264,6 +2650,8 @@ class ProviderIngestionCoordinator:
         }
         if direct_proposal_producer is not None:
             normalization_kwargs["direct_proposal_producer"] = direct_proposal_producer
+        if resume_without_dispatch:
+            normalization_kwargs["resume_without_dispatch"] = True
         normalized = host_bundle.execution_owner.normalize_after_recovery_claim(**normalization_kwargs)
         if isinstance(normalized, SourceNormalizationNonCommit):
             return SemanticTerminalOutcome.create(
@@ -2433,7 +2821,7 @@ class ProviderIngestionCoordinator:
         execute: Callable[
             [PreplanningOperationControl], BootstrapGraphDependentCoordinatorResultV3 | None
         ],
-        resume_expired_native: bool = False,
+        resume_expired_lease: bool = False,
     ) -> BootstrapGraphDependentCoordinatorResultV3 | None:
         """Retry one graph execution only from verified replay and reclaimed authority."""
         if replay is None:
@@ -2441,7 +2829,7 @@ class ProviderIngestionCoordinator:
         execution_control = self._validate_bootstrap_graph_lease_before_execution(
             control=initial_control,
         )
-        if execution_control is None and resume_expired_native:
+        if execution_control is None and resume_expired_lease:
             execution_control = self._reclaim_expired_bootstrap_graph_lease(operation_fence=operation_fence)
         if execution_control is None:
             return None
@@ -2603,6 +2991,29 @@ class ProviderIngestionCoordinator:
         if source is None:
             return None
         return self.retained_authenticated_ingress_from_record(source=source, source_digest=source_digest)
+
+    def _retained_ordinary_egress_matches_profile(
+        self, *, observation: SourceObservation, profile_digest: str | None,
+    ) -> bool:
+        from memorii.core.semantic_ingestion.luna_stanza_profile import LUNA_STANZA_EGRESS_CLASSIFICATION_PREFIX
+
+        ingress = self._retained_authenticated_ingress(
+            source_id=observation.source_id, source_digest=observation.source_digest or "",
+        )
+        governance = ingress.semantic_egress_governance if ingress is not None else None
+        if governance is None or (governance.provider, governance.model) == ("local", "none"):
+            return True
+        if profile_digest is None:
+            return not governance.classification.startswith((
+                LUNA_STANZA_EGRESS_CLASSIFICATION_PREFIX, "local_level2_open_graph:v2:",
+            ))
+        producer = getattr(self._bootstrap_projection_classifier, "__self__", None)
+        if isinstance(producer, BootstrapDetectedTextPreparationProducer):
+            return (
+                producer.selection_digest == profile_digest
+                and governance.classification == "local_level2_open_graph:v2:" + profile_digest
+            )
+        return governance.classification == LUNA_STANZA_EGRESS_CLASSIFICATION_PREFIX + profile_digest
 
     @classmethod
     def retained_authenticated_ingress_from_record(

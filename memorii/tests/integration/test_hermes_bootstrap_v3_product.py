@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 from datetime import UTC, datetime, timedelta, timezone
+from hashlib import file_digest
 from importlib.metadata import entry_points
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from memorii.core.memory_evolution.admission import source_admission_source_digest
@@ -69,6 +71,150 @@ def _response(_: object, **kwargs: object) -> str:
         '"predicate_anchor_quote":"owner",'
         '"value_quote":"Ada"}]}'
     )
+
+
+@pytest.mark.parametrize("provider_outcome", ["retryable", "rejected", "indeterminate", "accepted"])
+def test_installed_luna_stanza_governed_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider_outcome: str,
+) -> None:
+    from memorii.core.semantic_ingestion.contracts import BootstrapProposalFactV3, ClaimAssertion
+    from memorii.core.semantic_ingestion.luna_project_assertion_transport import LunaResponsesSdkError
+    from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
+        RECOVERY_DISPATCH_PROGRESS_FIELD,
+        validate_luna_recovery_publication,
+    )
+    from memorii.core.semantic_ingestion.luna_stanza_profile import LunaStanzaAssetInventory
+    from memorii.integrations.hermes_local_authority import authorize_local_luna_stanza
+
+    asset_path = os.environ.get("MEMORII_TEST_STANZA_ASSETS")
+    if asset_path is None:
+        pytest.skip("MEMORII_TEST_STANZA_ASSETS supplies the offline model inventory")
+    citation = "The owner of the Saffron Quay project is Tessa Park"
+    assertion = citation + "."
+    selected_model = "gpt-5.4-nano" if provider_outcome == "accepted" else "gpt-6-luna"
+    source_only = provider_outcome in {"rejected", "indeterminate"}
+    calls = []
+
+    def create(**kwargs: object) -> object:
+        calls.append(kwargs)
+        if provider_outcome == "retryable":
+            raise LunaResponsesSdkError("controlled retry", status_code=503)
+        if provider_outcome == "rejected":
+            raise LunaResponsesSdkError("controlled denial", status_code=401)
+        if provider_outcome == "indeterminate":
+            raise LunaResponsesSdkError("controlled interruption", connection_error=True)
+        return SimpleNamespace(
+            status="completed", model=selected_model, output_text=json.dumps({
+                "abstained": False, "candidates": [{
+                    "predicate_id": "project_owner", "assertion_quote": citation, "subject_quote": "Saffron Quay",
+                    "predicate_anchor_quote": "owner", "value_quote": "Tessa Park",
+                }],
+            }),
+        )
+
+    def sdk(**kwargs: object) -> object:
+        assert kwargs["max_retries"] == 0
+        assert kwargs["base_url"] == "https://api.openai.com/v1"
+        return SimpleNamespace(responses=SimpleNamespace(create=create))
+
+    monkeypatch.setenv("OPENAI_API_KEY", "controlled-test-key")
+    sdk_module = ModuleType("openai")
+    sdk_module.OpenAI = sdk
+    sdk_module.OpenAIError = LunaResponsesSdkError
+    monkeypatch.setitem(sys.modules, "openai", sdk_module)
+    authorize_local_level2(hermes_home=tmp_path)
+    source_assets = Path(asset_path)
+    asset_root = tmp_path / "memorii" / "luna-stanza-assets"
+    files = []
+    for source in sorted([source_assets / "resources.json", *source_assets.glob("en/*/*.pt")]):
+        relative = source.relative_to(source_assets)
+        destination = asset_root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        with source.open("rb") as stream:
+            files.append({"path": relative.as_posix(), "sha256": file_digest(stream, "sha256").hexdigest()})
+    profile = authorize_local_luna_stanza(
+        hermes_home=tmp_path, model=selected_model, model_release_sha256="a" * 64,
+        stanza_assets=LunaStanzaAssetInventory.model_validate({"files": files}),
+    )
+    factory, = entry_points(group="memorii.hermes.provider_service", name="installed")
+    context = _context(tmp_path, session_id="session:recovery")
+    binding = factory.load()(context, enable_ontology_observer=False)
+    runtime = binding.completed_turn_runtime
+    assert runtime is not None
+    try:
+        runtime.wait_for_idle()
+        runtime.sync_completed_turn(
+            user_content=assertion, assistant_content="Understood.",
+            messages=[
+                {"role": "user", "content": assertion, "timestamp": "2026-09-24T20:00:00Z"},
+                {"role": "assistant", "content": "Understood.", "timestamp": "2026-09-24T20:00:01Z"},
+            ],
+            session_id=context.session_id, authenticated_author_id=binding.absent_author_id,
+            received_at=datetime.now(UTC),
+        )
+        runtime.wait_for_idle(timeout=45)
+        assert len(calls) == (3 if provider_outcome == "retryable" else 1)
+        assert {call["model"] for call in calls} == {selected_model}
+        plane = binding.service._memory_plane
+        recovery_indexes = [
+            record.content for record in plane.list_records()
+            if record.source_kind == "semantic_ingestion_bootstrap_v3_recovery_index"
+        ]
+        index, = (index for index in recovery_indexes if index["state"] == "found")
+        assert "provider_attempt_count" not in index
+        recovery_key = index["recovery_key_digest"]
+        replay = binding.service._semantic_atomic_store.reload_bootstrap_recovery_replay_v3(
+            recovery_key_digest=recovery_key,
+        )
+        assert replay is not None
+        payload = replay.source_normalization_request.proposal_run.proposal_payload
+        progress = validate_luna_recovery_publication(index[RECOVERY_DISPATCH_PROGRESS_FIELD], payload)
+        assert progress is not None and progress.profile_digest == profile.profile_digest
+        origin = progress.proposal
+        assert origin is not None
+        if provider_outcome == "retryable":
+            assert progress.dispatches == ("retryable_failure",) * 3
+            assert origin.origin == "stanza" and origin.analyzer_manifest_digest == profile.stanza_manifest_digest
+            assert [attempt.transport_status for attempt in payload.proposal_attempts] == ["failed"] * 3 + ["succeeded"]
+        elif source_only:
+            assert progress.dispatches == (("rejected",) if provider_outcome == "rejected" else ("reserved",))
+            assert origin.origin == "source_only" and origin.analyzer_manifest_digest is None
+            assert [attempt.transport_status for attempt in payload.proposal_attempts] == ["rejected", "succeeded"]
+            assert not binding.service._semantic_atomic_store.semantic_replay_state().materialized_records
+        else:
+            assert progress.dispatches == ("accepted",)
+            assert origin.origin == "luna" and origin.analyzer_manifest_digest is None
+            assert [attempt.transport_status for attempt in payload.proposal_attempts] == ["succeeded"]
+        if not source_only:
+            proposal, = payload.normalized_proposals
+            member, = proposal.operation_members
+            assert isinstance(member, BootstrapProposalFactV3)
+            assert member.predicate_id == "project_owner" and member.assertion.quote == citation
+            span = member.assertion.span.projection_span
+            assert (span.start, span.end) == (0, len(citation))
+            claim, = (
+                item.record for item in binding.service._semantic_atomic_store.semantic_replay_state().materialized_records
+                if item.record_kind == "claim_assertion"
+            )
+            assert isinstance(claim, ClaimAssertion) and claim.claim_identity is not None
+            assert claim.claim_identity.assertion_key_at_recording.slot.predicate_id == "project_owner"
+    finally:
+        runtime.close(timeout=5)
+    reopened = factory.load()(context, enable_ontology_observer=False)
+    assert reopened.completed_turn_runtime is not None
+    try:
+        retrieved = reopened.completed_turn_runtime.prefetch(
+            query="Who owns Saffron Quay?", session_id=context.session_id,
+            authenticated_author_id=reopened.absent_author_id, now=datetime.now(UTC),
+        )
+        if source_only:
+            assert assertion not in retrieved
+        else:
+            assert assertion in retrieved
+        assert len(calls) == (3 if provider_outcome == "retryable" else 1)
+    finally:
+        reopened.completed_turn_runtime.close(timeout=5)
 
 
 def test_installed_hermes_outcome_lookup_joins_the_governed_terminal(

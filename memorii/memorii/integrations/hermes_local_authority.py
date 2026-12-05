@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import stat
 import tempfile
 from collections import Counter
@@ -28,6 +29,64 @@ from memorii.core.memory_plane import JsonlMemoryPlaneStore, MemoryPlaneService
 from memorii.core.memory_plane.file_lock import locked_file
 from memorii.core.memory_plane.models import CanonicalMemoryRecord
 from memorii.core.persistence.factory import open_managed_partition
+from memorii.core.semantic_ingestion.linguistic_adapters import LinguisticAdapterUnavailable
+from memorii.core.semantic_ingestion.luna_stanza_profile import (
+    DEFAULT_LUNA_MODEL,
+    LunaStanzaAssetInventory,
+    LunaStanzaProfileAuthorization,
+    LunaStanzaSpanishAssetInventory,
+    VerifiedLunaStanzaProfile,
+)
+from memorii.core.semantic_ingestion.model_sentence_profile import (
+    ModelSentenceSelection,
+)
+from memorii.core.semantic_ingestion.model_sentence_segmentation import SentenceSegmentationPolicy
+from memorii.core.semantic_ingestion.nominal_role_profile import (
+    NominalCapabilityConfigV1,
+    NominalCapabilitySelectionV1,
+)
+from memorii.core.semantic_ingestion.open_luna_stanza_profile import (
+    OpenGraphAsset,
+    OpenGraphLanguagePair,
+    OpenGraphProfileSelection,
+    OpenGraphProfileSelectionV2,
+    OpenGraphQualifierUnavailable,
+    OpenGraphStanzaPack,
+    StanzaOnlyProfileSelectionV1,
+    require_open_graph_qualifier,
+)
+from memorii.core.semantic_ingestion.source_clause_capability import (
+    SourceClauseSelectionV1,
+    source_clause_component_fingerprint,
+)
+from memorii.core.semantic_ingestion.source_clause_evidence import SourceClausePackV1
+from memorii.core.semantic_ingestion.source_event_capability import (
+    EventLanguagePack,
+    SourceEventCapabilitySelection,
+    source_event_component_fingerprint,
+)
+from memorii.core.semantic_ingestion.source_literal_date_overlay import (
+    SourceLiteralDateSelectionV1,
+    source_literal_date_component_fingerprint,
+)
+from memorii.core.semantic_ingestion.source_literal_date_role import SourceDateRolePackV1, SourceLiteralDateSelectionV2
+from memorii.core.semantic_ingestion.source_mention_capability import (
+    SourceMentionCapabilitySelection,
+    SourceMentionCapabilitySelectionV2,
+    SourceMentionLabelPackV1,
+    source_mention_component_fingerprint,
+)
+from memorii.core.semantic_ingestion.source_nominal_date_capability import (
+    SourceNominalDateSelectionV1,
+    source_nominal_date_component_fingerprint,
+)
+from memorii.core.semantic_ingestion.source_nominal_date_observation import NominalDatePackV1
+from memorii.core.semantic_ingestion.source_syntax_capability import (
+    SourceSyntaxCapabilitySelectionV1,
+    source_syntax_component_fingerprint,
+)
+from memorii.core.semantic_ingestion.source_syntax_observation import SourceSyntaxPackV1
+from memorii.stores.sqlite.private_storage import read_private_file
 
 _SCHEMA_ID: Final = "memorii.semantic_ingestion.local_level2_sidecar"
 _AUTHORIZATION_SCHEMA_ID: Final = "memorii.semantic_ingestion.local_level2_profile_authorization"
@@ -46,6 +105,30 @@ _STRUCTURED_TOOL_SCHEMA: Final = "memorii.hermes.local_structured_tool_authoriza
 _STRUCTURED_TOOL_DOMAIN: Final = b"memorii.hermes.local-structured-tool-authorization.v1\0"
 _STRUCTURED_TOOL_ACK: Final = "local_structured_fact_no_egress"
 _STRUCTURED_TOOL_FIELDS: Final = frozenset({"schema_id", "schema_version", "installation_id", "hermes_home_digest", "bootstrap_sidecar_digest", "profile_selection", "profile_manifest_digest", "issued_at", "expires_at", "operator_acknowledgement", "authorization_digest"})
+_LUNA_STANZA_PROFILE: Final = "local-luna-stanza.json"
+_LUNA_STANZA_ASSETS: Final = "luna-stanza-assets"
+_OPEN_GRAPH_PROFILE: Final = "local-open-graph.json"
+_OPEN_GRAPH_ASSETS: Final = "open-graph-assets"
+_OPEN_GRAPH_PROFILE_MAX_BYTES: Final = 262_144
+_STANZA_ONLY_PROFILE: Final = "local-stanza-only.json"
+_STANZA_ONLY_ASSETS: Final = "stanza-only-assets"
+_NOMINAL_PROFILE: Final = "local-nominal-capability.json"
+_NOMINAL_PROFILE_MAX_BYTES: Final = 262_144
+_EVENT_STATE_PROFILE: Final = "local-event-state-capability.json"
+_EVENT_STATE_PROFILE_MAX_BYTES: Final = 262_144
+_MENTION_PROFILE: Final = "local-source-mention-capability.json"
+_MENTION_PROFILE_MAX_BYTES: Final = 8192
+_SYNTAX_PROFILE: Final = "local-source-syntax-capability.json"
+_SYNTAX_PROFILE_MAX_BYTES: Final = 262_144
+_CLAUSE_PROFILE: Final = "local-source-clause-capability.json"
+_CLAUSE_PROFILE_MAX_BYTES: Final = 262_144
+_LITERAL_DATE_PROFILE: Final = "local-source-literal-date-capability.json"
+_LITERAL_DATE_PROFILE_MAX_BYTES: Final = 8192
+_NOMINAL_DATE_PROFILE: Final = "local-source-nominal-date-capability.json"
+_NOMINAL_DATE_PROFILE_MAX_BYTES: Final = 262_144
+_MODEL_SENTENCE_PROFILE: Final = "local-model-sentence.json"
+_MODEL_SENTENCE_PROFILE_MAX_BYTES: Final = 262_144
+_MODEL_SENTENCE_HISTORY: Final = "model-sentence-history-v1"
 _PROFILE_DIGEST_FIELDS: Final = frozenset({
     "profile_manifest_digest",
     "semantic_contract_digest",
@@ -168,6 +251,822 @@ def load_local_structured_tool_authority(*, hermes_home: Path, now: datetime | N
     if _utc_now(now) >= _parse_time(value.get("expires_at"), "expires_at"):
         raise LocalLevel2AuthorityError("structured tool authorization is expired")
     return value
+
+
+def authorize_local_luna_stanza(
+    *,
+    hermes_home: Path,
+    model_release_sha256: str,
+    model: str = DEFAULT_LUNA_MODEL,
+    stanza_assets: LunaStanzaAssetInventory | None = None,
+    spanish_stanza_assets: LunaStanzaSpanishAssetInventory | None = None,
+    now: datetime | None = None,
+) -> VerifiedLunaStanzaProfile:
+    """Publish one private owner opt-in after verifying the staged asset bytes."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = _private_luna_stanza_base_consent(home=home, now=now)
+            authorization = LunaStanzaProfileAuthorization.issue(
+                installation_id=_string(base["installation_id"], "installation_id"),
+                bootstrap_sidecar_digest=_string(base["sidecar_digest"], "sidecar_digest"),
+                model_release_sha256=model_release_sha256,
+                model=model,
+                stanza_assets=stanza_assets if stanza_assets is not None else LunaStanzaAssetInventory.pinned(),
+                spanish_stanza_assets=spanish_stanza_assets,
+            )
+            verified = _verify_local_luna_stanza_profile(home=home, base=base, authorization=authorization)
+            _atomic_write(
+                home / "memorii" / _LUNA_STANZA_PROFILE,
+                _canonical_json(authorization.model_dump(mode="json")) + b"\n",
+            )
+            return verified
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local Luna/Stanza profile authorization is unavailable") from error
+
+
+def select_local_open_graph_profile(
+    *, hermes_home: Path, model: str, model_release_sha256: str,
+    language_packs: tuple[OpenGraphStanzaPack, ...], now: datetime | None = None,
+) -> OpenGraphProfileSelection:
+    """Verify a requested selection without persisting an unusable capability."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = _private_luna_stanza_base_consent(home=home, now=now)
+            selection = OpenGraphProfileSelection.issue(
+                installation_id=_string(base["installation_id"], "installation_id"),
+                bootstrap_sidecar_digest=_string(base["sidecar_digest"], "sidecar_digest"),
+                model=model, model_release_sha256=model_release_sha256, language_packs=language_packs,
+            )
+            selection.verify_inputs(
+                installation_id=_string(base["installation_id"], "installation_id"),
+                bootstrap_sidecar_digest=_string(base["sidecar_digest"], "sidecar_digest"),
+                asset_root=home / "memorii" / _OPEN_GRAPH_ASSETS,
+            )
+            require_open_graph_qualifier(selection)
+            # Never persist a selection until the qualified capability is
+            # connected through the normal host, writer and replay paths.
+            raise LocalLevel2AuthorityError("open graph extraction runtime is not installed")
+        except OpenGraphQualifierUnavailable as error:
+            raise LocalLevel2AuthorityError("open graph independent qualifier is unavailable") from error
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local open graph profile selection is unavailable") from error
+
+
+def load_local_open_graph_profile(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> OpenGraphProfileSelection | OpenGraphProfileSelectionV2 | None:
+    """Load and reverify an explicit open selection, without activating it."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(
+                home / "memorii" / _OPEN_GRAPH_PROFILE, limit=_OPEN_GRAPH_PROFILE_MAX_BYTES + 1,
+            )
+        except FileNotFoundError:
+            return None
+        if len(payload) > _OPEN_GRAPH_PROFILE_MAX_BYTES:
+            raise ValueError("open graph profile exceeds its size limit")
+        decoded = _decode_canonical_sidecar(payload)
+        if decoded.get("schema_version") == 2:
+            selection = OpenGraphProfileSelectionV2.model_validate(decoded)
+        else:
+            selection = OpenGraphProfileSelection.model_validate(decoded)
+        if _canonical_json(selection.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("open graph profile is not canonical")
+        base = _private_luna_stanza_base_consent(home=home, now=now)
+        selection.verify_inputs(
+            installation_id=_string(base["installation_id"], "installation_id"),
+            bootstrap_sidecar_digest=_string(base["sidecar_digest"], "sidecar_digest"),
+            asset_root=home / "memorii" / _OPEN_GRAPH_ASSETS,
+        )
+        return selection
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local open graph profile selection is unavailable") from error
+
+
+def load_local_stanza_only_profile(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> StanzaOnlyProfileSelectionV1 | None:
+    """Reverify the private Stanza-only selection under current owner consent."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _STANZA_ONLY_PROFILE,
+                                        limit=_OPEN_GRAPH_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _OPEN_GRAPH_PROFILE_MAX_BYTES:
+            raise ValueError("Stanza-only profile exceeds its size limit")
+        selection = StanzaOnlyProfileSelectionV1.model_validate(_decode_canonical_sidecar(payload))
+        if _canonical_json(selection.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("Stanza-only profile is not canonical")
+        base = _private_luna_stanza_base_consent(home=home, now=now)
+        selection.verify_inputs(installation_id=_string(base["installation_id"], "installation_id"),
+            bootstrap_sidecar_digest=_string(base["sidecar_digest"], "sidecar_digest"),
+            asset_root=home / "memorii" / _STANZA_ONLY_ASSETS)
+        return selection
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local Stanza-only profile selection is unavailable") from error
+
+
+def select_local_stanza_only_profile(
+    *, hermes_home: Path, model: str, model_release_sha256: str,
+    language_model: OpenGraphAsset, language_runtime_version: str,
+    minimum_probability_ppm: int, minimum_margin_ppm: int,
+    stanza_packs: tuple[OpenGraphStanzaPack, ...], now: datetime | None = None,
+) -> StanzaOnlyProfileSelectionV1:
+    """Select source-only candidates after validating owner consent and local assets."""
+    from memorii.core.semantic_ingestion.source_language_detection import FastTextSourceLanguageDetector
+
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = _private_luna_stanza_base_consent(home=home, now=now)
+            installation_id = _string(base["installation_id"], "installation_id")
+            sidecar_digest = _string(base["sidecar_digest"], "sidecar_digest")
+            selection = StanzaOnlyProfileSelectionV1.issue(installation_id=installation_id,
+                bootstrap_sidecar_digest=sidecar_digest, model=model, model_release_sha256=model_release_sha256,
+                language_model=language_model, language_runtime_version=language_runtime_version,
+                minimum_probability_ppm=minimum_probability_ppm, minimum_margin_ppm=minimum_margin_ppm,
+                stanza_packs=stanza_packs)
+            root = home / "memorii" / _STANZA_ONLY_ASSETS
+            selection.verify_inputs(installation_id=installation_id, bootstrap_sidecar_digest=sidecar_digest,
+                                    asset_root=root)
+            FastTextSourceLanguageDetector.from_local_model(model_path=root / language_model.relative_path,
+                model_sha256=language_model.sha256, expected_fasttext_version=language_runtime_version,
+                minimum_probability_ppm=minimum_probability_ppm, minimum_margin_ppm=minimum_margin_ppm)
+            _atomic_write(home / "memorii" / _STANZA_ONLY_PROFILE,
+                          _canonical_json(selection.model_dump(mode="json")) + b"\n")
+            return selection
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local Stanza-only profile selection is unavailable") from error
+
+
+def local_stanza_only_profile_is_current(
+    *, hermes_home: Path, selection: StanzaOnlyProfileSelectionV1, now: datetime | None = None,
+) -> bool:
+    """Recheck selected owner authority without reopening loaded analyzer weights.
+
+    Profile loading validates the assets, and each Stanza pipeline validates its
+    files again when it is first loaded. Later calls compare the exact private
+    selection and current owner consent rather than rehashing model files.
+    """
+    home = _canonical_home(hermes_home)
+    try:
+        payload = read_private_file(home / "memorii" / _STANZA_ONLY_PROFILE,
+                                    limit=_OPEN_GRAPH_PROFILE_MAX_BYTES + 1)
+        if payload != _canonical_json(selection.model_dump(mode="json")) + b"\n":
+            return False
+        base = _private_luna_stanza_base_consent(home=home, now=now)
+        return (base.get("installation_id"), base.get("sidecar_digest")) == (
+            selection.installation_id, selection.bootstrap_sidecar_digest,
+        )
+    except (OSError, ValueError, LinguisticAdapterUnavailable):
+        return False
+
+
+def select_local_open_graph_profile_v2(
+    *, hermes_home: Path, model: str, model_release_sha256: str,
+    language_model: OpenGraphAsset, language_runtime_version: str,
+    minimum_probability_ppm: int, minimum_margin_ppm: int,
+    language_pairs: tuple[OpenGraphLanguagePair, ...], now: datetime | None = None,
+) -> OpenGraphProfileSelectionV2:
+    """Reject new dual-analyzer selections while keeping historical readers."""
+    raise LocalLevel2AuthorityError('spaCy-backed open graph selection has been retired')
+
+
+
+def load_local_nominal_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> NominalCapabilitySelectionV1 | None:
+    """Load the explicit installation-bound nominal sidecar, if selected."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _NOMINAL_PROFILE, limit=_NOMINAL_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _NOMINAL_PROFILE_MAX_BYTES:
+            raise ValueError("nominal capability selection exceeds its limit")
+        value = NominalCapabilitySelectionV1.model_validate_json(payload)
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("nominal capability selection is not canonical")
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("nominal capability requires an active open graph V2 profile")
+        value.verify_inputs(base_profile=base, asset_root=home / "memorii" / _OPEN_GRAPH_ASSETS)
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local nominal capability selection is unavailable") from error
+
+
+def select_local_nominal_capability(
+    *, hermes_home: Path, config: NominalCapabilityConfigV1, now: datetime | None = None,
+) -> NominalCapabilitySelectionV1:
+    """Reject new selections of the retired XLM-backed nominal capability."""
+    raise LocalLevel2AuthorityError("the XLM nominal extraction option has been removed")
+
+
+def local_nominal_capability_is_current(*, hermes_home: Path, selection: NominalCapabilitySelectionV1) -> bool:
+    """Recheck selected nominal configuration, base profile and local assets."""
+    try:
+        return load_local_nominal_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def load_local_event_state_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> SourceEventCapabilitySelection | None:
+    """Load a source-event capability explicitly selected for this installation."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _EVENT_STATE_PROFILE, limit=_EVENT_STATE_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _EVENT_STATE_PROFILE_MAX_BYTES:
+            raise ValueError("event state selection exceeds its limit")
+        value = SourceEventCapabilitySelection.model_validate_json(payload)
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("event state selection is not canonical")
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("event state capability requires an active open graph V2 profile")
+        value.verify_base(base=base)
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local event state capability selection is unavailable") from error
+
+
+def select_local_event_state_capability(
+    *, hermes_home: Path, language_packs: tuple[EventLanguagePack, ...], now: datetime | None = None,
+) -> SourceEventCapabilitySelection:
+    """Select operator-provided language data without hardcoded domain labels."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = load_local_open_graph_profile(hermes_home=home, now=now)
+            if not isinstance(base, OpenGraphProfileSelectionV2):
+                raise ValueError("event state capability requires an active open graph V2 profile")
+            value = SourceEventCapabilitySelection.create(base_selection_digest=base.selection_digest,
+                component_fingerprint=source_event_component_fingerprint(), language_packs=language_packs)
+            value.verify_base(base=base)
+            _atomic_write(home / "memorii" / _EVENT_STATE_PROFILE, _canonical_json(value.model_dump(mode="json")) + b"\n")
+            return value
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local event state capability selection is unavailable") from error
+
+
+def local_event_state_capability_is_current(*, hermes_home: Path, selection: SourceEventCapabilitySelection) -> bool:
+    try:
+        return load_local_event_state_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def load_local_source_mention_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> SourceMentionCapabilitySelection | None:
+    """Load a selected mention capability bound to the current open profile."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _MENTION_PROFILE, limit=_MENTION_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _MENTION_PROFILE_MAX_BYTES:
+            raise ValueError("source mention capability selection exceeds its limit")
+        raw = json.loads(payload)
+        if not isinstance(raw, dict):
+            raise ValueError("source mention capability selection must be an object")
+        selection_type = SourceMentionCapabilitySelectionV2 if raw.get("schema_version") == 2 else SourceMentionCapabilitySelection
+        value = selection_type.model_validate_json(payload)
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("source mention capability selection is not canonical")
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("source mention capability requires an active open graph V2 profile")
+        value.verify_base(base=base)
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local source mention capability selection is unavailable") from error
+
+
+def select_local_source_mention_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+    language_packs: tuple[SourceMentionLabelPackV1, ...] | None = None,
+) -> SourceMentionCapabilitySelection:
+    """Explicitly select source mentions without introducing a type catalog."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = load_local_open_graph_profile(hermes_home=home, now=now)
+            if not isinstance(base, OpenGraphProfileSelectionV2):
+                raise ValueError("source mention capability requires an active open graph V2 profile")
+            if language_packs is None:
+                value = SourceMentionCapabilitySelection.create(base_selection_digest=base.selection_digest,
+                    component_fingerprint=source_mention_component_fingerprint())
+            else:
+                value = SourceMentionCapabilitySelectionV2.create(base_selection_digest=base.selection_digest,
+                    component_fingerprint=source_mention_component_fingerprint(), language_packs=language_packs)
+            value.verify_base(base=base)
+            _atomic_write(home / "memorii" / _MENTION_PROFILE, _canonical_json(value.model_dump(mode="json")) + b"\n")
+            return value
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local source mention capability selection is unavailable") from error
+
+
+def local_source_mention_capability_is_current(*, hermes_home: Path, selection: SourceMentionCapabilitySelection) -> bool:
+    try:
+        return load_local_source_mention_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def load_local_source_syntax_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> SourceSyntaxCapabilitySelectionV1 | None:
+    """Load a syntax capability bound to the selected source analyzers."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _SYNTAX_PROFILE, limit=_SYNTAX_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _SYNTAX_PROFILE_MAX_BYTES:
+            raise ValueError("source syntax capability selection exceeds its limit")
+        value = SourceSyntaxCapabilitySelectionV1.model_validate_json(payload)
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("source syntax capability selection is not canonical")
+        mentions = load_local_source_mention_capability(hermes_home=home, now=now)
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if mentions is None or not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("source syntax capability requires selected source mentions")
+        value.verify_base(mentions=mentions, base=base)
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local source syntax capability selection is unavailable") from error
+
+
+def select_local_source_syntax_capability(
+    *, hermes_home: Path, language_packs: tuple[SourceSyntaxPackV1, ...], now: datetime | None = None,
+) -> SourceSyntaxCapabilitySelectionV1:
+    """Select supplied grammatical evidence without selecting entity labels."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            mentions = load_local_source_mention_capability(hermes_home=home, now=now)
+            base = load_local_open_graph_profile(hermes_home=home, now=now)
+            if mentions is None or not isinstance(base, OpenGraphProfileSelectionV2):
+                raise ValueError("source syntax capability requires selected source mentions")
+            value = SourceSyntaxCapabilitySelectionV1.create(
+                base_mention_selection_digest=mentions.selection_digest,
+                component_fingerprint=source_syntax_component_fingerprint(), language_packs=language_packs,
+            )
+            value.verify_base(mentions=mentions, base=base)
+            _atomic_write(home / "memorii" / _SYNTAX_PROFILE, _canonical_json(value.model_dump(mode="json")) + b"\n")
+            return value
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local source syntax capability selection is unavailable") from error
+
+
+def local_source_syntax_capability_is_current(*, hermes_home: Path, selection: SourceSyntaxCapabilitySelectionV1) -> bool:
+    try:
+        return load_local_source_syntax_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def load_local_source_clause_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> SourceClauseSelectionV1 | None:
+    """Load selected clause evidence against the current open graph profile."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _CLAUSE_PROFILE, limit=_CLAUSE_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _CLAUSE_PROFILE_MAX_BYTES:
+            raise ValueError("source clause selection exceeds its limit")
+        value = SourceClauseSelectionV1.model_validate_json(payload)
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("source clause selection is not canonical")
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("source clause capability requires an active open graph V2 profile")
+        value.verify_base(base.selection_digest)
+        if not {pack.language for pack in value.language_packs}.issubset({pair.language for pair in base.language_pairs}):
+            raise ValueError("source clause language is absent from the open profile")
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local source clause capability selection is unavailable") from error
+
+
+def select_local_source_clause_capability(
+    *, hermes_home: Path, language_packs: tuple[SourceClausePackV1, ...], now: datetime | None = None,
+) -> SourceClauseSelectionV1:
+    """Select source-bound clause policies without fixing semantic labels."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = load_local_open_graph_profile(hermes_home=home, now=now)
+            if not isinstance(base, OpenGraphProfileSelectionV2):
+                raise ValueError("source clause capability requires an active open graph V2 profile")
+            value = SourceClauseSelectionV1.create(base_selection_digest=base.selection_digest,
+                component_fingerprint=source_clause_component_fingerprint(), language_packs=language_packs)
+            value.verify_base(base.selection_digest)
+            if not {pack.language for pack in value.language_packs}.issubset({pair.language for pair in base.language_pairs}):
+                raise ValueError("source clause language is absent from the open profile")
+            _atomic_write(home / "memorii" / _CLAUSE_PROFILE, _canonical_json(value.model_dump(mode="json")) + b"\n")
+            return value
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local source clause capability selection is unavailable") from error
+
+
+def local_source_clause_capability_is_current(*, hermes_home: Path, selection: SourceClauseSelectionV1) -> bool:
+    try:
+        return load_local_source_clause_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def load_local_source_literal_date_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> SourceLiteralDateSelectionV1 | SourceLiteralDateSelectionV2 | None:
+    """Load selected exact-source date evidence against the current profile."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _LITERAL_DATE_PROFILE,
+                                        limit=_LITERAL_DATE_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _LITERAL_DATE_PROFILE_MAX_BYTES:
+            raise ValueError("source date capability selection exceeds its limit")
+        decoded = json.loads(payload)
+        if not isinstance(decoded, dict) or type(decoded.get("schema_version")) is not int:
+            raise ValueError("source date capability selection has an invalid version")
+        version = decoded["schema_version"]
+        if version == 1:
+            value = SourceLiteralDateSelectionV1.model_validate_json(payload)
+        elif version == 2:
+            value = SourceLiteralDateSelectionV2.model_validate_json(payload)
+        else:
+            raise ValueError("source date capability selection version is unsupported")
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("source date capability selection is not canonical")
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("source date capability requires an active open graph V2 profile")
+        value.verify_base(base.selection_digest)
+        if isinstance(value, SourceLiteralDateSelectionV2) and not {
+            pack.language for pack in value.language_packs
+        }.issubset({pair.language for pair in base.language_pairs}):
+            raise ValueError("source date role language is absent from the open profile")
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local source date capability selection is unavailable") from error
+
+
+def select_local_source_literal_date_capability(
+    *, hermes_home: Path, language_packs: tuple[SourceDateRolePackV1, ...] | None = None,
+    now: datetime | None = None,
+) -> SourceLiteralDateSelectionV1 | SourceLiteralDateSelectionV2:
+    """Explicitly select exact-source date evidence for the open profile."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = load_local_open_graph_profile(hermes_home=home, now=now)
+            if not isinstance(base, OpenGraphProfileSelectionV2):
+                raise ValueError("source date capability requires an active open graph V2 profile")
+            fields = {"base_selection_digest": base.selection_digest,
+                      "component_fingerprint": source_literal_date_component_fingerprint()}
+            if language_packs is None:
+                value = SourceLiteralDateSelectionV1.create(**fields)
+            else:
+                value = SourceLiteralDateSelectionV2.create(**fields, language_packs=language_packs)
+            value.verify_base(base.selection_digest)
+            if isinstance(value, SourceLiteralDateSelectionV2) and not {
+                pack.language for pack in value.language_packs
+            }.issubset({pair.language for pair in base.language_pairs}):
+                raise ValueError("source date role language is absent from the open profile")
+            _atomic_write(home / "memorii" / _LITERAL_DATE_PROFILE, _canonical_json(value.model_dump(mode="json")) + b"\n")
+            return value
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local source date capability selection is unavailable") from error
+
+
+def local_source_literal_date_capability_is_current(
+    *, hermes_home: Path, selection: SourceLiteralDateSelectionV1 | SourceLiteralDateSelectionV2,
+) -> bool:
+    try:
+        return load_local_source_literal_date_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def _verify_nominal_date_base(
+    *, home: Path, value: SourceNominalDateSelectionV1, now: datetime | None,
+) -> None:
+    base = load_local_open_graph_profile(hermes_home=home, now=now)
+    date = load_local_source_literal_date_capability(hermes_home=home, now=now)
+    if not isinstance(base, OpenGraphProfileSelectionV2) or not isinstance(date, SourceLiteralDateSelectionV2):
+        raise ValueError("nominal dates require selected open graph and date-role capabilities")
+    value.verify_base(base.selection_digest)
+    languages = {pack.language for pack in value.language_packs}
+    if (not languages.issubset({pair.language for pair in base.language_pairs})
+            or not languages.issubset({pack.language for pack in date.language_packs})):
+        raise ValueError("nominal date languages require matching open graph and date-role packs")
+
+
+def load_local_source_nominal_date_capability(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> SourceNominalDateSelectionV1 | None:
+    """Load source-bound nominal date policies against current selected packs."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(home / "memorii" / _NOMINAL_DATE_PROFILE,
+                                        limit=_NOMINAL_DATE_PROFILE_MAX_BYTES + 1)
+        except FileNotFoundError:
+            return None
+        if len(payload) > _NOMINAL_DATE_PROFILE_MAX_BYTES:
+            raise ValueError("nominal date selection exceeds its limit")
+        value = SourceNominalDateSelectionV1.model_validate_json(payload)
+        if _canonical_json(value.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("nominal date selection is not canonical")
+        _verify_nominal_date_base(home=home, value=value, now=now)
+        return value
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local nominal date capability selection is unavailable") from error
+
+
+def select_local_source_nominal_date_capability(
+    *, hermes_home: Path, language_packs: tuple[NominalDatePackV1, ...], now: datetime | None = None,
+) -> SourceNominalDateSelectionV1:
+    """Select nominal date patterns without fixing domain-specific relations."""
+    home = _canonical_home(hermes_home)
+    with local_level2_consent_lease(hermes_home=home, exclusive=True):
+        try:
+            base = load_local_open_graph_profile(hermes_home=home, now=now)
+            if not isinstance(base, OpenGraphProfileSelectionV2):
+                raise ValueError("nominal dates require a selected open graph V2 profile")
+            value = SourceNominalDateSelectionV1.create(base_selection_digest=base.selection_digest,
+                component_fingerprint=source_nominal_date_component_fingerprint(), language_packs=language_packs)
+            _verify_nominal_date_base(home=home, value=value, now=now)
+            _atomic_write(home / "memorii" / _NOMINAL_DATE_PROFILE, _canonical_json(value.model_dump(mode="json")) + b"\n")
+            return value
+        except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+            raise LocalLevel2AuthorityError("local nominal date capability selection is unavailable") from error
+
+
+def local_source_nominal_date_capability_is_current(
+    *, hermes_home: Path, selection: SourceNominalDateSelectionV1,
+) -> bool:
+    try:
+        return load_local_source_nominal_date_capability(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def load_local_model_sentence_selection(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> ModelSentenceSelection | None:
+    """Load a sentence selection and reverify its current base and assets."""
+    home = _canonical_home(hermes_home)
+    try:
+        try:
+            payload = read_private_file(
+                home / "memorii" / _MODEL_SENTENCE_PROFILE, limit=_MODEL_SENTENCE_PROFILE_MAX_BYTES + 1,
+            )
+        except FileNotFoundError:
+            return None
+        if len(payload) > _MODEL_SENTENCE_PROFILE_MAX_BYTES:
+            raise ValueError("model sentence profile exceeds its size limit")
+        selection = ModelSentenceSelection.model_validate_json(payload)
+        if _canonical_json(selection.model_dump(mode="json")) + b"\n" != payload:
+            raise ValueError("model sentence profile is not canonical")
+        base = load_local_open_graph_profile(hermes_home=home, now=now)
+        if not isinstance(base, OpenGraphProfileSelectionV2):
+            raise ValueError("model sentence selection requires the selected open graph profile")
+        selection.verify_inputs(
+            base_selection_digest=base.selection_digest, asset_root=home / "memorii" / _OPEN_GRAPH_ASSETS,
+        )
+        return selection
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local model sentence selection is unavailable") from error
+
+
+def select_local_model_sentence_selection(
+    *, hermes_home: Path, selection: ModelSentenceSelection, now: datetime | None = None,
+) -> ModelSentenceSelection:
+    """Reject new SaT selections while keeping historical readers."""
+    raise LocalLevel2AuthorityError('SaT/XLM sentence selection has been retired')
+
+
+def archive_local_model_sentence_selection(
+    *, hermes_home: Path, base: OpenGraphProfileSelectionV2, selection: ModelSentenceSelection,
+    now: datetime | None = None,
+) -> Path:
+    """Snapshot the exact selected assets before a future configuration switch."""
+    home = _canonical_home(hermes_home)
+    root = home / "memorii" / _OPEN_GRAPH_ASSETS
+    consent = _private_luna_stanza_base_consent(home=home, now=now)
+    base = OpenGraphProfileSelectionV2.model_validate(base.model_dump(mode="python"))
+    selection = ModelSentenceSelection.model_validate(selection.model_dump(mode="python"))
+    if ((base.installation_id, base.bootstrap_sidecar_digest)
+            != (_string(consent["installation_id"], "installation_id"), _string(consent["sidecar_digest"], "sidecar_digest"))
+            or selection.base_selection_digest != base.selection_digest):
+        raise ValueError("model archive selection does not bind current installation")
+    history = home / "memorii" / _MODEL_SENTENCE_HISTORY
+    history.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = history / base.selection_digest / selection.selection_digest
+    if target.exists():
+        load_archived_local_model_sentence_selection(
+            hermes_home=home, base_digest=base.selection_digest, sentence_digest=selection.selection_digest,
+            now=now,
+        )
+        return target
+    base.verify_inputs(installation_id=base.installation_id, bootstrap_sidecar_digest=base.bootstrap_sidecar_digest,
+                       asset_root=root)
+    selection.verify_inputs(base_selection_digest=base.selection_digest, asset_root=root)
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    paths = {base.language_model.relative_path, *(asset.relative_path for asset in selection.model_assets),
+             *(asset.relative_path for asset in selection.tokenizer_assets)}
+    for pair in base.language_pairs:
+        paths.update(asset.relative_path for asset in (*pair.stanza.assets, *pair.spacy.assets))
+    with tempfile.TemporaryDirectory(prefix=".selection-", dir=target.parent) as temporary:
+        staging = Path(temporary)
+        assets = staging / "assets"
+        assets.mkdir(mode=0o700)
+        for name in sorted(paths):
+            source = root / name
+            destination = assets / name
+            destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with source.open("rb") as source_file, destination.open("xb") as destination_file:
+                shutil.copyfileobj(source_file, destination_file, length=1024 * 1024)
+                destination_file.flush()
+                os.fsync(destination_file.fileno())
+            destination.chmod(0o600)
+        base.verify_inputs(installation_id=base.installation_id, bootstrap_sidecar_digest=base.bootstrap_sidecar_digest,
+                           asset_root=assets)
+        selection.verify_inputs(base_selection_digest=base.selection_digest, asset_root=assets)
+        _atomic_write(staging / "open-profile.json", _canonical_json(base.model_dump(mode="json")) + b"\n")
+        _atomic_write(staging / "sentence-profile.json", _canonical_json(selection.model_dump(mode="json")) + b"\n")
+        os.rename(staging, target)
+        _fsync_directory(target.parent)
+    return target
+
+
+def load_archived_local_model_sentence_selection(
+    *, hermes_home: Path, base_digest: str, sentence_digest: str, now: datetime | None = None,
+) -> tuple[OpenGraphProfileSelectionV2, ModelSentenceSelection, Path]:
+    """Revalidate an immutable selection pair and its retained assets."""
+    for digest in (base_digest, sentence_digest):
+        if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ValueError("archived model selection identity is invalid")
+    home = _canonical_home(hermes_home)
+    directory = home / "memorii" / _MODEL_SENTENCE_HISTORY / base_digest / sentence_digest
+    base_payload = read_private_file(directory / "open-profile.json", limit=_OPEN_GRAPH_PROFILE_MAX_BYTES + 1)
+    sentence_payload = read_private_file(directory / "sentence-profile.json", limit=_MODEL_SENTENCE_PROFILE_MAX_BYTES + 1)
+    if len(base_payload) > _OPEN_GRAPH_PROFILE_MAX_BYTES or len(sentence_payload) > _MODEL_SENTENCE_PROFILE_MAX_BYTES:
+        raise ValueError("archived model profile exceeds its limit")
+    base = OpenGraphProfileSelectionV2.model_validate_json(base_payload)
+    selection = ModelSentenceSelection.model_validate_json(sentence_payload)
+    if (base.selection_digest, selection.selection_digest) != (base_digest, sentence_digest):
+        raise ValueError("archived model selection identity differs")
+    if (_canonical_json(base.model_dump(mode="json")) + b"\n" != base_payload
+            or _canonical_json(selection.model_dump(mode="json")) + b"\n" != sentence_payload):
+        raise ValueError("archived model selection is not canonical")
+    assets = directory / "assets"
+    consent = _private_luna_stanza_base_consent(home=home, now=now)
+    base.verify_inputs(installation_id=_string(consent["installation_id"], "installation_id"),
+                       bootstrap_sidecar_digest=_string(consent["sidecar_digest"], "sidecar_digest"), asset_root=assets)
+    selection.verify_inputs(base_selection_digest=base.selection_digest, asset_root=assets)
+    return base, selection, assets
+
+
+def find_archived_local_model_sentence_selection(
+    *, hermes_home: Path, base_digest: str, policy: SentenceSegmentationPolicy, now: datetime | None = None,
+) -> tuple[OpenGraphProfileSelectionV2, ModelSentenceSelection, Path]:
+    """Resolve exactly one retained selection by the persisted source policy."""
+    if re.fullmatch(r"[0-9a-f]{64}", base_digest) is None:
+        raise ValueError("archived open graph identity is invalid")
+    expected = SentenceSegmentationPolicy.model_validate(policy.model_dump(mode="python"))
+    root = _canonical_home(hermes_home) / "memorii" / _MODEL_SENTENCE_HISTORY / base_digest
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("archived model selections are unavailable")
+    matches = []
+    for entry in root.iterdir():
+        if entry.is_symlink() or not entry.is_dir() or re.fullmatch(r"[0-9a-f]{64}", entry.name) is None:
+            raise ValueError("archived model selection inventory is invalid")
+        payload = read_private_file(entry / "sentence-profile.json", limit=_MODEL_SENTENCE_PROFILE_MAX_BYTES + 1)
+        if len(payload) > _MODEL_SENTENCE_PROFILE_MAX_BYTES:
+            raise ValueError("archived model profile exceeds its limit")
+        candidate = ModelSentenceSelection.model_validate_json(payload)
+        if candidate.policy == expected:
+            matches.append(entry.name)
+    if len(matches) != 1:
+        raise ValueError("archived model policy is absent or ambiguous")
+    return load_archived_local_model_sentence_selection(
+        hermes_home=hermes_home, base_digest=base_digest, sentence_digest=matches[0], now=now,
+    )
+
+
+def local_model_sentence_selection_is_current(*, hermes_home: Path, selection: ModelSentenceSelection) -> bool:
+    """Recheck the active model selection, its base profile and local assets."""
+    try:
+        return load_local_model_sentence_selection(hermes_home=hermes_home) == selection
+    except LocalLevel2AuthorityError:
+        return False
+
+
+def select_local_model_sentence_profile(
+    *, hermes_home: Path, base_selection: OpenGraphProfileSelectionV2,
+    model_directory: str, tokenizer_directory: str, split_threshold_ppm: int,
+    uncertainty_floor_ppm: int, max_parent_characters: int, max_sentence_characters: int,
+    now: datetime | None = None,
+) -> ModelSentenceSelection:
+    """Reject new SaT model enrollment."""
+    raise LocalLevel2AuthorityError('SaT/XLM sentence selection has been retired')
+
+
+def load_local_luna_stanza_profile(
+    *, hermes_home: Path, now: datetime | None = None,
+) -> VerifiedLunaStanzaProfile | None:
+    """Load an opt-in, returning None only when the profile file is absent."""
+    home = _canonical_home(hermes_home)
+    try:
+        authorization = _read_local_luna_stanza_authorization(home)
+        if authorization is None:
+            return None
+        base = _private_luna_stanza_base_consent(home=home, now=now)
+        return _verify_local_luna_stanza_profile(home=home, base=base, authorization=authorization)
+    except (OSError, ValueError, LinguisticAdapterUnavailable) as error:
+        raise LocalLevel2AuthorityError("local Luna/Stanza profile authorization is unavailable") from error
+
+
+def local_luna_stanza_profile_is_current(*, hermes_home: Path, profile: VerifiedLunaStanzaProfile) -> bool:
+    """Re-read the explicitly selected owner opt-in under the caller's base consent check."""
+    try:
+        home = _canonical_home(hermes_home)
+        if _read_local_luna_stanza_authorization(home) != profile.authorization:
+            return False
+        base = _read_bounded_private_sidecar(home / "memorii" / "local-level2.json")
+        return (
+            base.get("sidecar_digest") == profile.bootstrap_sidecar_digest
+            and secrets.compare_digest(
+                profile.bootstrap_sidecar_digest, _digest(_SIDECAR_DOMAIN, _without(base, "sidecar_digest"))
+            )
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def _read_local_luna_stanza_authorization(home: Path) -> LunaStanzaProfileAuthorization | None:
+    root = home / "memorii"
+    try:
+        payload = read_private_file(root / _LUNA_STANZA_PROFILE, limit=_RETAINED_PROFILE_MAX_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    if root.is_symlink() or len(payload) > _RETAINED_PROFILE_MAX_BYTES:
+        raise LocalLevel2AuthorityError("local Luna/Stanza profile is not a bounded private file")
+    authorization = LunaStanzaProfileAuthorization.model_validate(_decode_canonical_sidecar(payload))
+    if _canonical_json(authorization.model_dump(mode="json")) + b"\n" != payload:
+        raise LocalLevel2AuthorityError("local Luna/Stanza profile does not use its canonical wire format")
+    return authorization
+
+
+def _private_luna_stanza_base_consent(*, home: Path, now: datetime | None) -> dict[str, object]:
+    root = home / "memorii"
+    if root.is_symlink():
+        raise LocalLevel2AuthorityError("local Luna/Stanza consent root is not a real directory")
+    base = load_local_level2_authority(hermes_home=home, now=now)
+    if _read_bounded_private_sidecar(root / "local-level2.json") != base:
+        raise LocalLevel2AuthorityError("current private base consent does not match the Luna/Stanza installation")
+    return base
+
+
+def _read_bounded_private_sidecar(path: Path) -> dict[str, object]:
+    payload = read_private_file(path, limit=_RETAINED_PROFILE_MAX_BYTES + 1)
+    if len(payload) > _RETAINED_PROFILE_MAX_BYTES:
+        raise LocalLevel2AuthorityError("private profile exceeds its size limit")
+    return _decode_canonical_sidecar(payload)
+
+
+def _verify_local_luna_stanza_profile(
+    *, home: Path, base: Mapping[str, object], authorization: LunaStanzaProfileAuthorization,
+) -> VerifiedLunaStanzaProfile:
+    return VerifiedLunaStanzaProfile.verify(
+        authorization=authorization,
+        installation_id=_string(base["installation_id"], "installation_id"),
+        bootstrap_sidecar_digest=_string(base["sidecar_digest"], "sidecar_digest"),
+        asset_root=home / "memorii" / _LUNA_STANZA_ASSETS,
+    )
 
 
 def _authorize_local_level2_with_profile(
@@ -449,6 +1348,39 @@ def main(argv: list[str] | None = None) -> int:
     structured = commands.add_parser("authorize-local-structured-tool")
     structured.add_argument("--hermes-home", type=Path, required=True)
     structured.add_argument("--acknowledge-local-memory", action="store_true")
+    luna_stanza = commands.add_parser("authorize-local-luna-stanza")
+    luna_stanza.add_argument("--hermes-home", type=Path, required=True)
+    luna_stanza.add_argument("--model-release-sha256", required=True)
+    luna_stanza.add_argument("--model", default=DEFAULT_LUNA_MODEL)
+    luna_stanza.add_argument("--stanza-inventory", type=Path)
+    luna_stanza.add_argument("--include-spanish", action="store_true")
+    luna_stanza.add_argument("--acknowledge-luna-egress-and-stanza-memory", action="store_true")
+    open_graph = commands.add_parser("select-open-graph", help="Select a verified local open-graph language profile")
+    open_graph.add_argument("--hermes-home", type=Path, required=True)
+    open_graph.add_argument("--config", type=Path, required=True)
+    open_graph.add_argument("--assets", type=Path, required=True)
+    open_graph.add_argument("--model", required=True)
+    open_graph.add_argument("--model-release-sha256", required=True,
+                            help="Operator-supplied provider model identity digest; not verified by Memorii")
+    stanza_only = commands.add_parser("select-stanza-only", help="Select unverified Stanza-only source candidates")
+    stanza_only.add_argument("--hermes-home", type=Path, required=True)
+    stanza_only.add_argument("--config", type=Path, required=True)
+    stanza_only.add_argument("--assets", type=Path, required=True)
+    stanza_only.add_argument("--model", required=True)
+    stanza_only.add_argument("--model-release-sha256", required=True,
+                             help="Operator-supplied provider model identity digest")
+    sentence = commands.add_parser("select-model-sentence")
+    sentence.add_argument("--hermes-home", type=Path, required=True)
+    sentence.add_argument("--model-directory", required=True)
+    sentence.add_argument("--tokenizer-directory", required=True)
+    sentence.add_argument("--split-threshold-ppm", type=int, required=True)
+    sentence.add_argument("--uncertainty-floor-ppm", type=int, required=True)
+    sentence.add_argument("--max-parent-characters", type=int, required=True)
+    sentence.add_argument("--max-sentence-characters", type=int, required=True)
+    commands.add_parser("nominal-capability-schema")
+    nominal = commands.add_parser("select-nominal-capability")
+    nominal.add_argument("--hermes-home", type=Path, required=True)
+    nominal.add_argument("--config", type=Path, required=True)
     revoke = commands.add_parser("revoke-local-structured-grant")
     revoke.add_argument("--hermes-home", type=Path, required=True)
     revoke.add_argument("--grant-kind", choices=("source", "fact", "catalog_visibility"), required=True)
@@ -461,6 +1393,67 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--hermes-home", type=Path, required=True)
     args = parser.parse_args(argv)
 
+    if args.command == "select-stanza-only":
+        from memorii.integrations.open_graph_setup import select_configured_stanza_only_profile
+
+        try:
+            selection = select_configured_stanza_only_profile(hermes_home=args.hermes_home,
+                config_path=args.config, assets=args.assets, model=args.model,
+                model_release_sha256=args.model_release_sha256)
+        except (OSError, ValueError, LocalLevel2AuthorityError) as error:
+            print(_canonical_json({"available": False, "reason": str(error)}).decode("ascii"))
+            return 1
+        print(_canonical_json({"available": True, "selection_digest": selection.selection_digest,
+            "model": selection.model, "model_identity": "operator_supplied",
+            "languages": [pack.language for pack in selection.stanza_packs],
+            "status": "unverified_candidates"}).decode("ascii"))
+        return 0
+    if args.command == "select-open-graph":
+        from memorii.integrations.open_graph_setup import select_configured_open_graph_profile
+
+        try:
+            selection = select_configured_open_graph_profile(hermes_home=args.hermes_home, config_path=args.config,
+                assets=args.assets, model=args.model, model_release_sha256=args.model_release_sha256)
+        except (OSError, ValueError, LocalLevel2AuthorityError) as error:
+            print(_canonical_json({"available": False, "reason": str(error)}).decode("ascii"))
+            return 1
+        print(_canonical_json({"available": True, "selection_digest": selection.selection_digest,
+            "model": selection.model, "model_identity": "operator_supplied",
+            "languages": [pair.language for pair in selection.language_pairs]}).decode("ascii"))
+        return 0
+    if args.command == "nominal-capability-schema":
+        print(_canonical_json(NominalCapabilityConfigV1.model_json_schema()).decode("ascii"))
+        return 0
+    if args.command == "select-nominal-capability":
+        try:
+            payload = args.config.read_bytes()
+            if len(payload) > _NOMINAL_PROFILE_MAX_BYTES:
+                raise ValueError("nominal configuration exceeds its size limit")
+            json.loads(payload, object_pairs_hook=_reject_duplicate_keys, parse_constant=_reject_constant)
+            config = NominalCapabilityConfigV1.model_validate_json(payload)
+            selection = select_local_nominal_capability(hermes_home=args.hermes_home, config=config)
+            print(_canonical_json({"selected": True, "active": False, "status": "pending_runtime_integration",
+                                   "selection_digest": selection.selection_digest}).decode("ascii"))
+            return 0
+        except (OSError, ValueError, LocalLevel2AuthorityError) as error:
+            print(_canonical_json({"available": False, "reason": str(error)}).decode("ascii"))
+            return 1
+    if args.command == "select-model-sentence":
+        try:
+            base = load_local_open_graph_profile(hermes_home=args.hermes_home)
+            if not isinstance(base, OpenGraphProfileSelectionV2):
+                raise LocalLevel2AuthorityError("model sentence selection requires an open graph V2 profile")
+            selection = select_local_model_sentence_profile(
+                hermes_home=args.hermes_home, base_selection=base,
+                model_directory=args.model_directory, tokenizer_directory=args.tokenizer_directory,
+                split_threshold_ppm=args.split_threshold_ppm, uncertainty_floor_ppm=args.uncertainty_floor_ppm,
+                max_parent_characters=args.max_parent_characters, max_sentence_characters=args.max_sentence_characters,
+            )
+            print(_canonical_json({"available": True, "selection_digest": selection.selection_digest}).decode("ascii"))
+            return 0
+        except LocalLevel2AuthorityError as error:
+            print(_canonical_json({"available": False, "reason": str(error)}).decode("ascii"))
+            return 1
     if args.command in {"enable-local-catalog-management", "pause-local-catalog-management", "catalog-management-status"}:
         state = {"enable-local-catalog-management": "enabled", "pause-local-catalog-management": "paused", "catalog-management-status": None}[args.command]
         try:
@@ -487,6 +1480,25 @@ def main(argv: list[str] | None = None) -> int:
         except LocalLevel2AuthorityError as error:
             print(_canonical_json({"available": False, "reason": str(error)}).decode("ascii"))
             return 1
+    elif args.command == "authorize-local-luna-stanza":
+        if not args.acknowledge_luna_egress_and_stanza_memory:
+            parser.error("authorize-local-luna-stanza requires --acknowledge-luna-egress-and-stanza-memory")
+        try:
+            inventory = None
+            if args.stanza_inventory is not None:
+                inventory = LunaStanzaAssetInventory.model_validate(_read_bounded_private_sidecar(args.stanza_inventory))
+            verified = authorize_local_luna_stanza(
+                hermes_home=args.hermes_home,
+                model_release_sha256=args.model_release_sha256,
+                model=args.model,
+                stanza_assets=inventory,
+                spanish_stanza_assets=LunaStanzaSpanishAssetInventory.pinned() if args.include_spanish else None,
+            )
+        except (OSError, ValueError):
+            print(_canonical_json({"available": False, "reason": "local Luna/Stanza authorization is unavailable"}).decode("ascii"))
+            return 1
+        print(_canonical_json({"available": True, "profile_digest": verified.profile_digest}).decode("ascii"))
+        return 0
     elif args.command == "revoke-local-structured-grant":
         try:
             from memorii.integrations.hermes_factory import revoke_local_level2_structured_grant
@@ -727,12 +1739,12 @@ def _digest(domain: bytes, value: Mapping[str, object]) -> str:
 
 def _registered_profile_digests() -> dict[str, str]:
     """Return digests computed from the exact installed profile bundle."""
-    try:
-        from memorii.core.semantic_ingestion.project_assertions_profile import (
-            ProjectAssertionsProfileError,
-            load_project_assertions_bundle,
-        )
+    from memorii.core.semantic_ingestion.project_assertions_profile import (
+        ProjectAssertionsProfileError,
+        load_project_assertions_bundle,
+    )
 
+    try:
         return dict(load_project_assertions_bundle().profile_digests)
     except ProjectAssertionsProfileError as error:
         raise LocalLevel2AuthorityError("local Level 2 profile material is unavailable") from error
@@ -786,7 +1798,37 @@ __all__ = [
     "LocalLevel2AuthorityError",
     "LocalLevel2Status",
     "authorize_local_level2",
+    "archive_local_model_sentence_selection",
+    "find_archived_local_model_sentence_selection",
+    "load_archived_local_model_sentence_selection",
     "load_local_level2_authority",
     "local_level2_status",
+    "load_local_open_graph_profile",
+    "load_local_stanza_only_profile",
+    "local_stanza_only_profile_is_current",
+    "load_local_model_sentence_selection",
+    "load_local_nominal_capability",
+    "load_local_source_mention_capability",
+    "load_local_source_clause_capability",
+    "load_local_source_literal_date_capability",
+    "load_local_source_nominal_date_capability",
+    "load_local_source_syntax_capability",
+    "local_nominal_capability_is_current",
+    "local_source_mention_capability_is_current",
+    "local_source_clause_capability_is_current",
+    "local_source_literal_date_capability_is_current",
+    "local_source_nominal_date_capability_is_current",
+    "local_source_syntax_capability_is_current",
+    "local_model_sentence_selection_is_current",
     "main",
+    "select_local_open_graph_profile_v2",
+    "select_local_stanza_only_profile",
+    "select_local_model_sentence_profile",
+    "select_local_model_sentence_selection",
+    "select_local_nominal_capability",
+    "select_local_source_mention_capability",
+    "select_local_source_clause_capability",
+    "select_local_source_literal_date_capability",
+    "select_local_source_nominal_date_capability",
+    "select_local_source_syntax_capability",
 ]

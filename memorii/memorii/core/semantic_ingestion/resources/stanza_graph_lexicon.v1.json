@@ -1,0 +1,37 @@
+{
+  "schema_id": "memorii.stanza-graph-lexicon.v1",
+  "entity_cues": {
+    "project": {"en": ["project"], "es": ["proyecto"]},
+    "team": {"en": ["team"], "es": ["equipo"]},
+    "service": {"en": ["service"], "es": ["servicio"]},
+    "document": {"en": ["document", "invoice"], "es": ["documento", "factura"]},
+    "organization": {"en": ["vendor", "supplier"], "es": ["proveedor", "proveedora"]}
+  },
+  "temporal_cues": {
+    "en": ["today", "tomorrow", "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "morning"],
+    "es": ["hoy", "mañana", "ayer", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+  },
+  "temporal_modifiers": {"en": ["next", "this", "last"], "es": ["próximo", "siguiente", "este", "anterior"]},
+  "months": {"en": ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"], "es": ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]},
+  "uncommitted_cues": {"en": ["offer"], "es": ["ofrecer"]},
+  "predicate_cues": {
+    "owner": {"subject": "project", "object": "person", "actor_object": true, "en": ["own", "owner"], "es": ["responsable", "cargo", "propietario"]},
+    "reviewer": {"subject": "project", "object": "person", "en": ["reviewer"], "es": ["revisor", "revisora"]},
+    "operator": {"subject": "service", "object": "team", "actor_object": true, "en": ["operate"], "es": ["operar"]},
+    "member_of": {"subject": "person", "object": "team", "en": ["member", "part"], "es": ["miembro", "parte"]},
+    "applies_to": {"subject": "document", "object": "project", "en": ["apply", "applicable"], "es": ["aplicar", "aplicable"]},
+    "deadline": {"subject": "project", "object": "time_expression", "en": ["deadline", "due"], "es": ["plazo", "límite", "vencer"]},
+    "issued_by": {"subject": "document", "object": "organization", "actor_object": true, "en": ["issue"], "es": ["emitir"]},
+    "issued_on": {"subject": "document", "object": "time_expression", "en": ["issue"], "es": ["emitir"]}
+  },
+  "event_verbs": {
+    "en": ["call", "handle", "take", "draft", "review", "restart", "send", "approve", "meet", "contact", "file"],
+    "es": ["llamar", "encargar", "redactar", "revisar", "reiniciar", "enviar", "aprobar", "reunir", "contactar", "registrar"]
+  },
+  "event_nouns": {"en": ["call", "handoff"], "es": ["llamada", "traspaso"]},
+  "light_verbs": {"en": ["handle", "take"], "es": ["encargar"]},
+  "future_cues": {"en": ["will", "assign", "schedule"], "es": ["encargar", "tocar", "asignar", "programar"]},
+  "counterparty_cues": {"en": ["call", "contact"], "es": ["llamar", "contactar", "llamada"]},
+  "target_cues": {"en": ["restart"], "es": ["reiniciar"]},
+  "dependency_cues": {"en": ["depend", "rely"], "es": ["depender"]}
+}

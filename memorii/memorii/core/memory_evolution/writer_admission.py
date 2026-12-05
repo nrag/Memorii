@@ -2040,6 +2040,8 @@ class SemanticGovernedWritePolicy:
                 )
                 or (not recovery_ledger_write and (
                     _is_activated_preterminal_write(governed, current, admissions=self._admissions)
+                    or _is_activated_stanza_only_write(governed, current, admissions=self._admissions,
+                        now=authorization.server_now() if authorization.server_now is not None else self._admissions._now())
                     or _is_activated_structured_grant_revocation_write(governed, current)
                     or _is_activated_agent_local_catalog_visibility_grant_write(governed, current)
                 ))
@@ -2144,7 +2146,15 @@ class SemanticGovernedWritePolicy:
                 return
             if _is_bootstrap_authority_terminal_write(governed):
                 return
+            if _is_model_all_unresolved_terminal_write(governed):
+                return
             if _is_bootstrap_v3_recovery_claim_write(governed, current):
+                return
+            from memorii.core.semantic_ingestion.stanza_only_publication import validates_stanza_only_write
+
+            if validates_stanza_only_write(records=tuple(governed), current=current,
+                    now=authorization.server_now() if authorization.server_now is not None else self._admissions._now(),
+                    writer_binding=self._admissions.commit_binding(current_admission)):
                 return
             if _is_bootstrap_graph_v3_authority_write(governed, current):
                 return
@@ -2189,6 +2199,10 @@ class SemanticGovernedWritePolicy:
         if len(governed) == 1 and controls[0].memory_id == control_id:
             return
         if _is_bootstrap_v3_claim_lease_renewal_write(governed, current):
+            return
+        from memorii.core.memory_evolution.atomic_store import is_bootstrap_claim_lease_recovery_batch
+
+        if is_bootstrap_claim_lease_recovery_batch(governed, current, prior_control, allow_native=False):
             return
         if _is_bootstrap_v3_ready_claim_write(governed, current):
             return
@@ -3946,11 +3960,37 @@ def _is_bootstrap_authority_terminal_write(records: list[CanonicalMemoryRecord])
     return set(terminal) == required
 
 
+def _is_model_all_unresolved_terminal_write(records: list[CanonicalMemoryRecord]) -> bool:
+    """Allow only the exact typed all-unresolved source terminal."""
+    if len(records) != 1:
+        return False
+    record = records[0]
+    if record.source_kind != "semantic_ingestion_model_all_unresolved_terminal":
+        return False
+    try:
+        from memorii.core.semantic_ingestion.model_graph_authority import decode_all_unresolved_terminal
+
+        value = decode_all_unresolved_terminal(bytes.fromhex(record.content["canonical_hex"]))
+        return (
+            record.memory_id == "semantic_ingestion:model-all-unresolved:" + value.operation_fence_binding.operation_fence_id
+            and record.content.get("terminal_digest") == value.terminal_digest
+            and record.content.get("source_id") == value.source.source_id
+            and record.content.get("source_digest") == value.source.source_digest
+            and set(record.content) == {"canonical_hex", "terminal_digest", "source_id", "source_digest"}
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _is_bootstrap_v3_recovery_claim_write(
     records: list[CanonicalMemoryRecord], current: tuple[CanonicalMemoryRecord, ...]
 ) -> bool:
     """Permit a bounded provider attempt, live renewal, or expired reclaim."""
     from memorii.core.semantic_ingestion.contracts import BootstrapRecoveryClaimV3
+    from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
+        RECOVERY_DISPATCH_PROGRESS_FIELD,
+        is_luna_recovery_dispatch_transition,
+    )
 
     if len(records) != 1:
         return False
@@ -3973,9 +4013,11 @@ def _is_bootstrap_v3_recovery_claim_write(
         return False
     before_attempts = before.get("provider_attempt_count", 0)
     after_attempts = after.get("provider_attempt_count")
+    progress_field = RECOVERY_DISPATCH_PROGRESS_FIELD
     provider_attempt = (
         type(before_attempts) is int
         and type(after_attempts) is int
+        and progress_field not in before
         and 0 <= before_attempts < 2
         and after_attempts == before_attempts + 1
         and after_attempts <= 2
@@ -3987,6 +4029,15 @@ def _is_bootstrap_v3_recovery_claim_write(
         and new == old
     )
     if provider_attempt:
+        return True
+    if (
+        new == old
+        and before_attempts == 0
+        and progress_field in after
+        and {key: value for key, value in before.items() if key != progress_field}
+        == {key: value for key, value in after.items() if key != progress_field}
+        and is_luna_recovery_dispatch_transition(before.get(progress_field), after[progress_field])
+    ):
         return True
     if set(after) != set(before):
         return False
@@ -4082,8 +4133,14 @@ def _is_bootstrap_v3_publish_consume_write(
 ) -> bool:
     """Admit only the claimed V3 snapshot's single generation-three consume CAS."""
     from memorii.core.semantic_ingestion.contracts import (
+        BootstrapProposalRunPayloadV3,
         BootstrapRecoveryClaimV3,
         BootstrapRecoveryControlSnapshotV3,
+        decode_semantic_contract,
+    )
+    from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
+        RECOVERY_DISPATCH_PROGRESS_FIELD,
+        validate_luna_recovery_publication,
     )
 
     controls = [
@@ -4101,6 +4158,35 @@ def _is_bootstrap_v3_publish_consume_write(
     members = [
         record for record in records
         if record.content.get("semantic_ingestion_kind") == "generation_member"
+    ]
+    nominal_publications = [
+        record for record in records
+        if record.source_kind == "semantic_ingestion_nominal_normalization_publication"
+    ]
+    event_publications = [
+        record for record in records if record.source_kind in {
+            "semantic_ingestion_event_state_publication", "semantic_ingestion_event_state_publication_v2",
+        }
+    ]
+    mention_publications = [
+        record for record in records if record.source_kind == "semantic_ingestion_mention_publication"
+    ]
+    syntax_publications = [
+        record for record in records if record.source_kind == "semantic_ingestion_syntax_publication"
+    ]
+    date_publications = [
+        record for record in records if record.source_kind in {
+            "semantic_ingestion_literal_date_publication", "semantic_ingestion_literal_date_publication_v2",
+        }
+    ]
+    clause_publications = [
+        record for record in records if record.source_kind == "semantic_ingestion_source_clause_publication_v1"
+    ]
+    event_fact_publications = [
+        record for record in records if record.source_kind == "semantic_ingestion_source_event_fact_publication_v1"
+    ]
+    nominal_date_publications = [
+        record for record in records if record.source_kind == "semantic_ingestion_nominal_date_publication_v1"
     ]
     if len(controls) != 1 or len(indexes) != 1 or len(manifests) != 1 or not members:
         return False
@@ -4127,6 +4213,224 @@ def _is_bootstrap_v3_publish_consume_write(
             "namespace_id", "atomic_request_digest", "result_digest",
             "provenance_manifest_digest",
         }
+        nominal_marker = "nominal_publication_digest_v1"
+        if nominal_marker in found.content:
+            if len(nominal_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.nominal_overlay_atomic import decode_nominal_publication_record
+
+            publication = decode_nominal_publication_record(nominal_publications[0])
+            if (
+                publication.publication_digest != found.content[nominal_marker]
+                or publication.recovery_key_digest != claim.recovery_key_digest
+                or publication.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                or publication.atomic_request_digest != found.content["atomic_request_digest"]
+                or publication.atomic_request_digest != manifest.get("request_digest")
+                or publication.publication_generation != next_control["generation"]
+                or publication.request.members != tuple(
+                    AtomicGenerationMember.model_validate_json(json.dumps(item))
+                    for item in manifest["members"]
+                )
+            ):
+                return False
+            expected_found.add(nominal_marker)
+        elif nominal_publications:
+            return False
+        event_markers = ("event_state_publication_digest_v1", "event_state_publication_digest_v2")
+        if sum(marker in found.content for marker in event_markers) > 1:
+            return False
+        event_marker = event_markers[1] if event_markers[1] in found.content else event_markers[0]
+        if event_marker in found.content:
+            if len(event_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_event_state_publication import (
+                decode_event_state_publication_record,
+            )
+            from memorii.core.semantic_ingestion.source_event_state_publication_v2 import (
+                SourceEventStatePublicationV2,
+                decode_event_state_publication_record_v2,
+            )
+
+            publication = (decode_event_state_publication_record_v2(event_publications[0])
+                           if event_marker == event_markers[1] else decode_event_state_publication_record(event_publications[0]))
+            if (publication.publication_digest != found.content[event_marker]
+                    or publication.recovery_key_digest != claim.recovery_key_digest
+                    or publication.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or publication.atomic_request_digest != found.content["atomic_request_digest"]
+                    or publication.atomic_request_digest != manifest.get("request_digest")
+                    or publication.publication_generation != next_control["generation"]
+                    or (isinstance(publication, SourceEventStatePublicationV2)
+                        and publication.overlay.journal.model_dump(mode="json") != before.content.get(RECOVERY_DISPATCH_PROGRESS_FIELD))
+                    or publication.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(event_marker)
+        elif event_publications:
+            return False
+        mention_marker = "mention_publication_digest_v1"
+        if mention_marker in found.content:
+            if len(mention_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_mention_publication import decode_mention_publication_record
+
+            publication = decode_mention_publication_record(mention_publications[0])
+            if (publication.publication_digest != found.content[mention_marker]
+                    or publication.recovery_key_digest != claim.recovery_key_digest
+                    or publication.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or publication.atomic_request_digest != found.content["atomic_request_digest"]
+                    or publication.atomic_request_digest != manifest.get("request_digest")
+                    or publication.publication_generation != next_control["generation"]
+                    or publication.overlay.journal.model_dump(mode="json") != before.content.get(RECOVERY_DISPATCH_PROGRESS_FIELD)
+                    or publication.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(mention_marker)
+        elif mention_publications:
+            return False
+        syntax_marker = "syntax_publication_digest_v1"
+        if syntax_marker in found.content:
+            if len(syntax_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_syntax_publication import decode_syntax_publication_record
+
+            publication = decode_syntax_publication_record(syntax_publications[0])
+            if (publication.publication_digest != found.content[syntax_marker]
+                    or publication.recovery_key_digest != claim.recovery_key_digest
+                    or publication.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or publication.atomic_request_digest != found.content["atomic_request_digest"]
+                    or publication.atomic_request_digest != manifest.get("request_digest")
+                    or publication.publication_generation != next_control["generation"]
+                    or publication.overlay.journal.model_dump(mode="json") != before.content.get(RECOVERY_DISPATCH_PROGRESS_FIELD)
+                    or publication.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(syntax_marker)
+        elif syntax_publications:
+            return False
+        date_markers = ("literal_date_publication_digest_v1", "literal_date_publication_digest_v2")
+        if sum(marker in found.content for marker in date_markers) > 1:
+            return False
+        date_marker = date_markers[1] if date_markers[1] in found.content else date_markers[0]
+        if date_marker in found.content:
+            if len(date_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_literal_date_overlay import (
+                decode_source_literal_date_publication_record,
+            )
+            from memorii.core.semantic_ingestion.source_literal_date_overlay_v2 import (
+                decode_source_literal_date_publication_record_v2,
+            )
+
+            publication = (decode_source_literal_date_publication_record_v2(date_publications[0])
+                           if date_marker == date_markers[1] else decode_source_literal_date_publication_record(date_publications[0]))
+            if (publication.publication_digest != found.content[date_marker]
+                    or publication.recovery_key_digest != claim.recovery_key_digest
+                    or publication.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or publication.atomic_request_digest != found.content["atomic_request_digest"]
+                    or publication.atomic_request_digest != manifest.get("request_digest")
+                    or publication.publication_generation != next_control["generation"]
+                    or publication.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(date_marker)
+        elif date_publications:
+            return False
+        clause_marker = "source_clause_publication_digest_v1"
+        if clause_marker in found.content:
+            if len(clause_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_clause_overlay import decode_source_clause_publication_record_v1
+
+            clause = decode_source_clause_publication_record_v1(clause_publications[0])
+            if (clause.publication_digest != found.content[clause_marker]
+                    or clause.recovery_key_digest != claim.recovery_key_digest
+                    or clause.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or clause.atomic_request_digest != found.content["atomic_request_digest"]
+                    or clause.atomic_request_digest != manifest.get("request_digest")
+                    or clause.publication_generation != next_control["generation"]
+                    or clause.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(clause_marker)
+        elif clause_publications:
+            return False
+        event_fact_marker = "source_event_fact_publication_digest_v1"
+        if event_fact_marker in found.content:
+            if len(event_fact_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_event_fact_publication import (
+                decode_source_event_fact_publication_record_v1,
+            )
+
+            event_fact = decode_source_event_fact_publication_record_v1(event_fact_publications[0])
+            if (event_fact.publication_digest != found.content[event_fact_marker]
+                    or event_fact.recovery_key_digest != claim.recovery_key_digest
+                    or event_fact.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or event_fact.atomic_request_digest != found.content["atomic_request_digest"]
+                    or event_fact.atomic_request_digest != manifest.get("request_digest")
+                    or event_fact.publication_generation != next_control["generation"]
+                    or event_fact.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(event_fact_marker)
+        elif event_fact_publications:
+            return False
+        nominal_date_marker = "source_nominal_date_publication_digest_v1"
+        if nominal_date_marker in found.content:
+            if len(nominal_date_publications) != 1:
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+            from memorii.core.semantic_ingestion.source_nominal_date_publication import (
+                decode_source_nominal_date_publication_record_v1,
+            )
+
+            nominal_date = decode_source_nominal_date_publication_record_v1(nominal_date_publications[0])
+            if (nominal_date.publication_digest != found.content[nominal_date_marker]
+                    or nominal_date.recovery_key_digest != claim.recovery_key_digest
+                    or nominal_date.operation_fence_binding.binding_digest != claim.operation_fence_digest
+                    or nominal_date.atomic_request_digest != found.content["atomic_request_digest"]
+                    or nominal_date.atomic_request_digest != manifest.get("request_digest")
+                    or nominal_date.publication_generation != next_control["generation"]
+                    or nominal_date.request.members != tuple(
+                        AtomicGenerationMember.model_validate_json(json.dumps(item)) for item in manifest["members"]
+                    )):
+                return False
+            expected_found.add(nominal_date_marker)
+        elif nominal_date_publications:
+            return False
+        if RECOVERY_DISPATCH_PROGRESS_FIELD in before.content:
+            expected_found.add(RECOVERY_DISPATCH_PROGRESS_FIELD)
+            stored = before.content[RECOVERY_DISPATCH_PROGRESS_FIELD]
+            if stored != found.content.get(RECOVERY_DISPATCH_PROGRESS_FIELD):
+                return False
+            from memorii.core.memory_evolution.atomic_store import AtomicGenerationMember
+
+            proposal_members = [
+                record.content["member"] for record in members
+                if record.content["member"].get("kind") == "bootstrap_proposal_run_payload"
+            ]
+            if len(proposal_members) != 1:
+                return False
+            proposal_member = AtomicGenerationMember.model_validate_json(json.dumps(proposal_members[0]))
+            payload = decode_semantic_contract(
+                proposal_member.canonical_payload, BootstrapProposalRunPayloadV3,
+                max_nodes=200_000, max_depth=128,
+            )
+            if validate_luna_recovery_publication(stored, payload) is None:
+                return False
         if (
             set(found.content) != expected_found
             or found.content["schema_version"] != 3
@@ -4832,6 +5136,20 @@ def _is_hermes_captured_turn_atomic_write(
         != "semantic_ingestion:prepared_source:" + sha256(source_id.encode("utf-8")).hexdigest()
     ):
         return False
+    if content.get("prepared_source_codec") == "stanza_only_captured_source.v1":
+        from memorii.core.memory_evolution.admission import source_admission_source_digest
+        from memorii.core.semantic_ingestion.stanza_only_capture import decode_stanza_only_capture
+
+        try:
+            captured = decode_stanza_only_capture(base64.b64decode(content["prepared_source_wire"], validate=True))
+            source = next(item for item in base if item.memory_id == source_id)
+        except (KeyError, StopIteration, TypeError, ValueError):
+            return False
+        if ((captured.source_id, captured.source_digest, captured.preparation_fingerprint)
+                != (source_id, source_digest, fingerprint)
+                or source_admission_source_digest(source) != source_digest
+                or captured.source_text_digest != sha256(source.text.encode("utf-8")).hexdigest()):
+            return False
     try:
         from memorii.core.semantic_ingestion.hermes_captured_turn import (
             HermesCapturedTurnCoordination,
@@ -5795,10 +6113,9 @@ def _is_bootstrap_graph_v3_authority_write(
     if len(governed) != 2 or {item.source_kind for item in governed} != expected:
         return False
     try:
-        from memorii.core.semantic_ingestion.contracts import (
-            BootstrapGraphTransactionAuthorityReloadV3,
-            decode_semantic_contract,
-            encode_semantic_contract,
+        from memorii.core.semantic_ingestion.model_graph_authority import (
+            decode_graph_authority,
+            encode_graph_authority,
         )
 
         authority = next(
@@ -5810,7 +6127,7 @@ def _is_bootstrap_graph_v3_authority_write(
             if item.source_kind == "semantic_ingestion_bootstrap_graph_v3_authority_index"
         )
         raw = bytes.fromhex(authority.content["canonical_hex"])
-        reload = decode_semantic_contract(raw, BootstrapGraphTransactionAuthorityReloadV3)
+        reload = decode_graph_authority(raw)
         projection = reload.publication_core.authority_projection
         projection_digest = projection.authority_projection_digest
         recovery_key_digest = reload.publication_receipt.recovery_key_digest
@@ -5821,7 +6138,7 @@ def _is_bootstrap_graph_v3_authority_write(
         )
         current_ids = {item.memory_id for item in current}
         return (
-            encode_semantic_contract(reload) == raw
+            encode_graph_authority(reload) == raw
             and authority.memory_id == authority_id
             and authority.content.get("semantic_ingestion_kind")
             == "bootstrap_graph_v3_pre_epoch_authority"
@@ -6570,6 +6887,77 @@ def _is_activated_observation_ledger_write(
         return False
     entry_record, head_record = entries[0], heads[0]
     base = [record for record in governed if record not in (entry_record, head_record)]
+    unresolved = [record for record in base if record.source_kind == "semantic_ingestion_model_all_unresolved_terminal"]
+    if unresolved:
+        controls = [record for record in base if record.content.get("semantic_ingestion_kind") == "preplanning_operation_control"]
+        if (len(base) not in {2, 3} or len(unresolved) != 1 or len(controls) != len(base) - 2
+                or not _is_model_all_unresolved_terminal_write(unresolved)):
+            return False
+        from memorii.core.memory_evolution.graph_effect_contracts import SourceFinalizationObservationDelta
+        from memorii.core.semantic_ingestion.model_graph_authority import decode_all_unresolved_terminal
+        from memorii.core.semantic_ingestion.model_unresolved_ledger import (
+            MODEL_UNRESOLVED_LEDGER_MEMBER,
+            decode_unresolved_source_result_record,
+        )
+
+        try:
+            terminal_record = unresolved[0]
+            result_record = next(record for record in base if record is not terminal_record and record not in controls)
+            terminal = decode_all_unresolved_terminal(bytes.fromhex(terminal_record.content["canonical_hex"]))
+            result = decode_unresolved_source_result_record(result_record)
+            writer_record = next(record for record in current if record.memory_id == writer_admission_memory_id())
+            admission, manifest = writer_admission_from_record(writer_record)
+            binding = SemanticWriterCommitBinding(
+                admission_id=admission.admission_id, expected_writer_epoch=admission.writer_epoch,
+                admission_digest=admission.admission_digest, writer_namespace=admission.writer_namespace,
+                runtime_mode=admission.active_runtime_mode,
+                writer_implementation_fingerprint=admission.active_writer_implementation_fingerprint,
+                graph_schema_fingerprint=admission.accepted_graph_schema_fingerprint,
+                activation_digest=admission.activation_digest,
+            )
+            if manifest != observation_ledger_ownership_manifest() or admission.activation_digest is None:
+                return False
+            proofs = _new_activated_observation_artifact_proofs(history=history, target=target, limits=limits)
+            entry = (
+                _verified_recovery_native_ledger_transition(
+                    entry_record, head_record, current, binding=binding, history=history, target=target, limits=limits,
+                ) if entry_record.source_kind == RECOVERY_NATIVE_ENTRY_SOURCE_KIND else
+                _verified_profile_three_ledger_transition(
+                    entry_record, head_record, current, activation_digest=admission.activation_digest, proofs=proofs,
+                )
+            )
+            if (entry is None or not isinstance(entry.result_locator, ObservationSourceResultLocator)
+                    or not isinstance(entry.delta, SourceFinalizationObservationDelta)):
+                return False
+            if controls:
+                from memorii.core.memory_evolution.atomic_store import _control_from_record
+
+                next_control = _control_from_record(controls[0])
+                before_record = next(record for record in current if record.memory_id == controls[0].memory_id)
+                prior_control = _control_from_record(before_record)
+                if (prior_control.operation_fence != terminal.operation_fence_binding
+                        or prior_control.writer_binding != binding or prior_control.state != "preplanning"
+                        or prior_control.generation != 1 or prior_control.lease is not None
+                        or prior_control.last_request_digest is not None or prior_control.group_result_digests
+                        or prior_control.graph_record_ids or prior_control.event_ids or prior_control.terminal_group_ids
+                        or next_control != prior_control.model_copy(update={"state": "terminal", "generation": 2,
+                            "last_request_digest": terminal.terminal_digest,
+                            "observation_revision": entry.delta.observation_revision_after})
+                        or not _has_activated_operation_admission(
+                            operation_fence=terminal.operation_fence_binding, binding=binding,
+                            current=current, governed=base)):
+                    return False
+            locator = entry.result_locator
+            return (
+                result.terminal == terminal and entry.result_digest == result.result_digest
+                and entry.delta.source_outcome == result.outcome
+                and locator.member_id == MODEL_UNRESOLVED_LEDGER_MEMBER
+                and locator.immutable_record_id == result_record.memory_id
+                and locator.publication_request_digest == terminal.terminal_digest
+                and _validate_activated_observation_snapshot_callback(snapshot_validator, tuple(governed), current, proofs)
+            )
+        except (AttributeError, KeyError, StopIteration, TypeError, ValueError, SemanticWriterAdmissionError):
+            return False
     group_sidecars = [record for record in base if _is_native_group_projection_sidecar(record)]
     group_base = [record for record in base if record not in group_sidecars]
     is_group = _is_bootstrap_graph_v3_group_commit_write(group_base, current)
@@ -6876,6 +7264,32 @@ def _has_complete_native_group_projection_sidecars(
     })
 
 
+def _is_activated_stanza_only_write(
+    governed: list[CanonicalMemoryRecord], current: tuple[CanonicalMemoryRecord, ...], *,
+    admissions: SemanticWriterAdmissionStore, now: datetime,
+) -> bool:
+    """Permit the source-bound candidate journal, never a ledger or graph write."""
+    from memorii.core.semantic_ingestion.stanza_only_publication import (
+        decode_stanza_only_publication_record,
+        validates_stanza_only_write,
+    )
+
+    if len(governed) != 1 or governed[0].source_kind != "semantic_ingestion_stanza_only_publication":
+        return False
+    try:
+        publication = decode_stanza_only_publication_record(governed[0])
+        current_admission, _ = writer_admission_from_record(next(
+            record for record in current if record.memory_id == writer_admission_memory_id()
+        ))
+        binding = admissions.commit_binding(current_admission)
+        return (_has_activated_operation_admission(operation_fence=publication.operation_fence,
+                    binding=binding, current=current, governed=governed)
+                and validates_stanza_only_write(records=tuple(governed), current=current, now=now,
+                                                writer_binding=binding))
+    except (StopIteration, TypeError, ValueError, SemanticWriterAdmissionError):
+        return False
+
+
 def _is_activated_preterminal_write(
     governed: list[CanonicalMemoryRecord],
     current: tuple[CanonicalMemoryRecord, ...],
@@ -6888,7 +7302,7 @@ def _is_activated_preterminal_write(
     source/group terminal.  They cannot carry a ledger mutation and terminal
     writes remain exclusively owned by the coupled-ledger recognizer above.
     """
-    from memorii.core.memory_evolution.atomic_store import is_native_bootstrap_claim_lease_recovery_batch
+    from memorii.core.memory_evolution.atomic_store import is_bootstrap_claim_lease_recovery_batch
 
     if any(record.source_kind.startswith((
         "semantic_ingestion_observation_ledger_", "semantic_ingestion_observation_recovery_",
@@ -6986,7 +7400,7 @@ def _is_activated_preterminal_write(
         return (
             (len(governed) == 1 and controls[0].memory_id == control_id)
             or _is_bootstrap_v3_claim_lease_renewal_write(governed, current)
-            or is_native_bootstrap_claim_lease_recovery_batch(governed, current, prior_control)
+            or is_bootstrap_claim_lease_recovery_batch(governed, current, prior_control)
             or _is_bootstrap_v3_ready_claim_write(governed, current)
             or _is_bootstrap_v3_publish_consume_write(governed, current)
             or _is_bootstrap_graph_v3_checkpoint_write(governed, current)

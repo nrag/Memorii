@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "purpose": "Graph-first development examples that distinguish direction, scope, roles, coreference and time. Not an independent holdout.",
+  "graphs": [
+    {
+      "id": "mentoring-active", "intent": "The mentor is the relationship subject.",
+      "entities": [{"id": "mentor", "type": "person"}, {"id": "mentee", "type": "person"}],
+      "relationships": [{"predicate": "mentors", "subject_id": "mentor", "object_id": "mentee"}],
+      "notes": {
+        "en": {"text": "Mara mentors Ivo.", "mentions": {"mentor": "Mara", "mentee": "Ivo"}, "evidence": ["Mara mentors Ivo"]},
+        "es": {"text": "Mara es mentora de Ivo.", "mentions": {"mentor": "Mara", "mentee": "Ivo"}, "evidence": ["Mara es mentora de Ivo"]}
+      }
+    },
+    {
+      "id": "mentoring-passive", "intent": "Reversed word order does not reverse the relationship.",
+      "entities": [{"id": "mentor", "type": "person"}, {"id": "mentee", "type": "person"}],
+      "relationships": [{"predicate": "mentors", "subject_id": "mentor", "object_id": "mentee"}],
+      "notes": {
+        "en": {"text": "Ivo is mentored by Mara.", "mentions": {"mentor": "Mara", "mentee": "Ivo"}, "evidence": ["Ivo is mentored by Mara"]},
+        "es": {"text": "Ivo recibe mentoría de Mara.", "mentions": {"mentor": "Mara", "mentee": "Ivo"}, "evidence": ["Ivo recibe mentoría de Mara"]}
+      }
+    },
+    {
+      "id": "negated-approval", "intent": "A denial does not assert an approval.",
+      "entities": [{"id": "person", "type": "person"}, {"id": "document", "type": "document"}], "relationships": [],
+      "notes": {
+        "en": {"text": "Nora did not approve the Finch proposal.", "mentions": {"person": "Nora", "document": "Finch proposal"}, "evidence": []},
+        "es": {"text": "Nora no aprobó la propuesta Finch.", "mentions": {"person": "Nora", "document": "propuesta Finch"}, "evidence": []}
+      }
+    },
+    {
+      "id": "offer-is-not-completion", "intent": "An offer is neither a completed call nor a confirmed assignment.",
+      "entities": [{"id": "person", "type": "person"}, {"id": "organization", "type": "organization"}], "relationships": [],
+      "notes": {
+        "en": {"text": "Ravi offered to call Linden Foods.", "mentions": {"person": "Ravi", "organization": "Linden Foods"}, "evidence": []},
+        "es": {"text": "Ravi ofreció llamar a Linden Foods.", "mentions": {"person": "Ravi", "organization": "Linden Foods"}, "evidence": []}
+      }
+    },
+    {
+      "id": "conditional-not-asserted", "intent": "Neither conditional signature nor dependent archiving is an asserted fact.",
+      "entities": [{"id": "signer", "type": "person"}, {"id": "archiver", "type": "person"}, {"id": "first", "type": "document"}, {"id": "second", "type": "document"}], "relationships": [],
+      "notes": {
+        "en": {"text": "If Mei signs the Cedar contract, Omar will archive the Cedar contract.", "mentions": {"signer": "Mei", "archiver": "Omar", "first": {"quote": "Cedar contract", "occurrence": 1}, "second": {"quote": "Cedar contract", "occurrence": 2}}, "evidence": []},
+        "es": {"text": "Si Mei firma el contrato Cedar, Omar archivará el contrato Cedar.", "mentions": {"signer": "Mei", "archiver": "Omar", "first": {"quote": "contrato Cedar", "occurrence": 1}, "second": {"quote": "contrato Cedar", "occurrence": 2}}, "evidence": []}
+      }
+    },
+    {
+      "id": "same-name-different-types", "intent": "The team and service have the same name but different roles.",
+      "entities": [{"id": "team", "type": "team"}, {"id": "service", "type": "service"}],
+      "relationships": [{"predicate": "supports", "subject_id": "team", "object_id": "service"}],
+      "notes": {
+        "en": {"text": "The Beacon team supports the Beacon service.", "mentions": {"team": {"quote": "Beacon", "occurrence": 1}, "service": {"quote": "Beacon", "occurrence": 2}}, "evidence": ["The Beacon team supports the Beacon service"]},
+        "es": {"text": "El equipo Beacon brinda soporte al servicio Beacon.", "mentions": {"team": {"quote": "Beacon", "occurrence": 1}, "service": {"quote": "Beacon", "occurrence": 2}}, "evidence": ["El equipo Beacon brinda soporte al servicio Beacon"]}
+      }
+    },
+    {
+      "id": "sponsor-and-denial", "intent": "One role is asserted and another is explicitly denied.",
+      "entities": [{"id": "program", "type": "program"}, {"id": "sponsor", "type": "person"}, {"id": "other", "type": "person"}],
+      "relationships": [{"predicate": "sponsor", "subject_id": "program", "object_id": "sponsor"}],
+      "notes": {
+        "en": {"text": "For the Orion program, Jia is the sponsor, but Bo is not the sponsor.", "mentions": {"program": "Orion", "sponsor": "Jia", "other": "Bo"}, "evidence": ["For the Orion program, Jia is the sponsor"]},
+        "es": {"text": "En el programa Orion, Jia es patrocinadora, pero Bo no es patrocinador.", "mentions": {"program": "Orion", "sponsor": "Jia", "other": "Bo"}, "evidence": ["En el programa Orion, Jia es patrocinadora"]}
+      }
+    },
+    {
+      "id": "past-and-future-interviews", "intent": "One interview occurred; the other is planned for a later date.",
+      "entities": [{"id": "first_actor", "type": "person"}, {"id": "second_actor", "type": "person"}, {"id": "first_guest", "type": "person"}, {"id": "second_guest", "type": "person"}, {"id": "past", "type": "event", "state": "completed"}, {"id": "future", "type": "event", "state": "planned"}, {"id": "past_date", "type": "time_expression"}, {"id": "future_date", "type": "time_expression"}],
+      "relationships": [{"predicate": "performed_by", "subject_id": "past", "object_id": "first_actor"}, {"predicate": "interviewee", "subject_id": "past", "object_id": "first_guest"}, {"predicate": "occurred_at", "subject_id": "past", "object_id": "past_date"}, {"predicate": "scheduled_for", "subject_id": "future", "object_id": "future_date"}],
+      "notes": {
+        "en": {"text": "Nina interviewed Eli on 2030-04-08. Quinn will interview Eli on 2030-04-10.", "mentions": {"first_actor": "Nina", "second_actor": "Quinn", "first_guest": {"quote": "Eli", "occurrence": 1}, "second_guest": {"quote": "Eli", "occurrence": 2}, "past": "interviewed Eli", "future": "interview Eli", "past_date": "2030-04-08", "future_date": "2030-04-10"}, "evidence": ["Nina interviewed Eli", "interviewed Eli", "interviewed Eli on 2030-04-08", "interview Eli on 2030-04-10"]},
+        "es": {"text": "Nina entrevistó a Eli el 2030-04-08. Quinn entrevistará a Eli el 2030-04-10.", "mentions": {"first_actor": "Nina", "second_actor": "Quinn", "first_guest": {"quote": "Eli", "occurrence": 1}, "second_guest": {"quote": "Eli", "occurrence": 2}, "past": "entrevistó a Eli", "future": "entrevistará a Eli", "past_date": "2030-04-08", "future_date": "2030-04-10"}, "evidence": ["Nina entrevistó a Eli", "entrevistó a Eli", "entrevistó a Eli el 2030-04-08", "entrevistará a Eli el 2030-04-10"]}
+      }
+    }
+  ]
+}

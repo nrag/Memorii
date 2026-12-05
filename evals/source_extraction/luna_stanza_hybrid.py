@@ -1,0 +1,701 @@
+"""Replay Luna proposals with local Stanza-assisted citation grounding."""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from hashlib import sha256
+from pathlib import Path
+from time import perf_counter
+
+from stanza_runtime_class_evals import graph_scores, scored_graph_exact
+
+from memorii.core.memory_evolution.stanza_native_syntax import SyntaxToken, stanza_document_syntax
+from memorii.core.semantic_ingestion.contracts import (
+    ProviderEntityObject,
+    ProviderFact,
+    ProviderSemanticProposal,
+)
+from memorii.core.semantic_ingestion.linguistic_adapters import load_stanza_pipeline
+from memorii.core.semantic_ingestion.open_luna_stanza_profile import OpenGraphStanzaPack
+from memorii.core.semantic_ingestion.stanza_only_candidate import (
+    StanzaCandidateQuoteV1,
+    StanzaOnlyCandidateV1,
+    create_stanza_only_candidate,
+)
+
+
+class StanzaSyntaxAnalyzer:
+    def __init__(self, packs, assets):
+        self._packs = packs
+        self._assets = assets
+        self._pipelines = {}
+        self.metadata = {language: {"resource_manifest_digest": pack.manifest().resource_manifest_digest,
+                                    "runtime_version": pack.manifest().library_version, "package": "default_fast"}
+                         for language, pack in packs.items()}
+
+    def prepare(self, languages):
+        for language in sorted(set(languages)):
+            self._pipeline(language)
+
+    def _pipeline(self, language):
+        if language not in self._packs:
+            raise ValueError(f"no Stanza pack for {language}")
+        if language not in self._pipelines:
+            self._pipelines[language] = load_stanza_pipeline(
+                manifest=self._packs[language].manifest(), asset_root=self._assets,
+                language=language, package="default_fast",
+            )
+        return self._pipelines[language]
+
+    def analyze(self, text, language):
+        return tuple(stanza_document_syntax(self._pipeline(language)(text)))
+
+
+def create_analyzer(config: Path, assets: Path):
+    """Load each selected language lazily, reusing the production parser cache."""
+    payload = json.loads(config.read_text(encoding="utf-8"))
+    packs = [OpenGraphStanzaPack.model_validate(value) for value in payload["stanza_packs"]]
+    if len({pack.language for pack in packs}) != len(packs):
+        raise ValueError("duplicate Stanza language pack")
+    return StanzaSyntaxAnalyzer({pack.language: pack for pack in packs}, assets)
+
+
+def _candidate(note, proposal, selection_digest):
+    source = note["text"]
+    return create_stanza_only_candidate(
+        source_id=note["id"], source_digest=sha256(source.encode("utf-8")).hexdigest(),
+        source_text=source, source_start=0, source_end=len(source), language=note["language"],
+        selection_digest=selection_digest, origin="luna", proposal=proposal,
+    )
+
+
+def _unique_span(source, quote):
+    start = source.find(quote)
+    if start < 0 or source.find(quote, start + 1) >= 0:
+        return None
+    return start, start + len(quote)
+
+
+def _dependency_connected(sentence, spans, start, end):
+    """Require one in-span dependency connection between every selected span."""
+    tokens = sentence.tokens
+    selected = []
+    for first, last in spans:
+        overlaps = [token for token in tokens if token.start < last and first < token.end]
+        if not overlaps:
+            return False
+        selected.append({token.id for token in overlaps})
+    by_id = {token.id: token for token in tokens if start <= token.start and token.end <= end}
+    if any(token_id not in by_id for group in selected for token_id in group):
+        return False
+    adjacency = {token_id: set() for token_id in by_id}
+    for token in by_id.values():
+        if token.head in by_id:
+            adjacency[token.id].add(token.head)
+            adjacency[token.head].add(token.id)
+    visited = set(selected[0])
+    queue = list(visited)
+    while queue:
+        for neighbor in adjacency[queue.pop()] - visited:
+            visited.add(neighbor)
+            queue.append(neighbor)
+    return all(group & visited for group in selected[1:])
+
+
+def _source_envelopes(source, assertion, required_spans, sentences):
+    """Recover an omitted coordinated clause between two verbatim fragments."""
+    envelopes = set()
+    for split in range(1, len(assertion)):
+        if not assertion[split - 1].isspace():
+            continue
+        prefix, suffix = assertion[:split].rstrip(), assertion[split:].lstrip()
+        if len(prefix.split()) < 2 or len(suffix.split()) < 2:
+            continue
+        left, right = _unique_span(source, prefix), _unique_span(source, suffix)
+        if left is None or right is None or left[1] >= right[0]:
+            continue
+        if any(not (left[0] <= start < end <= left[1] or right[0] <= start < end <= right[1])
+               for start, end in required_spans):
+            continue
+        for sentence in sentences:
+            if not (sentence.tokens and sentence.tokens[0].start <= left[0] < right[1] <= sentence.tokens[-1].end):
+                continue
+            gap = [token for token in sentence.tokens if left[1] <= token.start and token.end <= right[0]]
+            if any(token.role in {"aux", "mark", "neg", "advmod"}
+                   or {"Polarity=Neg", "Mood=Cnd", "Mood=Sub"} & token.features for token in gap):
+                continue
+            by_id = {token.id: token for token in sentence.tokens}
+            if any(token.role == "cc" and token.head in by_id and by_id[token.head].role == "conj"
+                   and right[0] <= by_id[token.head].start and by_id[token.head].end <= right[1]
+                   for token in gap):
+                envelopes.add((left[0], right[1]))
+    return tuple(sorted(envelopes))
+
+
+def ground_rejected_facts(note, proposal, candidate, sentences):
+    """Extend a rejected quote only when a single dependency-connected span exists."""
+    source = note["text"]
+    rejected = set(candidate.rejected_members)
+    mention_spans = {quote.member_id: (quote.start, quote.end) for quote in candidate.quotes
+                     if quote.field == "mention"}
+    repairs = []
+    facts = []
+    for fact in proposal.facts:
+        if fact.local_id not in rejected or not isinstance(fact.object, ProviderEntityObject):
+            facts.append(fact)
+            continue
+        refs = [fact.subject_entity_ref, fact.object.entity_ref]
+        if fact.attributed_to_entity_ref is not None:
+            refs.append(fact.attributed_to_entity_ref)
+        if any(ref not in mention_spans for ref in refs):
+            facts.append(fact)
+            continue
+        if fact.assertion_quote in source:
+            facts.append(fact)
+            continue
+        anchor = _unique_span(source, fact.predicate_anchor_quote)
+        if anchor is None:
+            facts.append(fact)
+            continue
+        required = [anchor, *(mention_spans[ref] for ref in refs)]
+        assertions = _source_envelopes(source, fact.assertion_quote, required, sentences)
+        choices = set()
+        for assertion in assertions:
+            start, end = assertion
+            quote = source[start:end]
+            if _unique_span(source, quote) != (start, end):
+                continue
+            for sentence_index, sentence in enumerate(sentences):
+                if (sentence.tokens and sentence.tokens[0].start <= start < end <= sentence.tokens[-1].end
+                        and _dependency_connected(sentence, required, start, end)):
+                    choices.add((start, end, sentence_index))
+        if len(choices) != 1:
+            facts.append(fact)
+            continue
+        start, end, _ = choices.pop()
+        quote = source[start:end]
+        if quote == fact.assertion_quote:
+            facts.append(fact)
+            continue
+        facts.append(fact.model_copy(update={"assertion_quote": quote}))
+        repairs.append({"member_id": fact.local_id, "original_quote": fact.assertion_quote,
+                        "repaired_quote": quote, "start": start, "end": end})
+    return proposal.model_copy(update={"facts": tuple(facts)}), repairs
+
+
+def normalize_leading_articles(note, proposal, candidate, sentences, selection):
+    """Trim a bound leading definite article when all fact evidence survives."""
+    source = note["text"]
+    repairs = []
+    bound = {quote.member_id: quote for quote in candidate.quotes if quote.field.endswith(".assertion")}
+    accepted = {fact.local_id for fact in candidate.proposal.facts}
+    for fact in proposal.facts:
+        assertion = bound.get(fact.local_id)
+        if fact.local_id not in accepted or assertion is None:
+            continue
+        options = []
+        for sentence in sentences:
+            tokens = sentence.tokens
+            leading = [token for token in tokens if token.start == assertion.start]
+            if len(leading) != 1:
+                continue
+            article = leading[0]
+            if article.upos != "DET" or article.role != "det" or not {"Definite=Def", "PronType=Art"} <= article.features:
+                continue
+            if any(name.start < article.end and article.start < name.end for name in sentence.names):
+                continue
+            heads = [token for token in tokens if token.id == article.head and token.upos == "NOUN"
+                     and article.end <= token.start < token.end <= assertion.end]
+            if len(heads) != 1 or not (tokens[0].start <= assertion.start < assertion.end <= tokens[-1].end):
+                continue
+            after = article.end
+            while after < assertion.end and source[after].isspace():
+                after += 1
+            if after == article.end or after >= assertion.end:
+                continue
+            required = [quote for quote in candidate.quotes if quote.member_id == fact.local_id
+                        and quote.field != f"{fact.local_id}.assertion"]
+            refs = [fact.subject_entity_ref]
+            if isinstance(fact.object, ProviderEntityObject):
+                refs.append(fact.object.entity_ref)
+            if fact.attributed_to_entity_ref is not None:
+                refs.append(fact.attributed_to_entity_ref)
+            required.extend(quote for quote in candidate.quotes if quote.member_id in refs and quote.field == "mention")
+            if any(quote.start < after for quote in required):
+                continue
+            new_quote = source[after:assertion.end]
+            if _unique_span(source, new_quote) != (after, assertion.end):
+                continue
+            options.append((after, new_quote))
+        if len(options) != 1:
+            continue
+        start, new_quote = options[0]
+        replacement = fact.model_copy(update={"assertion_quote": new_quote})
+        amended = proposal.model_copy(update={"facts": tuple(replacement if item.local_id == fact.local_id else item
+                                                               for item in proposal.facts)})
+        rebound = _candidate(note, amended, selection)
+        if rebound.rejected_members != candidate.rejected_members:
+            continue
+        proposal, candidate = amended, rebound
+        repairs.append({"member_id": fact.local_id, "original_quote": fact.assertion_quote,
+                        "repaired_quote": new_quote, "start": start, "end": assertion.end})
+    return proposal, candidate, repairs
+
+
+_Span = tuple[int, int]
+_ScopeTrim = tuple[int, int, str]
+
+
+def _contains(bounds: _Span, span: StanzaCandidateQuoteV1 | SyntaxToken) -> bool:
+    return bounds[0] <= span.start < span.end <= bounds[1]
+
+
+def _nominal_apposition(
+    source: str, tokens: tuple[SyntaxToken, ...], endpoints: tuple[StanzaCandidateQuoteV1, ...],
+) -> int | None:
+    """Recognize a final comma-delimited common-noun description of an endpoint."""
+    commas = [index for index, token in enumerate(tokens) if source[token.start:token.end] == ","]
+    if not commas:
+        return None
+    cut = commas[-1]
+    if cut == 0 or cut == len(tokens) - 1:
+        return None
+    suffix = tokens[cut + 1:]
+    retained_heads = {
+        token.id for token in tokens[:cut]
+        if any(_contains((endpoint.start, endpoint.end), token) for endpoint in endpoints)
+    }
+    roots = [token for token in suffix if token.role == "appos" and token.head in retained_heads]
+    if len(roots) != 1:
+        return None
+    root, = roots
+    if root.upos != "NOUN":
+        return None
+    # A flat nominal description can be detached. Keep clauses, modifiers
+    # such as "former", names, conjunctions and additional discourse scope.
+    by_id = {token.id: token for token in suffix}
+    for token in suffix:
+        if (token.upos not in {"NOUN", "ADP", "DET"} or token.relation.endswith(":tmod")
+                or {"Polarity=Neg", "PronType=Neg", "Mood=Cnd", "Mood=Sub"} & token.features):
+            return None
+        seen = set()
+        while token.id != root.id:
+            if (token.head not in by_id or token.id in seen
+                    or token.role not in {"det", "compound", "flat", "nmod", "case"}):
+                return None
+            seen.add(token.id)
+            token = by_id[token.head]
+    return tokens[cut - 1].end
+
+
+def _event_without_actor(
+    source: str, tokens: tuple[SyntaxToken, ...], fact: ProviderFact,
+    endpoints: tuple[StanzaCandidateQuoteV1, ...], anchor: StanzaCandidateQuoteV1,
+    candidate: StanzaOnlyCandidateV1,
+) -> int | None:
+    """Keep a verb-led event clause with its target and independently bound actor."""
+    event, target = endpoints
+    if event.start != anchor.start or not _contains((event.start, event.end), target):
+        return None
+    verbs = [token for token in tokens if token.start == anchor.start and token.upos == "VERB"
+             and token.role == "root" and token.end <= anchor.end]
+    leading = [token for token in tokens if token.end <= event.start]
+    if (len(verbs) != 1 or not leading or any(token.upos != "PROPN" for token in leading)
+            or not source[leading[-1].end:event.start].isspace()):
+        return None
+    subjects = [token for token in leading if token.head == verbs[0].id and token.relation == "nsubj"]
+    if len(subjects) != 1:
+        return None
+    subject, = subjects
+    if any(token != subject and (token.head != subject.id or token.role not in {"flat", "compound"})
+           for token in leading):
+        return None
+    actor_ids = {quote.member_id for quote in candidate.quotes if quote.field == "mention"
+                 and quote.start == leading[0].start and quote.end == leading[-1].end}
+    related_ids = {other.local_id for other in candidate.proposal.facts
+                   if isinstance(other.object, ProviderEntityObject)
+                   and other.subject_entity_ref == fact.subject_entity_ref
+                   and other.object.entity_ref in actor_ids
+                   and other.polarity == "positive" and other.commitment == "asserted"
+                   and other.attributed_to_entity_ref is None
+                   and other.temporal_qualifier_quotes == fact.temporal_qualifier_quotes}
+    if not any(quote.member_id in related_ids and quote.field == f"{quote.member_id}.predicate"
+               and (quote.start, quote.end) == (anchor.start, anchor.end) for quote in candidate.quotes):
+        return None
+    return event.start
+
+
+def normalize_citation_scope(note, proposal, candidate, sentences, selection):
+    """Trim an independently grounded fact's quote using local syntax only."""
+    source = note["text"]
+    repairs = []
+    for fact in proposal.facts:
+        if (not isinstance(fact.object, ProviderEntityObject) or fact.polarity != "positive"
+                or fact.commitment != "asserted" or fact.attributed_to_entity_ref is not None):
+            continue
+        quotes = {quote.field: quote for quote in candidate.quotes if quote.member_id == fact.local_id}
+        assertion = quotes.pop(f"{fact.local_id}.assertion", None)
+        anchor = quotes.get(f"{fact.local_id}.predicate")
+        if assertion is None or anchor is None:
+            continue
+        mentions = {quote.member_id: quote for quote in candidate.quotes if quote.field == "mention"}
+        endpoints = (mentions[fact.subject_entity_ref], mentions[fact.object.entity_ref])
+        required = (*endpoints, *(quote for quote in candidate.quotes
+                                  if quote.member_id == fact.local_id and quote != assertion))
+        options: list[_ScopeTrim] = []
+        for sentence in sentences:
+            tokens = tuple(token for token in sentence.tokens if _contains((assertion.start, assertion.end), token))
+            if not tokens or (tokens[0].start, tokens[-1].end) != (assertion.start, assertion.end):
+                continue
+            if any(token.start < boundary < token.end for token in sentence.tokens
+                   for boundary in (assertion.start, assertion.end)):
+                continue
+            end = _nominal_apposition(source, tokens, endpoints)
+            if end is not None and not any(end < span.end and span.start < assertion.end
+                                            for span in (*sentence.names, *mentions.values())):
+                options.append((assertion.start, end, "trailing_nominal_apposition"))
+            start = _event_without_actor(source, tokens, fact, endpoints, anchor, candidate)
+            if start is not None:
+                options.append((start, assertion.end, "event_target_without_actor"))
+        valid = [(start, end, rule) for start, end, rule in options
+                 if all(_contains((start, end), quote) for quote in required)
+                 and _unique_span(source, source[start:end]) == (start, end)]
+        if len(valid) != 1:
+            continue
+        (start, end, rule), = valid
+        new_quote = source[start:end]
+        replacement = fact.model_copy(update={"assertion_quote": new_quote})
+        amended = proposal.model_copy(update={"facts": tuple(replacement if item.local_id == fact.local_id else item
+                                                               for item in proposal.facts)})
+        rebound = _candidate(note, amended, selection)
+        unchanged = tuple(quote for quote in candidate.quotes if quote != assertion)
+        current = tuple(quote for quote in rebound.quotes if (quote.member_id, quote.field)
+                        != (assertion.member_id, assertion.field))
+        if rebound.rejected_members != candidate.rejected_members or current != unchanged:
+            continue
+        proposal, candidate = amended, rebound
+        repairs.append({"member_id": fact.local_id, "rule": rule, "original_quote": assertion.quote,
+                        "repaired_quote": new_quote, "start": start, "end": end})
+    return proposal, candidate, repairs
+
+
+_CLOSING_QUOTES = {"”": "“", "»": "«", '"': '"'}
+_QUOTE_MARKS = frozenset("\"“”«»‘’‹›„‟")
+
+
+def _terminal_punctuation_cut(source, sentence, assertion, anchor, attribution):
+    """Locate a detachable final full stop or a single attributed quote's closing delimiter."""
+    tokens = sentence.tokens
+    if not tokens or not _contains((tokens[0].start, tokens[-1].end), assertion):
+        return None
+    boundary = len(tokens)
+    while boundary and tokens[boundary - 1].upos == "PUNCT" and tokens[boundary - 1].role == "punct":
+        boundary -= 1
+    if not 0 < boundary < len(tokens):
+        return None
+    final_word = tokens[boundary - 1]
+    end = final_word.end
+    terminal = tokens[boundary:]
+    if assertion.end not in {token.end for token in terminal} or terminal[0].start != end:
+        return None
+    if any(name.start < assertion.end and name.end > end for name in sentence.names):
+        return None
+
+    suffix = source[end:tokens[-1].end]
+    if "." in suffix:
+        word = source[final_word.start:end]
+        if ("Abbr=Yes" in final_word.features or "." in word or len(word) == 1
+                or (boundary > 1 and "." in source[tokens[boundary - 2].start:tokens[boundary - 2].end])):
+            return None
+        if final_word.upos == "PROPN" and word.isalpha() and len(word) <= 4 and not any(
+            name.label == "PERSON" and name.start <= final_word.start < end <= name.end for name in sentence.names
+        ):
+            return None
+    if suffix == ".":
+        return end
+
+    closing = suffix.strip(".")
+    opening = _CLOSING_QUOTES.get(closing)
+    if opening is None or suffix not in {closing, f".{closing}", f"{closing}."} or attribution is None:
+        return None
+    delimiters = [(offset, mark) for offset, mark in enumerate(source[tokens[0].start:end], tokens[0].start)
+                  if mark in _QUOTE_MARKS]
+    if len(delimiters) != 1:
+        return None
+    (offset, mark), = delimiters
+    if mark == opening and assertion.start <= attribution.start < attribution.end <= offset < anchor.start:
+        return end
+    return None
+
+
+def normalize_terminal_punctuation(note, proposal, candidate, sentences, selection):
+    """Trim punctuation from an assertion span and leave all other source bindings intact."""
+    source = note["text"]
+    repairs = []
+    for fact in proposal.facts:
+        if not isinstance(fact.object, ProviderEntityObject):
+            continue
+        quotes = {quote.field: quote for quote in candidate.quotes if quote.member_id == fact.local_id}
+        assertion = quotes.pop(f"{fact.local_id}.assertion", None)
+        anchor = quotes.get(f"{fact.local_id}.predicate")
+        if assertion is None or anchor is None:
+            continue
+        mentions = {quote.member_id: quote for quote in candidate.quotes if quote.field == "mention"}
+        attribution = mentions.get(fact.attributed_to_entity_ref) if fact.commitment == "quoted" else None
+        endpoints = (mentions[fact.subject_entity_ref], mentions[fact.object.entity_ref])
+        required = (*endpoints, *(quote for quote in candidate.quotes
+                                  if quote.member_id == fact.local_id and quote != assertion))
+        if fact.attributed_to_entity_ref:
+            required = (*required, mentions[fact.attributed_to_entity_ref])
+        options = [end for sentence in sentences
+                   if (end := _terminal_punctuation_cut(source, sentence, assertion, anchor, attribution)) is not None
+                   and all(_contains((assertion.start, end), quote) for quote in required)]
+        if len(options) != 1:
+            continue
+        end, = options
+        new_quote = source[assertion.start:end]
+        if _unique_span(source, new_quote) != (assertion.start, end):
+            continue
+        replacement = fact.model_copy(update={"assertion_quote": new_quote})
+        amended = proposal.model_copy(update={"facts": tuple(replacement if item.local_id == fact.local_id else item
+                                                               for item in proposal.facts)})
+        rebound = _candidate(note, amended, selection)
+        unchanged = tuple(quote for quote in candidate.quotes if quote != assertion)
+        current = tuple(quote for quote in rebound.quotes if (quote.member_id, quote.field)
+                        != (assertion.member_id, assertion.field))
+        if rebound.rejected_members != candidate.rejected_members or current != unchanged:
+            continue
+        proposal, candidate = amended, rebound
+        repairs.append({"member_id": fact.local_id, "rule": "terminal_punctuation",
+                        "original_quote": assertion.quote, "repaired_quote": new_quote,
+                        "start": assertion.start, "end": end})
+    return proposal, candidate, repairs
+
+
+def _has_bound_event_link(candidate, event_id, predicate, anchor, object_ids, covering):
+    """Require support for a distinct edge to survive shortening the target quote."""
+    for fact in candidate.proposal.facts:
+        if (fact.predicate_id != predicate or fact.subject_entity_ref != event_id
+                or not isinstance(fact.object, ProviderEntityObject) or fact.object.entity_ref not in object_ids
+                or fact.polarity != "positive" or fact.commitment != "asserted"
+                or fact.attributed_to_entity_ref is not None or fact.temporal_qualifier_quotes):
+            continue
+        quotes = {quote.field: quote for quote in candidate.quotes if quote.member_id == fact.local_id}
+        predicate_quote = quotes.get(f"{fact.local_id}.predicate")
+        assertion = quotes.get(f"{fact.local_id}.assertion")
+        if (predicate_quote is not None and predicate_quote.start == anchor
+                and assertion is not None and all(_contains((assertion.start, assertion.end), item) for item in covering)):
+            return True
+    return False
+
+
+def _has_direct_object(tokens, verb_id, target):
+    pending = [token.id for token in tokens if token.head == verb_id and token.role in {"obj", "iobj"}]
+    seen = set()
+    while pending:
+        identifier = pending.pop()
+        if identifier in seen:
+            continue
+        seen.add(identifier)
+        if any(token.id == identifier and _contains((target.start, target.end), token) for token in tokens):
+            return True
+        pending.extend(token.id for token in tokens if token.head == identifier
+                       and token.role in {"flat", "compound", "appos", "nummod"})
+    return False
+
+
+def _event_takes_target(tokens, verb, event, target, candidate, target_id, event_ids):
+    if _has_direct_object(tokens, verb.id, target):
+        return True
+    if event.end > target.start or any(token.head == verb.id and token.role in {"obj", "iobj"} for token in tokens):
+        return False
+
+    # In a shared-object coordination, retain both verbs and the object within one quote.
+    for conjunct in tokens:
+        if not (event.end <= conjunct.start < target.start and conjunct.head == verb.id
+                and conjunct.role == "conj" and conjunct.upos == "VERB"):
+            continue
+        if (any(token.head == conjunct.id and token.role == "nsubj" for token in tokens)
+                or not _has_direct_object(tokens, conjunct.id, target)):
+            continue
+        if any(quote.member_id in event_ids and quote.field == "mention" and quote.start == conjunct.start
+               and _has_bound_event_link(candidate, quote.member_id, "target", conjunct.start, {target_id}, ())
+               for quote in candidate.quotes):
+            return True
+    return False
+
+
+def _target_prefix_cut(source, sentence, fact, assertion, anchor, event, target, candidate, event_ids):
+    tokens = sentence.tokens
+    if (not tokens or not _contains((tokens[0].start, tokens[-1].end), assertion) or event.start != anchor.start
+            or target.start < event.start or event.start <= assertion.start
+            or any(token.start < boundary < token.end for token in tokens
+                   for boundary in (assertion.start, event.start, assertion.end))):
+        return None
+    if any(token.role in {"aux", "mark", "advcl", "advmod", "neg", "discourse"}
+           or token.relation.endswith(":tmod")
+           or {"Polarity=Neg", "PronType=Neg", "Mood=Cnd", "Mood=Sub", "Mood=Imp", "ConjType=Disj"} & token.features
+           for token in tokens):
+        return None
+    verbs = [token for token in tokens if token.start == anchor.start and token.end <= anchor.end
+             and token.upos == "VERB" and token.role in {"root", "conj"}]
+    leading = tuple(token for token in tokens if _contains((assertion.start, event.start), token))
+    if len(verbs) != 1 or not leading or leading[0].start != assertion.start:
+        return None
+    verb, = verbs
+    if not source[leading[-1].end:event.start].isspace():
+        return None
+    # Dependency role `cc` does not establish whether the conjunction is additive or disjunctive.
+    if any(token.upos != "PROPN" for token in leading):
+        return None
+    subjects = [token for token in tokens if token.head == verb.id and token.relation == "nsubj"]
+    if len(subjects) != 1:
+        return None
+    subject, = subjects
+    if subject not in leading or any(token != subject and (token.head != subject.id
+                                     or token.role not in {"flat", "compound"}) for token in leading):
+        return None
+    actor_ids = {quote.member_id for quote in candidate.quotes if quote.field == "mention"
+                 and (quote.start, quote.end) == (leading[0].start, leading[-1].end)}
+    # The original actor citation retains the removed subject.
+    if not _has_bound_event_link(candidate, fact.subject_entity_ref, "performed_by", anchor.start, actor_ids, leading):
+        return None
+    if not _event_takes_target(tokens, verb, event, target, candidate, fact.object.entity_ref, event_ids):
+        return None
+    if not _dependency_connected(sentence, ((anchor.start, anchor.end), (target.start, target.end)),
+                                 event.start, assertion.end):
+        return None
+    return event.start
+
+
+def normalize_target_citations(note, proposal, candidate, sentences, selection):
+    """Trim independently grounded leading context, preserving the anchored event and target."""
+    source = note["text"]
+    repairs = []
+    event_ids = {mention.local_id for mention in candidate.proposal.mentions if mention.proposed_type == "event"}
+    for fact in proposal.facts:
+        if (fact.predicate_id != "target" or fact.subject_entity_ref not in event_ids
+                or not isinstance(fact.object, ProviderEntityObject) or fact.polarity != "positive"
+                or fact.commitment != "asserted" or fact.attributed_to_entity_ref is not None
+                or fact.temporal_qualifier_quotes):
+            continue
+        quotes = {quote.field: quote for quote in candidate.quotes if quote.member_id == fact.local_id}
+        assertion = quotes.pop(f"{fact.local_id}.assertion", None)
+        anchor = quotes.get(f"{fact.local_id}.predicate")
+        if assertion is None or anchor is None:
+            continue
+        mentions = {quote.member_id: quote for quote in candidate.quotes if quote.field == "mention"}
+        event, target = mentions[fact.subject_entity_ref], mentions[fact.object.entity_ref]
+        required = (event, target, *quotes.values())
+        options = [start for sentence in sentences if (start := _target_prefix_cut(
+            source, sentence, fact, assertion, anchor, event, target, candidate, event_ids)) is not None
+            and all(_contains((start, assertion.end), quote) for quote in required)]
+        if len(options) != 1:
+            continue
+        start, = options
+        new_quote = source[start:assertion.end]
+        if _unique_span(source, new_quote) != (start, assertion.end):
+            continue
+        replacement = fact.model_copy(update={"assertion_quote": new_quote})
+        amended = proposal.model_copy(update={"facts": tuple(replacement if item.local_id == fact.local_id else item
+                                                               for item in proposal.facts)})
+        rebound = _candidate(note, amended, selection)
+        unchanged = tuple(quote for quote in candidate.quotes if quote != assertion)
+        current = tuple(quote for quote in rebound.quotes if (quote.member_id, quote.field)
+                        != (assertion.member_id, assertion.field))
+        if (rebound.rejected_members != candidate.rejected_members or current != unchanged
+                or rebound.proposal != candidate.proposal.model_copy(update={"facts": tuple(
+                    replacement if item.local_id == fact.local_id else item for item in candidate.proposal.facts
+                )})):
+            continue
+        proposal, candidate = amended, rebound
+        repairs.append({"member_id": fact.local_id, "rule": "event_target_leading_context",
+                        "original_quote": assertion.quote, "repaired_quote": new_quote,
+                        "start": start, "end": assertion.end})
+    return proposal, candidate, repairs
+
+
+def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=False, trim_punctuation=False,
+           trim_targets=False, repair_stitched=True):
+    """Score original Luna proposals after source-grounding, with no provider calls."""
+    rows = baseline["cases"]
+    if len(rows) != len(notes) or any((row["id"], row["language"]) != (note["id"], note["language"])
+                                      for row, note in zip(rows, notes, strict=True)):
+        raise ValueError("one-call report does not match the selected corpus")
+    selection = baseline["selection_digest"]
+    totals = {group: Counter() for group in ("all", "en", "es")}
+    cases = []
+    for note, row in zip(notes, rows, strict=True):
+        started = perf_counter()
+        proposal = (ProviderSemanticProposal.model_validate_json(json.dumps(row["proposal"]))
+                    if row["proposal"] is not None else None)
+        candidate = _candidate(note, proposal, selection) if proposal is not None else None
+        if candidate is not None and candidate.model_dump(mode="json") != row["candidate"]:
+            raise ValueError(f"one-call source binding no longer matches {note['id']}")
+        repairs = []
+        article_repairs = []
+        scope_repairs = []
+        punctuation_repairs = []
+        target_repairs = []
+        if candidate is not None:
+            sentences = analyzer.analyze(text=note["text"], language=note["language"])
+            if repair_stitched:
+                proposal, repairs = ground_rejected_facts(note, proposal, candidate, sentences)
+                candidate = _candidate(note, proposal, selection)
+            if normalize_articles:
+                proposal, candidate, article_repairs = normalize_leading_articles(
+                    note, proposal, candidate, sentences, selection)
+            if trim_scope:
+                proposal, candidate, scope_repairs = normalize_citation_scope(
+                    note, proposal, candidate, sentences, selection)
+            if trim_punctuation:
+                proposal, candidate, punctuation_repairs = normalize_terminal_punctuation(
+                    note, proposal, candidate, sentences, selection)
+            if trim_targets:
+                proposal, candidate, target_repairs = normalize_target_citations(
+                    note, proposal, candidate, sentences, selection)
+            accepted = {fact.local_id for fact in candidate.proposal.facts}
+            repairs = [repair for repair in repairs if repair["member_id"] in accepted]
+        elapsed = round((perf_counter() - started) * 1000, 3)
+        counts = graph_scores(note, candidate)
+        rejected = list(candidate.rejected_members) if candidate is not None else []
+        exact = (row["transport_outcome"] in ("accepted", "abstained") and candidate is not None
+                 and not row["transport_rejected_members"] and not rejected and scored_graph_exact(counts))
+        case = {**row, "proposal": proposal.model_dump(mode="json") if proposal is not None else None,
+                "candidate": candidate.model_dump(mode="json") if candidate is not None else None,
+                "binding_rejected_members": rejected, "scored_graph_exact": exact, **counts,
+                "elapsed_ms": round(row["elapsed_ms"] + elapsed, 3), "stanza_repairs": repairs,
+                "stanza_elapsed_ms": elapsed,
+                "additional_provider_attempts": 0}
+        if normalize_articles:
+            case["article_repairs"] = article_repairs
+        if trim_scope:
+            case["scope_repairs"] = scope_repairs
+        if trim_punctuation:
+            case["punctuation_repairs"] = punctuation_repairs
+        if trim_targets:
+            case["target_repairs"] = target_repairs
+        cases.append(case)
+        for group in ("all", note["language"]):
+            summary = totals[group]
+            summary.update(counts)
+            summary["notes"] += 1
+            summary["provider_attempts"] += row["provider_attempts"]
+            summary["additional_provider_attempts"] += 0
+            summary["elapsed_ms"] += row["elapsed_ms"] + elapsed
+            summary["stanza_elapsed_ms"] += elapsed
+            summary[f"outcome_{row['transport_outcome']}"] += 1
+            summary["scored_graph_exact_notes"] += int(exact)
+            summary["stanza_repairs"] += len(repairs)
+            if normalize_articles:
+                summary["article_repairs"] += len(article_repairs)
+            if trim_scope:
+                summary["scope_repairs"] += len(scope_repairs)
+            if trim_punctuation:
+                summary["punctuation_repairs"] += len(punctuation_repairs)
+            if trim_targets:
+                summary["target_repairs"] += len(target_repairs)
+    scores = {group: {key: round(value, 3) if key.endswith("elapsed_ms") else value
+                      for key, value in counts.items()} for group, counts in totals.items()}
+    return {"scores": scores, "cases": cases, "stanza_assets": getattr(analyzer, "metadata", {})}

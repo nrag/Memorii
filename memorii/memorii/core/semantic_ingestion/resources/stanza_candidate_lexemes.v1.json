@@ -1,0 +1,1251 @@
+{
+  "schema_id": "memorii.stanza-candidate-lexemes.v1",
+  "status": "unverified_candidate_hints",
+  "source": "evals/source_extraction/vocabulary/persona-starter-v1.json",
+  "note": "Lexemes suggest candidates only; they are not semantic validation, a closed label list or authority to commit.",
+  "entity_types": [
+    {
+      "source_id": "Person",
+      "candidate_lexemes": {
+        "en": [
+          "person",
+          "individual",
+          "contact",
+          "customer",
+          "employee",
+          "family member"
+        ],
+        "es": [
+          "persona",
+          "individuo",
+          "contacto",
+          "cliente",
+          "empleado",
+          "familiar"
+        ]
+      }
+    },
+    {
+      "source_id": "Organization",
+      "candidate_lexemes": {
+        "en": [
+          "organization",
+          "company",
+          "institution",
+          "business",
+          "school",
+          "supplier",
+          "vendor"
+        ],
+        "es": [
+          "organizaci\u00f3n",
+          "empresa",
+          "instituci\u00f3n",
+          "negocio",
+          "escuela",
+          "proveedor",
+          "empresa proveedora"
+        ]
+      }
+    },
+    {
+      "source_id": "Group",
+      "candidate_lexemes": {
+        "en": [
+          "group",
+          "team",
+          "household",
+          "department",
+          "crew",
+          "family"
+        ],
+        "es": [
+          "grupo",
+          "equipo",
+          "hogar",
+          "departamento",
+          "plantilla",
+          "familia"
+        ]
+      }
+    },
+    {
+      "source_id": "Role",
+      "candidate_lexemes": {
+        "en": [
+          "role",
+          "position",
+          "owner",
+          "reviewer",
+          "supplier",
+          "vendor",
+          "assignee",
+          "caregiver"
+        ],
+        "es": [
+          "cargo",
+          "funci\u00f3n",
+          "responsable",
+          "revisor",
+          "proveedor",
+          "asignado",
+          "cuidador"
+        ]
+      }
+    },
+    {
+      "source_id": "Project",
+      "candidate_lexemes": {
+        "en": [
+          "project",
+          "campaign",
+          "initiative",
+          "launch",
+          "trip"
+        ],
+        "es": [
+          "proyecto",
+          "campa\u00f1a",
+          "iniciativa",
+          "lanzamiento",
+          "viaje"
+        ]
+      }
+    },
+    {
+      "source_id": "WorkItem",
+      "candidate_lexemes": {
+        "en": [
+          "task",
+          "work item",
+          "action item",
+          "follow-up",
+          "repair",
+          "call"
+        ],
+        "es": [
+          "tarea",
+          "actividad",
+          "tarea pendiente",
+          "seguimiento",
+          "reparaci\u00f3n",
+          "llamada"
+        ]
+      }
+    },
+    {
+      "source_id": "Goal",
+      "candidate_lexemes": {
+        "en": [
+          "goal",
+          "objective",
+          "target",
+          "aim"
+        ],
+        "es": [
+          "meta",
+          "objetivo",
+          "prop\u00f3sito"
+        ]
+      }
+    },
+    {
+      "source_id": "Decision",
+      "candidate_lexemes": {
+        "en": [
+          "decision",
+          "choice",
+          "resolution",
+          "approval"
+        ],
+        "es": [
+          "decisi\u00f3n",
+          "elecci\u00f3n",
+          "resoluci\u00f3n",
+          "aprobaci\u00f3n"
+        ]
+      }
+    },
+    {
+      "source_id": "Issue",
+      "candidate_lexemes": {
+        "en": [
+          "issue",
+          "problem",
+          "incident",
+          "bug",
+          "complaint",
+          "blocker"
+        ],
+        "es": [
+          "problema",
+          "incidencia",
+          "incidente",
+          "error",
+          "reclamaci\u00f3n",
+          "bloqueo"
+        ]
+      }
+    },
+    {
+      "source_id": "Event",
+      "candidate_lexemes": {
+        "en": [
+          "event",
+          "meeting",
+          "call",
+          "follow-up",
+          "appointment",
+          "incident",
+          "interview",
+          "visit"
+        ],
+        "es": [
+          "evento",
+          "reuni\u00f3n",
+          "llamada",
+          "seguimiento",
+          "cita",
+          "incidente",
+          "entrevista",
+          "visita"
+        ]
+      }
+    },
+    {
+      "source_id": "Place",
+      "candidate_lexemes": {
+        "en": [
+          "place",
+          "location",
+          "address",
+          "office",
+          "venue"
+        ],
+        "es": [
+          "lugar",
+          "ubicaci\u00f3n",
+          "direcci\u00f3n",
+          "oficina",
+          "sede"
+        ]
+      }
+    },
+    {
+      "source_id": "Document",
+      "candidate_lexemes": {
+        "en": [
+          "document",
+          "report",
+          "invoice",
+          "policy document",
+          "specification",
+          "receipt",
+          "draft"
+        ],
+        "es": [
+          "documento",
+          "informe",
+          "factura",
+          "documento de pol\u00edtica",
+          "especificaci\u00f3n",
+          "recibo",
+          "borrador"
+        ]
+      }
+    },
+    {
+      "source_id": "Message",
+      "candidate_lexemes": {
+        "en": [
+          "message",
+          "email",
+          "follow-up",
+          "text message",
+          "notification"
+        ],
+        "es": [
+          "mensaje",
+          "correo",
+          "seguimiento",
+          "mensaje de texto",
+          "notificaci\u00f3n"
+        ]
+      }
+    },
+    {
+      "source_id": "ProductService",
+      "candidate_lexemes": {
+        "en": [
+          "product",
+          "service",
+          "software",
+          "subscription service",
+          "utility"
+        ],
+        "es": [
+          "producto",
+          "servicio",
+          "programa",
+          "servicio de suscripci\u00f3n",
+          "servicio p\u00fablico"
+        ]
+      }
+    },
+    {
+      "source_id": "Asset",
+      "candidate_lexemes": {
+        "en": [
+          "asset",
+          "equipment",
+          "device",
+          "repository",
+          "vehicle"
+        ],
+        "es": [
+          "activo",
+          "equipo",
+          "dispositivo",
+          "repositorio",
+          "veh\u00edculo"
+        ]
+      }
+    },
+    {
+      "source_id": "Agreement",
+      "candidate_lexemes": {
+        "en": [
+          "agreement",
+          "contract",
+          "subscription",
+          "lease",
+          "warranty"
+        ],
+        "es": [
+          "acuerdo",
+          "contrato",
+          "suscripci\u00f3n",
+          "arrendamiento",
+          "garant\u00eda"
+        ]
+      }
+    },
+    {
+      "source_id": "Account",
+      "candidate_lexemes": {
+        "en": [
+          "account",
+          "customer account",
+          "service account"
+        ],
+        "es": [
+          "cuenta",
+          "cuenta de cliente",
+          "cuenta de servicio"
+        ]
+      }
+    },
+    {
+      "source_id": "Obligation",
+      "candidate_lexemes": {
+        "en": [
+          "obligation",
+          "bill",
+          "invoice",
+          "payment obligation"
+        ],
+        "es": [
+          "obligaci\u00f3n",
+          "factura",
+          "recibo",
+          "obligaci\u00f3n de pago"
+        ]
+      }
+    },
+    {
+      "source_id": "Opportunity",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity",
+          "prospect",
+          "sales prospect",
+          "job opportunity"
+        ],
+        "es": [
+          "oportunidad",
+          "prospecto",
+          "oportunidad comercial",
+          "oportunidad laboral"
+        ]
+      }
+    },
+    {
+      "source_id": "Animal",
+      "candidate_lexemes": {
+        "en": [
+          "animal",
+          "pet",
+          "dog",
+          "cat"
+        ],
+        "es": [
+          "animal",
+          "mascota",
+          "perro",
+          "gato"
+        ]
+      }
+    }
+  ],
+  "relations": [
+    {
+      "source_id": "member_of",
+      "direction": "Person -> Group or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "member of",
+          "belongs to"
+        ],
+        "es": [
+          "miembro de",
+          "pertenece a"
+        ]
+      }
+    },
+    {
+      "source_id": "has_role",
+      "direction": "Person or Organization -> Role",
+      "candidate_lexemes": {
+        "en": [
+          "holds the role",
+          "serves as"
+        ],
+        "es": [
+          "tiene el cargo",
+          "desempe\u00f1a la funci\u00f3n"
+        ]
+      }
+    },
+    {
+      "source_id": "role_scoped_to",
+      "direction": "Role -> Group or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "role within",
+          "role at"
+        ],
+        "es": [
+          "cargo en",
+          "funci\u00f3n dentro de"
+        ]
+      }
+    },
+    {
+      "source_id": "reports_to",
+      "direction": "Person -> Person",
+      "candidate_lexemes": {
+        "en": [
+          "reports to",
+          "supervised by"
+        ],
+        "es": [
+          "reporta a",
+          "supervisado por"
+        ]
+      }
+    },
+    {
+      "source_id": "group_part_of",
+      "direction": "Group -> Group or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "part of",
+          "division of"
+        ],
+        "es": [
+          "forma parte de",
+          "divisi\u00f3n de"
+        ]
+      }
+    },
+    {
+      "source_id": "parent_of",
+      "direction": "Person -> Person",
+      "candidate_lexemes": {
+        "en": [
+          "parent of",
+          "mother of",
+          "father of"
+        ],
+        "es": [
+          "progenitor de",
+          "madre de",
+          "padre de"
+        ]
+      }
+    },
+    {
+      "source_id": "partner_of",
+      "direction": "Person -> Person",
+      "candidate_lexemes": {
+        "en": [
+          "partner of",
+          "spouse of"
+        ],
+        "es": [
+          "pareja de",
+          "c\u00f3nyuge de"
+        ]
+      }
+    },
+    {
+      "source_id": "sibling_of",
+      "direction": "Person -> Person",
+      "candidate_lexemes": {
+        "en": [
+          "sibling of",
+          "brother of",
+          "sister of"
+        ],
+        "es": [
+          "hermano de",
+          "hermana de"
+        ]
+      }
+    },
+    {
+      "source_id": "caregiver_for",
+      "direction": "Person -> Person",
+      "candidate_lexemes": {
+        "en": [
+          "cares for",
+          "caregiver for"
+        ],
+        "es": [
+          "cuida de",
+          "cuidador de"
+        ]
+      }
+    },
+    {
+      "source_id": "project_owned_by",
+      "direction": "Project -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "project owner",
+          "accountable for the project",
+          "owner",
+          "owns",
+          "owned by"
+        ],
+        "es": [
+          "responsable del proyecto",
+          "a cargo del proyecto",
+          "responsable",
+          "propietario",
+          "es due\u00f1o de",
+          "a cargo de"
+        ]
+      }
+    },
+    {
+      "source_id": "project_advances_goal",
+      "direction": "Project -> Goal",
+      "candidate_lexemes": {
+        "en": [
+          "advances the goal",
+          "supports the objective"
+        ],
+        "es": [
+          "contribuye al objetivo",
+          "apoya la meta"
+        ]
+      }
+    },
+    {
+      "source_id": "project_has_work_item",
+      "direction": "Project -> WorkItem",
+      "candidate_lexemes": {
+        "en": [
+          "project task",
+          "work item in the project"
+        ],
+        "es": [
+          "tarea del proyecto",
+          "trabajo del proyecto"
+        ]
+      }
+    },
+    {
+      "source_id": "work_item_assigned_to",
+      "direction": "WorkItem -> Person or Group",
+      "candidate_lexemes": {
+        "en": [
+          "assigned to",
+          "assignee",
+          "assigned",
+          "responsible for",
+          "handle"
+        ],
+        "es": [
+          "asignado a",
+          "persona asignada",
+          "asignado",
+          "responsable de",
+          "encargarse de"
+        ]
+      }
+    },
+    {
+      "source_id": "work_item_depends_on",
+      "direction": "WorkItem -> WorkItem",
+      "candidate_lexemes": {
+        "en": [
+          "depends on",
+          "blocked by"
+        ],
+        "es": [
+          "depende de",
+          "bloqueado por"
+        ]
+      }
+    },
+    {
+      "source_id": "work_item_due_on",
+      "direction": "WorkItem -> LocalDate",
+      "candidate_lexemes": {
+        "en": [
+          "due on",
+          "deadline",
+          "due date"
+        ],
+        "es": [
+          "vence el",
+          "fecha l\u00edmite",
+          "fecha de vencimiento"
+        ]
+      }
+    },
+    {
+      "source_id": "work_item_status",
+      "direction": "WorkItem -> StatusText",
+      "candidate_lexemes": {
+        "en": [
+          "status",
+          "marked complete"
+        ],
+        "es": [
+          "estado",
+          "marcado como completado"
+        ]
+      }
+    },
+    {
+      "source_id": "goal_owned_by",
+      "direction": "Goal -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "goal owner",
+          "responsible for the goal"
+        ],
+        "es": [
+          "responsable del objetivo",
+          "a cargo de la meta"
+        ]
+      }
+    },
+    {
+      "source_id": "decision_made_by",
+      "direction": "Decision -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "decided by",
+          "decision maker"
+        ],
+        "es": [
+          "decidido por",
+          "responsable de la decisi\u00f3n"
+        ]
+      }
+    },
+    {
+      "source_id": "decision_concerns",
+      "direction": "Decision -> Project, WorkItem, Issue, or Goal",
+      "candidate_lexemes": {
+        "en": [
+          "decision about",
+          "decision concerns"
+        ],
+        "es": [
+          "decisi\u00f3n sobre",
+          "decisi\u00f3n relativa a"
+        ]
+      }
+    },
+    {
+      "source_id": "decision_supersedes",
+      "direction": "Decision -> Decision",
+      "candidate_lexemes": {
+        "en": [
+          "replaces the decision",
+          "supersedes"
+        ],
+        "es": [
+          "sustituye la decisi\u00f3n",
+          "reemplaza"
+        ]
+      }
+    },
+    {
+      "source_id": "issue_reported_by",
+      "direction": "Issue -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "reported by",
+          "issue reporter"
+        ],
+        "es": [
+          "informado por",
+          "reportado por"
+        ]
+      }
+    },
+    {
+      "source_id": "issue_affects",
+      "direction": "Issue -> Project, ProductService, Asset, or WorkItem",
+      "candidate_lexemes": {
+        "en": [
+          "affects",
+          "impacts",
+          "affected by",
+          "affected service"
+        ],
+        "es": [
+          "afecta a",
+          "impacta en",
+          "afectado por",
+          "servicio afectado"
+        ]
+      }
+    },
+    {
+      "source_id": "issue_resolved_by",
+      "direction": "Issue -> WorkItem or Decision",
+      "candidate_lexemes": {
+        "en": [
+          "resolved by",
+          "fixed by"
+        ],
+        "es": [
+          "resuelto por",
+          "solucionado por"
+        ]
+      }
+    },
+    {
+      "source_id": "event_participant",
+      "direction": "Event -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "attended",
+          "participant",
+          "attendee",
+          "participated in"
+        ],
+        "es": [
+          "asisti\u00f3",
+          "participante",
+          "asistente",
+          "particip\u00f3 en"
+        ]
+      }
+    },
+    {
+      "source_id": "event_time",
+      "direction": "Event -> TimeInterval",
+      "candidate_lexemes": {
+        "en": [
+          "scheduled for",
+          "takes place at",
+          "appointment time",
+          "scheduled time"
+        ],
+        "es": [
+          "programado para",
+          "se celebra el",
+          "hora de la cita",
+          "hora programada"
+        ]
+      }
+    },
+    {
+      "source_id": "event_place",
+      "direction": "Event -> Place",
+      "candidate_lexemes": {
+        "en": [
+          "held at",
+          "location of the event"
+        ],
+        "es": [
+          "se celebra en",
+          "lugar del evento"
+        ]
+      }
+    },
+    {
+      "source_id": "event_concerns",
+      "direction": "Event -> Project, WorkItem, Goal, or Issue",
+      "candidate_lexemes": {
+        "en": [
+          "meeting about",
+          "event concerning"
+        ],
+        "es": [
+          "reuni\u00f3n sobre",
+          "evento relativo a"
+        ]
+      }
+    },
+    {
+      "source_id": "document_authored_by",
+      "direction": "Document -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "authored by",
+          "written by"
+        ],
+        "es": [
+          "redactado por",
+          "escrito por"
+        ]
+      }
+    },
+    {
+      "source_id": "document_about",
+      "direction": "Document -> Project, ProductService, Issue, Decision, Asset, Agreement, or Obligation",
+      "candidate_lexemes": {
+        "en": [
+          "document about",
+          "report on",
+          "policy document about",
+          "invoice concerning"
+        ],
+        "es": [
+          "documento sobre",
+          "informe sobre",
+          "documento de pol\u00edtica sobre",
+          "factura relativa a"
+        ]
+      }
+    },
+    {
+      "source_id": "document_version_of",
+      "direction": "Document -> Document",
+      "candidate_lexemes": {
+        "en": [
+          "version of",
+          "revision of"
+        ],
+        "es": [
+          "versi\u00f3n de",
+          "revisi\u00f3n de"
+        ]
+      }
+    },
+    {
+      "source_id": "document_approved_by",
+      "direction": "Document -> Person or Group",
+      "candidate_lexemes": {
+        "en": [
+          "approved by",
+          "signed off by"
+        ],
+        "es": [
+          "aprobado por",
+          "autorizado por"
+        ]
+      }
+    },
+    {
+      "source_id": "message_sent_by",
+      "direction": "Message -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "sent by",
+          "message from"
+        ],
+        "es": [
+          "enviado por",
+          "mensaje de"
+        ]
+      }
+    },
+    {
+      "source_id": "message_sent_to",
+      "direction": "Message -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "sent to",
+          "addressed to"
+        ],
+        "es": [
+          "enviado a",
+          "dirigido a"
+        ]
+      }
+    },
+    {
+      "source_id": "message_about",
+      "direction": "Message -> Project, WorkItem, Issue, or Event",
+      "candidate_lexemes": {
+        "en": [
+          "message about",
+          "email about"
+        ],
+        "es": [
+          "mensaje sobre",
+          "correo sobre"
+        ]
+      }
+    },
+    {
+      "source_id": "product_provided_by",
+      "direction": "ProductService -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "provided by",
+          "service provider",
+          "vendor",
+          "supplier",
+          "provides"
+        ],
+        "es": [
+          "proporcionado por",
+          "proveedor del servicio",
+          "proveedor",
+          "suministrador",
+          "proporciona"
+        ]
+      }
+    },
+    {
+      "source_id": "asset_owned_by",
+      "direction": "Asset -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "owned by",
+          "property of"
+        ],
+        "es": [
+          "propiedad de",
+          "pertenece a"
+        ]
+      }
+    },
+    {
+      "source_id": "asset_located_at",
+      "direction": "Asset -> Place",
+      "candidate_lexemes": {
+        "en": [
+          "located at",
+          "stored at"
+        ],
+        "es": [
+          "ubicado en",
+          "guardado en"
+        ]
+      }
+    },
+    {
+      "source_id": "asset_maintained_by",
+      "direction": "Asset -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "maintained by",
+          "serviced by"
+        ],
+        "es": [
+          "mantenido por",
+          "mantenimiento a cargo de"
+        ]
+      }
+    },
+    {
+      "source_id": "agreement_party",
+      "direction": "Agreement -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "party to the agreement",
+          "contracting party"
+        ],
+        "es": [
+          "parte del acuerdo",
+          "parte contratante"
+        ]
+      }
+    },
+    {
+      "source_id": "agreement_governs",
+      "direction": "Agreement -> ProductService, Asset, Project, or Account",
+      "candidate_lexemes": {
+        "en": [
+          "governs",
+          "covered by the agreement"
+        ],
+        "es": [
+          "rige",
+          "cubierto por el acuerdo"
+        ]
+      }
+    },
+    {
+      "source_id": "account_held_by",
+      "direction": "Account -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "account holder",
+          "held by"
+        ],
+        "es": [
+          "titular de la cuenta",
+          "cuenta a nombre de"
+        ]
+      }
+    },
+    {
+      "source_id": "account_with",
+      "direction": "Account -> Organization",
+      "candidate_lexemes": {
+        "en": [
+          "account with",
+          "account provider"
+        ],
+        "es": [
+          "cuenta en",
+          "proveedor de la cuenta"
+        ]
+      }
+    },
+    {
+      "source_id": "obligation_owed_by",
+      "direction": "Obligation -> Person, Group, or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "owed by",
+          "debtor"
+        ],
+        "es": [
+          "adeudado por",
+          "deudor"
+        ]
+      }
+    },
+    {
+      "source_id": "obligation_owed_to",
+      "direction": "Obligation -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "owed to",
+          "creditor",
+          "vendor",
+          "supplier"
+        ],
+        "es": [
+          "adeudado a",
+          "acreedor",
+          "proveedor"
+        ]
+      }
+    },
+    {
+      "source_id": "obligation_due_on",
+      "direction": "Obligation -> LocalDate",
+      "candidate_lexemes": {
+        "en": [
+          "payment due",
+          "due on",
+          "bill due date",
+          "invoice due date"
+        ],
+        "es": [
+          "pago pendiente para",
+          "vence el",
+          "fecha de vencimiento de la factura",
+          "vencimiento del recibo"
+        ]
+      }
+    },
+    {
+      "source_id": "obligation_amount",
+      "direction": "Obligation -> Money",
+      "candidate_lexemes": {
+        "en": [
+          "amount owed",
+          "total due"
+        ],
+        "es": [
+          "importe adeudado",
+          "total a pagar"
+        ]
+      }
+    },
+    {
+      "source_id": "obligation_payment_evidence",
+      "direction": "Obligation -> Document",
+      "candidate_lexemes": {
+        "en": [
+          "payment receipt",
+          "proof of payment"
+        ],
+        "es": [
+          "recibo de pago",
+          "comprobante de pago"
+        ]
+      }
+    },
+    {
+      "source_id": "opportunity_owned_by",
+      "direction": "Opportunity -> Person or Group",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity owner",
+          "responsible for the opportunity"
+        ],
+        "es": [
+          "responsable de la oportunidad",
+          "a cargo de la oportunidad"
+        ]
+      }
+    },
+    {
+      "source_id": "opportunity_with",
+      "direction": "Opportunity -> Person or Organization",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity with",
+          "counterparty"
+        ],
+        "es": [
+          "oportunidad con",
+          "contraparte"
+        ]
+      }
+    },
+    {
+      "source_id": "opportunity_stage",
+      "direction": "Opportunity -> StatusText",
+      "candidate_lexemes": {
+        "en": [
+          "opportunity stage",
+          "sales stage"
+        ],
+        "es": [
+          "etapa de la oportunidad",
+          "fase de venta"
+        ]
+      }
+    },
+    {
+      "source_id": "group_resides_at",
+      "direction": "Group -> Place",
+      "candidate_lexemes": {
+        "en": [
+          "resides at",
+          "household address"
+        ],
+        "es": [
+          "reside en",
+          "domicilio del hogar"
+        ]
+      }
+    },
+    {
+      "source_id": "animal_cared_for_by",
+      "direction": "Animal -> Person or Group",
+      "candidate_lexemes": {
+        "en": [
+          "cares for the animal",
+          "animal caregiver"
+        ],
+        "es": [
+          "cuida al animal",
+          "cuidador del animal"
+        ]
+      }
+    },
+    {
+      "source_id": "animal_care_task",
+      "direction": "Animal -> WorkItem",
+      "candidate_lexemes": {
+        "en": [
+          "animal care task",
+          "pet care task"
+        ],
+        "es": [
+          "tarea de cuidado del animal",
+          "tarea de cuidado de la mascota"
+        ]
+      }
+    }
+  ],
+  "semantic_suggestions": {
+    "project_owned_by": "owner"
+  },
+  "raw_tag_suggestions": {
+    "PERSON": "person",
+    "PER": "person",
+    "ORG": "organization"
+  },
+  "scope_hints": {
+    "negation": {
+      "en": [
+        "not",
+        "never",
+        "did not"
+      ],
+      "es": [
+        "no",
+        "nunca",
+        "no hizo"
+      ]
+    },
+    "conditionality": {
+      "en": [
+        "if",
+        "unless",
+        "would"
+      ],
+      "es": [
+        "si",
+        "a menos que",
+        "har\u00eda"
+      ]
+    },
+    "attribution": {
+      "en": [
+        "according to",
+        "said",
+        "reported"
+      ],
+      "es": [
+        "seg\u00fan",
+        "dijo",
+        "inform\u00f3"
+      ]
+    },
+    "uncertainty": {
+      "en": [
+        "may",
+        "might",
+        "possibly",
+        "uncertain"
+      ],
+      "es": [
+        "puede que",
+        "quiz\u00e1",
+        "posiblemente",
+        "no se sabe"
+      ]
+    }
+  }
+}

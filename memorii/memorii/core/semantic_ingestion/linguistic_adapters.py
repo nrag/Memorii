@@ -209,6 +209,31 @@ def _verified_stanza_torch_load_context(
             torch.load = original_load
 
 
+def load_stanza_pipeline(
+    *, manifest: AnalyzerAssetManifest, asset_root: Path, language: str, package: str = "default",
+    presegmented_sentence: bool = False,
+) -> _Pipeline:
+    """Construct an offline Stanza pipeline from its explicitly selected manifest."""
+    if language not in manifest.supported_languages:
+        raise LinguisticAdapterUnavailable("Stanza manifest does not cover the selected language")
+    import stanza
+
+    if stanza.__version__ != manifest.library_version:
+        raise LinguisticAdapterUnavailable("Stanza runtime version does not match the asset manifest")
+    with _verified_stanza_torch_load_context(asset_root=asset_root, manifest=manifest):
+        options = {"tokenize_no_ssplit": True} if presegmented_sentence else {}
+        return stanza.Pipeline(
+            lang=language,
+            processors=",".join(manifest.processor_configuration),
+            package=package,
+            dir=str(asset_root),
+            download_method=None,
+            use_gpu=False,
+            verbose=False,
+            **options,
+        )
+
+
 class _BaseAdapter:
     def __init__(
         self,
@@ -345,19 +370,7 @@ class StanzaLinguisticAdapter(_BaseAdapter):
     def _build_pipeline(self) -> _Pipeline:
         if self._pipeline_factory is not None:
             return self._pipeline_factory()
-        import stanza
-
-        with _verified_stanza_torch_load_context(
-            asset_root=self._asset_root, manifest=self._asset_manifest
-        ):
-            return stanza.Pipeline(
-                lang="en",
-                processors="tokenize,mwt,pos,lemma,depparse",
-                dir=str(self._asset_root),
-                download_method=None,
-                use_gpu=False,
-                verbose=False,
-            )
+        return load_stanza_pipeline(manifest=self._asset_manifest, asset_root=self._asset_root, language="en")
 
     def _normalize(self, *, request: LinguisticAnalysisRequest, document: Any) -> LinguisticAnalysis:
         rows: list[tuple[Any, int, int]] = []

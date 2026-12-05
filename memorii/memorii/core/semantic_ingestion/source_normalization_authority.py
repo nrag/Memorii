@@ -5,6 +5,10 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from memorii.core.memory_evolution.semantic_state import PredicateStateRule
+from memorii.core.memory_evolution.source_attributed_open_policy import (
+    bind_source_attributed_open_predicate,
+    source_attributed_open_predicate_template,
+)
 from memorii.core.semantic_ingestion.contracts import (
     BootstrapSemanticProposalRequestV3,
     BootstrapV3PayloadLimitAuthority,
@@ -62,6 +66,10 @@ class BootstrapPlanningPolicyAuthority(BaseModel):
             or len({rule.predicate_id for rule in rules}) != len(rules)
         ):
             raise ValueError("bootstrap planning predicate state rules are invalid")
+        template = source_attributed_open_predicate_template()
+        matching_selector = tuple(rule for rule in rules if rule.predicate_id == template.predicate_id)
+        if matching_selector and (matching_selector != (template,) or len(rules) != 1):
+            raise ValueError("source-attributed open predicate authority must contain only its exact template")
         if self.authority_digest != contract_digest(
             b"memorii.semantic-ingestion.bootstrap-planning-policy-authority.v3",
             self.model_dump(mode="python", exclude={"authority_digest"}),
@@ -70,8 +78,13 @@ class BootstrapPlanningPolicyAuthority(BaseModel):
         return self
 
     def rule_for(self, predicate_id: str) -> PredicateStateRule:
-        """Return the sole sealed rule for a post-proposal predicate."""
+        """Return the sealed rule, or bind an explicitly selected open template."""
 
+        template = source_attributed_open_predicate_template()
+        if self.predicate_state_rules == (template,):
+            if predicate_id == template.predicate_id:
+                raise ValueError("source-attributed open predicate selector is not a relationship label")
+            return bind_source_attributed_open_predicate(template, predicate_id)
         for rule in self.predicate_state_rules:
             if rule.predicate_id == predicate_id:
                 return rule

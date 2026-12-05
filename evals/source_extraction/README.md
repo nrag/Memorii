@@ -1,51 +1,655 @@
-# Graph-first source extraction evaluation
+# Source extraction evaluation
 
-[labels.jsonl](labels.jsonl) contains 50 fictional notes and expected typed
-entities and directed relationships. [Graph seeds](graphs.jsonl) were frozen
-before independent authors wrote the [English](english.jsonl) and
-[Spanish](spanish.jsonl) notes. There are 25 paired scenario groups across
-ownership, scope, services and teams, actions, and temporal attachment. Labels
-preserve exact mentions, source-local IDs, and relationship citations. This is
-a development corpus because the grammar was improved against its failures.
+`labels.jsonl` contains the original 50 fictional English and Spanish notes.
+The candidate evaluator checks its SHA-256 before loading it. The corpus is a
+development set, not an independent release qualification.
 
-The runner compares `memorii.core.memory_evolution.extract_source_graph`, the
-ordinary English rule extractor after the patch, and the prior frozen local
-prototype in [extract.py](extract.py). An edge matches semantically when its
-predicate and ordered source spans match. The exact score also requires the
-annotated citation interval. Entity types and event states are scored
-separately. A malformed prototype graph is reported and counted as missed.
+`challenge-v1/graphs.json` adds eight graph-first cases with English and
+Spanish realizations: 16 notes covering relationship direction, denials,
+offers, conditionals, same-name entities, mixed roles, and event timing.
+`challenge-v1/labels.jsonl` is materialized from those annotations; run
+`python3 evals/source_extraction/challenge-v1/materialize.py --check` to verify
+the source spans. This is another development set, not an independent holdout.
+The original 50 notes and their digest are unchanged. Exact-label scoring
+can mark a source-language synonym as different from the annotated canonical
+predicate; inspect the individual outputs before interpreting such misses.
+The challenge follows the original corpus convention of omitting edges for
+negated and conditional claims. A correctly represented negative or
+hypothetical fact may therefore count as an extra edge; these notes test
+absence of a positive asserted edge, not every valid way to represent scope.
+The challenge uses `sponsor` as a program-to-person property. A source-literal
+person-to-program `sponsor` relation may express the inverse wording instead;
+the current exact scorer does not normalize those semantic inverses.
 
-## Run locally
+## Current availability
 
-Use the project Python environment. The frozen prototype requires spaCy and
-two language packages. Install those into an isolated directory for the
-comparison. The Memorii source graph API has no parser model or network
-dependency.
+The active command below evaluates **unverified Stanza named-span candidates**
+using native Stanza sentence segmentation and source-only fastText language
+routing. It does not call Luna, extract relationships or event states, write a
+graph, or exercise Hermes. Its exact-span counts are not complete task passes.
+The raw Stanza type labels remain unverified; no benchmark label map is used.
+
+The Luna-first class runtime can also be evaluated directly using the same
+assets and configuration, as described below. A separate Hermes end-to-end
+fallback mode exercises the installed candidate path and scoped read. Its
+results remain unverified candidates and are not committed graph facts. The
+former two-analyzer evaluation scripts and instructions are preserved as
+historical artifacts under `history/`; they are not the active runner and
+their old results do not verify this path.
+
+## Run the candidate checkpoint
+
+The runner requires Docker, the existing `memorii-extraction-eval:local` base
+image, offline Stanza assets for the configured languages, and compatible
+fastText and NumPy 1 Python directories. It builds a separately named local
+image that removes the transformer runtime and verifies the excluded packages
+are absent. The original image is not modified.
+
+Set these variables to absolute paths:
 
 ```sh
-nlp_dir="$(mktemp -d)"
-uv pip install --python "$(command -v python)" --target "$nlp_dir" \
-  'spacy==3.8.14' \
-  'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl' \
-  'https://github.com/explosion/spacy-models/releases/download/es_core_news_sm-3.8.0/es_core_news_sm-3.8.0-py3-none-any.whl'
-PYTHONPATH="memorii:$nlp_dir" python -W error evals/source_extraction/materialize_graph_labels.py --check
-PYTHONPATH="memorii:$nlp_dir" python -W error evals/source_extraction/structured.py \
-  --predictions /tmp/memorii-source-extraction-predictions.jsonl
+export MEMORII_STANZA_CANDIDATE_CONFIG=/path/to/stanza-candidate-config.json
+export MEMORII_STANZA_ASSETS=/path/to/stanza-and-language-assets
+export MEMORII_FASTTEXT_PYTHON=/path/to/fasttext-python
+export MEMORII_NUMPY1_PYTHON=/path/to/numpy1-python
+
+evals/source_extraction/run_extraction_evals.sh class candidate /path/to/empty-results
 ```
 
-## Verified results
+The config contains `language_model` (`relative_path`, `sha256`),
+`language_runtime_version`, `minimum_probability_ppm`, `minimum_margin_ppm`,
+and `stanza_packs`, an array of the typed `OpenGraphStanzaPack` records. These
+records contain only the selected Stanza asset inventory and metadata; language
+labels in the corpus are never passed to the detector. Asset hashes and runtime
+versions are verified by the extractor. Use the supplied model's own language
+routing thresholds and select only locally available packs.
 
-| Path | Exact entities | Exact relationships | Correct predicate and endpoints | Exact graphs |
-| --- | ---: | ---: | ---: | ---: |
-| Memorii source graph | 155/160 | 59/76 | 73/76 | 38/50 |
-| Patched ordinary English rules | 5/160 | 4/76 | 4/76 | 0/50 |
-| Frozen prototype | 35/160 | 12/76 | 18/76 | 1/50 |
+`cases.jsonl` contains each source's detection decision, unverified named
+spans, and expected annotations. `summary.json` counts exact source-span
+matches, including extra predictions when determining exact span sets. It marks
+relationship, event-state, Luna, and Hermes evaluation unavailable. An uncertain
+or unsupported source is reported without an invented language or prediction.
 
-The frozen prototype produced its known invalid graph for the inverted Spanish
-assignment. The Memorii source graph produced valid graphs for all 50 notes.
-It withheld the ownership changes where the corrected subject lacked explicit
-project type evidence, and the Spanish invoice issuer edge where its named
-issuer lacked explicit organization evidence. Fourteen other relationships
-matched their predicate and endpoints with different citation bounds. These
-results concern source interpretation. Only supported explicit English
-ownership candidates are handed to the existing rule grounding path.
+## Run the Luna extractor directly
+
+With Docker running and `OPENAI_API_KEY` set privately in your shell, run:
+
+```sh
+evals/source_extraction/run_extraction_evals.sh direct live /path/to/empty-results
+```
+
+This instantiates the production `StanzaOnlyLunaTransport` once and calls it
+once per note. Each request uses the note's text and known language. This path
+requires no local model assets. `direct-live.json` records the prompt and
+demonstration digests, transport outcome, typed proposal before evidence
+binding, evidence that was dropped, and the final scores. Compare this report
+with the pipeline or Hermes report to narrow down where a failure starts.
+Rejected mentions include the proposed quote and occurrence alongside the number
+of exact occurrences in the note.
+
+The [Luna system prompt](../../memorii/memorii/prompts/luna_graph_extraction/v1.yaml)
+contains the goal, persona and graph vocabulary, evidence rules, and short
+positive and negative examples. The runner sends the [full JSON demonstrations](../../memorii/memorii/core/semantic_ingestion/resources/luna_open_examples.v1.json)
+as separate user and assistant turns between the system prompt and the note.
+
+Set `MEMORII_EXTRACTION_DATASET=challenge-v1` to select the 16-note challenge.
+Set `MEMORII_EXTRACTION_LIMIT=2` to try one English and one Spanish note first.
+Set `MEMORII_EXTRACTION_MODEL` to override the default `gpt-6-luna`.
+
+### Compare one-call and two-step Luna
+
+Run both workflows on 16 fresh notes (eight English and eight Spanish) with
+the same model and exact graph scorer. This command selects the frozen
+eight-example persona request as the one-call control.
+
+```sh
+MEMORII_EXTRACTION_DATASET=workflow-comparison-v1 \
+MEMORII_EXTRACTION_WORKFLOW=compare \
+MEMORII_EXTRACTION_BASELINE=persona \
+  evals/source_extraction/run_extraction_evals.sh direct live
+```
+
+The two-step prototype sends only the note to the first call. The second call
+receives the note and the verified mention IDs, types, and exact occurrences.
+It proposes relationships and event states that reference those IDs. Each stage
+has its own prompt and six examples, three per language. The assertion examples
+cover confirmed future assignments, planned states, schedule edges, and
+contiguous source citations. [Mention prompt](luna_workflow_prompts/mentions.txt) and
+[examples](luna_workflow_prompts/mentions.json). [Assertion prompt](luna_workflow_prompts/assertions.txt)
+and [examples](luna_workflow_prompts/assertions.json).
+
+Both workflows use the same source binder. The runner writes `direct-one-call.json`,
+`direct-two-step.json`, and `direct-comparison.json` to the printed results
+directory. The comparison includes exact graphs and attempts by language. The
+full comparison makes at most 48 provider attempts. Use
+`MEMORII_EXTRACTION_LIMIT=2` for a quick English and Spanish pair. Omit
+`MEMORII_EXTRACTION_BASELINE` to use the currently installed one-call prompt.
+
+### Compare Luna with local Stanza grounding
+
+`compare-hybrid` runs three arms on the same notes. One-call Luna proposes the
+full graph. Two-step Luna uses the existing mention and assertion prompts. The
+Luna + Stanza arm reuses the one-call proposal and applies local source grounding
+before the same binder and exact scorer. The prototype targets citations that
+splice two source fragments around a coordinated clause. Luna remains
+responsible for entity types, relationships, and event states.
+
+Use the cached Stanza asset directory and the same candidate config described
+above. Direct evaluation already has the language label for each note.
+
+```sh
+MEMORII_STANZA_CANDIDATE_CONFIG=/absolute/path/to/stanza-candidate-config.json \
+MEMORII_STANZA_ASSETS=/absolute/path/to/stanza-and-language-assets \
+MEMORII_EXTRACTION_DATASET=workflow-comparison-v1 \
+MEMORII_EXTRACTION_WORKFLOW=compare-hybrid \
+MEMORII_EXTRACTION_BASELINE=persona \
+  evals/source_extraction/run_extraction_evals.sh direct live
+```
+
+The hybrid arm adds zero provider attempts. The full comparison still makes at
+most 48 attempts for 16 notes. Start with `MEMORII_EXTRACTION_LIMIT=2` to run
+one English and one Spanish note. `direct-hybrid-comparison.json` contains the
+paired scores. `direct-luna-stanza.json` records the local repairs.
+
+To evaluate Stanza against an existing `direct-one-call.json`, use the same
+Stanza paths and select the same dataset and note limit as the original run.
+Replay runs with networking disabled and needs no API key.
+
+```sh
+MEMORII_STANZA_CANDIDATE_CONFIG=/absolute/path/to/stanza-candidate-config.json \
+MEMORII_STANZA_ASSETS=/absolute/path/to/stanza-and-language-assets \
+MEMORII_EXTRACTION_DATASET=workflow-comparison-v1 \
+MEMORII_EXTRACTION_WORKFLOW=replay-hybrid \
+MEMORII_LUNA_ONE_CALL_REPORT=/absolute/path/to/direct-one-call.json \
+  evals/source_extraction/run_extraction_evals.sh direct replay
+```
+
+These commands evaluate candidates at the direct class boundary.
+
+### Replay definite article citation boundaries
+
+`luna_stanza_citation_replay.py` compares citation spans before and after
+syntax-based trimming of a leading definite article. It uses accepted Luna
+quotes, keeps the original entity and relation proposals, and runs the source
+binder and exact scorer again. The JSON report includes the before-and-after
+citations, covering and exact citation counts, paired graph results, and zero
+additional provider attempts. Use the existing Stanza package, pack config,
+and assets in an offline environment.
+
+```sh
+python evals/source_extraction/luna_stanza_citation_replay.py \
+  --report /path/to/direct-entity-typing-candidate.json \
+  --corpus evals/source_extraction/entity-typing-v1/labels.jsonl \
+  --stanza-config /absolute/path/to/stanza-candidate-config.json \
+  --stanza-assets /absolute/path/to/stanza-and-language-assets \
+  --output /path/to/citation-replay.json
+```
+
+### Compare Luna prompt order
+
+`compare-prompt-order` compares two one-call prompts. The control uses the
+selected prompt unchanged. The variant moves grounding, scope, and event-state
+instructions next to the goal and puts the existing formatting instruction
+last. Both prompts use the same wording, demonstrations, model settings, strict
+response schema, source binder, and exact graph scorer.
+
+```sh
+MEMORII_EXTRACTION_DATASET=workflow-comparison-v1 \
+MEMORII_EXTRACTION_WORKFLOW=compare-prompt-order \
+MEMORII_EXTRACTION_BASELINE=persona \
+  evals/source_extraction/run_extraction_evals.sh direct live
+```
+
+`direct-prompt-order.json` reports paired wins and losses, English and Spanish
+scores, prompt fingerprints, and actual attempts. The 16-note comparison makes
+at most 32 Luna calls. Omitting `MEMORII_EXTRACTION_BASELINE` selects the current
+production prompt as the reference instead of the earlier persona baseline.
+
+### Compare source-grounded entity typing
+
+`compare-entity-typing` compares the original one-call prompt with a variant
+that replaces its entity label preference and mention quote guidance. The
+variant uses descriptive source wording to pick the most specific supported
+open type and copies the exact name or identifier as the mention. Section
+order, examples, the wire schema, and the exact scorer stay fixed. The
+`entity-typing-v1` corpus has eight English and eight Spanish notes covering
+specific source labels, reused names, and ambiguous types.
+
+```sh
+env MEMORII_EXTRACTION_DATASET=entity-typing-v1 MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_LIMIT=16 \
+  evals/source_extraction/run_extraction_evals.sh direct live /private/tmp/memorii-entity-typing-source-first-live compare-entity-typing
+```
+
+The final argument selects the workflow. The runner prints the selected
+workflow before dispatch. `direct-entity-typing.json` records paired scores,
+typed entities, exact graphs, prompt fingerprints, and actual attempts. The
+full comparison makes up to 32 Luna calls.
+
+### Compare few-shot examples
+
+`compare-few-shot` keeps the source-first typing and quote prompt in both
+arms and swaps four demonstrations in the candidate. It uses the same number
+of English and Spanish examples in each arm. The replacement demonstrations
+cover source-supported specific and broad types and exact mention boundaries.
+The `few-shot-holdout-v1` corpus uses eight fresh English and eight fresh
+Spanish notes and the existing graph scorer.
+
+```sh
+env MEMORII_EXTRACTION_DATASET=few-shot-holdout-v1 MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_LIMIT=16 \
+  evals/source_extraction/run_extraction_evals.sh direct live /private/tmp/memorii-few-shot-live compare-few-shot
+```
+
+`direct-few-shot.json` reports the prompt and example fingerprints, exact
+graphs, entity typing and span diagnostics, and actual provider attempts.
+The full comparison makes up to 32 Luna calls.
+
+### Compare typing and relationship guidance independently
+
+`compare-prompt-quality` keeps the one-call draft from the LLM-IE comparison
+as the shared control. The typing arm adds contrasts for explicit type evidence
+and broad fallback labels. The relationship arm clarifies direction and
+containment and updates the corresponding Spanish demonstration. All three arms
+use the same response schema, source binding, exact graph scorer, and 16 fresh
+notes (eight English and eight Spanish). The full run makes up to 48 Luna calls.
+
+From a shell with `OPENAI_API_KEY` already set, choose a fresh results directory.
+
+```sh
+MEMORII_EXTRACTION_DATASET=prompt-quality-holdout-v1 MEMORII_EXTRACTION_BASELINE=persona \
+  sh evals/source_extraction/run_extraction_evals.sh direct live /private/tmp/memorii-prompt-quality-live compare-prompt-quality
+```
+
+`direct-prompt-quality.json` has both paired comparisons, per-language scores,
+and exact request fingerprints. Replay the three saved arms with the cached
+Stanza configuration and assets to produce `direct-prompt-quality-stanza.json`.
+The replay applies the same verified citation trimming to each arm in
+network-disabled Docker.
+
+```sh
+MEMORII_EXTRACTION_DATASET=prompt-quality-holdout-v1 \
+MEMORII_STANZA_CANDIDATE_CONFIG=/absolute/path/to/stanza-config.json \
+MEMORII_STANZA_ASSETS=/absolute/path/to/stanza-assets \
+  sh evals/source_extraction/run_extraction_evals.sh direct replay /private/tmp/memorii-prompt-quality-live replay-prompt-quality
+```
+
+### Compare event references and relationship labels
+
+`compare-relationship-closure` compares the same frozen one-call draft with
+one refined prompt. The candidate checks that every relationship endpoint
+refers to a declared entity, including event mentions, and gives canonical
+directions for supported relationship meanings. Distinct meanings can still
+use new labels. The 16-note holdout has eight English and eight Spanish notes.
+`direct-relationship-closure.json` records the usual exact scores and lists
+missing relationship references before source binding. The run makes up to 32
+Luna calls and uses the same response schema and scorer as prior comparisons.
+
+```sh
+MEMORII_EXTRACTION_DATASET=relationship-closure-holdout-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-relationship-closure-live compare-relationship-closure
+```
+
+Apply the same offline Stanza pass to both saved arms. The launcher writes
+`direct-relationship-closure-stanza.json` with no provider calls.
+
+```sh
+MEMORII_EXTRACTION_DATASET=relationship-closure-holdout-v1 \
+MEMORII_STANZA_CANDIDATE_CONFIG=/absolute/path/to/stanza-config.json \
+MEMORII_STANZA_ASSETS=/absolute/path/to/stanza-assets \
+  sh evals/source_extraction/run_extraction_evals.sh direct replay \
+    /private/tmp/memorii-relationship-closure-live replay-relationship-closure
+```
+
+### Compare coordinated events and entity types
+
+`compare-coordinated-extraction` uses the prior `grounded-relationships` arm
+as its control. Both arms use the same examples, source binding, and exact
+scorer. The candidate adds guidance for separating coordinated actions,
+assigning each action its grounded actor and targets, and choosing a type from
+the explicit source description. There are eight fresh notes per language and
+at most 32 provider calls.
+
+```sh
+MEMORII_EXTRACTION_DATASET=coordinated-extraction-holdout-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-coordinated-extraction-live compare-coordinated-extraction
+```
+
+Replay both arms locally after the live run. With
+`MEMORII_STANZA_TRIM_PUNCTUATION=1`, this writes the punctuation experiment to
+`direct-coordinated-extraction-stanza-punctuation.json`. Omitting the option
+uses the previous pass and writes `direct-coordinated-extraction-stanza.json`.
+
+```sh
+MEMORII_EXTRACTION_DATASET=coordinated-extraction-holdout-v1 \
+MEMORII_STANZA_TRIM_PUNCTUATION=1 \
+MEMORII_STANZA_CANDIDATE_CONFIG=/absolute/path/to/stanza-config.json \
+MEMORII_STANZA_ASSETS=/absolute/path/to/stanza-assets \
+  sh evals/source_extraction/run_extraction_evals.sh direct replay \
+    /private/tmp/memorii-coordinated-extraction-live replay-coordinated-extraction
+```
+
+### Compare event state and evidence with frozen eval splits
+
+`event-integrity-v1` has three splits. Each scenario's English and Spanish
+versions stay together, and scenario instances and source sentences are
+disjoint across splits.
+
+| Split | Use | Notes |
+| --- | --- | ---: |
+| Training | Inspect errors, write prompt rules, and draw examples | 16 previously exposed coordinated notes |
+| Validation | Compare frozen variants and choose a candidate using aggregate scores | 8 fresh EN and 8 fresh ES |
+| Test | Confirm a selected prompt once before adopting it | 8 separate fresh EN and 8 separate fresh ES |
+
+Only training examples may inform prompt edits. Earlier inspected benchmarks
+are development evidence. Keep validation and test examples out of the prompt
+and its demonstrations. If a validation or test case is used for prompt work,
+move the whole scenario group into training and create a fresh holdout for the
+affected comparison.
+
+The control is the exact `coordinated-events-and-types` arm from the prior
+live run. The candidate edits the instructions for representing a completion
+once, quoting each action verbatim with a shared target, and retaining explicit
+negative edges. The one-call transport, response schema, examples, graph
+scorer, and Stanza code are shared. The report records the split and counts
+repeated completion records separately, including exact duplicates that the
+graph scorer counts once.
+
+```sh
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-event-integrity-validation compare-event-integrity
+```
+
+Replay both sides using the same Stanza settings as the previous coordinated
+comparison. This writes `direct-event-integrity-stanza-punctuation.json`.
+
+```sh
+env -u OPENAI_API_KEY \
+  MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+  MEMORII_STANZA_TRIM_PUNCTUATION=1 \
+  MEMORII_STANZA_CANDIDATE_CONFIG=/absolute/path/to/stanza-config.json \
+  MEMORII_STANZA_ASSETS=/absolute/path/to/stanza-assets \
+  sh evals/source_extraction/run_extraction_evals.sh direct replay \
+    /private/tmp/memorii-event-integrity-validation replay-event-integrity
+```
+
+After choosing the prompt on validation, use the same commands with
+`event-integrity-test-v1` and a separate results directory for the final
+comparison. Keep the prompt and Stanza settings fixed for that run.
+
+### Compare event mention boundaries
+
+`compare-event-spans` keeps the previous coordinated prompt as the control.
+The treatment retains the event-integrity denial and duplicate completion
+rules. Its event-span guidance comes from the training split and distinguishes
+the event mention from the supporting assertion. Use the same frozen EN/ES
+validation notes, Stanza passes, and exact scorer.
+
+```sh
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-event-spans-validation compare-event-spans
+```
+
+For offline scoring, use the same Stanza environment as the preceding
+comparison and run `direct replay /private/tmp/memorii-event-spans-validation
+replay-event-spans`. This creates `direct-event-spans-stanza-punctuation.json`
+when punctuation trimming is enabled. The test split remains reserved.
+
+### Compare completion and target evidence
+
+`compare-event-evidence` uses the same coordinated control and validation split
+as `compare-event-spans`. It keeps the span, denial, and duplicate completion
+guidance in the span candidate. The two additions distinguish the full event
+mention from its state cue and ask for the shortest sufficient verbatim
+evidence for each `target` edge. The training split is the source for these
+changes. Provider schema, demonstrations, source binding, scorer, and Stanza
+passes stay fixed.
+
+```sh
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-event-evidence-validation compare-event-evidence
+```
+
+Use `direct replay /private/tmp/memorii-event-evidence-validation
+replay-event-evidence` with the previous Stanza environment. With punctuation
+trimming enabled, the report is `direct-event-evidence-stanza-punctuation.json`.
+
+### Compare target citations on the span baseline
+
+`compare-target-citations` uses the exact `event-span-refinement` prompt as its
+control. The candidate adds a target-citation instruction derived from the
+training split. Event mentions, endpoints, state and denial instructions,
+examples, source binding, the Stanza pass, and exact scorer stay fixed. The
+comparison uses the same EN/ES validation set.
+
+```sh
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-target-citations-validation compare-target-citations
+```
+
+Use `direct replay /private/tmp/memorii-target-citations-validation
+replay-target-citations` with the previous Stanza environment. With punctuation
+trimming enabled, the report is `direct-target-citations-stanza-punctuation.json`.
+
+### Compare one sentence in the relationship evidence section
+
+`compare-target-evidence` keeps the exact `event-span-refinement` prompt as
+control. The treatment adds one training-derived sentence to the existing
+relationship evidence paragraph. The earlier `compare-target-citations`
+treatment remains available with its original wording and placement. Both
+arms use the frozen EN/ES validation set and the existing scorer and Stanza
+passes.
+
+```sh
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-target-evidence-validation compare-target-evidence
+```
+
+Use `direct replay /private/tmp/memorii-target-evidence-validation
+replay-target-evidence` with the previous Stanza environment. With punctuation
+trimming enabled, the report is `direct-target-evidence-stanza-punctuation.json`.
+
+### Shorten saved target citations with Stanza
+
+Set `MEMORII_STANZA_TRIM_TARGETS=1` on a direct comparison replay to add the
+optional target-citation pass. It uses boundaries and dependency information
+from Stanza on already-bound target edges. It preserves the typed graph and
+the existing scorer. The launcher writes a separate report ending in
+`-stanza-targets.json` or `-stanza-punctuation-targets.json`, according to the
+punctuation setting. The report records each target citation repair. No
+provider calls are made.
+
+### Direct extraction baseline
+
+Use the `relationship-demonstrations` arm of `compare-relationship-examples`
+as the control for future direct Luna comparisons. It uses the event-span
+system prompt, 16 demonstrations, and the Stanza scope and punctuation replay.
+With `gpt-6-luna`, the validation run scored 5/8 complete English graphs and
+5/8 complete Spanish graphs after Stanza. The prior arm scored 4/8 and 2/8.
+The final test split is reserved for the selected prompt after tuning ends.
+
+The baseline's wire fingerprints are:
+
+| Asset | SHA-256 |
+| --- | --- |
+| System prompt | `59c9ff6e327334c1b21a2d68d772f9276b2edc24ffc31a0a670a8deb12fea0aa` |
+| Demonstration messages | `500f0a16bd888ea832a9b681bf025c70babfd999d1dc293147363333c3647fcd` |
+| Response schema | `8e4a67e7ba9a3d498e030c0933485d7442d27346f096dae135419b00ee74e810` |
+
+### Compare bilingual relationship demonstrations
+
+`compare-relationship-examples` keeps the exact span system prompt and its
+eight original demonstrations. The treatment appends four EN/ES training
+pairs for standing relationships versus events, shared targets, repeated
+verbs, and quoted denials. All demonstration graphs pass the source binder.
+The frozen validation set, model, schema, Stanza replay, and scorer are shared.
+
+```sh
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    /private/tmp/memorii-relationship-examples-validation compare-relationship-examples
+```
+
+Use the same Stanza scope and punctuation options as the span comparison for
+`direct replay /private/tmp/memorii-relationship-examples-validation
+replay-relationship-examples`. The replay writes
+`direct-relationship-examples-stanza-punctuation.json` without provider calls.
+
+### Compare the LLM-IE whole-document review
+
+This Docker evaluation uses the pinned LLM-IE 1.4.3 whole-document review
+extractor. It scores the draft and revision from the same invocation on the
+16 English and Spanish holdout notes. The draft uses the source-first prompt,
+candidate few-shot demonstrations, and the same strict Luna response schema.
+The review sees the original note and the draft. Both outputs pass through
+the existing source binder and exact scorer.
+
+With the API key set privately in your shell, run:
+
+```sh
+sh evals/source_extraction/run_llm_ie_evals.sh /private/tmp/memorii-llm-ie-live
+```
+
+The launcher uses a separate local Docker image and writes
+`llm-ie-comparison.json`. The run makes up to 32 provider calls and reports
+per-note outcomes and attempts for the draft and review. Quality comparisons
+with Stanza replay require applying the same repair to both output sets.
+
+### Tune one Luna stage at a time
+
+Use the fresh `stage-isolation-v1` notes to run the reference and candidate
+mention prompts. This sends one mention request per arm and per note. The
+report includes span and type scores and the source-verified catalogues for
+both arms. [Fresh graphs](stage-isolation-v1/graphs.json) ·
+[Candidate mention prompt](luna_isolation_prompts/mentions.txt)
+
+```sh
+results=$(mktemp -d "${TMPDIR:-/tmp}/memorii-stage-isolation.XXXXXX")
+MEMORII_EXTRACTION_DATASET=stage-isolation-v1 \
+MEMORII_EXTRACTION_WORKFLOW=compare-mentions \
+  evals/source_extraction/run_extraction_evals.sh direct live "$results"
+```
+
+After reviewing `direct-mentions.json`, choose one catalogue arm for both
+assertion prompts. Run this in the same results directory. The evaluator
+rechecks the saved source spans before dispatch and replays the same source and
+catalogue for both arms. This run makes no mention calls.
+
+```sh
+MEMORII_EXTRACTION_DATASET=stage-isolation-v1 \
+MEMORII_EXTRACTION_WORKFLOW=compare-assertions \
+MEMORII_EXTRACTION_CATALOGUE_VARIANT=candidate \
+  evals/source_extraction/run_extraction_evals.sh direct live "$results"
+```
+
+Set `MEMORII_EXTRACTION_CATALOGUE_VARIANT=reference` to use the reference
+mention catalogue instead. Use the same model and note limit for both commands.
+The output `direct-assertions.json` identifies the catalogue and reports scores
+by language. It shows how many expected edges and states can be grounded from
+the selected catalogue. [Candidate assertion prompt](luna_isolation_prompts/assertions.txt)
+
+The reference and candidate labels in these commands refer to stage prompts.
+The existing `compare` workflow still uses the same one-call control and its
+unchanged graph scorer.
+
+To compare a saved prototype JSONL with a saved direct Luna report, run
+`compare_luna_reports.py` in the same Python environment. Both runs use the
+same strict scorer for typed mentions, directed relationships, source citations,
+and event states.
+
+```sh
+python evals/source_extraction/compare_luna_reports.py \
+  --prototype /path/to/luna-extraction.jsonl \
+  --direct /path/to/direct-live.json \
+  --output /path/to/comparison.json
+```
+
+The report also shows exact scores after projecting to affirmative relationships.
+This diagnostic isolates scope differences and keeps the strict score intact.
+
+## Run the Luna-first class runtime
+
+Use the same four asset variables. These modes invoke the new candidate
+runtime and score its source-bound proposals; they do not test Hermes, durable
+storage or graph publication.
+
+The report retains exact relationship and citation scores. It separately counts
+citations that cover the complete labeled evidence span; that diagnostic does
+not turn an inexact citation into an exact graph pass. Untyped mentions and
+unscored facts or operations also prevent an exact graph pass.
+The directed-endpoint diagnostic ignores the predicate label and therefore
+shows argument order only; it does not establish that the relationship meaning
+is correct.
+
+The fallback mode simulates three failed dispatches and makes no provider calls:
+
+```sh
+evals/source_extraction/run_extraction_evals.sh class fallback /path/to/empty-results
+```
+
+To evaluate only the new challenge notes at class level, set
+`MEMORII_EXTRACTION_DATASET=challenge-v1` for the command. Omitting it keeps
+the original 50-note corpus. This selector applies to direct live, class live
+and class fallback.
+
+For a live Luna class run, provide the key privately in the shell environment
+and run `class live` instead. Docker forwards the variable without printing it.
+The model can be changed with `MEMORII_EXTRACTION_MODEL`. Live mode makes paid
+provider calls. Results record real provider attempts separately from the
+controlled failures used by fallback. Labels, direction, polarity, attribution
+and citations are matched exactly. Event states are scored against exact event
+spans; literal-valued edges are not scored yet.
+
+## Run Hermes fallback end to end
+
+Use the same four asset variables and run:
+
+```sh
+evals/source_extraction/run_extraction_evals.sh e2e fallback /path/to/empty-results
+```
+
+The runner selects the installed Stanza-only profile, submits each note through
+the normal Hermes completed-turn entrypoint, and reads its unverified candidate
+using the returned source receipt and a scoped grant. A local controlled SDK
+returns failed responses; the real transport and durable recovery journal
+handle those failures. The report counts simulated attempts separately from
+actual provider calls, which are zero. It reports candidate scoring separately
+from committed graph facts; literal-valued edges and full strict note passes
+are not scored. Set `MEMORII_EXTRACTION_LIMIT` for a bounded smoke run; the
+original 50-note corpus and its digest are still checked.
+
+For a live Hermes run, set `OPENAI_API_KEY` privately in the shell, set
+`MEMORII_EXTRACTION_MODEL` to the desired provider model, and set
+`MEMORII_EXTRACTION_MODEL_RELEASE_SHA256` to the operator-supplied identity
+digest for that model. The digest records the selected identity; Memorii does
+not independently verify the hosted release. Then use:
+
+```sh
+evals/source_extraction/run_extraction_evals.sh e2e live /path/to/empty-results
+```
+
+The live mode makes provider calls. Its report records lower and upper bounds
+for actual attempts from the scoped journal and reports unknown counts when
+that read is unavailable. It does not promote an unverified candidate to a
+committed graph fact.

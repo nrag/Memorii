@@ -21,6 +21,10 @@ from memorii.core.semantic_ingestion.contracts import (
     BootstrapGraphTransactionAuthorityWriteRequestV3,
     RequiredOutcomeScopeSet,
 )
+from memorii.core.semantic_ingestion.model_graph_authority import (
+    ModelGraphAuthorityReload,
+    ModelGraphAuthorityWriteRequest,
+)
 
 if TYPE_CHECKING:
     from memorii.core.memory_evolution.atomic_store import BootstrapGraphResumeClosureV3
@@ -32,8 +36,8 @@ class _BootstrapGraphAtomicStoreV3(Protocol):
     def lease_binding(self, control: object) -> object: ...
 
     def publish_or_reload_bootstrap_graph_transaction_authority_v3(
-        self, *, request: BootstrapGraphTransactionAuthorityWriteRequestV3,
-    ) -> BootstrapGraphTransactionAuthorityReloadV3: ...
+        self, *, request: BootstrapGraphTransactionAuthorityWriteRequestV3 | ModelGraphAuthorityWriteRequest,
+    ) -> BootstrapGraphTransactionAuthorityReloadV3 | ModelGraphAuthorityReload: ...
 
     def reload_bootstrap_graph_transaction_authority_for_recovery_v3(
         self,
@@ -42,7 +46,7 @@ class _BootstrapGraphAtomicStoreV3(Protocol):
         delivery_principal_binding_digest: str,
         required_outcome_scopes: RequiredOutcomeScopeSet,
         operation_fence_binding: object,
-    ) -> BootstrapGraphTransactionAuthorityReloadV3 | None: ...
+    ) -> BootstrapGraphTransactionAuthorityReloadV3 | ModelGraphAuthorityReload | None: ...
 
     def reload_bootstrap_semantic_reduction_authority_v3(
         self, *, normalization_replay: object,
@@ -208,11 +212,9 @@ class AtomicStoreBootstrapGraphTransactionAuthorityRepositoryV3:
         self._atomic_store = atomic_store
 
     def publish_or_reload(
-        self, *, request: BootstrapGraphTransactionAuthorityWriteRequestV3,
-    ) -> BootstrapGraphTransactionAuthorityReloadV3:
-        validated = BootstrapGraphTransactionAuthorityWriteRequestV3.model_validate(
-            request.model_dump(mode="python")
-        )
+        self, *, request: BootstrapGraphTransactionAuthorityWriteRequestV3 | ModelGraphAuthorityWriteRequest,
+    ) -> BootstrapGraphTransactionAuthorityReloadV3 | ModelGraphAuthorityReload:
+        validated = type(request).model_validate(request.model_dump(mode="python"))
         return self._atomic_store.publish_or_reload_bootstrap_graph_transaction_authority_v3(
             request=validated
         )
@@ -224,7 +226,7 @@ class AtomicStoreBootstrapGraphTransactionAuthorityRepositoryV3:
         delivery_principal_binding_digest: str,
         required_outcome_scopes: RequiredOutcomeScopeSet,
         operation_fence_binding: object,
-    ) -> BootstrapGraphTransactionAuthorityReloadV3 | None:
+    ) -> BootstrapGraphTransactionAuthorityReloadV3 | ModelGraphAuthorityReload | None:
         return self._atomic_store.reload_bootstrap_graph_transaction_authority_for_recovery_v3(
             recovery_key_digest=recovery_key_digest,
             delivery_principal_binding_digest=delivery_principal_binding_digest,

@@ -48,6 +48,14 @@ live = [
   "openai>=1.0",
   "pytest>=8.0",
 ]
+luna-stanza = [
+  "openai>=1.0",
+  "stanza==1.14.0",
+]
+source-language-id = [
+  "fasttext-wheel==0.9.2",
+  "numpy>=1.26,<2",
+]
 dev = [
   "numpy>=1.26,<3",
   "openai>=1.0",

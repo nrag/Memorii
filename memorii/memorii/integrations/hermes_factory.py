@@ -21,9 +21,14 @@ from hashlib import sha256
 from pathlib import Path
 from threading import RLock
 from types import SimpleNamespace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.stanza_only_candidate import StanzaOnlyCandidateV1
+    from memorii.core.semantic_ingestion.stanza_only_runtime import StanzaOnlyRequestV1, StanzaOnlyRuntime
 
 from memorii.core.memory_evolution.admission import source_admission_index_record_id
+from memorii.core.memory_evolution.bootstrap_profile import VerifiedBootstrapProfile
 from memorii.core.memory_evolution.ingestion_contracts import (
     AuthenticatedHostIngress,
     AuthenticatedIngressContext,
@@ -79,8 +84,10 @@ from memorii.core.semantic_ingestion.coverage_observation import (
     delivery_origin_lineage_digest,
 )
 from memorii.core.semantic_ingestion.coverage_observer import LocalDirectRelationObserver
+from memorii.core.semantic_ingestion.current_authority_evaluation import operation_local_authority_check
 from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
     CurrentReleaseBootstrapV3HostMaterialBuilder,
+    VerifiedBootstrapV3ResourcePolicy,
     local_level2_bootstrap_authorization_from_sidecar,
     local_ordinary_extraction_is_configured,
 )
@@ -122,7 +129,16 @@ from memorii.core.semantic_ingestion.learned_relation_registry import (
     is_withheld_job_shadowing_pair,
     registered_learned_relation,
 )
+from memorii.core.semantic_ingestion.luna_stanza_profile import VerifiedLunaStanzaProfile
+from memorii.core.semantic_ingestion.model_sentence_segmentation import SentenceSegmentationPolicy
+from memorii.core.semantic_ingestion.open_luna_stanza_profile import (
+    OpenGraphProfileSelectionV2,
+    OpenGraphQualifierUnavailable,
+    StanzaOnlyProfileSelectionV1,
+    require_open_graph_qualifier,
+)
 from memorii.core.semantic_ingestion.project_assertions_profile import load_project_assertions_bundle
+from memorii.core.semantic_ingestion.source_literal_date_role import SourceLiteralDateSelectionV2
 from memorii.core.storage_administration.revoked_identity_view import RevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationError
 from memorii.core.user_context.preference_delegations import PreferenceDelegationRepository
@@ -140,10 +156,28 @@ from memorii.integrations.catalog_read_binding import (
 )
 from memorii.integrations.hermes_local_authority import (
     LocalLevel2AuthorityError,
+    load_local_event_state_capability,
     load_local_level2_authority,
+    load_local_model_sentence_selection,
+    load_local_nominal_capability,
+    load_local_open_graph_profile,
+    load_local_source_clause_capability,
+    load_local_source_literal_date_capability,
+    load_local_source_mention_capability,
+    load_local_source_syntax_capability,
+    load_local_stanza_only_profile,
     load_local_structured_tool_authority,
+    local_event_state_capability_is_current,
     local_level2_consent_lease,
+    local_luna_stanza_profile_is_current,
+    local_model_sentence_selection_is_current,
+    local_nominal_capability_is_current,
     local_operator_id,
+    local_source_clause_capability_is_current,
+    local_source_literal_date_capability_is_current,
+    local_source_mention_capability_is_current,
+    local_source_syntax_capability_is_current,
+    local_stanza_only_profile_is_current,
 )
 from memorii.integrations.hermes_recovery import open_hermes_recovery
 from memorii.integrations.hermes_runtime_binding import (
@@ -248,6 +282,7 @@ def _isolated_mentors_evaluation_cases(
         # exact inert bundle authority.  Nothing is selected or activated.
         identity_root = _build_local_level2_runtime_binding(
             isolated_context, _enable_ontology_observer=False, _enable_owner_authoring=False,
+            _select_luna_stanza_recovery=False,
         )
         identity_runtime = identity_root.completed_turn_runtime
         if not isinstance(identity_runtime, HermesCompletedTurnRuntime):
@@ -604,13 +639,103 @@ def _isolated_subtype_evaluation_cases(
     return tuple(outcomes)
 
 
+class _StanzaOnlyEnrollment:
+    """Selected analyzers with per-admission authorization supplied by the host."""
+
+    def __init__(self, *, selection: StanzaOnlyProfileSelectionV1, asset_root: Path,
+                 is_current: Callable[[], bool]) -> None:
+        from memorii.core.semantic_ingestion.source_language_detection import FastTextSourceLanguageDetector
+        from memorii.core.semantic_ingestion.stanza_candidate_extraction import (
+            StanzaCandidateExtractor,
+            StanzaCandidatePack,
+        )
+
+        self.selection = selection
+        self._is_current = is_current
+        self.detector = FastTextSourceLanguageDetector.from_local_model(
+            model_path=asset_root / selection.language_model.relative_path,
+            model_sha256=selection.language_model.sha256,
+            expected_fasttext_version=selection.language_runtime_version,
+            minimum_probability_ppm=selection.minimum_probability_ppm,
+            minimum_margin_ppm=selection.minimum_margin_ppm,
+        )
+        packs = {pack.language: StanzaCandidatePack(manifest=pack.manifest(), asset_root=asset_root)
+                 for pack in selection.stanza_packs}
+        self.extractor = StanzaCandidateExtractor.from_packs(packs)
+        self._manifests = {language: (pack.manifest.contract().manifest_digest,
+                                      pack.manifest.contract().analyzer_fingerprint)
+                           for language, pack in packs.items()}
+
+    def is_current(self) -> bool:
+        return self._is_current()
+
+    def build_runtime(self, *, is_authorized: Callable[[StanzaOnlyRequestV1], bool]) -> StanzaOnlyRuntime:
+        from memorii.core.semantic_ingestion.current_bootstrap_v3_authority import (
+            _configured_project_assertions_api_key,
+        )
+        from memorii.core.semantic_ingestion.stanza_only_luna_transport import StanzaOnlyLunaTransport
+        from memorii.core.semantic_ingestion.stanza_only_runtime import StanzaOnlyRuntime
+
+        def authorized(request: StanzaOnlyRequestV1) -> bool:
+            return self.is_current() and is_authorized(request)
+
+        transport = StanzaOnlyLunaTransport(model=self.selection.model, is_authorized=authorized,
+                                             credential_resolver=_configured_project_assertions_api_key)
+        return StanzaOnlyRuntime(extractor=self.extractor, manifests=self._manifests,
+                                 selection_digest=self.selection.selection_digest,
+                                 is_authorized=authorized, dispatch=transport)
+
+    def verify_stanza(self, candidate: StanzaOnlyCandidateV1, source_text: str) -> bool:
+        from memorii.core.semantic_ingestion.stanza_only_candidate import (
+            create_stanza_only_candidate,
+            stanza_only_analysis_from_batch,
+        )
+
+        if (not self.is_current() or candidate.origin != "stanza"
+                or candidate.selection_digest != self.selection.selection_digest
+                or candidate.source_start != 0 or candidate.source_end != len(source_text)):
+            return False
+        binding = self._manifests.get(candidate.language)
+        if binding is None:
+            return False
+        batch = self.extractor.extract(text=source_text, language=candidate.language)
+        if batch.analyzer_fingerprint != binding[1]:
+            return False
+        analysis = stanza_only_analysis_from_batch(batch=batch, source_text=source_text,
+            source_start=0, source_end=len(source_text), analyzer_manifest_digest=binding[0])
+        proposal = batch.proposal
+        if not (proposal.mentions or proposal.facts or proposal.action_states
+                or proposal.corrections or proposal.retractions):
+            return False
+        if proposal.abstained:
+            proposal = proposal.model_copy(update={"abstained": False})
+        rebuilt = create_stanza_only_candidate(source_id=candidate.source_id, source_digest=candidate.source_digest,
+            source_text=source_text, source_start=0, source_end=len(source_text), language=candidate.language,
+            selection_digest=self.selection.selection_digest, origin="stanza", proposal=proposal,
+            stanza_analysis=analysis)
+        return rebuilt == candidate and self.is_current()
+
+
 def build_local_level2_runtime_binding(
-    context: object, *, enable_ontology_observer: bool = True,
+    context: object, *, enable_ontology_observer: bool = True, enable_experimental_nominal: bool = False,
+    enable_experimental_event_state: bool = False, enable_experimental_source_mentions: bool = False,
+    enable_experimental_partial_sources: bool = False, enable_experimental_source_syntax: bool = False,
+    enable_experimental_source_literal_dates: bool = False,
+    enable_experimental_source_clauses: bool = False,
+    enable_experimental_event_facts: bool = False,
 ) -> HermesProviderRuntimeBinding:
     """Construct the standard verified first-party Hermes runtime binding."""
     with ExitStack() as startup:
         binding = _build_local_level2_runtime_binding(
             context, _enable_ontology_observer=enable_ontology_observer, _recovered_startup=startup,
+            _enable_experimental_nominal=enable_experimental_nominal,
+            _enable_experimental_event_state=enable_experimental_event_state,
+            _enable_experimental_source_mentions=enable_experimental_source_mentions,
+            _enable_experimental_partial_sources=enable_experimental_partial_sources,
+            _enable_experimental_source_syntax=enable_experimental_source_syntax,
+            _enable_experimental_source_literal_dates=enable_experimental_source_literal_dates,
+            _enable_experimental_source_clauses=enable_experimental_source_clauses,
+            _enable_experimental_event_facts=enable_experimental_event_facts,
         )
         startup.pop_all()
         return binding
@@ -701,6 +826,15 @@ def _build_local_level2_runtime_binding(
     _enable_owner_authoring: bool = True,
     _recover_pending_semantic_work: bool = True,
     _recovered_startup: ExitStack | None = None,
+    _select_luna_stanza_recovery: bool = True,
+    _enable_experimental_nominal: bool = False,
+    _enable_experimental_event_state: bool = False,
+    _enable_experimental_source_mentions: bool = False,
+    _enable_experimental_partial_sources: bool = False,
+    _enable_experimental_source_syntax: bool = False,
+    _enable_experimental_source_literal_dates: bool = False,
+    _enable_experimental_source_clauses: bool = False,
+    _enable_experimental_event_facts: bool = False,
 ) -> HermesProviderRuntimeBinding:
     """Construct one verified, first-party Hermes binding without model I/O.
 
@@ -709,6 +843,9 @@ def _build_local_level2_runtime_binding(
     memory-plane construction, service startup, credentials, and any remote
     transport construction.
     """
+
+    if _enable_experimental_nominal:
+        raise LocalLevel2AuthorityError("the XLM nominal extraction option has been removed")
 
     hermes_home = getattr(context, "hermes_home", None)
     storage_root = getattr(context, "storage_root", None)
@@ -726,6 +863,60 @@ def _build_local_level2_runtime_binding(
 
     now = datetime.now(UTC)
     authorization = local_level2_bootstrap_authorization_from_sidecar(sidecar, now=now)
+    stanza_only_selection = (load_local_stanza_only_profile(hermes_home=hermes_home, now=now)
+                             if _select_luna_stanza_recovery else None)
+    open_graph_selection = (
+        load_local_open_graph_profile(hermes_home=hermes_home, now=now)
+        if _select_luna_stanza_recovery and stanza_only_selection is None else None
+    )
+    if isinstance(open_graph_selection, OpenGraphProfileSelectionV2):
+        raise LocalLevel2AuthorityError("spaCy-backed open graph extraction has been retired")
+    if open_graph_selection is not None and not isinstance(open_graph_selection, OpenGraphProfileSelectionV2):
+        try:
+            require_open_graph_qualifier(open_graph_selection)
+        except OpenGraphQualifierUnavailable as error:
+            raise LocalLevel2AuthorityError("selected open graph extraction has no independent qualifier") from error
+        raise LocalLevel2AuthorityError("selected open graph extraction runtime is not installed")
+    open_selection = open_graph_selection if isinstance(open_graph_selection, OpenGraphProfileSelectionV2) else None
+    sentence_selection = (
+        load_local_model_sentence_selection(hermes_home=hermes_home, now=now)
+        if open_selection is not None else None
+    )
+    if _enable_experimental_partial_sources and (open_selection is None or sentence_selection is None):
+        raise LocalLevel2AuthorityError("experimental partial sources require a selected sentence model")
+    nominal_selection = (load_local_nominal_capability(hermes_home=hermes_home, now=now)
+                         if _enable_experimental_nominal and open_selection is not None else None)
+    if _enable_experimental_nominal and nominal_selection is None:
+        raise LocalLevel2AuthorityError("experimental nominal extraction requires a selected capability")
+    event_state_selection = (load_local_event_state_capability(hermes_home=hermes_home, now=now)
+                             if _enable_experimental_event_state and open_selection is not None else None)
+    if _enable_experimental_event_state and event_state_selection is None:
+        raise LocalLevel2AuthorityError("experimental event state extraction requires a selected capability")
+    if _enable_experimental_event_facts and event_state_selection is None:
+        raise LocalLevel2AuthorityError("experimental event facts require selected event-state capability")
+    mention_selection = (load_local_source_mention_capability(hermes_home=hermes_home, now=now)
+                         if _enable_experimental_source_mentions and open_selection is not None else None)
+    if _enable_experimental_source_mentions and mention_selection is None:
+        raise LocalLevel2AuthorityError("experimental source mentions require a selected capability")
+    if _enable_experimental_source_syntax and mention_selection is None:
+        raise LocalLevel2AuthorityError("experimental source syntax requires selected source mentions")
+    syntax_selection = (load_local_source_syntax_capability(hermes_home=hermes_home, now=now)
+                        if _enable_experimental_source_syntax else None)
+    if _enable_experimental_source_syntax and syntax_selection is None:
+        raise LocalLevel2AuthorityError("experimental source syntax requires a selected capability")
+    date_selection = (load_local_source_literal_date_capability(hermes_home=hermes_home, now=now)
+                      if _enable_experimental_source_literal_dates and open_selection is not None else None)
+    if _enable_experimental_source_literal_dates and date_selection is None:
+        raise LocalLevel2AuthorityError("experimental source dates require a selected capability")
+    if date_selection is not None and not isinstance(date_selection, SourceLiteralDateSelectionV2):
+        raise LocalLevel2AuthorityError("experimental source dates require a selected date-role capability")
+    clause_selection = (load_local_source_clause_capability(hermes_home=hermes_home, now=now)
+                        if _enable_experimental_source_clauses and open_selection is not None else None)
+    if _enable_experimental_source_clauses and clause_selection is None:
+        raise LocalLevel2AuthorityError("experimental source clauses require a selected capability")
+    if open_selection is not None and (context_kind != "primary" or _paired_evaluation_authority is not None
+                                       or _paired_evaluation_bundle is not None):
+        raise LocalLevel2AuthorityError("open graph extraction requires a primary ordinary host")
     operator_id = local_operator_id(authorization.installation_id)
     agent_id = _canonical_agent_id(getattr(context, "agent_identity", None))
     project_task_id = _project_task_id(authorization.installation_id, bundle.profile_digests["semantic_contract_digest"])
@@ -734,20 +925,163 @@ def _build_local_level2_runtime_binding(
         getattr(context, "user_id", None) is not None
         or (storage_root / "local-operator-context.json").is_file()
     )
-    def host_authority_is_current() -> bool:
+    luna_stanza_profile: VerifiedLunaStanzaProfile | None = None
+
+    def _verify_host_authority_is_current() -> bool:
         try:
             current_bundle = load_project_assertions_bundle()
             current = load_local_level2_authority(hermes_home=hermes_home)
             if current["sidecar_digest"] != sidecar["sidecar_digest"]:
+                return False
+            if luna_stanza_profile is not None and not local_luna_stanza_profile_is_current(
+                hermes_home=hermes_home, profile=luna_stanza_profile,
+            ):
+                return False
+            if open_selection is not None and load_local_open_graph_profile(
+                hermes_home=hermes_home, now=datetime.now(UTC),
+            ) != open_selection:
+                return False
+            if stanza_only_selection is not None and not local_stanza_only_profile_is_current(
+                hermes_home=hermes_home, selection=stanza_only_selection, now=datetime.now(UTC),
+            ):
+                return False
+            if sentence_selection is not None and not local_model_sentence_selection_is_current(
+                hermes_home=hermes_home, selection=sentence_selection,
+            ):
+                return False
+            if nominal_selection is not None and not local_nominal_capability_is_current(
+                hermes_home=hermes_home, selection=nominal_selection,
+            ):
+                return False
+            if event_state_selection is not None and not local_event_state_capability_is_current(
+                hermes_home=hermes_home, selection=event_state_selection,
+            ):
+                return False
+            if mention_selection is not None and not local_source_mention_capability_is_current(
+                hermes_home=hermes_home, selection=mention_selection,
+            ):
+                return False
+            if syntax_selection is not None and not local_source_syntax_capability_is_current(
+                hermes_home=hermes_home, selection=syntax_selection,
+            ):
+                return False
+            if date_selection is not None and not local_source_literal_date_capability_is_current(
+                hermes_home=hermes_home, selection=date_selection,
+            ):
+                return False
+            if clause_selection is not None and not local_source_clause_capability_is_current(
+                hermes_home=hermes_home, selection=clause_selection,
+            ):
                 return False
             current_authorization = local_level2_bootstrap_authorization_from_sidecar(current, now=datetime.now(UTC))
             return current_authorization == authorization and dict(current_bundle.profile_digests) == dict(bundle.profile_digests)
         except (OSError, TypeError, ValueError):
             return False
 
+    def host_authority_is_current() -> bool:
+        return operation_local_authority_check(_verify_host_authority_is_current)
+
     def require_current_host_authority() -> None:
         if not host_authority_is_current():
             raise LocalLevel2AuthorityError("local Level 2 authority is unavailable")
+
+    open_lanes = None
+    detected_preparation_factory: Callable[[VerifiedBootstrapProfile], object] | None = None
+    model_policy_is_current: Callable[[SentenceSegmentationPolicy], bool] | None = None
+    partial_source_is_authorized = None
+    nominal_capability = None
+    event_state_capability = None
+    mention_capability = None
+    syntax_capability = None
+    if open_selection is not None:
+        from memorii.core.semantic_ingestion.source_language_detection import FastTextSourceLanguageDetector
+        from memorii.core.semantic_ingestion.source_literal_v3_lanes import SourceLiteralV3LaneSet
+        from memorii.core.semantic_ingestion.source_preparation import BootstrapDetectedTextPreparationProducer
+
+        asset_root = hermes_home / "memorii" / "open-graph-assets"
+        detector = FastTextSourceLanguageDetector.from_local_model(
+            model_path=asset_root / open_selection.language_model.relative_path,
+            model_sha256=open_selection.language_model.sha256,
+            expected_fasttext_version=open_selection.language_runtime_version,
+            minimum_probability_ppm=open_selection.minimum_probability_ppm,
+            minimum_margin_ppm=open_selection.minimum_margin_ppm,
+        )
+        sidecar_digest = sidecar["sidecar_digest"]
+        if not isinstance(sidecar_digest, str):
+            raise LocalLevel2AuthorityError("local sidecar digest is unavailable")
+        open_lanes = SourceLiteralV3LaneSet(
+            resource_policy=VerifiedBootstrapV3ResourcePolicy.from_bundle(bundle), selection=open_selection,
+            installation_id=authorization.installation_id, bootstrap_sidecar_digest=sidecar_digest,
+            asset_root=asset_root, detector_fingerprint=detector.model_fingerprint,
+        )
+        if nominal_selection is not None:
+            from memorii.core.semantic_ingestion.nominal_enrollment import enroll_nominal_capability
+
+            nominal_capability = enroll_nominal_capability(lanes=open_lanes, selection=nominal_selection)
+        if event_state_selection is not None:
+            from memorii.core.semantic_ingestion.source_event_capability import EnrolledSourceEventCapability
+
+            event_state_capability = EnrolledSourceEventCapability(
+                lanes=open_lanes, selection=event_state_selection, is_current=host_authority_is_current,
+            )
+        if mention_selection is not None:
+            from memorii.core.semantic_ingestion.source_mention_capability import EnrolledSourceMentionCapability
+
+            mention_capability = EnrolledSourceMentionCapability(
+                lanes=open_lanes, selection=mention_selection, is_current=host_authority_is_current,
+            )
+        if syntax_selection is not None:
+            from memorii.core.semantic_ingestion.source_syntax_capability import EnrolledSourceSyntaxCapability
+
+            if mention_capability is None:
+                raise LocalLevel2AuthorityError("source syntax requires the selected mention analyzers")
+            syntax_capability = EnrolledSourceSyntaxCapability(
+                mentions=mention_capability, selection=syntax_selection, is_current=host_authority_is_current,
+            )
+        if sentence_selection is not None:
+            from memorii.core.semantic_ingestion.model_partial_preflight import OperationScopedPartialSourceAuthority
+            from memorii.core.semantic_ingestion.model_sentence_segmentation import ModelSentenceSegmenter
+            from memorii.core.semantic_ingestion.model_source_preparation import ModelTextPreparationProducer
+            from memorii.core.semantic_ingestion.sat_sentence_model import LocalSaTSentenceModel
+
+            sentence_model = LocalSaTSentenceModel(
+                selection=sentence_selection, base_selection_digest=open_selection.selection_digest, asset_root=asset_root,
+            )
+            sentence_segmenter = ModelSentenceSegmenter(policy=sentence_selection.policy, model=sentence_model)
+
+            def check_model_policy(policy: SentenceSegmentationPolicy) -> bool:
+                return host_authority_is_current() and sentence_selection.authorizes_policy(
+                    policy, base_selection_digest=open_selection.selection_digest, asset_root=asset_root,
+                )
+            model_policy_is_current = check_model_policy
+            model_preparation: ModelTextPreparationProducer | None = None
+
+            def build_model_preparation(profile: VerifiedBootstrapProfile) -> ModelTextPreparationProducer:
+                nonlocal model_preparation
+                if model_preparation is None:
+                    model_preparation = ModelTextPreparationProducer(
+                        profile=profile, detector=detector, selection=open_selection, lanes=open_lanes,
+                        sentence_selection=sentence_selection, segmenter=sentence_segmenter, asset_root=asset_root,
+                        enable_partial=_enable_experimental_partial_sources,
+                    )
+                elif model_preparation.profile != profile:
+                    raise LocalLevel2AuthorityError("selected partial-source preparation profile changed")
+                return model_preparation
+
+            if _enable_experimental_partial_sources:
+                def revalidate_partial_source(source) -> bool:
+                    return model_preparation is not None and model_preparation.revalidates_partial_source(source)
+
+                partial_source_is_authorized = OperationScopedPartialSourceAuthority(
+                    revalidate=revalidate_partial_source, selection_is_current=host_authority_is_current,
+                )
+            detected_preparation_factory = build_model_preparation
+        else:
+            def build_detected_preparation(profile: VerifiedBootstrapProfile) -> BootstrapDetectedTextPreparationProducer:
+                return BootstrapDetectedTextPreparationProducer(
+                    profile=profile, detector=detector, selection=open_selection, lanes=open_lanes,
+                )
+            detected_preparation_factory = build_detected_preparation
 
     managed_selection = None
     recovered = None
@@ -782,6 +1116,9 @@ def _build_local_level2_runtime_binding(
         operator_id=operator_id,
         agent_id=agent_id,
         authority_is_current=host_authority_is_current,
+        luna_stanza_profile=luna_stanza_profile,
+        open_graph_selection=open_selection,
+        stanza_only_selection=stanza_only_selection,
     )
 
     def authority_is_current() -> bool:
@@ -795,6 +1132,15 @@ def _build_local_level2_runtime_binding(
             return PreferenceDelegationRepository(current_plane).active(operator_id, agent_id)
         except (OSError, TypeError, ValueError):
             return False
+
+    stanza_only_enrollment = (
+        _StanzaOnlyEnrollment(selection=stanza_only_selection,
+            asset_root=hermes_home / "memorii" / "stanza-only-assets", is_current=authority_is_current)
+        if stanza_only_selection is not None else None
+    )
+
+    def ordinary_stanza_extraction_is_configured() -> bool:
+        return stanza_only_selection is not None and local_ordinary_extraction_is_configured()
 
     memory_selection = managed_selection or select_persistent_memory_plane(
         storage_root, allow_legacy_bootstrap=True
@@ -893,6 +1239,23 @@ def _build_local_level2_runtime_binding(
             (_paired_evaluation_authority, _paired_evaluation_bundle)
             if _paired_evaluation_authority is not None and _paired_evaluation_bundle is not None else None
         ),
+        luna_stanza_profile=luna_stanza_profile,
+        source_literal_lanes=open_lanes,
+        source_selection_is_current=host_authority_is_current if open_selection is not None else None,
+        detected_preparation_factory=detected_preparation_factory,
+        model_policy_is_current=model_policy_is_current,
+        partial_source_is_authorized=partial_source_is_authorized,
+        nominal_capability=nominal_capability,
+        nominal_selection_is_current=host_authority_is_current if nominal_capability is not None else None,
+        event_state_capability=event_state_capability,
+        enable_experimental_event_facts=_enable_experimental_event_facts,
+        event_state_selection_is_current=host_authority_is_current if event_state_capability is not None else None,
+        experimental_mention_capability=mention_capability,
+        experimental_syntax_capability=syntax_capability,
+        literal_date_selection=date_selection,
+        literal_date_selection_is_current=host_authority_is_current if date_selection is not None else None,
+        source_clause_selection=clause_selection,
+        source_clause_selection_is_current=host_authority_is_current if clause_selection is not None else None,
     )
     delegation_repository = PreferenceDelegationRepository(memory_plane)
     if context_kind == "delegated" and not delegation_repository.active(operator_id, agent_id):
@@ -906,6 +1269,7 @@ def _build_local_level2_runtime_binding(
         memory_plane=memory_plane,
         host_bootstrap_capability=capability,
         host_bootstrap_material_verifier=verifier,
+        _stanza_only_enrollment=stanza_only_enrollment,
         revoked_view=revoked_view,
         catalog_read_suppression_view=revoked_view.sample_snapshot,
         semantic_outcome_read_release=protected_stock_read_release if recovered is None else None,
@@ -935,7 +1299,7 @@ def _build_local_level2_runtime_binding(
         for record in memory_plane.list_records()
     )
 
-    def recover_pending_semantic_work(*, allow_new_ordinary_proposals: bool = True) -> None:
+    def recover_pending_semantic_work(*, allow_new_ordinary_proposals: bool = False) -> None:
         recovery_deadline = time.monotonic() + 65.0
         while True:
             if not authority_is_current():
@@ -953,12 +1317,8 @@ def _build_local_level2_runtime_binding(
     # Verify an existing activation before agent-scoped startup writes change
     # the live catalog or grant view used by this new runtime instance.
     if has_observation_ledger_activation and _recover_pending_semantic_work:
-        if local_ordinary_extraction_is_configured():
-            recover_pending_semantic_work()
-            service.activate_observation_ledger()
-        else:
-            recover_pending_semantic_work(allow_new_ordinary_proposals=False)
-            service.verify_retained_observation_ledger()
+        recover_pending_semantic_work(allow_new_ordinary_proposals=False)
+        service.verify_retained_observation_ledger()
     # Both the seed and generated default bundle are governed startup fences.
     # A captured turn therefore pins one persisted catalog version before the
     # tool schema is advertised.
@@ -990,7 +1350,7 @@ def _build_local_level2_runtime_binding(
     # A prior process can stop after atomic callback admission but before the
     # worker creates its handoff. Drain that retained operation before the
     # activation reload verifies that every active control is terminal.
-    if not has_observation_ledger_activation and _recover_pending_semantic_work and local_ordinary_extraction_is_configured():
+    if not has_observation_ledger_activation and _recover_pending_semantic_work and ordinary_stanza_extraction_is_configured():
         recover_pending_semantic_work()
     # The current Bootstrap capability owns the canonical registry and the
     # installation-bound local activation target. Complete the cutover before
@@ -1327,6 +1687,7 @@ def _build_local_level2_runtime_binding(
         project_task_id=project_task_id,
         authenticated_agent_id=agent_id,
         authenticated_author_id=operator_id,
+        enable_open_graph_read=open_selection is not None,
         structured_authority_request=(
             structured_resolver.issued_authority_request()
             if structured_resolver is not None and (recovered is not None or not selected_learned_on_open) else None
@@ -1340,10 +1701,10 @@ def _build_local_level2_runtime_binding(
         ),
         preference_service=preference_service,
         recover_pending_on_start=(
-            recovered is None and _recover_pending_semantic_work and local_ordinary_extraction_is_configured()
+            recovered is None and _recover_pending_semantic_work and ordinary_stanza_extraction_is_configured()
         ),
         is_forwarded_origin=lambda receipt: isinstance(receipt, HermesAuthenticatedForwardingReceipt),
-        ordinary_extraction_is_configured=local_ordinary_extraction_is_configured,
+        ordinary_extraction_is_configured=ordinary_stanza_extraction_is_configured,
         paired_evaluation_relation_id=(
             relation.relation_id
             if _paired_evaluation_bundle is not None
@@ -1637,7 +1998,7 @@ def _build_local_level2_runtime_binding(
         ),
         retry_learned_catalog_refresh=retry_learned_catalog_refresh if recovered is None else None,
         verify_source_only_startup=(
-            service.verify_retained_observation_ledger if not local_ordinary_extraction_is_configured() else None
+            service.verify_retained_observation_ledger if not ordinary_stanza_extraction_is_configured() else None
         ),
         protected_release=protected_release if recovered is not None else None,
         protected_catalog_release=protected_catalog_release if recovered is not None else None,
@@ -1658,6 +2019,8 @@ def revoke_local_level2_structured_grant(*, context: object, grant_kind: str) ->
         context,
         _provision_structured_authority=False,
         _allow_existing_operator_binding=True,
+        _select_luna_stanza_recovery=False,
+        _recover_pending_semantic_work=False,
     )
     from memorii.integrations.hermes_runtime_binding import HermesProviderRuntimeBinding
 
@@ -1913,11 +2276,31 @@ class _LocalLevel2IngressResolver:
     def __init__(
         self, *, installation_id: str, operator_id: str, agent_id: str,
         authority_is_current: Callable[[], bool],
+        luna_stanza_profile: VerifiedLunaStanzaProfile | None = None,
+        open_graph_selection: OpenGraphProfileSelectionV2 | None = None,
+        stanza_only_selection: StanzaOnlyProfileSelectionV1 | None = None,
     ) -> None:
         self._installation_id = installation_id
         self._operator_id = operator_id
         self._agent_id = agent_id
         self._authority_is_current = authority_is_current
+        self._open_graph_selection = open_graph_selection
+        self._stanza_only_selection = stanza_only_selection
+        self._semantic_egress_governance = AuthenticatedSemanticEgressGovernance(
+            classification=(
+                "local_level2_stanza_only:v1:" + stanza_only_selection.selection_digest
+                if stanza_only_selection is not None else "local_level2_open_graph:v2:" + open_graph_selection.selection_digest
+                if open_graph_selection is not None else luna_stanza_profile.egress_classification
+                if luna_stanza_profile is not None else "local_level2_project_assertions"
+            ),
+            provider="openai",
+            model=(stanza_only_selection.model if stanza_only_selection is not None else
+                   open_graph_selection.model if open_graph_selection is not None else
+                   luna_stanza_profile.model if luna_stanza_profile is not None else "gpt-4.1-nano"),
+            region="operator-configured",
+            retention_mode="store_false",
+            training_use=False,
+        )
         self._issuer = object()
         self._origin_receipt_lock = RLock()
         self._issued_origin_receipts: dict[str, HermesOriginReceipt] = {}
@@ -2089,18 +2472,11 @@ class _LocalLevel2IngressResolver:
             authenticated_agent_id=evidence.agent_id,
             required_outcome_scopes=scopes,
             current_authorized_scopes=scopes,
-            language_declaration="en",
-            language_evidence_kind="authenticated_host_declaration",
-            language_evidence_trust="trusted",
-            language_governance_agreement="agrees",
-            semantic_egress_governance=AuthenticatedSemanticEgressGovernance(
-                classification="local_level2_project_assertions",
-                provider="openai",
-                model="gpt-4.1-nano",
-                region="operator-configured",
-                retention_mode="store_false",
-                training_use=False,
-            ),
+            language_declaration=None if self._open_graph_selection is not None or self._stanza_only_selection is not None else "en",
+            language_evidence_kind="missing" if self._open_graph_selection is not None or self._stanza_only_selection is not None else "authenticated_host_declaration",
+            language_evidence_trust="missing" if self._open_graph_selection is not None or self._stanza_only_selection is not None else "trusted",
+            language_governance_agreement="missing" if self._open_graph_selection is not None or self._stanza_only_selection is not None else "agrees",
+            semantic_egress_governance=self._semantic_egress_governance,
             semantic_source_authority=AuthenticatedSemanticSourceAuthority(
                 authority_class="official",
                 authenticated_provenance_class="authenticated_user",

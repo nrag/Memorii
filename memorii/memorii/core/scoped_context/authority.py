@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from threading import RLock
 from typing import Protocol
 from uuid import uuid4
@@ -132,6 +132,23 @@ class InProcessScopedReadAuthority:
                 if entry == grant and self._valid(entry, grant.host_task_id, grant.host_state_id):
                     return ScopedAuthorityBindingReceipt(entry.handle_id, entry.authority_epoch)
         return None
+
+    def reauthorize_expired(
+        self, handle: object, *, grant: ResolvedScopedReadGrant,
+    ) -> ResolvedScopedReadGrant | None:
+        """Refresh only an extant request's expired grant without widening its scope."""
+        with self._lock:
+            entry = self._entries.get(id(handle))
+            now = self._now_provider()
+            if now.tzinfo is None or now.utcoffset() != UTC.utcoffset(now):
+                raise ValueError("scoped authority clock must return UTC timestamps")
+            if (entry is None or entry[0] is not handle or entry[1] != grant
+                    or now < grant.expires_at):
+                return None
+            self._epoch += 1
+            fresh = replace(grant, authority_epoch=self._epoch, expires_at=now + timedelta(minutes=1))
+            self._entries[id(handle)] = (handle, fresh)
+            return fresh
 
     @contextmanager
     def current_release(self, handle: object, *, task_id: str, state_id: str) -> Iterator[ResolvedScopedReadGrant]:

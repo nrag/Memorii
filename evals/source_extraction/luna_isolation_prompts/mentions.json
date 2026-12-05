@@ -1,0 +1,58 @@
+[
+  {
+    "source": "The project Kitewell relies on the dataset Kitewell. The team Lanternwatch is responsible for sensor AX-72.",
+    "answer": {"entities": [
+      {"id": 1, "type": "project", "quote": "Kitewell", "occurrence": 1},
+      {"id": 2, "type": "dataset", "quote": "Kitewell", "occurrence": 2},
+      {"id": 3, "type": "team", "quote": "Lanternwatch", "occurrence": 1},
+      {"id": 4, "type": "sensor", "quote": "AX-72", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "Nuria Salvat cambió un sello y archivó el expediente BR-209.",
+    "answer": {"entities": [
+      {"id": 1, "type": "person", "quote": "Nuria Salvat", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "cambió un sello", "occurrence": 1},
+      {"id": 3, "type": "event", "quote": "archivó el expediente BR-209", "occurrence": 1},
+      {"id": 4, "type": "document", "quote": "BR-209", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "Zane Bell says Asha Linden belongs to the team Wicker Lake. Asha Linden leads the project Alder Wake.",
+    "answer": {"entities": [
+      {"id": 1, "type": "person", "quote": "Zane Bell", "occurrence": 1},
+      {"id": 2, "type": "person", "quote": "Asha Linden", "occurrence": 1},
+      {"id": 3, "type": "team", "quote": "Wicker Lake", "occurrence": 1},
+      {"id": 4, "type": "person", "quote": "Asha Linden", "occurrence": 2},
+      {"id": 5, "type": "project", "quote": "Alder Wake", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "El 23 de febrero tuvo lugar el simulacro de evacuación. El último viernes de marzo, Eva Morán ajustará una bisagra.",
+    "answer": {"entities": [
+      {"id": 1, "type": "time_expression", "quote": "23 de febrero", "occurrence": 1},
+      {"id": 2, "type": "event", "quote": "simulacro de evacuación", "occurrence": 1},
+      {"id": 3, "type": "time_expression", "quote": "El último viernes de marzo", "occurrence": 1},
+      {"id": 4, "type": "person", "quote": "Eva Morán", "occurrence": 1},
+      {"id": 5, "type": "event", "quote": "ajustará una bisagra", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "After the second break on Thursday, Keira Bisset will read the gauge. The safety briefing took place on 9 March.",
+    "answer": {"entities": [
+      {"id": 1, "type": "time_expression", "quote": "After the second break on Thursday", "occurrence": 1},
+      {"id": 2, "type": "person", "quote": "Keira Bisset", "occurrence": 1},
+      {"id": 3, "type": "event", "quote": "read the gauge", "occurrence": 1},
+      {"id": 4, "type": "event", "quote": "safety briefing", "occurrence": 1},
+      {"id": 5, "type": "time_expression", "quote": "9 March", "occurrence": 1}
+    ]}
+  },
+  {
+    "source": "¿Debería Inés Bastida enviar la muestra RK-83 al observatorio Cerro Hondo?",
+    "answer": {"entities": [
+      {"id": 1, "type": "person", "quote": "Inés Bastida", "occurrence": 1},
+      {"id": 2, "type": "sample", "quote": "RK-83", "occurrence": 1},
+      {"id": 3, "type": "observatory", "quote": "Cerro Hondo", "occurrence": 1}
+    ]}
+  }
+]
