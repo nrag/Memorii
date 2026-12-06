@@ -480,11 +480,15 @@ provider calls are made.
 
 ### Direct extraction baseline
 
-Use the `relationship-demonstrations` arm of `compare-relationship-examples`
-as the control for future direct Luna comparisons. It uses the event-span
-system prompt, 16 demonstrations, and the Stanza scope and punctuation replay.
-With `gpt-6-luna`, the validation run scored 5/8 complete English graphs and
-5/8 complete Spanish graphs after Stanza. The prior arm scored 4/8 and 2/8.
+Use the `standing-relationship-examples` arm of
+`compare-event-anchors-and-standing` as the control for future direct Luna
+comparisons. It uses the event-span system prompt, 20 demonstrations, and the
+Stanza scope and punctuation replay. Its selection run scored 6/8 complete
+English graphs and 7/8 complete Spanish graphs after Stanza. As the control
+in the two paired anchor runs, it scored 5/8 EN and 5/8 ES, then 6/8 EN and
+4/8 ES. The anchor candidate recovered English binding in both runs and
+lost a Spanish standing and denial match in the first run. Keep the standing
+demonstrations as the control.
 The final test split is reserved for the selected prompt after tuning ends.
 
 The baseline's wire fingerprints are:
@@ -492,7 +496,7 @@ The baseline's wire fingerprints are:
 | Asset | SHA-256 |
 | --- | --- |
 | System prompt | `59c9ff6e327334c1b21a2d68d772f9276b2edc24ffc31a0a670a8deb12fea0aa` |
-| Demonstration messages | `500f0a16bd888ea832a9b681bf025c70babfd999d1dc293147363333c3647fcd` |
+| Demonstration messages | `23c22444bf0708b392287a098b2c5a5ca7a4565e35043071730eeba7be744883` |
 | Response schema | `8e4a67e7ba9a3d498e030c0933485d7442d27346f096dae135419b00ee74e810` |
 
 ### Compare bilingual relationship demonstrations
@@ -515,6 +519,64 @@ Use the same Stanza scope and punctuation options as the span comparison for
 `direct replay /private/tmp/memorii-relationship-examples-validation
 replay-relationship-examples`. The replay writes
 `direct-relationship-examples-stanza-punctuation.json` without provider calls.
+
+### Compare repeated-event anchors and standing relationships
+
+`compare-event-anchors-and-standing` compares two independent changes against
+the frozen `relationship-demonstrations` baseline. The `repeated-event-anchors`
+arm adds one rule for resolving repeated verbs in relationship and state evidence.
+The `standing-relationship-examples` arm appends two training pairs covering an
+ongoing function alongside a completed or uncertain action. All three arms use
+the same extractor, validation cases, response schema, and scorer. The live run
+allows one Luna call per note per arm, up to 48 attempts on 16 EN/ES notes.
+
+On the local validation machine, run the comparison and its replay together:
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py
+```
+
+The launcher uses an exported `OPENAI_API_KEY` if available. Otherwise, it
+prompts in Terminal with input hidden. It passes the key to the live run and
+starts the offline replay after the live run succeeds.
+
+To run the comparison and replay separately:
+
+```sh
+results="$(mktemp -d /private/tmp/memorii-event-anchors-standing.XXXXXX)"
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_EXTRACTION_BASELINE=persona MEMORII_EXTRACTION_MODEL=gpt-6-luna \
+MEMORII_EXTRACTION_LIMIT=16 \
+  sh evals/source_extraction/run_extraction_evals.sh direct live \
+    "$results" compare-event-anchors-and-standing
+
+MEMORII_EXTRACTION_DATASET=event-integrity-validation-v1 \
+MEMORII_STANZA_TRIM_PUNCTUATION=1 MEMORII_STANZA_TRIM_TARGETS=0 \
+  sh evals/source_extraction/run_extraction_evals.sh direct replay \
+    "$results" replay-event-anchors-and-standing
+```
+
+Use the same local `MEMORII_STANZA_CANDIDATE_CONFIG` and
+`MEMORII_STANZA_ASSETS` as the baseline. The offline replay writes
+`direct-event-anchors-and-standing-stanza-punctuation.json` with all three arms.
+Use the frozen validation split for selection and reserve the test split for
+the final prompt.
+
+### Repeat the event anchor comparison
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --repeat-anchors
+```
+
+Run two paired comparisons on the 16 English and Spanish validation notes.
+The control uses the standing relationship demonstrations that scored 13/16
+complete graphs after Stanza. The candidate changes only the instructions for
+relationship and completion anchors when a verb repeats inside their evidence.
+The script prompts privately once if the key is missing. It allows up to 64
+live attempts in total and replays each pair offline with the same Stanza
+settings. The printed output directory contains `run-1` and `run-2`. Each
+contains `direct-repeated-event-binding-stanza-punctuation.json` and its live
+inputs.
 
 ### Compare the LLM-IE whole-document review
 

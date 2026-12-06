@@ -3,6 +3,7 @@
 import json
 
 from luna_entity_typing import SOURCE_TYPE_GUIDANCE
+from luna_few_shot import relationship_examples, standing_relationship_examples
 
 from memorii.core.prompts.registry import RegisteredPromptContract, prompt_registration_digest
 
@@ -30,7 +31,13 @@ TARGET_EVIDENCE_WORKFLOW = "compare-target-evidence"
 TARGET_EVIDENCE_VARIANT = "target-evidence-sentence"
 RELATIONSHIP_EXAMPLES_WORKFLOW = "compare-relationship-examples"
 RELATIONSHIP_EXAMPLES_VARIANT = "relationship-demonstrations"
-SPAN_CONTROL_WORKFLOWS = (TARGET_CITATION_WORKFLOW, TARGET_EVIDENCE_WORKFLOW, RELATIONSHIP_EXAMPLES_WORKFLOW)
+RELATIONSHIP_FOLLOWUP_WORKFLOW = "compare-event-anchors-and-standing"
+EVENT_ANCHOR_VARIANT = "repeated-event-anchors"
+STANDING_RELATIONSHIP_VARIANT = "standing-relationship-examples"
+REPEATED_EVENT_BINDING_WORKFLOW = "compare-repeated-event-binding"
+REPEATED_EVENT_BINDING_VARIANT = "event-specific-anchors"
+SPAN_CONTROL_WORKFLOWS = (TARGET_CITATION_WORKFLOW, TARGET_EVIDENCE_WORKFLOW, RELATIONSHIP_EXAMPLES_WORKFLOW,
+                          RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW)
 EVENT_EVALUATION_WORKFLOWS = (EVENT_INTEGRITY_WORKFLOW, EVENT_SPAN_WORKFLOW, EVENT_EVIDENCE_WORKFLOW,
                              *SPAN_CONTROL_WORKFLOWS)
 COMPARISON_VARIANTS = {
@@ -41,6 +48,8 @@ COMPARISON_VARIANTS = {
     TARGET_CITATION_WORKFLOW: (TARGET_CITATION_VARIANT,),
     TARGET_EVIDENCE_WORKFLOW: (TARGET_EVIDENCE_VARIANT,),
     RELATIONSHIP_EXAMPLES_WORKFLOW: (RELATIONSHIP_EXAMPLES_VARIANT,),
+    RELATIONSHIP_FOLLOWUP_WORKFLOW: (EVENT_ANCHOR_VARIANT, STANDING_RELATIONSHIP_VARIANT),
+    REPEATED_EVENT_BINDING_WORKFLOW: (REPEATED_EVENT_BINDING_VARIANT,),
 }
 COMPARISON_REPORTS = {
     WORKFLOW: REPORT_NAMES,
@@ -83,6 +92,17 @@ COMPARISON_REPORTS = {
         "original": "direct-relationship-examples-original.json",
         RELATIONSHIP_EXAMPLES_VARIANT: "direct-relationship-examples-candidate.json",
         RELATIONSHIP_EXAMPLES_WORKFLOW: "direct-relationship-examples.json",
+    },
+    RELATIONSHIP_FOLLOWUP_WORKFLOW: {
+        "original": "direct-event-anchors-and-standing-original.json",
+        EVENT_ANCHOR_VARIANT: "direct-event-anchors-and-standing-anchors.json",
+        STANDING_RELATIONSHIP_VARIANT: "direct-event-anchors-and-standing-standing.json",
+        RELATIONSHIP_FOLLOWUP_WORKFLOW: "direct-event-anchors-and-standing.json",
+    },
+    REPEATED_EVENT_BINDING_WORKFLOW: {
+        "original": "direct-repeated-event-binding-original.json",
+        REPEATED_EVENT_BINDING_VARIANT: "direct-repeated-event-binding-candidate.json",
+        REPEATED_EVENT_BINDING_WORKFLOW: "direct-repeated-event-binding.json",
     },
 }
 
@@ -194,6 +214,27 @@ _TARGET_CITATION_ONLY_RULE = (
     "mention, endpoints, and completion state as already selected."
 )
 _RELATIONSHIP_EVIDENCE_TRIM_RULE = "Trim unrelated text only after confirming the span covers every required part."
+_REPEATED_EVENT_ANCHOR_RULE = (
+    " When an established event's verb occurs more than once in the chosen evidence, extend the anchor verbatim "
+    "with adjacent words from that same event until it identifies exactly one occurrence in that evidence. "
+    "Do this for relationship anchors and state anchors that use the event verb. Keep the selected event mention, "
+    "participants, and scope. If the occurrence is still ambiguous, omit that member."
+)
+_RELATIONSHIP_ANCHOR_UNIQUENESS = (
+    "It must occur exactly once as a substring within the evidence, including any occurrences within other words."
+)
+_REPEATED_RELATIONSHIP_ANCHOR = (
+    " If the verb of the linked event repeats within evidence, use that event's full verbatim mention for anchor "
+    "when it occurs exactly once in evidence."
+)
+_STATE_ANCHOR_UNIQUENESS = (
+    "Use a contiguous, verbatim state citation that occurs exactly once in the observation and contains exactly "
+    "one occurrence of the full event mention and the exact state anchor."
+)
+_REPEATED_STATE_ANCHOR = (
+    " When the event verb is the state cue and repeats within state_evidence or assertion_quote, use the full "
+    "verbatim event mention for state_anchor or state_anchor_quote when it occurs exactly once in that citation."
+)
 _TARGET_EVIDENCE_SENTENCE = (
     " For a target edge, use the selected event quote as evidence when it contains the target mention and "
     "predicate anchor, uniquely identifies the source occurrence, and preserves scope, or use the shortest "
@@ -276,9 +317,24 @@ def variants(contract: RegisteredPromptContract, examples: tuple[dict[str, str],
     """Build candidate prompt assets over the selected comparison control."""
     original = contract.system_template
     if workflow == RELATIONSHIP_EXAMPLES_WORKFLOW:
-        from luna_few_shot import relationship_examples
-
         return {RELATIONSHIP_EXAMPLES_VARIANT: (contract, relationship_examples(examples))}
+    if workflow == RELATIONSHIP_FOLLOWUP_WORKFLOW:
+        anchor = _RELATIONSHIP_EVIDENCE_TRIM_RULE
+        if original.count(anchor) != 1:
+            raise ValueError("The relationship baseline no longer has the expected evidence insertion point")
+        revised = original.replace(anchor, anchor + _REPEATED_EVENT_ANCHOR_RULE, 1)
+        return {EVENT_ANCHOR_VARIANT: (_with_system(contract, revised), examples),
+                STANDING_RELATIONSHIP_VARIANT: (contract, standing_relationship_examples(examples))}
+    if workflow == REPEATED_EVENT_BINDING_WORKFLOW:
+        revised = original
+        for anchor, addition in (
+            (_RELATIONSHIP_ANCHOR_UNIQUENESS, _REPEATED_RELATIONSHIP_ANCHOR),
+            (_STATE_ANCHOR_UNIQUENESS, _REPEATED_STATE_ANCHOR),
+        ):
+            if original.count(anchor) != 1:
+                raise ValueError("The standing baseline no longer has the expected anchor guidance")
+            revised = revised.replace(anchor, anchor + addition, 1)
+        return {REPEATED_EVENT_BINDING_VARIANT: (_with_system(contract, revised), examples)}
     if workflow in SPAN_CONTROL_WORKFLOWS:
         anchor, addition = ((_RELATIONSHIP_EVIDENCE_TRIM_RULE, _TARGET_EVIDENCE_SENTENCE)
                             if workflow == TARGET_EVIDENCE_WORKFLOW else (_EVENT_SPAN_REFINEMENT, _TARGET_CITATION_ONLY_RULE))

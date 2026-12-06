@@ -20,6 +20,8 @@ from luna_prompt_quality import (
     EVENT_EVALUATION_WORKFLOWS,
     EVENT_SPAN_VARIANT,
     EVENT_SPAN_WORKFLOW,
+    RELATIONSHIP_FOLLOWUP_WORKFLOW,
+    REPEATED_EVENT_BINDING_WORKFLOW,
     SPAN_CONTROL_WORKFLOWS,
     coordinated_extraction_prompt,
     variants,
@@ -451,7 +453,7 @@ def main(
 
         contract = typing_contract(contract)
         if compares_prompt_quality:
-            from luna_few_shot import candidate_examples
+            from luna_few_shot import candidate_examples, relationship_examples, standing_relationship_examples
 
             examples = candidate_examples(examples)
         if args.workflow in (COORDINATION_WORKFLOW, *EVENT_EVALUATION_WORKFLOWS):
@@ -462,6 +464,10 @@ def main(
             contract = coordinated_extraction_prompt(contract)
         if args.workflow in SPAN_CONTROL_WORKFLOWS:
             contract, examples = variants(contract, examples, workflow=EVENT_SPAN_WORKFLOW)[EVENT_SPAN_VARIANT]
+        if args.workflow in (RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW):
+            examples = relationship_examples(examples)
+        if args.workflow == REPEATED_EVENT_BINDING_WORKFLOW:
+            examples = standing_relationship_examples(examples)
         baseline_factory = persona_sdk_factory(contract, examples, sdk_factory)
     demonstrations_digest = _sha256_json(examples)
     baseline_assets = {

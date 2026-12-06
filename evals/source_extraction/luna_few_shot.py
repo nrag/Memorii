@@ -12,7 +12,9 @@ from memorii.core.semantic_ingestion.stanza_only_candidate import (
 )
 
 _EXAMPLES = Path(__file__).with_name("luna_few_shot_examples.json")
-_RELATIONSHIP_TRAINING = Path(__file__).with_name("event-integrity-v1") / "relationship-demonstrations.training.json"
+_TRAINING_DIR = Path(__file__).with_name("event-integrity-v1")
+_RELATIONSHIP_TRAINING = _TRAINING_DIR / "relationship-demonstrations.training.json"
+_STANDING_TRAINING = _TRAINING_DIR / "standing-relationship-demonstrations.training.json"
 _PAIR_INDICES = (2, 3, 4, 5)
 
 
@@ -46,7 +48,16 @@ def candidate_examples(original):
 
 def relationship_examples(original):
     """Append source-bound EN/ES training pairs to the complete span baseline."""
-    entries = json.loads(_RELATIONSHIP_TRAINING.read_bytes())
+    return _append_training_pairs(original, _RELATIONSHIP_TRAINING, pairs=4)
+
+
+def standing_relationship_examples(original):
+    """Append standing, completed, and uncertain-action contrasts."""
+    return _append_training_pairs(original, _STANDING_TRAINING, pairs=2)
+
+
+def _append_training_pairs(original, path, *, pairs):
+    entries = json.loads(path.read_bytes())
     groups = []
     languages = []
     sources = {message["content"] for message in original if message["role"] == "user"}
@@ -56,9 +67,9 @@ def relationship_examples(original):
         sources.add(entry["source"])
         groups.append(entry["group"])
         languages.append(entry["language"])
-    if (len(entries) != 8 or len(set(groups)) != 4 or groups[::2] != groups[1::2]
-            or languages != ["en", "es"] * 4):
-        raise ValueError("relationship demonstrations require four distinct EN/ES training pairs")
+    if (len(set(groups)) != pairs or groups[::2] != groups[1::2]
+            or languages != ["en", "es"] * pairs):
+        raise ValueError(f"{path.name} requires {pairs} distinct EN/ES training pairs")
     messages = list(original)
     for index, entry in enumerate(entries, len(original) // 2):
         messages.extend(_validated_example_messages(entry, index))

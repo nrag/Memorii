@@ -10,7 +10,12 @@ from luna_prompt_quality import (
     _COMPLETION_BINDING_REPAIR,
     _DENIAL_REPAIR,
     _EVENT_SPAN_REFINEMENT,
+    _RELATIONSHIP_ANCHOR_UNIQUENESS,
     _RELATIONSHIP_EVIDENCE_TRIM_RULE,
+    _REPEATED_EVENT_ANCHOR_RULE,
+    _REPEATED_RELATIONSHIP_ANCHOR,
+    _REPEATED_STATE_ANCHOR,
+    _STATE_ANCHOR_UNIQUENESS,
     _STATE_REPAIR,
     _TARGET_CITATION_ONLY_RULE,
     _TARGET_CITATION_REPAIR,
@@ -20,6 +25,7 @@ from luna_prompt_quality import (
     COMPARISON_REPORTS,
     COORDINATION_VARIANT,
     COORDINATION_WORKFLOW,
+    EVENT_ANCHOR_VARIANT,
     EVENT_EVIDENCE_VARIANT,
     EVENT_EVIDENCE_WORKFLOW,
     EVENT_INTEGRITY_VARIANT,
@@ -28,8 +34,12 @@ from luna_prompt_quality import (
     EVENT_SPAN_WORKFLOW,
     RELATIONSHIP_EXAMPLES_VARIANT,
     RELATIONSHIP_EXAMPLES_WORKFLOW,
+    RELATIONSHIP_FOLLOWUP_WORKFLOW,
+    REPEATED_EVENT_BINDING_VARIANT,
+    REPEATED_EVENT_BINDING_WORKFLOW,
     REPORT_NAMES,
     SPAN_CONTROL_WORKFLOWS,
+    STANDING_RELATIONSHIP_VARIANT,
     TARGET_CITATION_VARIANT,
     TARGET_CITATION_WORKFLOW,
     TARGET_EVIDENCE_VARIANT,
@@ -46,6 +56,7 @@ _CLOSURE_CORPUS = _CORPUS.parent.parent / "relationship-closure-holdout-v1" / "l
 _COORDINATION_CORPUS = _CORPUS.parent.parent / "coordinated-extraction-holdout-v1" / "labels.jsonl"
 _EVENT_INTEGRITY = _CORPUS.parent.parent / "event-integrity-v1"
 _SPAN_PROMPT_SHA256 = "59c9ff6e327334c1b21a2d68d772f9276b2edc24ffc31a0a670a8deb12fea0aa"
+_STANDING_DEMONSTRATIONS_SHA256 = "23c22444bf0708b392287a098b2c5a5ca7a4565e35043071730eeba7be744883"
 
 
 class _EmptyAnalyzer:
@@ -239,6 +250,7 @@ def test_coordinated_comparison_preserves_refined_prompt_and_replays_both_arms(t
     (TARGET_CITATION_WORKFLOW, TARGET_CITATION_VARIANT, _EVENT_SPAN_REFINEMENT),
     (TARGET_EVIDENCE_WORKFLOW, TARGET_EVIDENCE_VARIANT, _RELATIONSHIP_EVIDENCE_TRIM_RULE),
     (RELATIONSHIP_EXAMPLES_WORKFLOW, RELATIONSHIP_EXAMPLES_VARIANT, _EVENT_SPAN_REFINEMENT),
+    (REPEATED_EVENT_BINDING_WORKFLOW, REPEATED_EVENT_BINDING_VARIANT, _EVENT_SPAN_REFINEMENT),
 ])
 def test_event_comparisons_preserve_prior_candidate_and_record_validation_split(tmp_path, workflow, variant, span_guidance):
     validation = _EVENT_INTEGRITY / "validation.labels.jsonl"
@@ -259,7 +271,9 @@ def test_event_comparisons_preserve_prior_candidate_and_record_validation_split(
         expected_control = (_SPAN_PROMPT_SHA256 if workflow in SPAN_CONTROL_WORKFLOWS
                             else "c734e7822ac3ea72173a047221d8ca41100ef4ab411da0aa99b2002b069809e5")
         assert sha256(control_system.encode()).hexdigest() == expected_control
-        assert _json_digest(baseline["input"][1:-1]) == "5531c7c6dc1a895261973757183605ef34d2a8f57a16e1320c1cd90837316f50"
+        expected_demonstrations = (_STANDING_DEMONSTRATIONS_SHA256 if workflow == REPEATED_EVENT_BINDING_WORKFLOW else
+                                   "5531c7c6dc1a895261973757183605ef34d2a8f57a16e1320c1cd90837316f50")
+        assert _json_digest(baseline["input"][1:-1]) == expected_demonstrations
         if workflow == RELATIONSHIP_EXAMPLES_WORKFLOW:
             control_messages = baseline["input"]
             candidate_messages = treatment["input"]
@@ -297,6 +311,12 @@ def test_event_comparisons_preserve_prior_candidate_and_record_validation_split(
             evidence_paragraph, = (line for line in candidate_system.splitlines() if line.startswith("For each relationship,"))
             assert _RELATIONSHIP_EVIDENCE_TRIM_RULE + _TARGET_EVIDENCE_SENTENCE in evidence_paragraph
             assert _TARGET_EVIDENCE_SENTENCE.count(".") == 1
+        if workflow == REPEATED_EVENT_BINDING_WORKFLOW:
+            assert candidate_system == control_system.replace(
+                _RELATIONSHIP_ANCHOR_UNIQUENESS, _RELATIONSHIP_ANCHOR_UNIQUENESS + _REPEATED_RELATIONSHIP_ANCHOR, 1,
+            ).replace(
+                _STATE_ANCHOR_UNIQUENESS, _STATE_ANCHOR_UNIQUENESS + _REPEATED_STATE_ANCHOR, 1,
+            )
         assert {key: value for key, value in baseline.items() if key != "input"} == {
             key: value for key, value in treatment.items() if key != "input"}
     manifest = json.loads((tmp_path / names[workflow]).read_text())
@@ -326,6 +346,65 @@ def test_event_comparisons_preserve_prior_candidate_and_record_validation_split(
                      "--output", str(tmp_path / "refused.json"), "--stanza-config", "unused",
                      "--stanza-assets", "unused"], analyzer_factory=lambda *_: pytest.fail("wrong split reached Stanza"))
     assert error.value.code == 2
+
+
+def test_event_anchor_and_standing_comparison_preserves_control_and_replays(tmp_path):
+    validation = _EVENT_INTEGRITY / "validation.labels.jsonl"
+    notes, _ = load_corpus(validation)
+    requests = []
+
+    def respond(**request):
+        requests.append(request)
+        return _completed({**_ASSERTIONS, "entities": []})
+
+    workflow = RELATIONSHIP_FOLLOWUP_WORKFLOW
+    names = COMPARISON_REPORTS[workflow]
+    main(["--workflow", workflow, "--baseline", "persona", "--model", "controlled",
+          "--corpus", str(validation), "--output", str(tmp_path / "unused.json")],
+         sdk_factory=_controlled_factory(respond), credential_resolver=lambda: "test-key")
+    assert len(requests) == 48
+    control, anchors, standing = requests[:16], requests[16:32], requests[32:]
+    training = json.loads((_EVENT_INTEGRITY / "standing-relationship-demonstrations.training.json").read_bytes())
+    validated_sources = {note["text"] for note in notes}
+    assert {entry["source"] for entry in training}.isdisjoint(validated_sources)
+    for original, anchor, stand in zip(control, anchors, standing, strict=True):
+        control_messages = original["input"]
+        anchor_messages = anchor["input"]
+        standing_messages = stand["input"]
+        system = control_messages[0]["content"]
+        assert sha256(system.encode()).hexdigest() == _SPAN_PROMPT_SHA256
+        assert _json_digest(control_messages[1:-1]) == "500f0a16bd888ea832a9b681bf025c70babfd999d1dc293147363333c3647fcd"
+        assert anchor_messages[0]["content"] == system.replace(
+            _RELATIONSHIP_EVIDENCE_TRIM_RULE, _RELATIONSHIP_EVIDENCE_TRIM_RULE + _REPEATED_EVENT_ANCHOR_RULE, 1)
+        assert anchor_messages[1:] == control_messages[1:]
+        assert standing_messages[:len(control_messages) - 1] == control_messages[:-1]
+        assert standing_messages[-1] == control_messages[-1]
+        additions = standing_messages[len(control_messages) - 1:-1]
+        assert [message["role"] for message in additions] == ["user", "assistant"] * 4
+        assert [message["content"] for message in additions[::2]] == [entry["source"] for entry in training]
+        assert [json.loads(message["content"]) for message in additions[1::2]] == [entry["graph"] for entry in training]
+        for candidate in (anchor, stand):
+            assert {key: value for key, value in candidate.items() if key != "input"} == {
+                key: value for key, value in original.items() if key != "input"}
+
+    manifest = json.loads((tmp_path / names[workflow]).read_bytes())
+    arms = ("original", EVENT_ANCHOR_VARIANT, STANDING_RELATIONSHIP_VARIANT)
+    assert manifest["execution_order"] == list(arms)
+    assert manifest["eval_split"] == "validation"
+    assert all(manifest["scores"][arm]["all"]["provider_attempts"] == 16 for arm in arms)
+    output = tmp_path / "result.json"
+    replay_main(["--comparison-dir", str(tmp_path), "--comparison-workflow", workflow, "--corpus", str(validation),
+                 "--output", str(output), "--stanza-config", "unused", "--stanza-assets", "unused",
+                 "--trim-scope", "--trim-punctuation"], analyzer_factory=lambda *_: _EmptyAnalyzer())
+    replay = json.loads(output.read_bytes())
+    assert replay["comparison_sha256"] == sha256((tmp_path / names[workflow]).read_bytes()).hexdigest()
+    assert replay["eval_split"] == "validation"
+    assert replay["additional_provider_attempts"] == 0
+    assert tuple(replay["arms"]) == arms
+    for arm, result in replay["arms"].items():
+        assert result["source_report_sha256"] == manifest["arm_report_sha256"][arm]
+        assert len(result["cases"]) == 16
+        assert all({"scope_repairs", "punctuation_repairs"} <= case.keys() for case in result["cases"])
 
 
 def test_event_integrity_rejects_previously_exposed_corpus(tmp_path):

@@ -1,0 +1,80 @@
+[
+  {
+    "split": "training",
+    "group": "standing-function-and-recorded-action",
+    "language": "en",
+    "source": "The unit Harbor Records reviews appeal records. At today's handoff, Remy Liu reviewed appeal record AR-87.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "unit", "quote": "Harbor Records", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "appeal_record", "quote": "appeal records", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "person", "quote": "Remy Liu", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "appeal_record", "quote": "AR-87", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "event", "quote": "reviewed appeal record AR-87", "occurrence": 1, "state": "completed", "state_anchor": "reviewed", "state_evidence": "At today's handoff, Remy Liu reviewed appeal record AR-87"}
+      ],
+      "relationships": [
+        {"predicate": "reviews", "subject_id": 1, "object_id": 2, "evidence": "Harbor Records reviews appeal records", "anchor": "reviews", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 5, "object_id": 3, "evidence": "Remy Liu reviewed appeal record AR-87", "anchor": "reviewed", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 5, "object_id": 4, "evidence": "reviewed appeal record AR-87", "anchor": "reviewed", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "standing-function-and-recorded-action",
+    "language": "es",
+    "source": "La unidad Archivo Puerto revisa expedientes de apelación. En el relevo de hoy, Remy Liu revisó el expediente de apelación AR-87.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "unit", "quote": "Archivo Puerto", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "appeal_record", "quote": "expedientes de apelación", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "person", "quote": "Remy Liu", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "appeal_record", "quote": "AR-87", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "event", "quote": "revisó el expediente de apelación AR-87", "occurrence": 1, "state": "completed", "state_anchor": "revisó", "state_evidence": "En el relevo de hoy, Remy Liu revisó el expediente de apelación AR-87"}
+      ],
+      "relationships": [
+        {"predicate": "reviews", "subject_id": 1, "object_id": 2, "evidence": "Archivo Puerto revisa expedientes de apelación", "anchor": "revisa", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "performed_by", "subject_id": 5, "object_id": 3, "evidence": "Remy Liu revisó el expediente de apelación AR-87", "anchor": "revisó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 5, "object_id": 4, "evidence": "revisó el expediente de apelación AR-87", "anchor": "revisó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "standing-function-and-uncertain-action",
+    "language": "en",
+    "source": "Atlas is a security scanner that detects duplicate badges. It is unclear whether Atlas scanned badge BD-08.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "security_scanner", "quote": "Atlas", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "badge", "quote": "duplicate badges", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "badge", "quote": "BD-08", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "security_scanner", "quote": "Atlas", "occurrence": 2, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "detects", "subject_id": 1, "object_id": 2, "evidence": "Atlas is a security scanner that detects duplicate badges", "anchor": "detects", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "standing-function-and-uncertain-action",
+    "language": "es",
+    "source": "Atlas es un escáner de seguridad que detecta credenciales duplicadas. No está claro si Atlas escaneó la credencial BD-08.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "security_scanner", "quote": "Atlas", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "badge", "quote": "credenciales duplicadas", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "badge", "quote": "BD-08", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "security_scanner", "quote": "Atlas", "occurrence": 2, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "detects", "subject_id": 1, "object_id": 2, "evidence": "Atlas es un escáner de seguridad que detecta credenciales duplicadas", "anchor": "detecta", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]
