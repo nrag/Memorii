@@ -578,6 +578,20 @@ settings. The printed output directory contains `run-1` and `run-2`. Each
 contains `direct-repeated-event-binding-stanza-punctuation.json` and its live
 inputs.
 
+### Evaluate the frozen standing prompt on the test split
+
+After selecting the prompt on validation, run this once:
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --final-test
+```
+
+The launcher checks the standing prompt and demonstration fingerprints, uses
+one Luna call per note on the sealed split, and runs the Stanza scope and
+punctuation replay offline. It prints a directory containing `direct-standing.json`
+and `direct-standing-stanza-punctuation.json`. Treat these as final test
+results and keep the test notes outside future prompt tuning.
+
 ### Compare the LLM-IE whole-document review
 
 This Docker evaluation uses the pinned LLM-IE 1.4.3 whole-document review

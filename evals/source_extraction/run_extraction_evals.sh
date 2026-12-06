@@ -10,11 +10,11 @@ case "$level:$mode" in
 esac
 workflow="${4:-${MEMORII_EXTRACTION_WORKFLOW:-one-call}}"
 case "$level:$workflow" in
-  *:one-call|direct:two-step|direct:compare|direct:compare-hybrid|direct:compare-prompt-order|direct:compare-entity-typing|direct:compare-few-shot|direct:compare-prompt-quality|direct:compare-relationship-closure|direct:compare-coordinated-extraction|direct:compare-event-integrity|direct:compare-event-spans|direct:compare-event-evidence|direct:compare-target-citations|direct:compare-target-evidence|direct:compare-relationship-examples|direct:compare-event-anchors-and-standing|direct:compare-repeated-event-binding|direct:replay-hybrid|direct:replay-prompt-quality|direct:replay-relationship-closure|direct:replay-coordinated-extraction|direct:replay-event-integrity|direct:replay-event-spans|direct:replay-event-evidence|direct:replay-target-citations|direct:replay-target-evidence|direct:replay-relationship-examples|direct:replay-event-anchors-and-standing|direct:replay-repeated-event-binding|direct:compare-mentions|direct:compare-assertions) ;;
+  *:one-call|direct:standing-one-call|direct:two-step|direct:compare|direct:compare-hybrid|direct:compare-prompt-order|direct:compare-entity-typing|direct:compare-few-shot|direct:compare-prompt-quality|direct:compare-relationship-closure|direct:compare-coordinated-extraction|direct:compare-event-integrity|direct:compare-event-spans|direct:compare-event-evidence|direct:compare-target-citations|direct:compare-target-evidence|direct:compare-relationship-examples|direct:compare-event-anchors-and-standing|direct:compare-repeated-event-binding|direct:replay-standing|direct:replay-hybrid|direct:replay-prompt-quality|direct:replay-relationship-closure|direct:replay-coordinated-extraction|direct:replay-event-integrity|direct:replay-event-spans|direct:replay-event-evidence|direct:replay-target-citations|direct:replay-target-evidence|direct:replay-relationship-examples|direct:replay-event-anchors-and-standing|direct:replay-repeated-event-binding|direct:compare-mentions|direct:compare-assertions) ;;
   *) echo "Unknown workflow: $workflow" >&2; exit 2 ;;
 esac
 case "$mode:$workflow" in
-  replay:replay-hybrid|replay:replay-prompt-quality|replay:replay-relationship-closure|replay:replay-coordinated-extraction|replay:replay-event-integrity|replay:replay-event-spans|replay:replay-event-evidence|replay:replay-target-citations|replay:replay-target-evidence|replay:replay-relationship-examples|replay:replay-event-anchors-and-standing|replay:replay-repeated-event-binding) ;;
+  replay:replay-standing|replay:replay-hybrid|replay:replay-prompt-quality|replay:replay-relationship-closure|replay:replay-coordinated-extraction|replay:replay-event-integrity|replay:replay-event-spans|replay:replay-event-evidence|replay:replay-target-citations|replay:replay-target-evidence|replay:replay-relationship-examples|replay:replay-event-anchors-and-standing|replay:replay-repeated-event-binding) ;;
   replay:*) echo "Use a supported replay workflow with direct replay" >&2; exit 2 ;;
   *:replay-*) echo "$workflow requires direct replay" >&2; exit 2 ;;
 esac
@@ -99,6 +99,7 @@ else
 fi
 citation_replay_output=
 case "$level:$mode:$workflow" in
+  direct:live:standing-one-call) set -- direct-standing.json ;;
   direct:live:compare) set -- direct-one-call.json direct-two-step.json direct-comparison.json ;;
   direct:live:compare-hybrid) set -- direct-one-call.json direct-two-step.json direct-luna-stanza.json direct-hybrid-comparison.json ;;
   direct:live:compare-prompt-order) set -- direct-prompt-original.json direct-prompt-reordered.json direct-prompt-order.json ;;
@@ -113,6 +114,11 @@ case "$level:$mode:$workflow" in
     comparison=${workflow#compare-}
     set -- "direct-$comparison-original.json" "direct-$comparison-candidate.json" "direct-$comparison.json" ;;
   direct:replay:replay-hybrid) set -- direct-luna-stanza.json ;;
+  direct:replay:replay-standing)
+    if [ ! -f "$results_dir/direct-standing.json" ]; then
+      echo "Run standing-one-call in this results directory first." >&2; exit 2
+    fi
+    set -- direct-standing-stanza-punctuation.json ;;
   direct:replay:replay-prompt-quality|direct:replay:replay-relationship-closure|direct:replay:replay-coordinated-extraction|direct:replay:replay-event-integrity|direct:replay:replay-event-spans|direct:replay:replay-event-evidence|direct:replay:replay-target-citations|direct:replay:replay-target-evidence|direct:replay:replay-relationship-examples|direct:replay:replay-event-anchors-and-standing|direct:replay:replay-repeated-event-binding)
     comparison=${workflow#replay-}
     if [ ! -f "$results_dir/direct-$comparison.json" ]; then
@@ -200,6 +206,12 @@ docker run --rm "$@" --cpus 2 --memory 6g \
       fi
       output=/out/direct-live.json
       case "$MEMORII_EVAL_DIRECT_WORKFLOW" in
+        standing-one-call) output=/out/direct-standing.json ;;
+        replay-standing)
+          exec python -u /repo/evals/source_extraction/luna_stanza_citation_replay.py \
+            --report /out/direct-standing.json --corpus "$MEMORII_EVAL_CORPUS" \
+            --stanza-config /config.json --stanza-assets /assets --trim-scope --trim-punctuation \
+            --output /out/direct-standing-stanza-punctuation.json ;;
         replay-prompt-quality|replay-relationship-closure|replay-coordinated-extraction|replay-event-integrity|replay-event-spans|replay-event-evidence|replay-target-citations|replay-target-evidence|replay-relationship-examples|replay-event-anchors-and-standing|replay-repeated-event-binding)
           comparison=${MEMORII_EVAL_DIRECT_WORKFLOW#replay-}
           set --

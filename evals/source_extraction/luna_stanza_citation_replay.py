@@ -7,11 +7,18 @@ import json
 from hashlib import sha256
 from pathlib import Path
 
-from luna_prompt_quality import COMPARISON_REPORTS, COMPARISON_VARIANTS, WORKFLOW
+from luna_prompt_quality import (
+    COMPARISON_REPORTS,
+    COMPARISON_VARIANTS,
+    STANDING_ONE_CALL_WORKFLOW,
+    STANDING_PROMPT_ASSETS,
+    WORKFLOW,
+)
 from luna_stanza_hybrid import create_analyzer, replay
 from stanza_runtime_class_evals import EVENT_INTEGRITY_EVAL_SPLITS, load_corpus
 
-_REPLAYABLE_ARMS = {"one-call", "original", "typing", *(arm for arms in COMPARISON_VARIANTS.values() for arm in arms)}
+_REPLAYABLE_ARMS = {"one-call", "original", "typing", STANDING_ONE_CALL_WORKFLOW,
+                    *(arm for arms in COMPARISON_VARIANTS.values() for arm in arms)}
 
 
 def _load(path, notes, digest):
@@ -29,6 +36,10 @@ def _load(path, notes, digest):
             or baseline.get("selected_notes_sha256") != sha256(identity).hexdigest()
             or baseline.get("complete") != (len(rows) == len(notes))):
         raise ValueError(f"{path.name} does not match the selected corpus")
+    if baseline["workflow"] == STANDING_ONE_CALL_WORKFLOW and (
+        not baseline["complete"] or baseline["prompt_assets"] != {"graph": STANDING_PROMPT_ASSETS}
+    ):
+        raise ValueError(f"{path.name} does not match the complete frozen standing run")
     return baseline, sha256(raw).hexdigest()
 
 

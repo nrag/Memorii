@@ -87,5 +87,18 @@ The saved inputs and replays are at
 | 1 | `dc8a4619f2627b00d7c7b62a3e28448af9348eb0beb8298cd30ea93f9a18ecd6` | `567733242ede2578bfc2f4d3281954cc252cb5bb789aa38e0af11b89ffd91aba` |
 | 2 | `b28b64bcc9ea2bc784e2ac9100adfbe35ca6def5e1138b7074f5e9f2217a2293` | `097043e50e692561c20ef8dd6a44cd5c2121d2b078bc607e734d4b68b8201d4e` |
 
-The next action is a final test of the selected prompt when the operator
-authorizes it. No final test or Hermes run took place.
+The [single-prompt final-test launcher](../../../evals/source_extraction/README.md#evaluate-the-frozen-standing-prompt-on-the-test-split)
+is ready for the operator's private credentials. On controlled validation
+inputs, 75 installed tests passed and the one-call replay matched the selected
+arm's prompt fingerprints and Stanza assets with zero extra calls. A launcher
+stub checked the sealed test route without opening any notes.
+
+The operator ran the frozen standing prompt once on the final split. After
+Stanza, exact graphs were 6/8 English and 4/8 Spanish, compared with 6/8 and
+7/8 in the selection run and 10/16 overall in each validation rerun. All 16
+live responses were accepted. Stanza raised the final total from 5/16 to
+10/16 with the same Luna outputs and zero additional provider calls. The
+report is at `/private/tmp/memorii-standing-final-test.mrhl4vog`; the replay
+SHA-256 is `20e0b2936ccb4b86bdd15f96f99074a4d1f49f3559c360dedc7419253d1ee208`.
+Future prompt work uses training examples only and measures new candidates
+on validation. The final split was not rerun, and Hermes did not run.

@@ -39,6 +39,8 @@ from luna_prompt_quality import (
     REPEATED_EVENT_BINDING_WORKFLOW,
     REPORT_NAMES,
     SPAN_CONTROL_WORKFLOWS,
+    STANDING_ONE_CALL_WORKFLOW,
+    STANDING_PROMPT_ASSETS,
     STANDING_RELATIONSHIP_VARIANT,
     TARGET_CITATION_VARIANT,
     TARGET_CITATION_WORKFLOW,
@@ -405,6 +407,50 @@ def test_event_anchor_and_standing_comparison_preserves_control_and_replays(tmp_
         assert result["source_report_sha256"] == manifest["arm_report_sha256"][arm]
         assert len(result["cases"]) == 16
         assert all({"scope_repairs", "punctuation_repairs"} <= case.keys() for case in result["cases"])
+
+
+def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path):
+    validation = _EVENT_INTEGRITY / "validation.labels.jsonl"
+    requests = []
+
+    def respond(**request):
+        requests.append(request)
+        return _completed({**_ASSERTIONS, "entities": []})
+
+    live = tmp_path / "direct-standing.json"
+    args = ["--workflow", STANDING_ONE_CALL_WORKFLOW, "--baseline", "persona", "--model", "controlled",
+            "--corpus", str(validation), "--output", str(live)]
+    with pytest.raises(SystemExit) as error:
+        main([*args, "--limit", "15"], sdk_factory=_controlled_factory(respond), credential_resolver=lambda: "test-key")
+    assert error.value.code == 2
+    assert not requests and not live.exists()
+
+    main(args, sdk_factory=_controlled_factory(respond), credential_resolver=lambda: "test-key")
+    assert len(requests) == 16
+    for request in requests:
+        assert sha256(request["input"][0]["content"].encode()).hexdigest() == _SPAN_PROMPT_SHA256
+        assert _json_digest(request["input"][1:-1]) == _STANDING_DEMONSTRATIONS_SHA256
+    manifest = json.loads(live.read_bytes())
+    assert manifest["workflow"] == STANDING_ONE_CALL_WORKFLOW and manifest["complete"]
+    assert manifest["prompt_assets"] == {"graph": STANDING_PROMPT_ASSETS}
+    assert manifest["scores"]["all"]["provider_attempts"] == 16
+    replay = tmp_path / "direct-standing-stanza-punctuation.json"
+    replay_args = ["--corpus", str(validation), "--stanza-config", "unused", "--stanza-assets", "unused",
+                   "--trim-scope", "--trim-punctuation"]
+    replay_main([*replay_args, "--report", str(live), "--output", str(replay)],
+                analyzer_factory=lambda *_: _EmptyAnalyzer())
+    report = json.loads(replay.read_bytes())
+    assert report["source_report_sha256"] == sha256(live.read_bytes()).hexdigest()
+    assert report["additional_provider_attempts"] == 0
+    assert len(report["cases"]) == 16
+
+    manifest["prompt_assets"]["graph"]["demonstration_messages_sha256"] = "0" * 64
+    changed = tmp_path / "changed.json"
+    changed.write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit) as error:
+        replay_main([*replay_args, "--report", str(changed), "--output", str(tmp_path / "refused.json")],
+                    analyzer_factory=lambda *_: pytest.fail("changed prompt reached Stanza"))
+    assert error.value.code == 2
 
 
 def test_event_integrity_rejects_previously_exposed_corpus(tmp_path):

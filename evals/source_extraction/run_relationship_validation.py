@@ -1,4 +1,4 @@
-"""Run the direct relationship validation and its offline Stanza replay."""
+"""Run direct relationship evals and their offline Stanza replay."""
 
 import argparse
 import os
@@ -11,8 +11,11 @@ from warnings import catch_warnings, simplefilter
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repeat-anchors", action="store_true",
-                        help="compare event-specific anchors against the standing baseline twice")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--repeat-anchors", action="store_true",
+                      help="compare event-specific anchors against the standing baseline twice")
+    mode.add_argument("--final-test", action="store_true",
+                      help="run the frozen standing prompt once on the sealed test set")
     args = parser.parse_args()
     environment = os.environ.copy()
     api_key = environment.pop("OPENAI_API_KEY", "").strip()
@@ -35,14 +38,23 @@ def main() -> int:
         if not api_key:
             raise SystemExit("No API key entered.")
 
-    comparison, repetitions = (("repeated-event-binding", 2) if args.repeat_anchors else
-                               ("event-anchors-and-standing", 1))
-    results_prefix = "memorii-repeated-event-binding." if args.repeat_anchors else "memorii-event-anchors-standing."
+    dataset = "event-integrity-validation-v1"
+    if args.final_test:
+        dataset = "event-integrity-test-v1"
+        live_workflow, replay_workflow = "standing-one-call", "replay-standing"
+        results_prefix = "memorii-standing-final-test."
+    elif args.repeat_anchors:
+        live_workflow, replay_workflow = "compare-repeated-event-binding", "replay-repeated-event-binding"
+        results_prefix = "memorii-repeated-event-binding."
+    else:
+        live_workflow, replay_workflow = "compare-event-anchors-and-standing", "replay-event-anchors-and-standing"
+        results_prefix = "memorii-event-anchors-standing."
+    repetitions = 2 if args.repeat_anchors else 1
     results = Path(mkdtemp(prefix=results_prefix, dir=Path("/tmp").resolve()))
-    print(f"Validation results will be saved in {results}", flush=True)
+    print(f"Results will be saved in {results}", flush=True)
     runner = str(Path(__file__).resolve().with_name("run_extraction_evals.sh"))
     environment.update(
-        MEMORII_EXTRACTION_DATASET="event-integrity-validation-v1",
+        MEMORII_EXTRACTION_DATASET=dataset,
         MEMORII_EXTRACTION_BASELINE="persona",
         MEMORII_EXTRACTION_MODEL="gpt-6-luna",
         MEMORII_EXTRACTION_LIMIT="16",
@@ -56,11 +68,11 @@ def main() -> int:
         run_dir = results / f"run-{replicate}" if args.repeat_anchors else results
         if args.repeat_anchors:
             print(f"Validation pair {replicate}/{repetitions}", flush=True)
-        live = subprocess.run(["sh", runner, "direct", "live", str(run_dir), f"compare-{comparison}"],
+        live = subprocess.run(["sh", runner, "direct", "live", str(run_dir), live_workflow],
                               env=live_environment, check=False)
         if live.returncode:
             return live.returncode
-        replay = subprocess.run(["sh", runner, "direct", "replay", str(run_dir), f"replay-{comparison}"],
+        replay = subprocess.run(["sh", runner, "direct", "replay", str(run_dir), replay_workflow],
                                 env=environment, check=False)
         if replay.returncode:
             return replay.returncode

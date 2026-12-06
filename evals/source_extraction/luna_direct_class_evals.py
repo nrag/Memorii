@@ -23,6 +23,8 @@ from luna_prompt_quality import (
     RELATIONSHIP_FOLLOWUP_WORKFLOW,
     REPEATED_EVENT_BINDING_WORKFLOW,
     SPAN_CONTROL_WORKFLOWS,
+    STANDING_ONE_CALL_WORKFLOW,
+    STANDING_PROMPT_ASSETS,
     coordinated_extraction_prompt,
     variants,
 )
@@ -342,7 +344,7 @@ def main(
     parser.add_argument("--workflow", choices=(*_REPORT_NAMES, "compare-hybrid", "replay-hybrid",
                                                 "compare-prompt-order", "compare-entity-typing",
                                                 "compare-few-shot", *_PROMPT_COMPARISONS,
-                                                *ISOLATION_WORKFLOWS), default="one-call")
+                                                STANDING_ONE_CALL_WORKFLOW, *ISOLATION_WORKFLOWS), default="one-call")
     parser.add_argument("--baseline", choices=("current", "persona"), default="current")
     parser.add_argument("--stanza-config", type=Path, help="Stanza language pack configuration")
     parser.add_argument("--stanza-assets", type=Path, help="Stanza language pack asset root")
@@ -352,7 +354,9 @@ def main(
     args = parser.parse_args(argv)
     print(f"Selected direct workflow: {args.workflow}", flush=True)
     compares_prompt_quality = args.workflow in _PROMPT_COMPARISONS
-    if compares_prompt_quality and args.baseline != "persona":
+    standing_one_call = args.workflow == STANDING_ONE_CALL_WORKFLOW
+    uses_event_prompt = args.workflow in EVENT_EVALUATION_WORKFLOWS or standing_one_call
+    if (compares_prompt_quality or standing_one_call) and args.baseline != "persona":
         parser.error(f"{args.workflow} requires the frozen --baseline persona")
     uses_hybrid = args.workflow in ("compare-hybrid", "replay-hybrid")
     if uses_hybrid and hybrid_analyzer is None and (args.stanza_config is None or args.stanza_assets is None):
@@ -376,11 +380,13 @@ def main(
 
     notes, corpus_digest = load_corpus(args.corpus)
     eval_split = EVENT_INTEGRITY_EVAL_SPLITS.get(corpus_digest)
-    if args.workflow in EVENT_EVALUATION_WORKFLOWS and eval_split is None:
+    if uses_event_prompt and eval_split is None:
         parser.error(f"{args.workflow} requires the frozen validation or test corpus")
     if args.limit is not None and not 1 <= args.limit <= len(notes):
         parser.error(f"--limit must be between 1 and {len(notes)}")
     selected = notes[:args.limit]
+    if standing_one_call and len(selected) != len(notes):
+        parser.error(f"{args.workflow} requires the full selected split")
     prepared_analyzer = None
     preparation_ms = 0.0
     if args.workflow == "compare-hybrid":
@@ -447,26 +453,26 @@ def main(
 
         contract, examples = persona_baseline()
         baseline_factory = persona_sdk_factory(contract, examples, sdk_factory)
-    if args.workflow == "compare-few-shot" or compares_prompt_quality:
+    if args.workflow == "compare-few-shot" or compares_prompt_quality or standing_one_call:
         from luna_entity_typing import typing_contract
         from luna_persona_baseline import persona_sdk_factory
 
         contract = typing_contract(contract)
-        if compares_prompt_quality:
+        if compares_prompt_quality or standing_one_call:
             from luna_few_shot import candidate_examples, relationship_examples, standing_relationship_examples
 
             examples = candidate_examples(examples)
-        if args.workflow in (COORDINATION_WORKFLOW, *EVENT_EVALUATION_WORKFLOWS):
+        if uses_event_prompt or args.workflow == COORDINATION_WORKFLOW:
             from luna_prompt_quality import relationship_closure_baseline
 
             contract, examples = relationship_closure_baseline(contract, examples)
-        if args.workflow in EVENT_EVALUATION_WORKFLOWS:
+        if uses_event_prompt:
             contract = coordinated_extraction_prompt(contract)
-        if args.workflow in SPAN_CONTROL_WORKFLOWS:
+        if args.workflow in SPAN_CONTROL_WORKFLOWS or standing_one_call:
             contract, examples = variants(contract, examples, workflow=EVENT_SPAN_WORKFLOW)[EVENT_SPAN_VARIANT]
-        if args.workflow in (RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW):
+        if args.workflow in (RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW) or standing_one_call:
             examples = relationship_examples(examples)
-        if args.workflow == REPEATED_EVENT_BINDING_WORKFLOW:
+        if args.workflow == REPEATED_EVENT_BINDING_WORKFLOW or standing_one_call:
             examples = standing_relationship_examples(examples)
         baseline_factory = persona_sdk_factory(contract, examples, sdk_factory)
     demonstrations_digest = _sha256_json(examples)
@@ -477,6 +483,8 @@ def main(
         "output_schema_sha256": _sha256_json(contract.output_schema),
         "demonstration_messages_sha256": demonstrations_digest,
     }
+    if standing_one_call and baseline_assets != STANDING_PROMPT_ASSETS:
+        parser.error("The standing prompt no longer matches the frozen validation baseline")
     reordered_factory = None
     reordered_assets = None
     quality_variants = {}
@@ -585,7 +593,8 @@ def main(
                     _save(report, outputs[workflow])
                     continue
                 transport: StanzaOnlyLunaTransport | StagedLunaTransport
-                if workflow in ("one-call", "original", "reordered", "typing", "few-shot", *_PROMPT_QUALITY_VARIANTS):
+                if workflow in ("one-call", STANDING_ONE_CALL_WORKFLOW, "original", "reordered", "typing", "few-shot",
+                                *_PROMPT_QUALITY_VARIANTS):
                     order_assets = reordered_assets if workflow in ("reordered", "typing", "few-shot") else baseline_assets
                     factory = reordered_factory if workflow in ("reordered", "typing", "few-shot") else baseline_factory
                     if workflow in quality_variants:
