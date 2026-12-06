@@ -671,11 +671,24 @@ python3 evals/source_extraction/run_relationship_validation.py --standing-stanza
 
 The fresh validation corpus has eight English and eight Spanish notes. The
 launcher runs the installed direct class with the frozen standing Luna prompt
-once per note, then replays each proposal offline using the combined Stanza
-baseline. It uses the same strict exact graph scorer. Expect up to 16 Luna
+once per note, then replays each proposal offline using `standing-temporal-v2`.
+This baseline includes the standalone schedule and past-occurrence repairs
+and uses the same strict exact graph scorer. Expect up to 16 Luna
 calls. The printed directory contains `direct-standing.json` and
 `direct-standing-stanza-baseline.json`. Earlier experimental reports retain
 the Stanza settings recorded when they were generated.
+
+For a saved `standing-combined-v1` validation directory, the offline schedule comparison
+runner also accepts `--standing-comparison` in place of `--comparison`. It
+compares the combined baseline with standalone date repair using identical
+proposals and the strict scorer. This experiment keeps full schedule
+assertions and only narrows a uniquely bound date mention.
+Add `--standalone-event-articles` to also measure the opt-in repair that
+rebinds a common-noun event, its planned action span, and the schedule
+citation together. The date-only arm remains in the report as a control.
+Use `--past-occurrence` to add the opt-in completed-event citation and date
+repair alongside those arms. It keeps the separately grounded performer
+and compares every arm with the same saved standing proposals.
 
 ### Compare the LLM-IE whole-document review
 

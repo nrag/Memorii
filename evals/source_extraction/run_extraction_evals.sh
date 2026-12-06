@@ -83,11 +83,11 @@ case "${MEMORII_EXTRACTION_DATASET:-original}" in
       echo "English assignment validation requires a direct workflow" >&2; exit 2
     fi
     eval_corpus=/labels/english-assignment-validation-v1/labels.jsonl ;;
-  standing-stanza-validation-v1)
+  standing-stanza-validation-v1|standing-stanza-validation-v2)
     if [ "$level" != direct ]; then
       echo "Standing Stanza validation requires a direct workflow" >&2; exit 2
     fi
-    eval_corpus=/labels/standing-stanza-validation-v1/labels.jsonl ;;
+    eval_corpus="/labels/$MEMORII_EXTRACTION_DATASET/labels.jsonl" ;;
   planned-assignment-validation-v1)
     if [ "$level" != direct ]; then
       echo "Planned-assignment validation requires a direct workflow" >&2; exit 2
@@ -101,8 +101,8 @@ case "${MEMORII_EXTRACTION_DATASET:-original}" in
   *) echo "Unknown MEMORII_EXTRACTION_DATASET" >&2; exit 2 ;;
 esac
 case "$workflow:${MEMORII_EXTRACTION_DATASET:-original}" in
-  standing-one-call:standing-stanza-validation-v1|replay-standing-baseline:standing-stanza-validation-v1) ;;
-  replay-standing-baseline:*|*:standing-stanza-validation-v1)
+  standing-one-call:standing-stanza-validation-v[12]|replay-standing-baseline:standing-stanza-validation-v[12]) ;;
+  replay-standing-baseline:*|*:standing-stanza-validation-v[12])
     echo "The standing Stanza baseline requires its dedicated direct validation workflow and corpus" >&2; exit 2 ;;
   compare-english-assignment-edits:english-assignment-validation-v1|replay-english-assignment-edits:english-assignment-validation-v1) ;;
   compare-english-assignment-edits:*|replay-english-assignment-edits:*)

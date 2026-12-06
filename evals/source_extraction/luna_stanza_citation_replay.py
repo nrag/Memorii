@@ -21,12 +21,18 @@ from stanza_runtime_class_evals import (
     EVENT_INTEGRITY_EVAL_SPLITS,
     PLANNED_ASSIGNMENT_VALIDATION_SHA256,
     STANDING_STANZA_VALIDATION_SHA256,
+    STANDING_TEMPORAL_VALIDATION_SHA256,
     load_corpus,
 )
 
 _REPLAYABLE_ARMS = {"one-call", "original", "typing", STANDING_ONE_CALL_WORKFLOW,
                     *(arm for arms in COMPARISON_VARIANTS.values() for arm in arms)}
 STANDING_STANZA_BASELINE_PROFILE = "standing-combined-v1"
+STANDING_TEMPORAL_BASELINE_PROFILE = "standing-temporal-v2"
+_STANDING_PROFILES = {
+    STANDING_STANZA_VALIDATION_SHA256: STANDING_STANZA_BASELINE_PROFILE,
+    STANDING_TEMPORAL_VALIDATION_SHA256: STANDING_TEMPORAL_BASELINE_PROFILE,
+}
 
 
 def _load(path, notes, digest):
@@ -38,7 +44,7 @@ def _load(path, notes, digest):
     identity = json.dumps([(note["id"], note["language"]) for note in notes[:len(rows)]],
                           ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     split = ("validation" if digest in (ASSIGNMENT_TYPING_VALIDATION_SHA256, PLANNED_ASSIGNMENT_VALIDATION_SHA256,
-                                        ENGLISH_ASSIGNMENT_VALIDATION_SHA256, STANDING_STANZA_VALIDATION_SHA256) else
+                                        ENGLISH_ASSIGNMENT_VALIDATION_SHA256, *_STANDING_PROFILES) else
              EVENT_INTEGRITY_EVAL_SPLITS.get(digest))
     if (baseline.get("evaluation") != "direct_luna_class"
             or baseline.get("workflow") not in _REPLAYABLE_ARMS
@@ -55,11 +61,16 @@ def _load(path, notes, digest):
 
 
 def _normalize(notes, baseline, report_digest, analyzer, *, trim_scope, trim_punctuation, trim_targets,
-               standing_stanza_baseline=False):
+               standing_stanza_profile=None):
     rows = baseline["cases"]
+    standing_stanza_baseline = standing_stanza_profile is not None
+    temporal_repairs = (dict(repair_standalone_schedules=True, trim_standalone_event_articles=True,
+                             repair_past_occurrences=True)
+                        if standing_stanza_profile == STANDING_TEMPORAL_BASELINE_PROFILE else {})
     result = replay(notes[:len(rows)], baseline, analyzer, normalize_articles=True, repair_stitched=False,
                     trim_scope=trim_scope, trim_punctuation=trim_punctuation, trim_targets=trim_targets,
-                    protect_assignment_subject=standing_stanza_baseline, repair_schedules=standing_stanza_baseline)
+                    protect_assignment_subject=standing_stanza_baseline, repair_schedules=standing_stanza_baseline,
+                    **temporal_repairs)
     return {
         "evaluation": "direct_luna_stanza_citation_replay",
         "source_report_sha256": report_digest,
@@ -72,7 +83,7 @@ def _normalize(notes, baseline, report_digest, analyzer, *, trim_scope, trim_pun
         "original_scores": baseline["scores"],
         "normalized_scores": result["scores"],
         "stanza_assets": result["stanza_assets"],
-        **({"stanza_replay_profile": STANDING_STANZA_BASELINE_PROFILE} if standing_stanza_baseline else {}),
+        **({"stanza_replay_profile": standing_stanza_profile} if standing_stanza_baseline else {}),
         "additional_provider_attempts": 0,
         "cases": [{"id": original["id"], "language": original["language"],
                    "original_exact": original["scored_graph_exact"],
@@ -85,6 +96,7 @@ def _normalize(notes, baseline, report_digest, analyzer, *, trim_scope, trim_pun
                    **({"scope_repairs": normalized["scope_repairs"]} if trim_scope else {}),
                    **({"punctuation_repairs": normalized["punctuation_repairs"]} if trim_punctuation else {}),
                    **({"schedule_repairs": normalized["schedule_repairs"]} if standing_stanza_baseline else {}),
+                   **({"occurrence_repairs": normalized["occurrence_repairs"]} if temporal_repairs else {}),
                    **({"target_repairs": normalized["target_repairs"]} if trim_targets else {})}
                   for original, normalized in zip(rows, result["cases"], strict=True)],
     }
@@ -125,7 +137,7 @@ def main(argv=None, *, analyzer_factory=create_analyzer):
     parser.add_argument("--trim-punctuation", action="store_true", help="also trim verified terminal punctuation")
     parser.add_argument("--trim-targets", action="store_true", help="also shorten source-bound target citations")
     parser.add_argument("--standing-stanza-baseline", action="store_true",
-                        help="use the combined repair profile on standing Stanza validation")
+                        help="use the baseline profile pinned to the standing Stanza validation corpus")
     args = parser.parse_args(argv)
 
     if args.output.exists():
@@ -133,7 +145,8 @@ def main(argv=None, *, analyzer_factory=create_analyzer):
     if args.comparison_workflow is not None and args.comparison_dir is None:
         parser.error("--comparison-workflow requires --comparison-dir")
     notes, digest = load_corpus(args.corpus)
-    standing_validation = digest == STANDING_STANZA_VALIDATION_SHA256
+    standing_profile = _STANDING_PROFILES.get(digest)
+    standing_validation = standing_profile is not None
     if args.standing_stanza_baseline != standing_validation or (
         standing_validation and (args.report is None or args.trim_targets)
     ):
@@ -144,7 +157,7 @@ def main(argv=None, *, analyzer_factory=create_analyzer):
         else:
             report, report_digest = _load(args.report, notes, digest)
             if standing_validation and report["workflow"] != STANDING_ONE_CALL_WORKFLOW:
-                raise ValueError("the combined Stanza baseline requires the frozen standing prompt")
+                raise ValueError("the standing Stanza baseline requires the frozen standing prompt")
             arms = {report["workflow"]: (report, report_digest)}
     except (ValueError, KeyError, OSError) as error:
         parser.error(str(error))
@@ -153,7 +166,7 @@ def main(argv=None, *, analyzer_factory=create_analyzer):
     analyzer.prepare(note["language"] for note in notes[:row_count])
     results = {arm: _normalize(notes, report, report_digest, analyzer, trim_scope=args.trim_scope or standing_validation,
                                trim_punctuation=args.trim_punctuation or standing_validation, trim_targets=args.trim_targets,
-                               standing_stanza_baseline=standing_validation)
+                               standing_stanza_profile=standing_profile)
                for arm, (report, report_digest) in arms.items()}
     if args.comparison_dir is None:
         output = next(iter(results.values()))

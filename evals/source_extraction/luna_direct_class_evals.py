@@ -54,7 +54,7 @@ from stanza_runtime_class_evals import (
     ENGLISH_ASSIGNMENT_VALIDATION_SHA256,
     EVENT_INTEGRITY_EVAL_SPLITS,
     PLANNED_ASSIGNMENT_VALIDATION_SHA256,
-    STANDING_STANZA_VALIDATION_SHA256,
+    STANDING_STANZA_VALIDATION_DIGESTS,
     graph_scores,
     load_corpus,
     scored_graph_exact,
@@ -408,7 +408,7 @@ def main(
 
     notes, corpus_digest = load_corpus(args.corpus)
     eval_split = EVENT_INTEGRITY_EVAL_SPLITS.get(corpus_digest)
-    if corpus_digest == STANDING_STANZA_VALIDATION_SHA256:
+    if corpus_digest in STANDING_STANZA_VALIDATION_DIGESTS:
         if not standing_one_call:
             parser.error("the standing Stanza validation corpus requires standing-one-call")
         eval_split = "validation"

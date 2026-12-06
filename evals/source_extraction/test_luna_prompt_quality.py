@@ -656,9 +656,10 @@ def test_english_assignment_edits_share_controls_and_change_one_english_example(
     assert replay["additional_provider_attempts"] == 0 and list(replay["arms"]) == list(arms)
 
 
-@pytest.mark.parametrize("combined", [False, True], ids=("original", "combined"))
-def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path, monkeypatch, combined):
-    validation = (_EVENT_INTEGRITY.parent / "standing-stanza-validation-v1" / "labels.jsonl" if combined else
+@pytest.mark.parametrize("version", [None, 1, 2], ids=("original", "combined", "temporal"))
+def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path, monkeypatch, version):
+    combined = version is not None
+    validation = (_EVENT_INTEGRITY.parent / f"standing-stanza-validation-v{version}" / "labels.jsonl" if combined else
                   _EVENT_INTEGRITY / "validation.labels.jsonl")
     notes, _ = load_corpus(validation)
     requests = []
@@ -715,11 +716,18 @@ def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path, monk
     assert report["source_report_sha256"] == sha256(live.read_bytes()).hexdigest()
     assert report["additional_provider_attempts"] == 0
     assert len(report["cases"]) == 16
-    assert settings == [{"normalize_articles": True, "repair_stitched": False, "trim_scope": True,
+    expected_settings = {"normalize_articles": True, "repair_stitched": False, "trim_scope": True,
                          "trim_punctuation": True, "trim_targets": False, "protect_assignment_subject": combined,
-                         "repair_schedules": combined}]
-    assert report.get("stanza_replay_profile") == (citation_replay.STANDING_STANZA_BASELINE_PROFILE if combined else None)
+                         "repair_schedules": combined}
+    if version == 2:
+        expected_settings.update(repair_standalone_schedules=True, trim_standalone_event_articles=True,
+                                 repair_past_occurrences=True)
+    assert settings == [expected_settings]
+    profiles = {None: None, 1: citation_replay.STANDING_STANZA_BASELINE_PROFILE,
+                2: citation_replay.STANDING_TEMPORAL_BASELINE_PROFILE}
+    assert report.get("stanza_replay_profile") == profiles[version]
     assert all(("schedule_repairs" in row) == combined for row in report["cases"])
+    assert all(("occurrence_repairs" in row) == (version == 2) for row in report["cases"])
     if combined:
         assert report["normalized_scores"]["en"]["notes"] == report["normalized_scores"]["es"]["notes"] == 8
         assert report["normalized_scores"]["all"]["matched_entities"] > 0

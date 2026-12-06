@@ -11,16 +11,18 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from graph_score_diagnostics import graph_score_diagnostics
-from luna_prompt_quality import ENGLISH_ASSIGNMENT_EDITS_WORKFLOW, STANDING_PROMPT_ASSETS
-from luna_stanza_citation_replay import _load_comparison
+from luna_prompt_quality import ENGLISH_ASSIGNMENT_EDITS_WORKFLOW, STANDING_ONE_CALL_WORKFLOW, STANDING_PROMPT_ASSETS
+from luna_stanza_citation_replay import STANDING_STANZA_BASELINE_PROFILE, _load, _load_comparison
 from luna_stanza_hybrid import create_analyzer, replay
 from stanza_runtime_class_evals import candidate_graph, labeled_graph, load_corpus, score_graphs, scored_graph_exact
 
 from memorii.core.semantic_ingestion.stanza_only_candidate import StanzaOnlyCandidateV1
 
 CORPUS = Path(__file__).with_name("english-assignment-validation-v1") / "labels.jsonl"
+STANDING_CORPUS = Path(__file__).with_name("standing-stanza-validation-v1") / "labels.jsonl"
 VARIANTS = {"current": {}, "article-guard": {"protect_assignment_subject": True},
             "schedule-repair": {"repair_schedules": True}}
+COMBINED = VARIANTS["article-guard"] | VARIANTS["schedule-repair"]
 
 
 def _graph_digest(expected, actual):
@@ -42,29 +44,48 @@ def _verify_control(arm, rows, original):
         if (row["id"] != frozen["id"] or row["scored_graph_exact"] != frozen["normalized_exact"]
                 or row["matched_exact_citations"] != frozen["normalized_exact_citations"]
                 or row["matched_covering_citations"] != frozen["normalized_covering_citations"]
-                or any(row[key] != frozen[key] for key in ("article_repairs", "scope_repairs", "punctuation_repairs"))):
+                or any(row.get(key) != frozen.get(key) for key in (
+                    "article_repairs", "scope_repairs", "punctuation_repairs", "schedule_repairs",
+                ))):
             raise ValueError(f"current replay differs from the saved control for {arm}: {row['id']}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--comparison", type=Path, action="append", required=True)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--comparison", type=Path, action="append")
+    inputs.add_argument("--standing-comparison", type=Path, help="compare the standalone extension on saved standing validation")
     parser.add_argument("--stanza-config", type=Path, required=True)
     parser.add_argument("--stanza-assets", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--combined", action="store_true", help="compare both repairs together against the current pass")
+    parser.add_argument("--standalone-event-articles", action="store_true",
+                        help="add an event article variant alongside the standalone date-only arm")
+    parser.add_argument("--past-occurrence", action="store_true",
+                        help="compare the prior event article arm with the completed-event date and citation repair")
     args = parser.parse_args()
+    if (args.standalone_event_articles or args.past_occurrence) and args.standing_comparison is None:
+        parser.error("standalone event and past occurrence repairs require --standing-comparison")
     replay_options = VARIANTS
-    if args.combined:
-        replay_options = {"current": VARIANTS["current"],
-                          "combined": VARIANTS["article-guard"] | VARIANTS["schedule-repair"]}
+    if args.standing_comparison is not None:
+        if args.combined:
+            parser.error("standing validation already uses the combined repairs as its control")
+        replay_options = {"current": COMBINED, "standalone": {**COMBINED, "repair_standalone_schedules": True}}
+        if args.standalone_event_articles or args.past_occurrence:
+            replay_options["standalone-event"] = {**replay_options["standalone"],
+                                                  "trim_standalone_event_articles": True}
+        if args.past_occurrence:
+            replay_options["past-occurrence"] = {**replay_options["standalone-event"], "repair_past_occurrences": True}
+    elif args.combined:
+        replay_options = {"current": VARIANTS["current"], "combined": COMBINED}
     stanza_path = args.output_dir / "stanza-comparison.json"
     scorer_path = args.output_dir / "scorer-comparison.json"
     if stanza_path.exists() or scorer_path.exists():
         parser.error("the output directory already contains comparison results")
-    if len({path.resolve() for path in args.comparison}) != len(args.comparison):
+    directories = args.comparison if args.standing_comparison is None else [args.standing_comparison]
+    if len({path.resolve() for path in directories}) != len(directories):
         parser.error("select each saved comparison once")
-    notes, corpus_digest = load_corpus(CORPUS)
+    notes, corpus_digest = load_corpus(CORPUS if args.standing_comparison is None else STANDING_CORPUS)
     expected = {note["id"]: labeled_graph(note["expected"]) for note in notes}
     analyzer = create_analyzer(args.stanza_config, args.stanza_assets)
     analyzer.prepare(note["language"] for note in notes)
@@ -73,13 +94,25 @@ def main():
               "stanza_assets": analyzer.metadata, "replay_options": replay_options, "draws": []}
     graph_inputs = []
     seen_manifests = set()
-    for directory in args.comparison:
-        arms, manifest_digest = _load_comparison(directory, notes, corpus_digest, ENGLISH_ASSIGNMENT_EDITS_WORKFLOW)
+    for directory in directories:
+        if args.standing_comparison is None:
+            arms, manifest_digest = _load_comparison(directory, notes, corpus_digest, ENGLISH_ASSIGNMENT_EDITS_WORKFLOW)
+            saved = json.loads((directory / "direct-english-assignment-edits-stanza-punctuation.json").read_bytes())
+            saved_arms = saved["arms"]
+            saved_identity = saved["comparison_sha256"]
+        else:
+            raw, manifest_digest = _load(directory / "direct-standing.json", notes, corpus_digest)
+            arms = {"original": (raw, manifest_digest)}
+            saved = json.loads((directory / "direct-standing-stanza-baseline.json").read_bytes())
+            if (raw["workflow"] != STANDING_ONE_CALL_WORKFLOW
+                    or saved.get("stanza_replay_profile") != STANDING_STANZA_BASELINE_PROFILE):
+                parser.error("standing validation requires the committed combined Stanza profile")
+            saved_arms = {"original": saved}
+            saved_identity = saved["source_report_sha256"]
         if manifest_digest in seen_manifests:
             parser.error(f"{directory} repeats an already selected draw")
         seen_manifests.add(manifest_digest)
-        saved = json.loads((directory / "direct-english-assignment-edits-stanza-punctuation.json").read_bytes())
-        if (saved["comparison_sha256"] != manifest_digest or saved["corpus_sha256"] != corpus_digest
+        if (saved_identity != manifest_digest or saved["corpus_sha256"] != corpus_digest
                 or saved["eval_split"] != "validation"):
             parser.error(f"saved Stanza replay does not belong to {directory}")
         if arms["original"][0]["prompt_assets"]["graph"] != STANDING_PROMPT_ASSETS:
@@ -88,8 +121,8 @@ def main():
         report["draws"].append(draw)
         for arm, (raw, digest) in arms.items():
             if (raw["mode"] != "live" or raw["eval_split"] != "validation" or not raw["complete"]
-                    or saved["arms"][arm]["source_report_sha256"] != digest
-                    or saved["arms"][arm]["stanza_assets"] != analyzer.metadata):
+                    or saved_arms[arm]["source_report_sha256"] != digest
+                    or saved_arms[arm]["stanza_assets"] != analyzer.metadata):
                 parser.error(f"expected a complete live validation arm and the original Stanza packs: {arm}")
             variants = {}
             draw["arms"][arm] = {"source_report_sha256": digest, "prompt_assets": raw["prompt_assets"],
@@ -98,7 +131,7 @@ def main():
                 result = replay(notes, raw, cached, normalize_articles=True, trim_scope=True, trim_punctuation=True,
                                 repair_stitched=False, **options)
                 if variant == "current":
-                    _verify_control(arm, result["cases"], saved["arms"][arm])
+                    _verify_control(arm, result["cases"], saved_arms[arm])
                 variants[variant] = {"scores": result["scores"], "cases": []}
                 for row in result["cases"]:
                     candidate = (StanzaOnlyCandidateV1.model_validate_json(json.dumps(row["candidate"]))

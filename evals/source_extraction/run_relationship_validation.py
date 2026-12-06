@@ -25,7 +25,7 @@ def main() -> int:
     mode.add_argument("--english-assignment-edits", action="store_true",
                       help="compare two isolated English example edits on fresh EN/ES validation notes")
     mode.add_argument("--standing-stanza-validation", action="store_true",
-                      help="validate the frozen standing prompt with the combined Stanza baseline")
+                      help="validate the frozen standing prompt with the current Stanza baseline on fresh notes")
     args = parser.parse_args()
     environment = os.environ.copy()
     api_key = environment.pop("OPENAI_API_KEY", "").strip()
@@ -55,7 +55,7 @@ def main() -> int:
         live_workflow, replay_workflow = "standing-one-call", "replay-standing"
         results_prefix = "memorii-standing-final-test."
     elif args.standing_stanza_validation:
-        runs = (("", "standing-stanza-validation-v1"),)
+        runs = (("", "standing-stanza-validation-v2"),)
         live_workflow, replay_workflow = "standing-one-call", "replay-standing-baseline"
         results_prefix = "memorii-standing-stanza-validation."
     elif args.assignment_typing:
