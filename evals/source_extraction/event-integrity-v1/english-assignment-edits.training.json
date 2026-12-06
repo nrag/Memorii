@@ -1,0 +1,23 @@
+{
+  "schedule_citation": {
+    "training_case_id": "past-and-future-actions-en",
+    "evidence": "review the audit notes tomorrow"
+  },
+  "accepted_responsibility": {
+    "split": "training",
+    "language": "en",
+    "replaces_training_case_id": "offer-and-confirmed-assignment-en",
+    "source": "Devon Pike offered to audit the caption files, but the offer is still open. Morgan Ives accepted responsibility for publishing the forthcoming accessibility guide.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Devon Pike", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Morgan Ives", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "publishing the forthcoming accessibility guide", "occurrence": 1, "state": "planned", "state_anchor": "accepted responsibility for", "state_evidence": "Morgan Ives accepted responsibility for publishing the forthcoming accessibility guide"}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 3, "object_id": 2, "evidence": "Morgan Ives accepted responsibility for publishing the forthcoming accessibility guide", "anchor": "accepted responsibility for", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+}

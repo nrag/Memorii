@@ -1,0 +1,54 @@
+[
+  {
+    "split": "training",
+    "group": "panel-display-and-committee",
+    "language": "en",
+    "source": "The Meridian panel is an instrument display. The Orchard panel is a review committee.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "instrument_display", "quote": "Meridian", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "committee", "quote": "Orchard", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "panel-display-and-committee",
+    "language": "es",
+    "source": "El panel Meridiano es una pantalla de instrumentos. El panel Huerto es un comité de revisión.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "instrument_display", "quote": "Meridiano", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "committee", "quote": "Huerto", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "plant-factory-and-cactus",
+    "language": "en",
+    "source": "The Aster plant is an assembly factory. The Nopal plant is a potted cactus.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "factory", "quote": "Aster", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "cactus", "quote": "Nopal", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "plant-factory-and-cactus",
+    "language": "es",
+    "source": "La planta Aster es una fábrica de montaje. La planta Nopal es un cactus en maceta.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "factory", "quote": "Aster", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "cactus", "quote": "Nopal", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]

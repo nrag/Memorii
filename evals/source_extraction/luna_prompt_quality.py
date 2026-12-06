@@ -3,7 +3,14 @@
 import json
 
 from luna_entity_typing import SOURCE_TYPE_GUIDANCE
-from luna_few_shot import relationship_examples, standing_relationship_examples
+from luna_few_shot import (
+    contextual_entity_examples,
+    english_assignment_example_variants,
+    planned_assignment_examples,
+    relationship_examples,
+    standing_relationship_examples,
+    type_specificity_examples,
+)
 
 from memorii.core.prompts.registry import RegisteredPromptContract, prompt_registration_digest
 
@@ -36,6 +43,17 @@ EVENT_ANCHOR_VARIANT = "repeated-event-anchors"
 STANDING_RELATIONSHIP_VARIANT = "standing-relationship-examples"
 REPEATED_EVENT_BINDING_WORKFLOW = "compare-repeated-event-binding"
 REPEATED_EVENT_BINDING_VARIANT = "event-specific-anchors"
+ASSIGNMENT_TYPING_WORKFLOW = "compare-assignment-and-typing"
+FUTURE_ASSIGNMENT_VARIANT = "future-assignment-rule"
+CONTEXTUAL_TYPING_VARIANT = "contextual-entity-types"
+PLANNED_GRAPH_TYPING_WORKFLOW = "compare-planned-graphs-and-type-specificity"
+PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW = "compare-planned-assignments"
+ENGLISH_ASSIGNMENT_EDITS_WORKFLOW = "compare-english-assignment-edits"
+SCHEDULE_CITATION_VARIANT = "short-schedule-citation"
+ACCEPTED_RESPONSIBILITY_VARIANT = "accepted-responsibility"
+PLANNED_GRAPH_VARIANT = "planned-assignment-graphs"
+PLANNED_GRAPH_DEMONSTRATIONS_SHA256 = "8374a0d581d42a1766116482e6184d0645745c5e6fca2485505b5cf9500e4307"
+TYPE_SPECIFICITY_VARIANT = "type-specificity-examples"
 STANDING_ONE_CALL_WORKFLOW = "standing-one-call"
 STANDING_PROMPT_ASSETS = {
     "prompt_ref": "luna_graph_extraction:v1",
@@ -45,7 +63,9 @@ STANDING_PROMPT_ASSETS = {
     "demonstration_messages_sha256": "23c22444bf0708b392287a098b2c5a5ca7a4565e35043071730eeba7be744883",
 }
 SPAN_CONTROL_WORKFLOWS = (TARGET_CITATION_WORKFLOW, TARGET_EVIDENCE_WORKFLOW, RELATIONSHIP_EXAMPLES_WORKFLOW,
-                          RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW)
+                          RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW, ASSIGNMENT_TYPING_WORKFLOW,
+                          PLANNED_GRAPH_TYPING_WORKFLOW, PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW,
+                          ENGLISH_ASSIGNMENT_EDITS_WORKFLOW)
 EVENT_EVALUATION_WORKFLOWS = (EVENT_INTEGRITY_WORKFLOW, EVENT_SPAN_WORKFLOW, EVENT_EVIDENCE_WORKFLOW,
                              *SPAN_CONTROL_WORKFLOWS)
 COMPARISON_VARIANTS = {
@@ -58,6 +78,10 @@ COMPARISON_VARIANTS = {
     RELATIONSHIP_EXAMPLES_WORKFLOW: (RELATIONSHIP_EXAMPLES_VARIANT,),
     RELATIONSHIP_FOLLOWUP_WORKFLOW: (EVENT_ANCHOR_VARIANT, STANDING_RELATIONSHIP_VARIANT),
     REPEATED_EVENT_BINDING_WORKFLOW: (REPEATED_EVENT_BINDING_VARIANT,),
+    ASSIGNMENT_TYPING_WORKFLOW: (FUTURE_ASSIGNMENT_VARIANT, CONTEXTUAL_TYPING_VARIANT),
+    PLANNED_GRAPH_TYPING_WORKFLOW: (PLANNED_GRAPH_VARIANT, TYPE_SPECIFICITY_VARIANT),
+    PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW: (PLANNED_GRAPH_VARIANT,),
+    ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: (PLANNED_GRAPH_VARIANT, SCHEDULE_CITATION_VARIANT, ACCEPTED_RESPONSIBILITY_VARIANT),
 }
 COMPARISON_REPORTS = {
     WORKFLOW: REPORT_NAMES,
@@ -111,6 +135,30 @@ COMPARISON_REPORTS = {
         "original": "direct-repeated-event-binding-original.json",
         REPEATED_EVENT_BINDING_VARIANT: "direct-repeated-event-binding-candidate.json",
         REPEATED_EVENT_BINDING_WORKFLOW: "direct-repeated-event-binding.json",
+    },
+    ASSIGNMENT_TYPING_WORKFLOW: {
+        "original": "direct-assignment-and-typing-original.json",
+        FUTURE_ASSIGNMENT_VARIANT: "direct-assignment-and-typing-assignment.json",
+        CONTEXTUAL_TYPING_VARIANT: "direct-assignment-and-typing-typing.json",
+        ASSIGNMENT_TYPING_WORKFLOW: "direct-assignment-and-typing.json",
+    },
+    PLANNED_GRAPH_TYPING_WORKFLOW: {
+        "original": "direct-planned-graphs-and-type-specificity-original.json",
+        PLANNED_GRAPH_VARIANT: "direct-planned-graphs-and-type-specificity-assignment.json",
+        TYPE_SPECIFICITY_VARIANT: "direct-planned-graphs-and-type-specificity-typing.json",
+        PLANNED_GRAPH_TYPING_WORKFLOW: "direct-planned-graphs-and-type-specificity.json",
+    },
+    PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW: {
+        "original": "direct-planned-assignments-original.json",
+        PLANNED_GRAPH_VARIANT: "direct-planned-assignments-candidate.json",
+        PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW: "direct-planned-assignments.json",
+    },
+    ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: {
+        "original": "direct-english-assignment-edits-original.json",
+        PLANNED_GRAPH_VARIANT: "direct-english-assignment-edits-planned.json",
+        SCHEDULE_CITATION_VARIANT: "direct-english-assignment-edits-citation.json",
+        ACCEPTED_RESPONSIBILITY_VARIANT: "direct-english-assignment-edits-acceptance.json",
+        ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: "direct-english-assignment-edits.json",
     },
 }
 
@@ -239,6 +287,10 @@ _STATE_ANCHOR_UNIQUENESS = (
     "Use a contiguous, verbatim state citation that occurs exactly once in the observation and contains exactly "
     "one occurrence of the full event mention and the exact state anchor."
 )
+_FUTURE_ASSIGNMENT_RULE = (
+    "Give a separately confirmed future action its own planned state even when the note also describes a "
+    "historical occurrence."
+)
 _REPEATED_STATE_ANCHOR = (
     " When the event verb is the state cue and repeats within state_evidence or assertion_quote, use the full "
     "verbatim event mention for state_anchor or state_anchor_quote when it occurs exactly once in that citation."
@@ -343,6 +395,24 @@ def variants(contract: RegisteredPromptContract, examples: tuple[dict[str, str],
                 raise ValueError("The standing baseline no longer has the expected anchor guidance")
             revised = revised.replace(anchor, anchor + addition, 1)
         return {REPEATED_EVENT_BINDING_VARIANT: (_with_system(contract, revised), examples)}
+    if workflow == ASSIGNMENT_TYPING_WORKFLOW:
+        anchor = _STATE_ANCHOR_UNIQUENESS
+        if original.count(anchor) != 1:
+            raise ValueError("The standing baseline no longer has the expected state guidance")
+        revised = original.replace(anchor, f"{_FUTURE_ASSIGNMENT_RULE} {anchor}", 1)
+        return {FUTURE_ASSIGNMENT_VARIANT: (_with_system(contract, revised), examples),
+                CONTEXTUAL_TYPING_VARIANT: (contract, contextual_entity_examples(examples))}
+    if workflow == ENGLISH_ASSIGNMENT_EDITS_WORKFLOW:
+        planned = planned_assignment_examples(examples)
+        citation, acceptance = english_assignment_example_variants(planned)
+        return {PLANNED_GRAPH_VARIANT: (contract, planned),
+                SCHEDULE_CITATION_VARIANT: (contract, citation),
+                ACCEPTED_RESPONSIBILITY_VARIANT: (contract, acceptance)}
+    if workflow in (PLANNED_GRAPH_TYPING_WORKFLOW, PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW):
+        candidates = {PLANNED_GRAPH_VARIANT: (contract, planned_assignment_examples(examples))}
+        if workflow == PLANNED_GRAPH_TYPING_WORKFLOW:
+            candidates[TYPE_SPECIFICITY_VARIANT] = (contract, type_specificity_examples(examples))
+        return candidates
     if workflow in SPAN_CONTROL_WORKFLOWS:
         anchor, addition = ((_RELATIONSHIP_EVIDENCE_TRIM_RULE, _TARGET_EVIDENCE_SENTENCE)
                             if workflow == TARGET_EVIDENCE_WORKFLOW else (_EVENT_SPAN_REFINEMENT, _TARGET_CITATION_ONLY_RULE))

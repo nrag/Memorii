@@ -592,6 +592,91 @@ punctuation replay offline. It prints a directory containing `direct-standing.js
 and `direct-standing-stanza-punctuation.json`. Treat these as final test
 results and keep the test notes outside future prompt tuning.
 
+### Compare future assignments and contextual entity types
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --assignment-typing
+```
+
+The `future-assignment-rule` arm restores the instruction for a confirmed
+future action beside a historical occurrence. The `contextual-entity-types`
+arm appends four bilingual training demonstrations. The frozen standing
+prompt is the shared control. The output directory holds `regression` for
+the existing EN/ES validation set and `focused` for the separate EN/ES set
+with future assignments, uncertain actions, and contextual entity typing.
+Each set has 16 notes, for at most 96 live attempts across the three arms.
+The offline Stanza pass uses the same scope and punctuation settings for
+all arms. The test set is separate from both comparisons.
+
+### Compare full planned graphs and type specificity
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --focused-graph-types
+```
+
+This run uses the frozen standing prompt and the 16-note focused EN/ES
+validation set. The `planned-assignment-graphs` arm appends two bilingual
+training pairs that demonstrate the event, `planned` state, and `assigned_to`
+link together. The `type-specificity-examples` arm appends two different
+training pairs that distinguish category-defining context from incidental
+modifiers and preserve a general label when the source lacks a subtype.
+Both arms share the same prompt text, response schema, Stanza replay, and
+scorer. Expect up to 48 live attempts and a replay report named
+`direct-planned-graphs-and-type-specificity-stanza-punctuation.json`.
+
+### Confirm planned assignments on fresh EN/ES validation
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --confirm-planned-assignments
+```
+
+The comparison uses the exact standing prompt and the previously measured
+`planned-assignment-graphs` arm. The new validation set has six confirmed
+assignments and two unconfirmed actions per language. It takes up to 32 live
+calls and runs the same Stanza replay offline. The printed directory contains
+`direct-planned-assignments-stanza-punctuation.json` and its source reports.
+
+### Compare English assignment example edits
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --english-assignment-edits
+```
+
+The fresh 16-note EN/ES validation run shares the frozen standing baseline
+and unchanged planned-assignment arm across both A/B comparisons. One edit
+shortens just the English `scheduled_for` evidence in a training example.
+The other independently replaces one English example to show an accepted
+responsibility next to a still-open offer. Both preserve all Spanish examples.
+Expect up to 64 live calls and the same offline Stanza replay. The printed
+directory contains `direct-english-assignment-edits-stanza-punctuation.json`
+and its four source reports.
+
+`run_stanza_schedule_ab.py` replays one or more saved runs of this comparison
+with the existing Stanza settings, the assignment article guard, and the
+schedule evidence repair as separate arms. Pass each saved directory with
+`--comparison`, the two local Stanza paths with `--stanza-config` and
+`--stanza-assets`, and an existing destination with `--output-dir`. Add
+`--combined` to compare both repairs together against the current pass. It pins
+the validation corpus and verifies the original replay before reporting
+changes. `stanza-comparison.json` uses the existing scorer throughout.
+`scorer-comparison.json` adds diagnostics for the same graph pairs and checks
+that exact counts and verdicts agree. These offline options are independent
+of the default replay and the production prompts.
+
+### Validate the standing Stanza baseline
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --standing-stanza-validation
+```
+
+The fresh validation corpus has eight English and eight Spanish notes. The
+launcher runs the installed direct class with the frozen standing Luna prompt
+once per note, then replays each proposal offline using the combined Stanza
+baseline. It uses the same strict exact graph scorer. Expect up to 16 Luna
+calls. The printed directory contains `direct-standing.json` and
+`direct-standing-stanza-baseline.json`. Earlier experimental reports retain
+the Stanza settings recorded when they were generated.
+
 ### Compare the LLM-IE whole-document review
 
 This Docker evaluation uses the pinned LLM-IE 1.4.3 whole-document review

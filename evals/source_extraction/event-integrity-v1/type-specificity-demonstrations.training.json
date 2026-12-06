@@ -1,0 +1,56 @@
+[
+  {
+    "split": "training",
+    "group": "permit-purpose",
+    "language": "en",
+    "source": "Temporary permit PM-681 authorizes structural repairs to the loading dock. The laminated permit PM-227 allows overnight parking.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "construction_permit", "quote": "PM-681", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "parking_permit", "quote": "PM-227", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "permit-purpose",
+    "language": "es",
+    "source": "El permiso temporal PM-681 autoriza reparaciones estructurales en el muelle de carga. El permiso plastificado PM-227 permite estacionar durante la noche.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "construction_permit", "quote": "PM-681", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "parking_permit", "quote": "PM-227", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "request-purpose-and-unknown-subtype",
+    "language": "en",
+    "source": "The paper request RQ-15 asks for reimbursement of travel expenses. The urgent request RQ-48 asks for access to a restricted folder. The electronic request RQ-29 is in the queue.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "reimbursement_request", "quote": "RQ-15", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "access_request", "quote": "RQ-48", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "request", "quote": "RQ-29", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "request-purpose-and-unknown-subtype",
+    "language": "es",
+    "source": "La solicitud en papel RQ-15 pide el reembolso de gastos de viaje. La solicitud urgente RQ-48 pide acceso a una carpeta restringida. La solicitud electrónica RQ-29 está en la cola.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "reimbursement_request", "quote": "RQ-15", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "access_request", "quote": "RQ-48", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "request", "quote": "RQ-29", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [], "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]

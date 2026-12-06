@@ -1,0 +1,86 @@
+[
+  {
+    "split": "training",
+    "group": "past-and-future-actions",
+    "language": "en",
+    "training_case_id": "past-and-future-actions-en",
+    "source": "On 2027-01-12, Hana Sato sent the inventory report. Dario Fox is scheduled to review the audit notes tomorrow.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "time_expression", "quote": "2027-01-12", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Hana Sato", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "sent the inventory report", "occurrence": 1, "state": "completed", "state_anchor": "sent", "state_evidence": "Hana Sato sent the inventory report"},
+        {"id": 4, "type": "person", "quote": "Dario Fox", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "event", "quote": "review the audit notes", "occurrence": 1, "state": "planned", "state_anchor": "is scheduled to", "state_evidence": "Dario Fox is scheduled to review the audit notes"},
+        {"id": 6, "type": "time_expression", "quote": "tomorrow", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 3, "object_id": 2, "evidence": "Hana Sato sent the inventory report", "anchor": "sent", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "occurred_at", "subject_id": 3, "object_id": 1, "evidence": "On 2027-01-12, Hana Sato sent the inventory report", "anchor": "2027-01-12", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "assigned_to", "subject_id": 5, "object_id": 4, "evidence": "Dario Fox is scheduled to review the audit notes", "anchor": "is scheduled to", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 5, "object_id": 6, "evidence": "Dario Fox is scheduled to review the audit notes tomorrow", "anchor": "tomorrow", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "past-and-future-actions",
+    "language": "es",
+    "training_case_id": "past-and-future-actions-es",
+    "source": "El 2027-01-12, Hana Sato envió el informe de inventario. Dario Fox revisará las notas de auditoría mañana.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "time_expression", "quote": "2027-01-12", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Hana Sato", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "envió el informe de inventario", "occurrence": 1, "state": "completed", "state_anchor": "envió", "state_evidence": "Hana Sato envió el informe de inventario"},
+        {"id": 4, "type": "person", "quote": "Dario Fox", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "event", "quote": "revisará las notas de auditoría", "occurrence": 1, "state": "planned", "state_anchor": "revisará", "state_evidence": "Dario Fox revisará las notas de auditoría"},
+        {"id": 6, "type": "time_expression", "quote": "mañana", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 3, "object_id": 2, "evidence": "Hana Sato envió el informe de inventario", "anchor": "envió", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "occurred_at", "subject_id": 3, "object_id": 1, "evidence": "El 2027-01-12, Hana Sato envió el informe de inventario", "anchor": "2027-01-12", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "assigned_to", "subject_id": 5, "object_id": 4, "evidence": "Dario Fox revisará las notas de auditoría", "anchor": "revisará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 5, "object_id": 6, "evidence": "revisará las notas de auditoría mañana", "anchor": "mañana", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "offer-and-confirmed-assignment",
+    "language": "en",
+    "training_case_id": "offer-and-confirmed-assignment-en",
+    "source": "Jules Reed offered to review the slides. Lina Costa will draft the announcement.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Jules Reed", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Lina Costa", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "draft the announcement", "occurrence": 1, "state": "planned", "state_anchor": "will", "state_evidence": "Lina Costa will draft the announcement"}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 3, "object_id": 2, "evidence": "Lina Costa will draft the announcement", "anchor": "will", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "offer-and-confirmed-assignment",
+    "language": "es",
+    "training_case_id": "offer-and-confirmed-assignment-es",
+    "source": "Jules Reed se ofreció a revisar las diapositivas. Lina Costa redactará el anuncio.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Jules Reed", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Lina Costa", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "redactará el anuncio", "occurrence": 1, "state": "planned", "state_anchor": "redactará", "state_evidence": "Lina Costa redactará el anuncio"}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 3, "object_id": 2, "evidence": "Lina Costa redactará el anuncio", "anchor": "redactará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]

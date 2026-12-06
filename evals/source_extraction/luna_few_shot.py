@@ -15,6 +15,10 @@ _EXAMPLES = Path(__file__).with_name("luna_few_shot_examples.json")
 _TRAINING_DIR = Path(__file__).with_name("event-integrity-v1")
 _RELATIONSHIP_TRAINING = _TRAINING_DIR / "relationship-demonstrations.training.json"
 _STANDING_TRAINING = _TRAINING_DIR / "standing-relationship-demonstrations.training.json"
+_CONTEXTUAL_TYPE_TRAINING = _TRAINING_DIR / "contextual-entity-demonstrations.training.json"
+_PLANNED_GRAPH_TRAINING = _TRAINING_DIR / "planned-assignment-demonstrations.training.json"
+_ENGLISH_ASSIGNMENT_EDITS = _TRAINING_DIR / "english-assignment-edits.training.json"
+_TYPE_SPECIFICITY_TRAINING = _TRAINING_DIR / "type-specificity-demonstrations.training.json"
 _PAIR_INDICES = (2, 3, 4, 5)
 
 
@@ -54,6 +58,57 @@ def relationship_examples(original):
 def standing_relationship_examples(original):
     """Append standing, completed, and uncertain-action contrasts."""
     return _append_training_pairs(original, _STANDING_TRAINING, pairs=2)
+
+
+def contextual_entity_examples(original):
+    """Append paired source-grounded typing contrasts."""
+    return _append_training_pairs(original, _CONTEXTUAL_TYPE_TRAINING, pairs=2)
+
+
+def planned_assignment_examples(original):
+    """Append bilingual whole-graph examples of confirmed assignments."""
+    return _append_training_pairs(original, _PLANNED_GRAPH_TRAINING, pairs=2)
+
+
+def english_assignment_example_variants(planned):
+    """Make two independent one-example edits to the planned assignment demonstrations."""
+    entries = json.loads(_PLANNED_GRAPH_TRAINING.read_bytes())
+    edits = json.loads(_ENGLISH_ASSIGNMENT_EDITS.read_bytes())
+    citation = edits["schedule_citation"]
+    training_entry, = [entry for entry in entries if entry["training_case_id"] == citation["training_case_id"]]
+    scheduled, = [edge for edge in training_entry["graph"]["relationships"] if edge["predicate"] == "scheduled_for"]
+    shorter = citation["evidence"]
+    if shorter == scheduled["evidence"] or shorter not in scheduled["evidence"] or scheduled["anchor"] not in shorter:
+        raise ValueError("the edited schedule citation must shorten existing evidence and preserve its anchor")
+    citation_index = _english_training_index(planned, training_entry)
+    scheduled["evidence"] = shorter
+    citation_examples = _replace_example(planned, training_entry, citation_index)
+
+    acceptance = edits["accepted_responsibility"]
+    replaced, = [entry for entry in entries if entry["training_case_id"] == acceptance["replaces_training_case_id"]]
+    acceptance_index = _english_training_index(planned, replaced)
+    if acceptance["split"] != "training" or acceptance["language"] != "en" or any(
+        message["role"] == "user" and message["content"] == acceptance["source"] for message in planned
+    ):
+        raise ValueError("accepted responsibility requires a distinct English training example")
+    return citation_examples, _replace_example(planned, acceptance, acceptance_index)
+
+
+def _english_training_index(messages, entry):
+    if entry["split"] != "training" or entry["language"] != "en":
+        raise ValueError("only English training examples can be replaced")
+    index, = [index for index, message in enumerate(messages[::2]) if message["content"] == entry["source"]]
+    return index
+
+
+def _replace_example(messages, entry, index):
+    start = index * 2
+    return (*messages[:start], *_validated_example_messages(entry, index), *messages[start + 2:])
+
+
+def type_specificity_examples(original):
+    """Append bilingual contrasts on which details belong in an entity type."""
+    return _append_training_pairs(original, _TYPE_SPECIFICITY_TRAINING, pairs=2)
 
 
 def _append_training_pairs(original, path, *, pairs):

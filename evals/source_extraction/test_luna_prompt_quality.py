@@ -5,11 +5,13 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+import luna_stanza_citation_replay as citation_replay
 from luna_direct_class_evals import _repeated_bound_completions, main
 from luna_prompt_quality import (
     _COMPLETION_BINDING_REPAIR,
     _DENIAL_REPAIR,
     _EVENT_SPAN_REFINEMENT,
+    _FUTURE_ASSIGNMENT_RULE,
     _RELATIONSHIP_ANCHOR_UNIQUENESS,
     _RELATIONSHIP_EVIDENCE_TRIM_RULE,
     _REPEATED_EVENT_ANCHOR_RULE,
@@ -20,11 +22,15 @@ from luna_prompt_quality import (
     _TARGET_CITATION_ONLY_RULE,
     _TARGET_CITATION_REPAIR,
     _TARGET_EVIDENCE_SENTENCE,
+    ACCEPTED_RESPONSIBILITY_VARIANT,
+    ASSIGNMENT_TYPING_WORKFLOW,
     CLOSURE_VARIANT,
     CLOSURE_WORKFLOW,
     COMPARISON_REPORTS,
+    CONTEXTUAL_TYPING_VARIANT,
     COORDINATION_VARIANT,
     COORDINATION_WORKFLOW,
+    ENGLISH_ASSIGNMENT_EDITS_WORKFLOW,
     EVENT_ANCHOR_VARIANT,
     EVENT_EVIDENCE_VARIANT,
     EVENT_EVIDENCE_WORKFLOW,
@@ -32,12 +38,18 @@ from luna_prompt_quality import (
     EVENT_INTEGRITY_WORKFLOW,
     EVENT_SPAN_VARIANT,
     EVENT_SPAN_WORKFLOW,
+    FUTURE_ASSIGNMENT_VARIANT,
+    PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW,
+    PLANNED_GRAPH_DEMONSTRATIONS_SHA256,
+    PLANNED_GRAPH_TYPING_WORKFLOW,
+    PLANNED_GRAPH_VARIANT,
     RELATIONSHIP_EXAMPLES_VARIANT,
     RELATIONSHIP_EXAMPLES_WORKFLOW,
     RELATIONSHIP_FOLLOWUP_WORKFLOW,
     REPEATED_EVENT_BINDING_VARIANT,
     REPEATED_EVENT_BINDING_WORKFLOW,
     REPORT_NAMES,
+    SCHEDULE_CITATION_VARIANT,
     SPAN_CONTROL_WORKFLOWS,
     STANDING_ONE_CALL_WORKFLOW,
     STANDING_PROMPT_ASSETS,
@@ -46,6 +58,7 @@ from luna_prompt_quality import (
     TARGET_CITATION_WORKFLOW,
     TARGET_EVIDENCE_VARIANT,
     TARGET_EVIDENCE_WORKFLOW,
+    TYPE_SPECIFICITY_VARIANT,
     VARIANTS,
     WORKFLOW,
 )
@@ -409,13 +422,257 @@ def test_event_anchor_and_standing_comparison_preserves_control_and_replays(tmp_
         assert all({"scope_repairs", "punctuation_repairs"} <= case.keys() for case in result["cases"])
 
 
-def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path):
-    validation = _EVENT_INTEGRITY / "validation.labels.jsonl"
+@pytest.mark.parametrize("corpus", (_EVENT_INTEGRITY / "validation.labels.jsonl",
+                                    _EVENT_INTEGRITY.parent / "assignment-typing-validation-v1" / "labels.jsonl"),
+                         ids=("regression", "focused"))
+def test_assignment_and_typing_preserve_standing_control(tmp_path, corpus):
+    notes, _ = load_corpus(corpus)
+    training = json.loads((_EVENT_INTEGRITY / "contextual-entity-demonstrations.training.json").read_bytes())
+    assert {entry["source"] for entry in training}.isdisjoint(note["text"] for note in notes)
+    if corpus.parent.name == "assignment-typing-validation-v1":
+        for language in ("en", "es"):
+            assignment_notes = [note for note in notes if note["language"] == language
+                                and note["family"] == "future-assignment"]
+            counts = [sum(edge["predicate"] == "assigned_to" for edge in note["expected"]["relationships"])
+                      for note in assignment_notes]
+            assert len(counts) == 4 and counts.count(0) >= 1 and sum(counts) >= 2
+            assert sum(note["language"] == language and note["family"] == "entity-typing" for note in notes) == 4
+
     requests = []
 
     def respond(**request):
         requests.append(request)
         return _completed({**_ASSERTIONS, "entities": []})
+
+    workflow = ASSIGNMENT_TYPING_WORKFLOW
+    main(["--workflow", workflow, "--baseline", "persona", "--model", "controlled",
+          "--corpus", str(corpus), "--output", str(tmp_path / "unused.json")],
+         sdk_factory=_controlled_factory(respond), credential_resolver=lambda: "test-key")
+    assert len(requests) == 48
+    for baseline, assignment, typing in zip(requests[:16], requests[16:32], requests[32:], strict=True):
+        control, future, types = (request["input"] for request in (baseline, assignment, typing))
+        assert sha256(control[0]["content"].encode()).hexdigest() == _SPAN_PROMPT_SHA256
+        assert _json_digest(control[1:-1]) == _STANDING_DEMONSTRATIONS_SHA256
+        assert future[0]["content"].replace(_FUTURE_ASSIGNMENT_RULE + " ", "", 1) == control[0]["content"]
+        assert future[1:] == control[1:]
+        assert types[:len(control) - 1] == control[:-1] and types[-1] == control[-1]
+        additions = types[len(control) - 1:-1]
+        assert [message["content"] for message in additions[::2]] == [entry["source"] for entry in training]
+        assert [json.loads(message["content"]) for message in additions[1::2]] == [entry["graph"] for entry in training]
+        expected_settings = {key: value for key, value in baseline.items() if key != "input"}
+        assert all({key: value for key, value in request.items() if key != "input"} == expected_settings
+                   for request in (assignment, typing))
+
+    manifest_path = tmp_path / COMPARISON_REPORTS[workflow][workflow]
+    manifest = json.loads(manifest_path.read_bytes())
+    arms = ("original", FUTURE_ASSIGNMENT_VARIANT, CONTEXTUAL_TYPING_VARIANT)
+    assert manifest["eval_split"] == "validation" and manifest["execution_order"] == list(arms)
+    assert all(manifest["scores"][arm]["all"]["provider_attempts"] == 16 for arm in arms)
+    output = tmp_path / "replay.json"
+    replay_main(["--comparison-dir", str(tmp_path), "--comparison-workflow", workflow, "--corpus", str(corpus),
+                 "--output", str(output), "--stanza-config", "unused", "--stanza-assets", "unused",
+                 "--trim-scope", "--trim-punctuation"], analyzer_factory=lambda *_: _EmptyAnalyzer())
+    replay = json.loads(output.read_bytes())
+    assert replay["comparison_sha256"] == sha256(manifest_path.read_bytes()).hexdigest()
+    assert replay["eval_split"] == "validation" and replay["additional_provider_attempts"] == 0
+    assert list(replay["arms"]) == list(arms)
+    assert all(len(entry["cases"]) == 16 and entry["source_report_sha256"] == manifest["arm_report_sha256"][arm]
+               for arm, entry in replay["arms"].items())
+
+
+@pytest.mark.parametrize(("workflow", "dataset"), (
+    (PLANNED_GRAPH_TYPING_WORKFLOW, "assignment-typing-validation-v1"),
+    (PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW, "planned-assignment-validation-v1"),
+), ids=("focused", "confirmation"))
+def test_planned_graph_and_type_specificity_comparison_uses_training_only(tmp_path, workflow, dataset):
+    corpus = _EVENT_INTEGRITY.parent / dataset / "labels.jsonl"
+    notes, _ = load_corpus(corpus)
+    training_files = {PLANNED_GRAPH_VARIANT: "planned-assignment-demonstrations.training.json"}
+    if workflow == PLANNED_GRAPH_TYPING_WORKFLOW:
+        training_files[TYPE_SPECIFICITY_VARIANT] = "type-specificity-demonstrations.training.json"
+    else:
+        earlier_validation = _EVENT_INTEGRITY.parent / "assignment-typing-validation-v1" / "labels.jsonl"
+        with pytest.raises(SystemExit) as error:
+            main(["--workflow", workflow, "--baseline", "persona", "--corpus", str(earlier_validation),
+                  "--output", str(tmp_path / "refused.json")], credential_resolver=lambda: "test-key",
+                 sdk_factory=lambda **_: pytest.fail("previous validation reached the provider"))
+        assert error.value.code == 2
+        assert {note["text"] for note in notes}.isdisjoint(
+            note["text"] for note in load_corpus(earlier_validation)[0])
+        for language in ("en", "es"):
+            language_notes = [note for note in notes if note["language"] == language]
+            assert len(language_notes) == 8
+            assert sum(note["family"] == "confirmed-assignment" for note in language_notes) == 6
+            assert sum(note["family"] == "unconfirmed-action" for note in language_notes) == 2
+        for note in notes:
+            graph = note["expected"]
+            assigned = [edge for edge in graph["relationships"] if edge["predicate"] == "assigned_to"]
+            planned = [entity["id"] for entity in graph["entities"] if entity.get("state") == "planned"]
+            assert len(assigned) == len(planned) == int(note["family"] == "confirmed-assignment")
+            assert [edge["subject_id"] for edge in assigned] == planned
+    training = {arm: json.loads((_EVENT_INTEGRITY / path).read_bytes()) for arm, path in training_files.items()}
+    validation_sources = {note["text"] for note in notes}
+    for entries in training.values():
+        assert [entry["language"] for entry in entries] == ["en", "es", "en", "es"]
+        assert all(entry["split"] == "training" and entry["source"] not in validation_sources for entry in entries)
+
+    training_corpus = _EVENT_INTEGRITY.parent / "labels.jsonl"
+    original_training = {note["id"]: note for note in map(json.loads, training_corpus.read_text().splitlines())}
+    for entry in training[PLANNED_GRAPH_VARIANT]:
+        labeled = original_training[entry["training_case_id"]]
+        assert entry["source"] == labeled["text"]
+        graph = entry["graph"]
+        entities = {entity["id"]: entity for entity in graph["entities"]}
+        planned, = [entity for entity in entities.values() if entity["state"] == "planned"]
+        assigned, = [edge for edge in graph["relationships"] if edge["predicate"] == "assigned_to"]
+        assert planned["type"] == "event" and assigned["subject_id"] == planned["id"]
+        assert entities[assigned["object_id"]]["type"] == "person" and not graph["action_states"]
+        assert planned["state_evidence"] == assigned["evidence"]
+
+    requests = []
+
+    def respond(**request):
+        requests.append(request)
+        return _completed({**_ASSERTIONS, "entities": []})
+
+    main(["--workflow", workflow, "--baseline", "persona", "--model", "controlled",
+          "--corpus", str(corpus), "--output", str(tmp_path / "unused.json")],
+         sdk_factory=_controlled_factory(respond), credential_resolver=lambda: "test-key")
+    arms = ("original", *training)
+    assert len(requests) == len(arms) * 16
+    batches = [requests[start:start + 16] for start in range(0, len(requests), 16)]
+    for original, *candidates in zip(*batches, strict=True):
+        control = original["input"]
+        assert sha256(control[0]["content"].encode()).hexdigest() == _SPAN_PROMPT_SHA256
+        assert _json_digest(control[1:-1]) == _STANDING_DEMONSTRATIONS_SHA256
+        for arm, candidate in zip(training, candidates, strict=True):
+            messages = candidate["input"]
+            assert messages[:len(control) - 1] == control[:-1] and messages[-1] == control[-1]
+            additions = messages[len(control) - 1:-1]
+            entries = training[arm]
+            assert [message["role"] for message in additions] == ["user", "assistant"] * 4
+            assert [message["content"] for message in additions[::2]] == [entry["source"] for entry in entries]
+            assert [json.loads(message["content"]) for message in additions[1::2]] == [entry["graph"] for entry in entries]
+            assert {key: value for key, value in candidate.items() if key != "input"} == {
+                key: value for key, value in original.items() if key != "input"}
+
+    manifest_path = tmp_path / COMPARISON_REPORTS[workflow][workflow]
+    manifest = json.loads(manifest_path.read_bytes())
+    assert manifest["eval_split"] == "validation"
+    assert manifest["execution_order"] == list(arms)
+    assert manifest["prompt_assets"][PLANNED_GRAPH_VARIANT]["graph"]["demonstration_messages_sha256"] == (
+        PLANNED_GRAPH_DEMONSTRATIONS_SHA256)
+    output = tmp_path / "replay.json"
+    replay_main(["--comparison-dir", str(tmp_path), "--comparison-workflow", workflow, "--corpus", str(corpus),
+                 "--output", str(output), "--stanza-config", "unused", "--stanza-assets", "unused",
+                 "--trim-scope", "--trim-punctuation"], analyzer_factory=lambda *_: _EmptyAnalyzer())
+    replay = json.loads(output.read_bytes())
+    assert replay["comparison_sha256"] == sha256(manifest_path.read_bytes()).hexdigest()
+    assert replay["additional_provider_attempts"] == 0
+    assert list(replay["arms"]) == manifest["execution_order"]
+    assert all(len(result["cases"]) == 16 and result["source_report_sha256"] == manifest["arm_report_sha256"][arm]
+               for arm, result in replay["arms"].items())
+
+
+def test_english_assignment_edits_share_controls_and_change_one_english_example(tmp_path):
+    workflow = ENGLISH_ASSIGNMENT_EDITS_WORKFLOW
+    corpus = _EVENT_INTEGRITY.parent / "english-assignment-validation-v1" / "labels.jsonl"
+    notes, _ = load_corpus(corpus)
+    earlier = _EVENT_INTEGRITY.parent / "planned-assignment-validation-v1" / "labels.jsonl"
+    sources = {note["text"] for note in notes}
+    assert sources.isdisjoint(note["text"] for note in load_corpus(earlier)[0])
+    for language in ("en", "es"):
+        assert sum(note["language"] == language and note["split"] == "validation" for note in notes) == 8
+
+    args = ["--workflow", workflow, "--baseline", "persona", "--model", "controlled",
+            "--output", str(tmp_path / "unused.json")]
+    for path, extra in ((earlier, []), (corpus, ["--limit", "15"])):
+        with pytest.raises(SystemExit) as error:
+            main([*args, "--corpus", str(path), *extra], credential_resolver=lambda: "test-key",
+                 sdk_factory=lambda **_: pytest.fail("a mismatched selection reached the provider"))
+        assert error.value.code == 2
+
+    requests = []
+
+    def respond(**request):
+        note = notes[len(requests) % len(notes)]
+        mention = next(item for item in note["expected"]["entities"] if item["type"] == "person")["mention"]
+        assert note["text"] in request["input"][-1]["content"][0]["text"]
+        requests.append(request)
+        return _completed({**_ASSERTIONS, "entities": [
+            {"id": 1, "type": "person", "quote": mention["text"], "occurrence": 1,
+             "state": "none", "state_anchor": None, "state_evidence": None},
+        ]})
+
+    main([*args, "--corpus", str(corpus)], sdk_factory=_controlled_factory(respond),
+         credential_resolver=lambda: "test-key")
+    arms = ("original", PLANNED_GRAPH_VARIANT, SCHEDULE_CITATION_VARIANT, ACCEPTED_RESPONSIBILITY_VARIANT)
+    assert len(requests) == len(arms) * len(notes)
+    batches = [requests[start:start + len(notes)] for start in range(0, len(requests), len(notes))]
+    edits = json.loads((_EVENT_INTEGRITY / "english-assignment-edits.training.json").read_bytes())
+    training_sources = {note["text"] for note in map(json.loads,
+                        (_EVENT_INTEGRITY / "training.labels.jsonl").read_bytes().splitlines())}
+    assert sources.isdisjoint(training_sources)
+    for standing, planned, citation, acceptance in zip(*batches, strict=True):
+        standing_messages = standing["input"]
+        planned_messages, citation_messages, acceptance_messages = (arm["input"] for arm in (planned, citation, acceptance))
+        assert _json_digest(standing_messages[1:-1]) == _STANDING_DEMONSTRATIONS_SHA256
+        assert _json_digest(planned_messages[1:-1]) == PLANNED_GRAPH_DEMONSTRATIONS_SHA256
+        for messages in (planned_messages, citation_messages, acceptance_messages):
+            assert messages[:len(standing_messages) - 1] == standing_messages[:-1]
+            assert messages[-1] == standing_messages[-1]
+            assert not sources.intersection(message["content"] for message in messages[1:-1:2])
+        assert citation_messages[-9] == planned_messages[-9]
+        assert citation_messages[:-8] == planned_messages[:-8] and citation_messages[-7:] == planned_messages[-7:]
+        expected_citation_graph = json.loads(planned_messages[-8]["content"])
+        scheduled, = [edge for edge in expected_citation_graph["relationships"] if edge["predicate"] == "scheduled_for"]
+        scheduled["evidence"] = edits["schedule_citation"]["evidence"]
+        assert json.loads(citation_messages[-8]["content"]) == expected_citation_graph
+        assert acceptance_messages[:-5] == planned_messages[:-5] and acceptance_messages[-3:] == planned_messages[-3:]
+        assert acceptance_messages[-5]["content"] == edits["accepted_responsibility"]["source"]
+        assert json.loads(acceptance_messages[-4]["content"]) == edits["accepted_responsibility"]["graph"]
+        assert all({k: v for k, v in arm.items() if k != "input"} ==
+                   {k: v for k, v in standing.items() if k != "input"} for arm in (planned, citation, acceptance))
+
+    manifest_path = tmp_path / COMPARISON_REPORTS[workflow][workflow]
+    manifest = json.loads(manifest_path.read_bytes())
+    assert manifest["eval_split"] == "validation" and manifest["execution_order"] == list(arms)
+    assert manifest["prompt_assets"]["original"]["graph"] == STANDING_PROMPT_ASSETS
+    assert {variant: pair["control_arm"] for variant, pair in manifest["comparisons"].items()} == {
+        PLANNED_GRAPH_VARIANT: "original", SCHEDULE_CITATION_VARIANT: PLANNED_GRAPH_VARIANT,
+        ACCEPTED_RESPONSIBILITY_VARIANT: PLANNED_GRAPH_VARIANT,
+    }
+    for arm, batch in zip(arms, batches, strict=True):
+        assert manifest["prompt_assets"][arm]["graph"]["demonstration_messages_sha256"] == _json_digest(batch[0]["input"][1:-1])
+        assert manifest["scores"][arm]["all"]["provider_attempts"] == len(notes)
+        assert manifest["scores"][arm]["all"]["matched_entities"] == len(notes)
+
+    output = tmp_path / "replay.json"
+    replay_main(["--comparison-dir", str(tmp_path), "--comparison-workflow", workflow, "--corpus", str(corpus),
+                 "--output", str(output), "--stanza-config", "unused", "--stanza-assets", "unused",
+                 "--trim-scope", "--trim-punctuation"], analyzer_factory=lambda *_: _EmptyAnalyzer())
+    replay = json.loads(output.read_bytes())
+    assert replay["comparison_sha256"] == sha256(manifest_path.read_bytes()).hexdigest()
+    assert replay["additional_provider_attempts"] == 0 and list(replay["arms"]) == list(arms)
+
+
+@pytest.mark.parametrize("combined", [False, True], ids=("original", "combined"))
+def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path, monkeypatch, combined):
+    validation = (_EVENT_INTEGRITY.parent / "standing-stanza-validation-v1" / "labels.jsonl" if combined else
+                  _EVENT_INTEGRITY / "validation.labels.jsonl")
+    notes, _ = load_corpus(validation)
+    requests = []
+
+    def respond(**request):
+        note = notes[len(requests)]
+        assert note["text"] in request["input"][-1]["content"][0]["text"]
+        requests.append(request)
+        entities = []
+        if combined and note["expected"]["entities"]:
+            entry = note["expected"]["entities"][0]
+            entities.append({"id": 1, "type": entry["type"], "quote": entry["mention"]["text"], "occurrence": 1,
+                             "state": "none", "state_anchor": None, "state_evidence": None})
+        return _completed({**_ASSERTIONS, "entities": entities})
 
     live = tmp_path / "direct-standing.json"
     args = ["--workflow", STANDING_ONE_CALL_WORKFLOW, "--baseline", "persona", "--model", "controlled",
@@ -431,18 +688,41 @@ def test_frozen_standing_runner_dispatches_one_prompt_and_replays(tmp_path):
         assert sha256(request["input"][0]["content"].encode()).hexdigest() == _SPAN_PROMPT_SHA256
         assert _json_digest(request["input"][1:-1]) == _STANDING_DEMONSTRATIONS_SHA256
     manifest = json.loads(live.read_bytes())
-    assert manifest["workflow"] == STANDING_ONE_CALL_WORKFLOW and manifest["complete"]
+    assert manifest["workflow"] == STANDING_ONE_CALL_WORKFLOW and manifest["complete"] and manifest["eval_split"] == "validation"
     assert manifest["prompt_assets"] == {"graph": STANDING_PROMPT_ASSETS}
     assert manifest["scores"]["all"]["provider_attempts"] == 16
-    replay = tmp_path / "direct-standing-stanza-punctuation.json"
-    replay_args = ["--corpus", str(validation), "--stanza-config", "unused", "--stanza-assets", "unused",
-                   "--trim-scope", "--trim-punctuation"]
+    replay = tmp_path / ("direct-standing-stanza-baseline.json" if combined else "direct-standing-stanza-punctuation.json")
+    shared_args = ["--corpus", str(validation), "--stanza-config", "unused", "--stanza-assets", "unused"]
+    profile_args = ["--standing-stanza-baseline"] if combined else ["--trim-scope", "--trim-punctuation"]
+    invalid_profile = [] if combined else ["--standing-stanza-baseline"]
+    with pytest.raises(SystemExit) as error:
+        replay_main([*shared_args, *invalid_profile, "--report", str(live), "--output", str(replay)],
+                    analyzer_factory=lambda *_: pytest.fail("wrong profile and corpus reached Stanza"))
+    assert error.value.code == 2
+
+    settings = []
+    real_replay = citation_replay.replay
+
+    def replay_with_settings(*args, **options):
+        settings.append(options)
+        return real_replay(*args, **options)
+
+    monkeypatch.setattr(citation_replay, "replay", replay_with_settings)
+    replay_args = [*shared_args, *profile_args]
     replay_main([*replay_args, "--report", str(live), "--output", str(replay)],
                 analyzer_factory=lambda *_: _EmptyAnalyzer())
     report = json.loads(replay.read_bytes())
     assert report["source_report_sha256"] == sha256(live.read_bytes()).hexdigest()
     assert report["additional_provider_attempts"] == 0
     assert len(report["cases"]) == 16
+    assert settings == [{"normalize_articles": True, "repair_stitched": False, "trim_scope": True,
+                         "trim_punctuation": True, "trim_targets": False, "protect_assignment_subject": combined,
+                         "repair_schedules": combined}]
+    assert report.get("stanza_replay_profile") == (citation_replay.STANDING_STANZA_BASELINE_PROFILE if combined else None)
+    assert all(("schedule_repairs" in row) == combined for row in report["cases"])
+    if combined:
+        assert report["normalized_scores"]["en"]["notes"] == report["normalized_scores"]["es"]["notes"] == 8
+        assert report["normalized_scores"]["all"]["matched_entities"] > 0
 
     manifest["prompt_assets"]["graph"]["demonstration_messages_sha256"] = "0" * 64
     changed = tmp_path / "changed.json"

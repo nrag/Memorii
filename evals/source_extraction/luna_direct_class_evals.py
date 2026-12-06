@@ -15,11 +15,17 @@ from time import perf_counter
 from typing import TextIO
 
 from luna_prompt_quality import (
+    ASSIGNMENT_TYPING_WORKFLOW,
     CLOSURE_WORKFLOW,
     COORDINATION_WORKFLOW,
+    ENGLISH_ASSIGNMENT_EDITS_WORKFLOW,
     EVENT_EVALUATION_WORKFLOWS,
     EVENT_SPAN_VARIANT,
     EVENT_SPAN_WORKFLOW,
+    PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW,
+    PLANNED_GRAPH_DEMONSTRATIONS_SHA256,
+    PLANNED_GRAPH_TYPING_WORKFLOW,
+    PLANNED_GRAPH_VARIANT,
     RELATIONSHIP_FOLLOWUP_WORKFLOW,
     REPEATED_EVENT_BINDING_WORKFLOW,
     SPAN_CONTROL_WORKFLOWS,
@@ -43,7 +49,16 @@ from luna_workflow_stages import (
     StagedLunaTransport,
     StageTrace,
 )
-from stanza_runtime_class_evals import EVENT_INTEGRITY_EVAL_SPLITS, graph_scores, load_corpus, scored_graph_exact
+from stanza_runtime_class_evals import (
+    ASSIGNMENT_TYPING_VALIDATION_SHA256,
+    ENGLISH_ASSIGNMENT_VALIDATION_SHA256,
+    EVENT_INTEGRITY_EVAL_SPLITS,
+    PLANNED_ASSIGNMENT_VALIDATION_SHA256,
+    STANDING_STANZA_VALIDATION_SHA256,
+    graph_scores,
+    load_corpus,
+    scored_graph_exact,
+)
 
 from memorii.core.semantic_ingestion.openai_responses_project_assertions import (
     OpenAIResponsesSdkFactory,
@@ -212,20 +227,20 @@ def _compare_hybrid(common: dict, reports: dict[str, dict]) -> dict:
 
 
 def _compare_prompt_variants(common: dict, reports: dict[str, dict], *, variant: str, workflow: str,
-                             names: dict[str, str], notes: list[dict]) -> dict:
+                             names: dict[str, str], notes: list[dict], control: str = "original") -> dict:
     omitted = {"id", "language", "proposal", "candidate"}
     cases = []
     paired = {language: Counter() for language in ("all", "en", "es")}
     typing_totals = {arm: {group: Counter() for group in ("all", "en", "es")} for arm in reports}
-    for note, original, changed in zip(notes, reports["original"]["cases"], reports[variant]["cases"], strict=True):
+    for note, original, changed in zip(notes, reports[control]["cases"], reports[variant]["cases"], strict=True):
         if (original["id"], original["language"]) != (changed["id"], changed["language"]):
             raise ValueError("prompt comparison case identities differ")
         first, second = original["scored_graph_exact"], changed["scored_graph_exact"]
-        result = "both_pass" if first and second else f"{variant}_only" if second else "original_only" if first else "neither"
+        result = "both_pass" if first and second else f"{variant}_only" if second else f"{control}_only" if first else "neither"
         for group in ("all", original["language"]):
             paired[group][result] += 1
         item = {"id": original["id"], "language": original["language"], "paired_result": result,
-                "original": {key: value for key, value in original.items() if key not in omitted},
+                control: {key: value for key, value in original.items() if key not in omitted},
                 variant: {key: value for key, value in changed.items() if key not in omitted}}
         if variant in ("typing", "few-shot", *_PROMPT_QUALITY_VARIANTS):
             from stanza_runtime_class_evals import candidate_graph, labeled_graph
@@ -235,7 +250,7 @@ def _compare_prompt_variants(common: dict, reports: dict[str, dict], *, variant:
             )
 
             expected = labeled_graph(note["expected"]).entities
-            for arm, row in (("original", original), (variant, changed)):
+            for arm, row in ((control, original), (variant, changed)):
                 candidate = (StanzaOnlyCandidateV1.model_validate_json(json.dumps(row["candidate"]))
                              if row["candidate"] is not None else None)
                 actual = candidate_graph(candidate).entities
@@ -296,10 +311,14 @@ def _compare_prompt_quality(common, reports, notes, paths, workflow):
     names = _PROMPT_COMPARISON_REPORTS[workflow]
     pairs = {}
     for variant in _PROMPT_COMPARISONS[workflow]:
-        paired_reports = {key: reports[key] for key in ("original", variant)}
+        control = (PLANNED_GRAPH_VARIANT if workflow == ENGLISH_ASSIGNMENT_EDITS_WORKFLOW
+                   and variant != PLANNED_GRAPH_VARIANT else "original")
+        paired_reports = {key: reports[key] for key in (control, variant)}
         pair = _compare_prompt_variants(common, paired_reports, variant=variant, workflow=workflow,
-                                        names=names, notes=notes)
+                                        names=names, notes=notes, control=control)
         comparison = {key: pair[key] for key in ("paired_exact_graphs", "entity_typing_diagnostics", "cases")}
+        if workflow == ENGLISH_ASSIGNMENT_EDITS_WORKFLOW:
+            comparison["control_arm"] = control
         if workflow in (CLOSURE_WORKFLOW, COORDINATION_WORKFLOW, *EVENT_EVALUATION_WORKFLOWS):
             totals = {}
             for arm, report in paired_reports.items():
@@ -355,6 +374,15 @@ def main(
     print(f"Selected direct workflow: {args.workflow}", flush=True)
     compares_prompt_quality = args.workflow in _PROMPT_COMPARISONS
     standing_one_call = args.workflow == STANDING_ONE_CALL_WORKFLOW
+    planned_validation_digest = {
+        PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW: PLANNED_ASSIGNMENT_VALIDATION_SHA256,
+        ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: ENGLISH_ASSIGNMENT_VALIDATION_SHA256,
+    }.get(args.workflow)
+    checks_assignment_and_typing = args.workflow in (ASSIGNMENT_TYPING_WORKFLOW, PLANNED_GRAPH_TYPING_WORKFLOW)
+    uses_standing_prompt = args.workflow in (STANDING_ONE_CALL_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW,
+                                             ASSIGNMENT_TYPING_WORKFLOW, PLANNED_GRAPH_TYPING_WORKFLOW,
+                                             PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW,
+                                             ENGLISH_ASSIGNMENT_EDITS_WORKFLOW)
     uses_event_prompt = args.workflow in EVENT_EVALUATION_WORKFLOWS or standing_one_call
     if (compares_prompt_quality or standing_one_call) and args.baseline != "persona":
         parser.error(f"{args.workflow} requires the frozen --baseline persona")
@@ -380,12 +408,26 @@ def main(
 
     notes, corpus_digest = load_corpus(args.corpus)
     eval_split = EVENT_INTEGRITY_EVAL_SPLITS.get(corpus_digest)
+    if corpus_digest == STANDING_STANZA_VALIDATION_SHA256:
+        if not standing_one_call:
+            parser.error("the standing Stanza validation corpus requires standing-one-call")
+        eval_split = "validation"
+    if planned_validation_digest is not None:
+        if corpus_digest != planned_validation_digest:
+            parser.error(f"{args.workflow} requires its frozen validation corpus")
+        eval_split = "validation"
+    if checks_assignment_and_typing:
+        if corpus_digest == ASSIGNMENT_TYPING_VALIDATION_SHA256:
+            eval_split = "validation"
+        if eval_split != "validation":
+            parser.error(f"{args.workflow} requires a frozen validation split")
     if uses_event_prompt and eval_split is None:
         parser.error(f"{args.workflow} requires the frozen validation or test corpus")
     if args.limit is not None and not 1 <= args.limit <= len(notes):
         parser.error(f"--limit must be between 1 and {len(notes)}")
     selected = notes[:args.limit]
-    if standing_one_call and len(selected) != len(notes):
+    must_run_full_split = standing_one_call or checks_assignment_and_typing or planned_validation_digest is not None
+    if must_run_full_split and len(selected) != len(notes):
         parser.error(f"{args.workflow} requires the full selected split")
     prepared_analyzer = None
     preparation_ms = 0.0
@@ -470,9 +512,9 @@ def main(
             contract = coordinated_extraction_prompt(contract)
         if args.workflow in SPAN_CONTROL_WORKFLOWS or standing_one_call:
             contract, examples = variants(contract, examples, workflow=EVENT_SPAN_WORKFLOW)[EVENT_SPAN_VARIANT]
-        if args.workflow in (RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW) or standing_one_call:
+        if args.workflow == RELATIONSHIP_FOLLOWUP_WORKFLOW or uses_standing_prompt:
             examples = relationship_examples(examples)
-        if args.workflow == REPEATED_EVENT_BINDING_WORKFLOW or standing_one_call:
+        if uses_standing_prompt:
             examples = standing_relationship_examples(examples)
         baseline_factory = persona_sdk_factory(contract, examples, sdk_factory)
     demonstrations_digest = _sha256_json(examples)
@@ -483,18 +525,22 @@ def main(
         "output_schema_sha256": _sha256_json(contract.output_schema),
         "demonstration_messages_sha256": demonstrations_digest,
     }
-    if standing_one_call and baseline_assets != STANDING_PROMPT_ASSETS:
+    if uses_standing_prompt and baseline_assets != STANDING_PROMPT_ASSETS:
         parser.error("The standing prompt no longer matches the frozen validation baseline")
     reordered_factory = None
     reordered_assets = None
     quality_variants = {}
     if compares_prompt_quality:
         for variant, (variant_contract, variant_examples) in variants(contract, examples, workflow=args.workflow).items():
+            variant_demonstrations_digest = _sha256_json(variant_examples)
+            if (planned_validation_digest is not None and variant == PLANNED_GRAPH_VARIANT
+                    and variant_demonstrations_digest != PLANNED_GRAPH_DEMONSTRATIONS_SHA256):
+                parser.error("The planned-assignment demonstrations no longer match the frozen candidate")
             quality_variants[variant] = (
                 persona_sdk_factory(variant_contract, variant_examples, sdk_factory),
                 {**baseline_assets, "prompt_registration_digest": variant_contract.registration_digest,
                  "system_prompt_sha256": sha256(variant_contract.system_template.encode("utf-8")).hexdigest(),
-                 "demonstration_messages_sha256": _sha256_json(variant_examples)},
+                 "demonstration_messages_sha256": variant_demonstrations_digest},
             )
     if args.workflow in ("compare-prompt-order", "compare-entity-typing", "compare-few-shot"):
         from luna_persona_baseline import persona_sdk_factory

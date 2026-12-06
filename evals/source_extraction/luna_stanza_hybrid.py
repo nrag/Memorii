@@ -184,7 +184,7 @@ def ground_rejected_facts(note, proposal, candidate, sentences):
     return proposal.model_copy(update={"facts": tuple(facts)}), repairs
 
 
-def normalize_leading_articles(note, proposal, candidate, sentences, selection):
+def normalize_leading_articles(note, proposal, candidate, sentences, selection, *, protect_assignment_subject=False):
     """Trim a bound leading definite article when all fact evidence survives."""
     source = note["text"]
     repairs = []
@@ -208,6 +208,8 @@ def normalize_leading_articles(note, proposal, candidate, sentences, selection):
             heads = [token for token in tokens if token.id == article.head and token.upos == "NOUN"
                      and article.end <= token.start < token.end <= assertion.end]
             if len(heads) != 1 or not (tokens[0].start <= assertion.start < assertion.end <= tokens[-1].end):
+                continue
+            if protect_assignment_subject and fact.predicate_id == "assigned_to" and heads[0].role == "nsubj":
                 continue
             after = article.end
             while after < assertion.end and source[after].isspace():
@@ -616,8 +618,115 @@ def normalize_target_citations(note, proposal, candidate, sentences, selection):
     return proposal, candidate, repairs
 
 
+def _schedule_tokens(sentence, assertion, event, date, anchor):
+    if not sentence.tokens or not _contains((sentence.tokens[0].start, sentence.tokens[-1].end), assertion):
+        return ()
+    # Conditional or separately subordinate facts need their original context.
+    if any(token.role == "parataxis" or (token.role == "mark" and token.upos == "SCONJ")
+           or (token.role == "advcl" and not ("VerbForm=Inf" in token.features
+                                             and _contains((event.start, event.end), token)))
+           or {"Polarity=Neg", "Mood=Cnd", "Mood=Sub"} & token.features for token in sentence.tokens):
+        return ()
+    prefix = (token for token in sentence.tokens if _contains((assertion.start, event.start), token))
+    if any(token.role == "advmod" or (token.role == "aux" and token.relation != "aux:pass"
+                                   and "Tense=Fut" not in token.features)
+           for token in prefix):
+        return ()
+    bounds = (event.start, assertion.end)
+    if not all(_contains(bounds, quote) for quote in (event, date, anchor)):
+        return ()
+    if not _dependency_connected(sentence, [(event.start, event.end), (date.start, date.end)], *bounds):
+        return ()
+    return tuple(token for token in sentence.tokens if _contains((date.start, date.end), token))
+
+
+def _date_without_article(proposal, fact, mention, date, tokens, source):
+    first, *rest = tokens
+    # A syntactically attached definite article may introduce a numeric date.
+    if (not rest or first.start != date.start or rest[-1].end != date.end or rest[0].upos != "NUM"
+            or first.role != "det" or first.head != rest[0].id
+            or not {"Definite=Def", "PronType=Art"} <= first.features
+            or not source[first.end:rest[0].start].isspace()):
+        return mention
+    date_id = mention.local_id
+    if (proposal.corrections or proposal.retractions or proposal.identity_operations
+            or any(date_id in (other.subject_entity_ref, other.attributed_to_entity_ref,
+                               getattr(other.object, "entity_ref", None))
+                   for other in proposal.facts if other.local_id != fact.local_id)
+            or any(date_id in role.entity_refs for state in proposal.action_states for role in state.role_bindings)):
+        return mention
+    date_text = source[rest[0].start:date.end]
+    if _unique_span(source, date_text) != (rest[0].start, date.end):
+        return mention
+    return mention.model_copy(update={"mention_quote": date_text})
+
+
+def normalize_schedule_evidence(note, proposal, candidate, sentences, selection):
+    """Trim supported schedule evidence and rebind a date with a detached article."""
+    source = note["text"]
+    repairs = []
+    for fact in proposal.facts:
+        if (fact.predicate_id != "scheduled_for" or not isinstance(fact.object, ProviderEntityObject)
+                or fact.polarity != "positive" or fact.commitment != "asserted"
+                or fact.attributed_to_entity_ref is not None or fact.temporal_qualifier_quotes):
+            continue
+        mentions = {item.local_id: item for item in candidate.proposal.mentions}
+        event_id, date_id = fact.subject_entity_ref, fact.object.entity_ref
+        if event_id not in mentions or date_id not in mentions:
+            continue
+        if mentions[event_id].proposed_type != "event" or mentions[date_id].proposed_type != "time_expression":
+            continue
+        quotes = {(quote.member_id, quote.field): quote for quote in candidate.quotes}
+        assertion = quotes.get((fact.local_id, f"{fact.local_id}.assertion"))
+        if assertion is None:
+            continue
+        anchor = quotes[fact.local_id, f"{fact.local_id}.predicate"]
+        event, date = quotes[event_id, "mention"], quotes[date_id, "mention"]
+        action_span = (event.start, event.end)
+        if not any(state.state_id == "planned" and
+                   (quotes[state.local_id, "action"].start, quotes[state.local_id, "action"].end) == action_span
+                   for state in candidate.proposal.action_states):
+            continue
+        # Dropped actor and scheduling language must still be present in a bound assignment.
+        if not any(other.predicate_id == "assigned_to" and other.subject_entity_ref == event_id
+                   and other.polarity == "positive" and other.commitment == "asserted"
+                   and other.attributed_to_entity_ref is None
+                   and quotes[other.local_id, f"{other.local_id}.assertion"].start <= assertion.start
+                   and event.end <= quotes[other.local_id, f"{other.local_id}.assertion"].end
+                   for other in candidate.proposal.facts):
+            continue
+        options = [tokens for sentence in sentences
+                   if (tokens := _schedule_tokens(sentence, assertion, event, date, anchor))]
+        if len(options) != 1:
+            continue
+        start, end = event.start, assertion.end
+        evidence = source[start:end]
+        if _unique_span(source, evidence) != (start, end):
+            continue
+        original_date = mentions[date_id]
+        amended_date = _date_without_article(proposal, fact, original_date, date, options[0], source)
+        if evidence == assertion.quote and amended_date == original_date:
+            continue
+        amended = proposal.model_copy(update={
+            "mentions": tuple(amended_date if mention.local_id == date_id else mention for mention in proposal.mentions),
+            "facts": tuple(item.model_copy(update={"assertion_quote": evidence}) if item.local_id == fact.local_id
+                           else item for item in proposal.facts),
+        })
+        rebound = _candidate(note, amended, selection)
+        allowed = {(fact.local_id, f"{fact.local_id}.assertion"), (date_id, "mention")}
+        original_quotes = tuple(quote for quote in candidate.quotes if (quote.member_id, quote.field) not in allowed)
+        rebound_quotes = tuple(quote for quote in rebound.quotes if (quote.member_id, quote.field) not in allowed)
+        if (rebound.rejected_members != candidate.rejected_members or rebound_quotes != original_quotes):
+            continue
+        proposal, candidate = amended, rebound
+        repairs.append({"member_id": fact.local_id, "original_quote": assertion.quote, "repaired_quote": evidence,
+                        "start": start, "end": end, "date_member_id": date_id,
+                        "original_date": original_date.mention_quote, "repaired_date": amended_date.mention_quote})
+    return proposal, candidate, repairs
+
+
 def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=False, trim_punctuation=False,
-           trim_targets=False, repair_stitched=True):
+           trim_targets=False, repair_stitched=True, protect_assignment_subject=False, repair_schedules=False):
     """Score original Luna proposals after source-grounding, with no provider calls."""
     rows = baseline["cases"]
     if len(rows) != len(notes) or any((row["id"], row["language"]) != (note["id"], note["language"])
@@ -638,6 +747,7 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
         scope_repairs = []
         punctuation_repairs = []
         target_repairs = []
+        schedule_repairs = []
         if candidate is not None:
             sentences = analyzer.analyze(text=note["text"], language=note["language"])
             if repair_stitched:
@@ -645,7 +755,7 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
                 candidate = _candidate(note, proposal, selection)
             if normalize_articles:
                 proposal, candidate, article_repairs = normalize_leading_articles(
-                    note, proposal, candidate, sentences, selection)
+                    note, proposal, candidate, sentences, selection, protect_assignment_subject=protect_assignment_subject)
             if trim_scope:
                 proposal, candidate, scope_repairs = normalize_citation_scope(
                     note, proposal, candidate, sentences, selection)
@@ -654,6 +764,9 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
                     note, proposal, candidate, sentences, selection)
             if trim_targets:
                 proposal, candidate, target_repairs = normalize_target_citations(
+                    note, proposal, candidate, sentences, selection)
+            if repair_schedules:
+                proposal, candidate, schedule_repairs = normalize_schedule_evidence(
                     note, proposal, candidate, sentences, selection)
             accepted = {fact.local_id for fact in candidate.proposal.facts}
             repairs = [repair for repair in repairs if repair["member_id"] in accepted]
@@ -676,6 +789,8 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
             case["punctuation_repairs"] = punctuation_repairs
         if trim_targets:
             case["target_repairs"] = target_repairs
+        if repair_schedules:
+            case["schedule_repairs"] = schedule_repairs
         cases.append(case)
         for group in ("all", note["language"]):
             summary = totals[group]
@@ -696,6 +811,8 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
                 summary["punctuation_repairs"] += len(punctuation_repairs)
             if trim_targets:
                 summary["target_repairs"] += len(target_repairs)
+            if repair_schedules:
+                summary["schedule_repairs"] += len(schedule_repairs)
     scores = {group: {key: round(value, 3) if key.endswith("elapsed_ms") else value
                       for key, value in counts.items()} for group, counts in totals.items()}
     return {"scores": scores, "cases": cases, "stanza_assets": getattr(analyzer, "metadata", {})}
