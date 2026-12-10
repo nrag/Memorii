@@ -7,7 +7,7 @@
 
 The first OpenRouter [training report](/tmp/world-jury-training.json) gave
 93 of 144 exact verdicts for the original general prompt and 91 of 144
-for the original tailored prompt. The general arm remains the baseline.
+for the original tailored prompt. The general arm was the first baseline.
 Both arms gave a pass consensus on 12 of 16 provisional partial cases.
 Both repeatedly accepted the unsupported same-name merge, and the
 tailored arm rejected a faithful Spanish inverse formulation. The
@@ -368,13 +368,38 @@ rejections on Spanish Maple and Reedbank appeared in both arms. Gemini
 had a nonliteral quote on Spanish Maple in the candidate. Contradiction
 requests were identical across arms. No calibration ran.
 
-## Next action
-
-Use `jury_prompts_alias_only.json` as `--baseline-prompts` with
+The standing training command uses `jury_prompts_alias_only.json` as
+`--baseline-prompts` with
 `train --variant both --baseline-style tailored` for future EN/ES
 prompt comparisons. Keep `jury_prompts_decision_boundaries.json`
 as the historical comparison. This development baseline is based on
 the live training comparison.
 
-Review the remaining incorrect identity votes against their evidence
-and the same training cases from earlier reports.
+## Remaining identity errors
+
+The alias-only arm correctly judged all six EN/ES identity cases at
+panel level and 16 of 18 individual votes. Two individual errors
+repeat on matched request hashes in saved training reports:
+
+- English Pebble. Haiku used the source's documented alias to give the
+  submission credit for a link its own text omits. The same request
+  had six correct partials, four incorrect passes, and one rejected
+  missing citation in the saved reports.
+- Spanish Atlas. Mistral graded the supported alias as an omission even
+  though the submitted apposition explicitly joins the full name,
+  employee code, and alias. The same request had three passes and
+  two partials. Mistral's improved Spanish Pebble vote was correct in
+  all five matched replies, and it rejected the unsupported Horizon
+  merge in all five matched replies per language.
+
+The matching replies describe observed repeatability on these cases.
+They do not establish accuracy on new cases. Preserve the committed
+baseline and strict citation checks. No new model calls or calibration
+were used in this review.
+
+## Next action
+
+For the next training iteration, test separate Haiku and Mistral
+identity prompt edits on new contrasting training cases. Compare
+complete alias links, omitted links, and unsupported same-name merges
+across repeated requests before considering promotion.
