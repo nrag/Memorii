@@ -1,0 +1,11 @@
+{
+  "source_id": "vineyard-staff-roster:dispatch-coordinator",
+  "revision": "1",
+  "scope": "north-spur",
+  "actor_id": "rosa",
+  "issuer_namespace": "business-roster",
+  "organization_id": "north-spur-equipment",
+  "organization_name": "North Spur",
+  "known_at": "2025-06-09T08:00:00-07:00",
+  "valid_from": "2025-06-09T08:00:00-07:00"
+}

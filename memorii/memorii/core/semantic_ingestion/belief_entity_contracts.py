@@ -381,10 +381,40 @@ class ConversationProofIssuer(_Contract):
     actors: tuple[_Label, ...] = Field(min_length=1)
 
 
+class OrganizationAffiliation(_Contract):
+    """A trusted host roster record for a speaker's scoped organization."""
+
+    scope: _Label
+    actor_id: _Label
+    issuer_namespace: _Label
+    organization_id: _Label
+    organization_name: _Label
+    evidence: EvidenceReference
+    known_at: datetime
+    valid_from: datetime
+    valid_until: datetime | None = None
+
+    @model_validator(mode="after")
+    def _enrollment(self) -> Self:
+        if (not _aware(self.known_at) or not _aware(self.valid_from)
+                or self.valid_until is not None
+                and (not _aware(self.valid_until) or self.valid_until <= self.valid_from)):
+            raise ValueError("organization affiliation requires an offset-aware effective window")
+        if (self.evidence.scope != self.scope or self.evidence.digest is None
+                or self.evidence.basis != "direct" or self.evidence.stance != "supporting"):
+            raise ValueError("organization affiliation requires direct evidence in its own scope")
+        return self
+
+    def is_known_at(self, scope: str, at: datetime) -> bool:
+        return (scope == self.scope and self.known_at <= at and self.valid_from <= at
+                and (self.valid_until is None or at < self.valid_until))
+
+
 class BeliefPolicy(_Contract):
     policy_id: _Label
     rules: tuple[EvidenceRule, ...]
     conversation_issuers: tuple[ConversationProofIssuer, ...] = ()
+    organization_affiliations: tuple[OrganizationAffiliation, ...] = ()
 
     @model_validator(mode="after")
     def _rules(self) -> Self:
@@ -551,12 +581,59 @@ class ConversationProofForm(_Contract):
         return self
 
 
+class ConversationNumberWord(_Contract):
+    surface: _Label
+    amount: int = Field(ge=0, le=999_999_999)
+
+
+class OrganizationCountMeasure(_Contract):
+    predicate: _Label
+    noun_phrase: _Label
+    unit: _Label
+    seasonal_tail: _Label | None = None
+
+
+class OrganizationCountForm(_Contract):
+    """A closed first-person plural measurement construction for one locale."""
+
+    language: _Label
+    subject: _Label
+    cue: _Label
+    conjunction: _Label
+    number_words: tuple[ConversationNumberWord, ...] = ()
+    measures: tuple[OrganizationCountMeasure, ...] = Field(min_length=1)
+    excluded_context: tuple[_Label, ...] = ()
+
+    @model_validator(mode="after")
+    def _surface(self) -> Self:
+        quantities = [word.surface.casefold() for word in self.number_words]
+        nouns = [measure.noun_phrase.casefold() for measure in self.measures]
+        markers = [self.subject, self.cue, self.conjunction, *quantities]
+        tails = [measure.seasonal_tail for measure in self.measures if measure.seasonal_tail]
+        phrases = (*nouns, *tails, *self.excluded_context)
+        if (len(quantities) != len(set(quantities)) or len(nouns) != len(set(nouns))
+                or len({measure.predicate for measure in self.measures}) != len(self.measures)
+                or any(not word.isalpha() for word in markers)
+                or any(not all(part.isalpha() for word in phrase.split(" ") for part in word.split("-"))
+                       for phrase in phrases)):
+            raise ValueError("organization counts require distinct, declared lexical roles")
+        return self
+
+
 class ConversationProofProfile(_Contract):
     version: Literal["conversation-proof-v1"] = "conversation-proof-v1"
-    forms: tuple[ConversationProofForm, ...] = Field(min_length=1)
+    forms: tuple[ConversationProofForm, ...] = ()
+    organization_counts: tuple[OrganizationCountForm, ...] = ()
 
     @model_validator(mode="after")
     def _forms(self) -> Self:
+        organization_cues = {(form.language, form.subject.casefold(), form.cue.casefold())
+                             for form in self.organization_counts}
+        if (not (self.forms or self.organization_counts) or len(organization_cues) != len(self.organization_counts)
+                or {form.predicate for form in self.forms} & {
+                    measure.predicate for form in self.organization_counts for measure in form.measures
+                }):
+            raise ValueError("conversation profile needs unambiguous proof forms")
         surfaces = [(form.language, tuple(word.casefold() for word in form.cue_tokens), bool(form.units),
                      value.surface.casefold()) for form in self.forms for value in (form.values or form.units)]
         if len(set(surfaces)) != len(surfaces):
@@ -684,6 +761,7 @@ class ConversationProof(_Contract):
     normalized: ScalarValue
     polarity: Polarity
     interval: EffectiveInterval
+    affiliation: OrganizationAffiliation | None = None
 
 
 class VersionedSlotProof(_Contract):

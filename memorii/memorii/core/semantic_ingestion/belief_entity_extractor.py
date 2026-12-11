@@ -228,7 +228,9 @@ class BeliefAwareEntityExtractor:
         profile = self._qualification.conversation_proof
         message = stage.message
         language = message.language
-        if profile is None or language is None or not any(form.language == language for form in profile.forms):
+        if profile is None or language is None or not any(
+            form.language == language for form in (*profile.forms, *profile.organization_counts)
+        ):
             return stage
         manifest = self._manifests.get(language)
         batch = analyzer.batch

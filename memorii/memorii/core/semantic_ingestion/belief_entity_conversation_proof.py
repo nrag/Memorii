@@ -16,11 +16,18 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     CountedInteger,
     EffectiveInterval,
     EvidenceReference,
+    OrganizationAffiliation,
     ScalarValue,
     SourceEntity,
     SourceMessage,
     SourceRelationship,
     SourceSpan,
+)
+from memorii.core.semantic_ingestion.belief_entity_organization_counts import (
+    OrganizationCountBinding,
+    bind_organization_counts,
+    organization_affiliation,
+    organization_counts_are_asserted,
 )
 from memorii.core.semantic_ingestion.stanza_candidate_extraction import StanzaCandidateBatch
 from memorii.core.semantic_ingestion.stanza_candidate_relations import affirmative_scope
@@ -179,28 +186,89 @@ def _witness(message: SourceMessage, profile: ConversationProofProfile, selectio
         interval=EffectiveInterval.current(message.observed_at))
 
 
+def _organization_witness(
+    message: SourceMessage, profile: ConversationProofProfile, selection: str, fingerprint: str,
+    affiliation: OrganizationAffiliation, bound: OrganizationCountBinding,
+) -> ConversationProof:
+    return ConversationProof(
+        envelope_digest=sha256(message.model_dump_json().encode("utf-8")).hexdigest(),
+        profile_digest=profile.digest(), selection_digest=selection, analyzer_fingerprint=fingerprint,
+        predicate=bound.measure.predicate, issuer_namespace=affiliation.issuer_namespace,
+        identifier=affiliation.organization_id, assertion=bound.assertion,
+        subject=bound.subject, cue=bound.cue, value=bound.value, unit=bound.unit,
+        normalized=ScalarValue(kind="integer", value=CountedInteger(amount=bound.amount, unit=bound.measure.unit)),
+        polarity="positive", affiliation=affiliation,
+        interval=(EffectiveInterval.unknown() if bound.measure.seasonal_tail
+                  else EffectiveInterval.current(message.observed_at)),
+    )
+
+
+def _organization_proof(
+    message: SourceMessage, profile: ConversationProofProfile, policy: BeliefPolicy, bound: OrganizationCountBinding,
+    *, selection: str, fingerprint: str,
+) -> ConversationProof | None:
+    issuer = enrolled_proof_issuer(message, bound.measure.predicate, policy)
+    if issuer is None or (affiliation := organization_affiliation(message, policy, issuer.issuer_namespace)) is None:
+        return None
+    return _organization_witness(message, profile, selection, fingerprint, affiliation, bound)
+
+
+def _organization_proofs(
+    message: SourceMessage, profile: ConversationProofProfile, policy: BeliefPolicy, batch: StanzaCandidateBatch,
+    *, selection: str, fingerprint: str,
+) -> tuple[ConversationProof, ...]:
+    matches: dict[str, list[ConversationProof]] = {}
+    for form in profile.organization_counts:
+        if form.language != message.language:
+            continue
+        for sentence in batch.sentences:
+            if not sentence.tokens:
+                continue
+            assertion = _span(message.text, 0, sentence.tokens[0].start, sentence.tokens[-1].end)
+            bounds = bind_organization_counts(message, form, assertion)
+            if not organization_counts_are_asserted(message, sentence, bounds):
+                continue
+            for bound in bounds:
+                proof = _organization_proof(message, profile, policy, bound, selection=selection, fingerprint=fingerprint)
+                if proof is not None:
+                    matches.setdefault(proof.predicate, []).append(proof)
+    return tuple(rows[0] for rows in matches.values() if len(rows) == 1)
+
+
+def _proof_members(proof: ConversationProof, subject_type: str) -> tuple[SourceEntity, SourceRelationship]:
+    subject = SourceEntity(member_id=f"conversation-proof:subject:{proof.subject.start}", span=proof.subject,
+        proposed_type=subject_type, distinguishing_key=proof.identifier, issuer_namespace=proof.issuer_namespace)
+    relationship = SourceRelationship(member_id=f"conversation-proof:{proof.predicate}", span=proof.assertion,
+        subject_member_id=subject.member_id, predicate=proof.predicate, object=proof.normalized,
+        polarity=proof.polarity, interval=proof.interval, qualification="qualified",
+        reason="matched_conversation_proof", conversation_proof=proof)
+    return subject, relationship
+
+
 def qualify_conversation_proof(
     message: SourceMessage, profile: ConversationProofProfile, policy: BeliefPolicy, batch: StanzaCandidateBatch,
     *, selection: str, fingerprint: str,
 ) -> tuple[tuple[SourceEntity, ...], tuple[SourceRelationship, ...]]:
-    if ((batch.source_digest, batch.language, batch.analyzer_fingerprint) != (message.digest, message.language, fingerprint)
-            or len(batch.sentences) != 1):
+    if (batch.source_digest, batch.language, batch.analyzer_fingerprint) != (message.digest, message.language, fingerprint):
         return (), ()
     matches = []
-    for form in profile.forms:
-        if (form.language != message.language or (issuer := enrolled_proof_issuer(message, form.predicate, policy)) is None
-                or (bound := _bound_form(message, form)) is None
-                or not _has_assertive_syntax(message, batch.sentences[0], bound)):
-            continue
-        proof = _witness(message, profile, selection, fingerprint, form, issuer, bound)
-        subject = SourceEntity(member_id=f"conversation-proof:subject:{bound.subject.start}", span=bound.subject,
-            proposed_type=form.subject_type, distinguishing_key=proof.identifier, issuer_namespace=proof.issuer_namespace)
-        relationship = SourceRelationship(member_id=f"conversation-proof:{form.predicate}", span=bound.assertion,
-            subject_member_id=subject.member_id, predicate=proof.predicate, object=proof.normalized,
-            polarity=proof.polarity, interval=proof.interval, qualification="qualified",
-            reason="matched_conversation_proof", conversation_proof=proof)
-        matches.append((subject, relationship))
-    return ((matches[0][0],), (matches[0][1],)) if len(matches) == 1 else ((), ())
+    if len(batch.sentences) == 1:
+        for form in profile.forms:
+            if (form.language != message.language
+                    or (issuer := enrolled_proof_issuer(message, form.predicate, policy)) is None
+                    or (bound := _bound_form(message, form)) is None
+                    or not _has_assertive_syntax(message, batch.sentences[0], bound)):
+                continue
+            proof = _witness(message, profile, selection, fingerprint, form, issuer, bound)
+            matches.append(_proof_members(proof, form.subject_type))
+    if len(matches) > 1:
+        matches.clear()
+    matches.extend(_proof_members(proof, "organization") for proof in _organization_proofs(
+        message, profile, policy, batch, selection=selection, fingerprint=fingerprint,
+    ))
+    return tuple({subject.member_id: subject for subject, _ in matches}.values()), tuple(
+        relationship for _, relationship in matches
+    )
 
 
 def verify_conversation_proof(
@@ -217,6 +285,13 @@ def verify_conversation_proof(
             ) or (relationship.predicate, relationship.object, relationship.polarity, relationship.span, relationship.interval)
             != (proof.predicate, proof.normalized, proof.polarity, proof.assertion, proof.interval)):
         return False
+    if proof.affiliation is not None:
+        return subject.proposed_type == "organization" and sum(
+            bound.measure.predicate == proof.predicate
+            and proof == _organization_proof(message, profile, policy, bound, selection=selection, fingerprint=fingerprint)
+            for form in profile.organization_counts
+            for bound in bind_organization_counts(message, form, proof.assertion)
+        ) == 1
     return sum(form.language == message.language and form.predicate == proof.predicate
         and form.subject_type == subject.proposed_type
         and (issuer := enrolled_proof_issuer(message, form.predicate, policy)) is not None

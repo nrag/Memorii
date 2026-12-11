@@ -6,12 +6,17 @@ import argparse
 import json
 import re
 from collections import Counter
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
 _EQUIPMENT_DESCRIPTION = "equipment_description"
 _SCHEDULED_DELIVERY = "scheduled_delivery"
 _UNLOADED_AT = "unloaded_at"
+STAFFING_PREDICATES = {
+    "year-round staff": "year_round_staff_count",
+    "seasonal crew for harvest": "seasonal_harvest_crew_count",
+}
 _COUNT_WORDS = {
     word: str(value)
     for value, word in enumerate(("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"))
@@ -124,6 +129,38 @@ def _verified_citation(evidence: dict, citations: list[dict], messages: dict, tr
     )
 
 
+def matches_staffing_identity(entity: dict, subject_id: str) -> bool:
+    # Compare the report's roster identifier to the independently labeled
+    # company. The evaluation crosswalk is never input to extraction.
+    return subject_id == "north-spur" and (
+        entity.get("issuer_namespace"), entity.get("key"), entity.get("type")
+    ) == ("business-roster", "north-spur-equipment", "organization")
+
+
+def matches_staffing_value(fact: dict, row: dict, entity: dict, scope: str) -> bool:
+    return (
+        matches_staffing_identity(entity, fact["subject"])
+        and row["predicate"] == STAFFING_PREDICATES.get(fact["predicate"])
+        and row["scope"] == scope
+        and (row["polarity"], row["modality"], row["status"], row["lifecycle"])
+        == ("positive", "asserted", "supported", "active")
+        and type(fact["value"]) is int
+        and row["object"] == {"kind": "integer", "value": {"amount": fact["value"], "unit": "person"}}
+        and type(row["object"]["value"]["amount"]) is int
+    )
+
+
+def matches_staffing_time(row: dict, observed_at: datetime) -> bool:
+    interval = row["interval"]
+    if row["predicate"] == STAFFING_PREDICATES["seasonal crew for harvest"]:
+        # The source names a season without establishing calendar dates.
+        return interval == {"precision": "unknown", "start": None, "end": None}
+    return (
+        interval["precision"] == "timestamp" and isinstance(interval["start"], str)
+        and datetime.fromisoformat(interval["start"]) == observed_at and interval["end"] is None
+    )
+
+
 def _score_effect(fact: dict, subject: dict, citations: list[dict], graph: dict, scope: str,
                   messages: dict, traces: dict) -> tuple[str, str, list[str], list[str]]:
     # A schedule's revision and applicability requirements are not part of
@@ -133,6 +170,9 @@ def _score_effect(fact: dict, subject: dict, citations: list[dict], graph: dict,
         "scheduled delivery": (_SCHEDULED_DELIVERY, False),
         "delivery result": (_UNLOADED_AT, False),
     }.get(fact["predicate"], (None, False))
+    staffing_predicate = STAFFING_PREDICATES.get(fact["predicate"])
+    if staffing_predicate is not None:
+        expected_predicate, supported = staffing_predicate, True
     if expected_predicate is None:
         return "unscored", "no_closed_typed_expectation", [], []
     keys = {entity["entity_id"]: entity for entity in graph["entities"]}
@@ -140,6 +180,7 @@ def _score_effect(fact: dict, subject: dict, citations: list[dict], graph: dict,
     retained = graph["propositions"] if supported else graph["propositions"] + graph["history"]
     candidates = [proposition for proposition in retained if proposition["predicate"] == expected_predicate and (
         keys.get(proposition["subject_id"], {}).get("key") == expected_key
+        or bool(staffing_predicate and matches_staffing_identity(keys.get(proposition["subject_id"], {}), fact["subject"]))
         or supported and any(_verified_citation(citation, citations, messages, traces)
                              for citation in proposition["evidence"])
     )]
@@ -150,6 +191,16 @@ def _score_effect(fact: dict, subject: dict, citations: list[dict], graph: dict,
     matched, incorrect = [], []
     for row in candidates:
         entity = keys.get(row["subject_id"], {})
+        if staffing_predicate is not None:
+            valid = matches_staffing_value(fact, row, entity, scope) and any(
+                _verified_citation(citation, citations, messages, traces)
+                and any(citation["span"]["quote"] == expected["quote"] for expected in citations
+                        if expected["source"] == citation["source_id"] and expected["field"] == "text")
+                and matches_staffing_time(row, datetime.fromisoformat(traces[citation["source_id"]]["source"]["observed_at"]))
+                for citation in row["evidence"]
+            )
+            (matched if valid else incorrect).append(row["version_id"])
+            continue
         # In these legacy saved reports the equipment namespace is carried
         # by its original service-record authority, rather than in the key string.
         identity = entity.get("key") == expected_key and _verified_legacy_equipment(

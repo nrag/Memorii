@@ -29,6 +29,12 @@ from .equipment_records import (
     RELEASE_SIGNED,
     SERVICE_RECORD,
 )
+from .opening_fact_evidence import (
+    STAFFING_PREDICATES,
+    matches_staffing_identity,
+    matches_staffing_time,
+    matches_staffing_value,
+)
 
 WORLD = "vineyard"
 SCOPE = "north-spur"
@@ -121,12 +127,20 @@ def _description(value: str) -> str:
     return re.sub(r"^([a-z]+)(?=-[a-z])", lambda m: _COUNT_WORDS.get(m[1], m[1]), value.casefold())
 
 
-def _matches_fact(fact: dict, row: dict, reference: dict, names: dict[str, str],
-                  keys: dict[str, str], messages: dict[str, SourceMessage]) -> bool:
+def _matches_fact(
+    fact: dict, row: dict, reference: dict, entities: dict[str, dict], keys: dict[str, str],
+    messages: dict[str, SourceMessage], scope: str,
+) -> bool:
+    entity = entities.get(row["subject_id"], {})
+    if fact["predicate"] in STAFFING_PREDICATES:
+        return (
+            matches_staffing_value(fact, row, entity, scope)
+            and _matches_fact_source(fact, row, reference, messages, exact_staffing=True)
+        )
     typed = _FACT_PREDICATES.get(fact["predicate"])
     if typed is None or (row["predicate"], row["object"].get("kind")) != typed:
         return False
-    if (names.get(row["subject_id"]) != keys[fact["subject"]]
+    if (entity.get("key") != keys[fact["subject"]]
             or (row["polarity"], row["modality"], row["status"]) != ("positive", "asserted", "supported")):
         return False
     actual, expected = row["object"]["value"], fact["value"]
@@ -141,7 +155,9 @@ def _matches_fact(fact: dict, row: dict, reference: dict, names: dict[str, str],
     return _matches_fact_source(fact, row, reference, messages)
 
 
-def _matches_fact_source(fact: dict, row: dict, reference: dict, messages: dict[str, SourceMessage]) -> bool:
+def _matches_fact_source(
+    fact: dict, row: dict, reference: dict, messages: dict[str, SourceMessage], *, exact_staffing: bool = False,
+) -> bool:
     for evidence in row["evidence"]:
         message = messages.get(evidence["source_id"])
         span = evidence["span"]
@@ -154,8 +170,15 @@ def _matches_fact_source(fact: dict, row: dict, reference: dict, messages: dict[
             continue
         for label in fact["evidence"]:
             expected_citation = reference["evidence"][label]
-            if (expected_citation["source"] == message.source_id and expected_citation.get("field", "text") == "text"
-                    and (expected_citation["quote"] in span["quote"] or span["quote"] in expected_citation["quote"])):
+            if expected_citation["source"] != message.source_id or expected_citation.get("field", "text") != "text":
+                continue
+            if exact_staffing:
+                if (span["quote"] == expected_citation["quote"] and message.text.count(span["quote"]) == 1
+                        and evidence["basis"] == "direct" and evidence["stance"] == "supporting"
+                        and message.origin is not None and message.origin.occurrence_id == message.source_id
+                        and matches_staffing_time(row, message.observed_at)):
+                    return True
+            elif expected_citation["quote"] in span["quote"] or span["quote"] in expected_citation["quote"]:
                 return True
     return False
 
@@ -275,7 +298,8 @@ def compare_vineyard(
 
     graph = opening["graph"]
     retained_claims = graph["propositions"] or graph["history"]
-    names = {row["entity_id"]: row["key"] for row in graph["entities"]}
+    entities = {row["entity_id"]: row for row in graph["entities"]}
+    names = {identifier: row["key"] for identifier, row in entities.items()}
     expected_nodes = {row["id"]: _reference_key(row) for row in reference["nodes"]}
     messages = {item.locator: item.message for item in bundle.deliveries[:bundle.opening_count]}
     card_relations = [row for row in graph["propositions"] if row["predicate"] == RELEASE_CARD]
@@ -283,7 +307,11 @@ def compare_vineyard(
         (names.get(row["subject_id"]), names.get(row["object"].get("entity_id")))
         for row in card_relations
     }
-    matched_nodes = [row for row in reference["nodes"] if expected_nodes[row["id"]] in names.values()]
+    matched_nodes = [
+        row for row in reference["nodes"]
+        if expected_nodes[row["id"]] in names.values()
+        or any(matches_staffing_identity(entity, row["id"]) for entity in entities.values())
+    ]
     matched_relations = [
         row for row in reference["relationships"]
         if row["predicate"] == "records the replacement-latch check for"
@@ -291,7 +319,7 @@ def compare_vineyard(
     ]
     fact_links = [
         (fact, row) for fact in reference["facts"] for row in retained_claims
-        if _matches_fact(fact, row, reference, names, expected_nodes, messages)
+        if _matches_fact(fact, row, reference, entities, expected_nodes, messages, bundle.scope)
     ]
     partial_facts = [
         row for row in retained_claims if any(

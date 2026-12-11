@@ -151,3 +151,85 @@ def test_coordinated_archive_mutation_does_not_pass_independent_hash_check():
     _require_archived_inputs(manifest, reference, source, report)
     with pytest.raises(ValueError, match="independently frozen"):
         _require_archived_inputs(manifest, reference, source.replace(b"original", b"other"), report.replace(b"original", b"other"))
+
+
+@pytest.fixture
+def staffing_case(archived_case):
+    reference, report, story = archived_case
+    text = "A briefing. We have 14 year-round staff and six seasonal crew coming in for harvest."
+    quote = text.removeprefix("A briefing. ")
+    report["backend"] = "fallback"
+    trace = report["opening"]["trace"][0]
+    receipt = trace["source"]
+    receipt["digest"] = sha256(text.encode()).hexdigest()
+    receipt["origin"]["source_class"] = "staff"
+    story["chapters"][0]["messages"][0]["text"] = text
+    trace["source_relationships"] = []
+    reference["nodes"] = [{"id": "north-spur", "name": "North Spur"}]
+    reference["evidence"] = {"staffing": {"source": receipt["source_id"], "quote": quote}}
+    reference["facts"] = [
+        {"subject": "north-spur", "predicate": "year-round staff", "value": 14, "evidence": ["staffing"]},
+        {"subject": "north-spur", "predicate": "seasonal crew for harvest", "value": 6, "evidence": ["staffing"]},
+    ]
+    graph = report["opening"]["graph"]
+    graph["entities"] = [{
+        "entity_id": "roster-org", "key": "north-spur-equipment", "issuer_namespace": "business-roster",
+        "type": "organization",
+    }]
+    sample, = graph["propositions"]
+    graph["propositions"] = []
+    for fact, predicate in zip(reference["facts"], ("year_round_staff_count", "seasonal_harvest_crew_count"), strict=True):
+        graph["propositions"].append({
+            **sample,
+            "version_id": predicate, "predicate": predicate, "subject_id": "roster-org",
+            "object": {"kind": "integer", "value": {"amount": fact["value"], "unit": "person"}},
+            "interval": (
+                {"precision": "timestamp", "start": receipt["observed_at"], "end": None}
+                if predicate == "year_round_staff_count" else {"precision": "unknown", "start": None, "end": None}
+            ),
+            "evidence": [{
+                **receipt, "source_class": "staff", "basis": "direct", "stance": "supporting",
+                "span": {"start": text.index(quote), "end": len(text), "quote": quote},
+            }],
+        })
+    return reference, report, story
+
+
+def test_staffing_counts_require_distinct_roles(staffing_case):
+    result = score_opening_facts(*staffing_case)
+    assert result["summary"]["effect_verdicts"] == {"matched": 2}
+    assert [item["matched_versions"] for item in result["facts"]] == [
+        ["year_round_staff_count"], ["seasonal_harvest_crew_count"],
+    ]
+
+
+@pytest.mark.parametrize("mutation", ("issuer", "organization", "unit", "amount", "time", "short_quote"))
+def test_staffing_score_requires_identity_value_time_and_exact_citation(staffing_case, mutation):
+    _, report, story = staffing_case
+    graph = report["opening"]["graph"]
+    entity, = graph["entities"]
+    row = graph["propositions"][0]
+    match mutation:
+        case "issuer":
+            entity["issuer_namespace"] = "other-roster"
+        case "organization":
+            entity["key"] = "other-company"
+        case "unit":
+            row["object"]["value"]["unit"] = "teams"
+        case "amount":
+            row["object"]["value"]["amount"] = 6
+        case "time":
+            row["interval"]["start"] = "2025-04-01T10:00:00+00:00"
+        case "short_quote":
+            span = row["evidence"][0]["span"]
+            span["end"] -= 1
+            span["quote"] = story["chapters"][0]["messages"][0]["text"][span["start"]:span["end"]]
+    result = score_opening_facts(*staffing_case)
+    assert result["facts"][0]["effect_verdict"] == "incorrect"
+
+
+def test_seasonal_complement_is_not_a_current_headcount(staffing_case):
+    _, report, _ = staffing_case
+    current, seasonal = report["opening"]["graph"]["propositions"]
+    seasonal["interval"] = current["interval"]
+    assert score_opening_facts(*staffing_case)["facts"][1]["effect_verdict"] == "incorrect"

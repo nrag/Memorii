@@ -26,6 +26,7 @@ from belief_worlds.controls import score_control, score_episode, score_review_re
 from belief_worlds.conversation_forms import booking_revision_rules, conversation_forms
 from belief_worlds.decision import run_decisions
 from belief_worlds.equipment_records import equipment_records
+from belief_worlds.organization_roster import load_roster_entry, staffing_claims
 from belief_worlds.producer import Backend, make_session
 from belief_worlds.replay import (
     DisputeRecord,
@@ -49,7 +50,9 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedRecordRule,
     ConversationFactRule,
     ConversationProofIssuer,
+    ConversationProofProfile,
     EvidenceRule,
+    OrganizationAffiliation,
     SourceStage,
     VersionedSlotRule,
 )
@@ -95,7 +98,9 @@ class _Execution:
                  record_forms: tuple[AttestedRecordRule, ...] = (),
                  conversation: tuple[ConversationFactRule, ...] = (), record_policy: tuple[EvidenceRule, ...] = (),
                  versioned_slots: tuple[VersionedSlotRule, ...] = (),
-                 conversation_issuers: tuple[ConversationProofIssuer, ...] = ()) -> None:
+                 conversation_issuers: tuple[ConversationProofIssuer, ...] = (),
+                 conversation_proof: ConversationProofProfile | None = None,
+                 organization_affiliations: tuple[OrganizationAffiliation, ...] = ()) -> None:
         self.bundle = bundle
         self.settings = settings
         self.credential = credential
@@ -104,6 +109,8 @@ class _Execution:
         self.record_policy = record_policy
         self.versioned_slots = versioned_slots
         self.conversation_issuers = conversation_issuers
+        self.conversation_proof = conversation_proof
+        self.organization_affiliations = organization_affiliations
         self.runs: dict[tuple, ReplayRun] = {}
         self.dispatches: list[SourceStage] = []
         self.identities: set[tuple[str, str]] = set()
@@ -119,6 +126,8 @@ class _Execution:
             record_policy=self.record_policy if scope == self.bundle.scope else (),
             versioned_slots=self.versioned_slots if scope == self.bundle.scope else (),
             conversation_issuers=self.conversation_issuers if scope == self.bundle.scope else (),
+            conversation_proof=self.conversation_proof if scope == self.bundle.scope else None,
+            organization_affiliations=self.organization_affiliations if scope == self.bundle.scope else (),
         )
         self.identities.add((
             hashlib.sha256(session.qualification.model_dump_json().encode()).hexdigest(),
@@ -308,9 +317,13 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
         dispatch_actors=bundle.correction_actors,
     )
     revisions, issuers, revision_policy = booking_revision_rules(bundle.scope, dispatch_actors=bundle.correction_actors)
+    affiliation = load_roster_entry(root / "world_drafts" / "vineyard_public_roster.json")
+    count_profile, count_issuers, count_policy = staffing_claims(bundle.scope, affiliation.actor_id, affiliation.issuer_namespace)
     execution = _Execution(
         bundle, settings, credential, record_forms=forms, conversation=conversation,
-        record_policy=(*policy, *conversation_policy, *revision_policy), versioned_slots=revisions, conversation_issuers=issuers,
+        record_policy=(*policy, *conversation_policy, *revision_policy, *count_policy), versioned_slots=revisions,
+        conversation_issuers=(*issuers, *count_issuers), conversation_proof=count_profile,
+        organization_affiliations=(affiliation,),
     )
     deliveries = bundle.deliveries[:bundle.opening_count]
     opening = execution.run(deliveries)
@@ -356,6 +369,7 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
         "identity": {
             "evaluator_and_extractor_sha256": _code_digest(),
             "reference_sha256": hashlib.sha256(reference_bytes).hexdigest(),
+            "public_roster_sha256": affiliation.evidence.digest,
             "native_profile_sha256": hashlib.sha256(settings.config.read_bytes()).hexdigest() if settings.config else None,
         },
         "usage": execution.usage(),

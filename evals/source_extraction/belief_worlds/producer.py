@@ -26,6 +26,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ConversationProofProfile,
     EvidenceRule,
     FactRule,
+    OrganizationAffiliation,
     QualificationPack,
     SourceEgressPermit,
     SourceMessage,
@@ -183,6 +184,7 @@ def make_session(
     record_policy: tuple[EvidenceRule, ...] = (),
     conversation_proof: ConversationProofProfile | None = None,
     conversation_issuers: tuple[ConversationProofIssuer, ...] = (),
+    organization_affiliations: tuple[OrganizationAffiliation, ...] = (),
     versioned_slots: tuple[VersionedSlotRule, ...] = (),
 ) -> ExtractorSession:
     allowed: dict[tuple[str, str], SourceMessage] = {}
@@ -205,7 +207,7 @@ def make_session(
                          correction_actors=correction_actors if label == "task_lead" else ())
             for label in _POLICY_PREDICATES
         ) + record_policy,
-        conversation_issuers=conversation_issuers,
+        conversation_issuers=conversation_issuers, organization_affiliations=organization_affiliations,
     )
 
     def authorized(message: SourceMessage) -> bool:

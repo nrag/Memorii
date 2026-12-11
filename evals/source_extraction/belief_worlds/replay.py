@@ -22,6 +22,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     IdentityCoverage,
     IdentityMatch,
     IdentityRead,
+    OrganizationAffiliation,
     PriorAssessment,
     PriorProposition,
     PropositionCoverage,
@@ -78,6 +79,7 @@ class EntityRecord:
     key_evidence: EvidenceReference
     cursor: int
     issuer_namespace: str | None = None
+    affiliation: OrganizationAffiliation | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +191,17 @@ class ReplayGraph:
             return False
         return any(cut.includes(item.cursor, item.message.observed_at)
                    and _evidence_matches(evidence, item.message) for item in self.deliveries)
+
+    def _identity_evidence_visible(self, evidence: EvidenceReference, item: EntityRecord, cut: _KnowledgeCut) -> bool:
+        if self._evidence_visible(evidence, cut):
+            return True
+        affiliation = item.affiliation
+        return (affiliation is not None and cut.cutoff is not None and evidence == item.key_evidence == affiliation.evidence
+                and self._evidence_visible(item.evidence, cut)
+                and affiliation.scope == self.scope and max(affiliation.known_at, affiliation.valid_from) <= cut.cutoff
+                and (item.issuer_namespace, item.distinguishing_key) == (
+                    affiliation.issuer_namespace, affiliation.organization_id,
+                ))
 
     def read_propositions(self, *, scope: str, effective_at: date | datetime,
                           cursor: int | None = None, cutoff: datetime | None = None) -> tuple[PriorProposition, ...]:
@@ -395,7 +408,7 @@ class _Reader:
             for item in self._graph.entities
             if _lookup_identity(item, key) and item.cursor <= self._cut.cursor
             and self._graph._evidence_visible(item.evidence, self._cut)
-            and self._graph._evidence_visible(item.key_evidence, self._cut)
+            and self._graph._identity_evidence_visible(item.key_evidence, item, self._cut)
         )) for key in keys)
         return IdentityRead(scope=snapshot.scope, token=snapshot.token, rows=self.identity)
 
@@ -506,7 +519,8 @@ class _Consumer:
         if now.utcoffset() is None or snapshot.expires_at <= now:
             raise _Withheld("graph_snapshot_expired")
 
-    def _entity(self, member_id: str, reference: Endpoint, clause: SourceSpan, created: list[EntityRecord]) -> Endpoint:
+    def _entity(self, member_id: str, reference: Endpoint, clause: SourceSpan, created: list[EntityRecord], *,
+                affiliation: OrganizationAffiliation | None = None) -> Endpoint:
         item = self.source_entities.get(member_id)
         entity = self.resolved_entities.get(member_id)
         if (item is None or entity is None or self.result_entities.get(member_id) != entity
@@ -521,9 +535,21 @@ class _Consumer:
             return reference
         if item.distinguishing_key is None or entity.reference != reference:
             raise _Withheld("entity_discriminator_unbound")
-        key_span = _identifier_span(item.distinguishing_key, item.span, clause)
-        if key_span is None:
-            raise _Withheld("entity_discriminator_occurrence_unbound")
+        if affiliation is None:
+            key_span = _identifier_span(item.distinguishing_key, item.span, clause)
+            if key_span is None:
+                raise _Withheld("entity_discriminator_occurrence_unbound")
+            key_evidence = source_evidence(self.message, member_id, key_span)
+            name = item.span.quote
+        else:
+            if (affiliation.actor_id != self.message.actor_id
+                    or not affiliation.is_known_at(self.before.scope, self.message.observed_at)
+                    or (item.issuer_namespace, item.distinguishing_key) != (
+                        affiliation.issuer_namespace, affiliation.organization_id,
+                    )):
+                raise _Withheld("organization_affiliation_unbound")
+            key_evidence = affiliation.evidence
+            name = affiliation.organization_name
         key = identity_key(item)
         if entity.issuer_namespace != key.issuer_namespace:
             raise _Withheld("entity_issuer_unbound")
@@ -535,8 +561,12 @@ class _Consumer:
                             if match.scope == self.before.scope and match.verified
                             and match.match_kind == "identifier" and match.matched_identifier == key.distinguishing_key
                             and match.issuer_namespace == key.issuer_namespace
-                            and match.identity_evidence and all(self.before._evidence_visible(evidence, self.cut)
-                                                                 for evidence in match.identity_evidence))
+                            and match.identity_evidence and any(
+                                item.entity_id == match.entity_id and _lookup_identity(item, key)
+                                and all(self.before._identity_evidence_visible(evidence, item, self.cut)
+                                        for evidence in match.identity_evidence)
+                                for item in self.before.entities
+                            ))
             if (entity.disposition != "link" or len(matches) != 1 or matches[0].entity_id != reference.entity_id
                     or entity.identity_evidence != matches[0].identity_evidence):
                 raise _Withheld("canonical_lookup_binding_mismatch")
@@ -550,9 +580,9 @@ class _Consumer:
         if prior is not None and prior.cursor <= self.before.cursor:
             raise _Withheld("prospective_identity_outside_knowledge_cut")
         if prior is None and not any(entry.entity_id == canonical.entity_id for entry in created):
-            created.append(EntityRecord(canonical.entity_id, item.distinguishing_key, item.span.quote,
-                                        item.proposed_type, citation, source_evidence(self.message, member_id, key_span),
-                                        self.graph.cursor, item.issuer_namespace))
+            created.append(EntityRecord(canonical.entity_id, item.distinguishing_key, name,
+                                        item.proposed_type, citation, key_evidence, self.graph.cursor,
+                                        item.issuer_namespace, affiliation))
         return canonical
 
     def _comparisons(self, relationship: ResolvedRelationship, proposal: RelationshipProposal,
@@ -599,7 +629,11 @@ class _Consumer:
             or any(source.predicate == form.predicate or source.slot == form.slot for form in self.qualification.versioned_slots))
         needs_proof = (needs_versioned_proof or source.conversation_proof is not None or proposal.conversation_proof is not None
                        or subject_member is not None and subject_member.issuer_namespace is not None
-                       or profile is not None and any(form.predicate == source.predicate for form in profile.forms))
+                       or profile is not None and (
+                           any(form.predicate == source.predicate for form in profile.forms)
+                           or any(measure.predicate == source.predicate
+                                  for form in profile.organization_counts for measure in form.measures)
+                       ))
         if needs_proof and (subject_member is None or proposal.conversation_proof != source.conversation_proof
                 or proposal.versioned_slot_proof != source.versioned_slot_proof
                 or needs_versioned_proof and source.versioned_slot_proof is None
@@ -631,7 +665,9 @@ class _Consumer:
         ):
             raise _Withheld("slot_orientation_unproven")
         created: list[EntityRecord] = []
-        subject = self._entity(source.subject_member_id, proposal.subject, source.span, created)
+        conversation_proof = source.conversation_proof
+        subject = self._entity(source.subject_member_id, proposal.subject, source.span, created,
+                               affiliation=conversation_proof.affiliation if conversation_proof is not None else None)
         object_ = (self._entity(source.object, proposal.object, source.span, created)
                    if isinstance(source.object, str) else source.object)
         anchor, value = (object_, subject) if source.slot is not None and source.slot_anchor == "object" else (subject, object_)

@@ -182,13 +182,99 @@ and zero live provider calls. The full opening graph remains incomplete.
 Reports are `/private/tmp/memorii-vineyard-replay/stanza-booking-revision.json`
 and `/private/tmp/memorii-vineyard-replay/controlled-booking-revision.json`.
 
+## Live Booking Replay Evidence
+
+The live report `/private/tmp/memorii-vineyard-replay/live-booking-revision.json`
+matches the native Stanza and controlled committed graphs at the opening and
+in both branches. It uses the same evaluator/extractor and gold reference
+digests. The provider trace records 25 confirmed and at most 27 live attempts.
+Two completions were indeterminate and Stanza was not invoked in the live arm.
+The B-22 revision and both branches passed. The opening still matched 6 of 24
+nodes, 1 of 27 relationships, and 3 of 38 facts. B-23's booking was not reconstructed.
+
+## Organization-Affiliation Slice
+
+Implement the approved single-message subject binding for exact staffing counts
+through the read-only extraction class and its replay consumer. A pre-enrolled,
+versioned host record can resolve the speaker's first-person plural subject at
+the source observation cut. Source text supplies the typed count, unit, and
+exact evidence. Authenticated actor and organization, scoped namespace,
+effective and known time, grounded source interval, and admission recheck are
+required. Unresolved or competing affiliation holds the claim; no Vineyard
+identifiers or expected data enter production extraction.
+
+The Level 1 target is local, direct-class proof on a second organization as
+well as Vineyard. Freeze existing source and reference bytes, preserve booking
+history and both branch outcomes, and retain exact company/quantity citations.
+Keep live-provider outcomes on a separate evidence row. Storage, Hermes,
+other-world runs, and deployment remain outside this slice. The work is based
+on clean recovery checkpoint `2dab86db`. The coordinator delegated runtime,
+eval composition, and direct class regressions to one writer in an isolated
+checkout and owns artifact verification, review, and integration.
+
+## First Affiliation Verification And Review
+
+The first candidate passed 298 focused tests with warning errors treated as
+failures, including real pinned English and Spanish Stanza and grant controls.
+Native Vineyard committed two staffing facts with source and roster
+provenance. A targeted independent review reproduced an admitted count even
+when a later sentence corrected it and when the preceding text explicitly
+spoke for a subgroup. These are P2 source-scope defects within the approved
+design. Require native contrasts that hold repudiated and subgroup claims
+while admitting the genuine Vineyard counts.
+
+## Verified Organization-Affiliation Result
+
+The reviewed candidate requires a closing staffing assertion and holds
+hypothetical, repudiated, competing, and recognized subgroup discourse.
+Language data declares supported count and framing forms. The replay checks
+the effective, scoped host receipt at the original statement and carries
+the same company identity forward after an individual speaker's enrollment
+ends. Neither a general pronoun resolver nor arbitrary discourse
+qualification is available.
+
+Local direct-class verification on Python 3.12.16 passed 298 focused
+extraction, qualification, replay, scorer, booking, and Stanza tests
+with `-W error -p no:cacheprovider`. Native EN/ES contrasts used the pinned
+bilingual Stanza configuration. Ruff and `git diff --check` passed.
+Targeted independent delta review reproduced both native locale tests
+and closed both source-scope findings. `remaining_validated_p1_p2: []`
+for this slice.
+
+The native report is
+`/private/tmp/memorii-vineyard-replay/stanza-vineyard-affiliation-reviewed.json`.
+Its evaluator/extractor digest is
+`6c47a70f6e37d245c8ae7b3985458fdaa5bdb891950a68ba9cfe5ac1c5447eee`.
+The source-prefix, reference, and Stanza profile digests match the earlier
+native baseline. The separate public roster record is bound to the report
+by SHA-256. Each graph had precisely one new entity and two new effects
+compared with its corresponding baseline. Both North Spur staffing
+counts cite Rosa's orientation, with the season's calendar interval left
+unknown. Opening coverage is 7/24 nodes, 1/27 relationships, and 5/38 facts,
+with five beliefs still awaiting adjudication. The B-22 transition and
+both branches passed unchanged. The exploratory CLI still reports the
+incomplete opening graph with exit 1 after writing the report. The native
+run used 81 simulated transport attempts and zero live provider calls.
+No fresh Luna capture was made for this slice.
+
+## Readiness To Extend World Coverage
+
+Use the incident graph as the gate for expanding this prototype. Vineyard
+should reconstruct both B-22 and the unrelated B-23 reservation, distinguish
+the two Linh Vales with cited identity evidence, and retain source-attributed
+observations about the oily patch without deciding its cause. The question
+must leave the graph unchanged and the signed release must affect only
+E-41. The wider business graph stays useful as a coverage diagnostic.
+
+Harborlight Home Retrofit is a candidate transfer world because a different
+business and job flow exercise a grounded identity, a same-name outsider,
+independent access and inspection authorities, and neighboring work scopes.
+Before its replay, author a richer public work history and an independent
+incident graph with exact support for each material edge and explicit
+unknowns. Keep author-only facts separate and map both directions between
+message evidence and expected graph.
+
 ## Next Action
 
-Run only Vineyard's opening replay and both branches through authenticated
-Luna. The checked-in native entrypoint is
-`evals/source_extraction/run_belief_world_evals_native.sh`. It forwards
-runner options, uses `MEMORII_PYTHON` when set and accepts local Stanza
-configuration and assets through the runner flags. The Mac shortcut at
-`/private/tmp/memorii-vineyard-replay/run-live-booking-revision.sh` supplies
-the current Vineyard options and machine paths. Compare the report to the
-native evidence before closing this slice.
+Verify B-23's independent reservation in the Vineyard direct class and
+replay it alongside B-22's correction without changing the original corpus.
