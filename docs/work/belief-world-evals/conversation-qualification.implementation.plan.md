@@ -75,12 +75,32 @@ workflow or release source is introduced.
 
 ## Verification And Limits
 
-Use the primary checkout's pinned local virtualenv from the clean
-recovery checkout. Run the new offline scorer and focused scorer unit
-tests. Preserve both original input reports, confirm SHA identity, and
-check the output has 38 attributable or explicitly unscored outcomes.
-No GitHub gates or live provider calls are needed for this milestone.
+Used the primary checkout's Python 3.12 virtualenv. The offline scorer
+requires only archived inputs and an optional independent archive manifest.
+The frozen original source, reference and both received report digests were
+checked using `/private/tmp/memorii-vineyard-replay/opening-fact-baseline-manifest.json`.
+The reports `luna-opening-fact-evidence.json` and
+`stanza-opening-fact-evidence.json` in the same directory each retain all
+38 diagnostic rows, one supported typed expectation observed missing and
+37 explicitly unscored effects. The older trace lacks original raw
+provider envelopes. An absent bound candidate never proves a raw miss.
+
+The scorer separates citation overlap from exact-effect evidence and
+flags wrong-target effects even when a correct effect coexists. Focused
+tests include a coordinated archive mutation, source/time/value/polarity
+mutations and unknown raw candidate attribution. No GitHub gates or live
+provider calls ran for this milestone.
+
+## Local Checkpoints
+
+- `2f4a6f62` preserves 234 verified recovery files without deletions.
+- `cd644041` reconciles the recovered legacy test with the exploratory
+  booking trust and removes a stale badge-test import. 152 focused tests
+  passed on the aligned baseline before adding the scorer.
+- Offline scoring is ready on the same recovered branch. Live scoring and
+  the approved proof slice are independent later evidence.
 
 ## Next Action
 
-Install, verify and checkpoint the standalone opening-fact scorer.
+Verify the approved direct-claim proof across English and Spanish,
+with the existing prototype paths and frozen baseline protected.
