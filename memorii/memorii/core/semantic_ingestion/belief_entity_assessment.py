@@ -238,7 +238,7 @@ def _assess_relationship(item: ResolvedRelationship, siblings: tuple[ResolvedRel
         polarity=source.polarity, modality=source.modality, basis=source.basis, qualification=source.qualification,
         evidence=(evidence,), assessment=assessment, disposition=disposition, compared=tuple(_version(prior) for prior in item.prior),
         attachment_target=attachment, correction_target=target, attributed_to=item.attributed_to,
-        attribution_span=item.attribution_span)
+        attribution_span=item.attribution_span, conversation_proof=source.conversation_proof)
     return proposal, reason
 
 

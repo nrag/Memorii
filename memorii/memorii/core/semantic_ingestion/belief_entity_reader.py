@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from hashlib import sha256
+from json import dumps
 from typing import TypeVar
 from unicodedata import normalize
 
@@ -117,7 +118,8 @@ def _rows(reply: IdentityRead | PropositionRead, row_type: type[_Row], snapshot:
 
 
 def _eligible_identity(item: IdentityMatch, key: EntityLookupKey) -> bool:
-    if not item.verified or not item.identity_evidence or key.distinguishing_key is None:
+    if (not item.verified or not item.identity_evidence or key.distinguishing_key is None
+            or item.issuer_namespace != key.issuer_namespace):
         return False
     if item.match_kind == "identifier":
         return item.matched_identifier == key.distinguishing_key
@@ -135,7 +137,7 @@ def _entity(message: SourceMessage, item: SourceEntity, key: EntityLookupKey, ro
     local = EntityReference(kind="local", entity_id=f"mention:{item.span.start}:{item.span.end}")
     base = EntityProposal(member_id=item.member_id, span=item.span, proposed_type=item.proposed_type,
         reference=local, identity="unresolved", disposition="unresolved", existence=insufficient,
-        type_assessment=insufficient, evidence=evidence)
+        type_assessment=insufficient, evidence=evidence, issuer_namespace=item.issuer_namespace)
     if item.literal is not None:
         literal_evidence = PriorAssessment(status="supported", evidence=evidence)
         type_assessment = literal_evidence if item.proposed_type == item.literal.kind else insufficient
@@ -154,8 +156,7 @@ def _entity(message: SourceMessage, item: SourceEntity, key: EntityLookupKey, ro
             "type_assessment": _prior_entity(matching_types[0] if len(matching_types) == 1 else None),
             "identity_evidence": match.identity_evidence}), None
     if not row.matches and key.distinguishing_key is not None:
-        identifier = sha256(key.distinguishing_key.encode()).hexdigest()
-        return base.model_copy(update={"reference": EntityReference(kind="local", entity_id=f"new:{identifier}"),
+        return base.model_copy(update={"reference": EntityReference(kind="local", entity_id=prospective_identity(message.scope, key)),
                                        "identity": "new_referent", "disposition": "create"}), None
     reason = "identity_ambiguous" if len(matches) > 1 else "identity_lacks_grounded_disambiguation"
     candidates = tuple(EntityReference(kind="canonical", entity_id=identifier)
@@ -249,7 +250,7 @@ def _entities(source: SourceStage, rows: tuple[IdentityCoverage, ...], failure: 
     proposals = {}
     unresolved = []
     for item in source.entities:
-        key = _identity_key(item)
+        key = identity_key(item)
         proposal, missing = _entity(source.message, item, key, by_key.get(key), failure)
         proposals[item.member_id] = proposal
         if missing is not None:
@@ -257,9 +258,16 @@ def _entities(source: SourceStage, rows: tuple[IdentityCoverage, ...], failure: 
     return proposals, tuple(unresolved)
 
 
-def _identity_key(item: SourceEntity) -> EntityLookupKey:
+def identity_key(item: SourceEntity) -> EntityLookupKey:
     return EntityLookupKey(name=item.span.quote, distinguishing_key=item.distinguishing_key,
-                           proposed_type=item.proposed_type)
+                           proposed_type=item.proposed_type, issuer_namespace=item.issuer_namespace)
+
+
+def prospective_identity(scope: str, key: EntityLookupKey) -> str:
+    if key.distinguishing_key is None:
+        raise ValueError("a prospective identity requires an exact discriminator")
+    value = key.distinguishing_key if key.issuer_namespace is None else dumps((scope, key.issuer_namespace, key.distinguishing_key))
+    return f"new:{sha256(value.encode()).hexdigest()}"
 
 
 def invalidate_snapshot(source: SourceStage, reason: str) -> ResolvedStage:
@@ -276,7 +284,7 @@ def resolve_source(source: SourceStage, graph: EntityBeliefReader, clock: Callab
     if source.outcome in {"unavailable", "source_only"} or not source.entities:
         return ResolvedStage(source=source, read_context=ReadContext(scope=message.scope, status="unavailable",
                                                                     reason="graph_not_needed"))
-    identity_keys = _bounded(_identity_key(entity) for entity in source.entities if entity.literal is None)
+    identity_keys = _bounded(identity_key(entity) for entity in source.entities if entity.literal is None)
     if not identity_keys:
         entities, unresolved = _entities(source, (), None)
         return ResolvedStage(source=source, read_context=ReadContext(scope=message.scope, status="complete"),

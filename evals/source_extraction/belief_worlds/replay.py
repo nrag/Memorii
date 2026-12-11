@@ -34,8 +34,10 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ResolvedStage,
     ScalarValue,
     SlotAnchor,
+    SourceEntity,
     SourceMessage,
     SourceReference,
+    SourceRelationship,
     SourceSpan,
     SourceStage,
 )
@@ -45,7 +47,11 @@ from memorii.core.semantic_ingestion.belief_entity_extractor import (
 from memorii.core.semantic_ingestion.belief_entity_qualification import (
     slot_orientations,
 )
-from memorii.core.semantic_ingestion.belief_entity_reader import source_evidence
+from memorii.core.semantic_ingestion.belief_entity_reader import (
+    identity_key,
+    prospective_identity,
+    source_evidence,
+)
 
 _Operation = Literal["add", "attach_evidence", "correct"]
 _SNAPSHOT_TTL = timedelta(minutes=1)
@@ -71,6 +77,7 @@ class EntityRecord:
     evidence: EvidenceReference
     key_evidence: EvidenceReference
     cursor: int
+    issuer_namespace: str | None = None
 
 
 @dataclass(frozen=True)
@@ -320,7 +327,9 @@ def _evidence_matches(item: EvidenceReference, message: SourceMessage) -> bool:
 
 
 def _lookup_identity(item: EntityRecord, key: EntityLookupKey) -> bool:
-    return key.distinguishing_key is not None and item.distinguishing_key == key.distinguishing_key
+    return key.distinguishing_key is not None and (item.issuer_namespace, item.distinguishing_key) == (
+        key.issuer_namespace, key.distinguishing_key,
+    )
 
 
 def _identifier_span(key: str, mention: SourceSpan, clause: SourceSpan) -> SourceSpan | None:
@@ -380,7 +389,7 @@ class _Reader:
         self._check(snapshot)
         self.identity = tuple(IdentityCoverage(key=key, status="complete", matches=tuple(
             IdentityMatch(entity_id=item.entity_id, scope=snapshot.scope, matched_identifier=item.distinguishing_key,
-                          match_kind="identifier", verified=True,
+                          match_kind="identifier", verified=True, issuer_namespace=item.issuer_namespace,
                           identity_evidence=tuple(dict.fromkeys((item.evidence, item.key_evidence))),
                           existence=PriorAssessment(status="supported", evidence=(item.evidence,)))
             for item in self._graph.entities
@@ -450,7 +459,9 @@ def _supports(item: PriorProposition, rule: EvidenceRule) -> tuple[EvidenceRefer
 class _Consumer:
     def __init__(self, message: SourceMessage, source: SourceStage, resolved: ResolvedStage, result: ExtractionResult,
                  audit: ReadAudit, graph: ReplayGraph, qualification: QualificationPack, policy: BeliefPolicy,
-                 clock: Callable[[], datetime]) -> None:
+                 clock: Callable[[], datetime],
+                 proof_verifier: Callable[[SourceMessage, QualificationPack, BeliefPolicy, SourceEntity, SourceRelationship], bool],
+                 ) -> None:
         self.message = message
         self.source = source
         self.resolved = resolved
@@ -460,6 +471,8 @@ class _Consumer:
         self.graph = replace(graph, cursor=graph.cursor + 1, cutoff=message.observed_at,
                              deliveries=(*graph.deliveries, Delivery(graph.cursor + 1, message)))
         self.policy = policy
+        self.qualification = qualification
+        self.proof_verifier = proof_verifier
         self.clock = clock
         self.orientations = slot_orientations(qualification)
         self.slots: dict[str, set[str | None]] = {}
@@ -508,8 +521,9 @@ class _Consumer:
         key_span = _identifier_span(item.distinguishing_key, item.span, clause)
         if key_span is None:
             raise _Withheld("entity_discriminator_occurrence_unbound")
-        key = EntityLookupKey(name=item.span.quote, distinguishing_key=item.distinguishing_key,
-                              proposed_type=item.proposed_type)
+        key = identity_key(item)
+        if entity.issuer_namespace != key.issuer_namespace:
+            raise _Withheld("entity_issuer_unbound")
         row = self.entity_rows.get(key)
         if row is None or row.status != "complete":
             raise _Withheld("entity_lookup_not_complete")
@@ -517,23 +531,25 @@ class _Consumer:
             matches = tuple(match for match in row.matches
                             if match.scope == self.before.scope and match.verified
                             and match.match_kind == "identifier" and match.matched_identifier == key.distinguishing_key
+                            and match.issuer_namespace == key.issuer_namespace
                             and match.identity_evidence and all(self.before._evidence_visible(evidence, self.cut)
                                                                  for evidence in match.identity_evidence))
             if (entity.disposition != "link" or len(matches) != 1 or matches[0].entity_id != reference.entity_id
                     or entity.identity_evidence != matches[0].identity_evidence):
                 raise _Withheld("canonical_lookup_binding_mismatch")
             return reference
-        discriminator = sha256(item.distinguishing_key.encode()).hexdigest()
-        if row.matches or entity.disposition != "create" or reference.entity_id != f"new:{discriminator}":
+        if row.matches or entity.disposition != "create" or reference.entity_id != prospective_identity(self.before.scope, key):
             raise _Withheld("prospective_lookup_binding_mismatch")
-        canonical = EntityReference(kind="canonical", entity_id=f"entity:{_stable(self.before.scope, key.distinguishing_key)}")
+        identity_parts = ((self.before.scope, key.distinguishing_key) if key.issuer_namespace is None else
+                          (self.before.scope, key.issuer_namespace, key.distinguishing_key))
+        canonical = EntityReference(kind="canonical", entity_id=f"entity:{_stable(*identity_parts)}")
         prior = next((entry for entry in self.graph.entities if entry.entity_id == canonical.entity_id), None)
         if prior is not None and prior.cursor <= self.before.cursor:
             raise _Withheld("prospective_identity_outside_knowledge_cut")
         if prior is None and not any(entry.entity_id == canonical.entity_id for entry in created):
             created.append(EntityRecord(canonical.entity_id, item.distinguishing_key, item.span.quote,
                                         item.proposed_type, citation, source_evidence(self.message, member_id, key_span),
-                                        self.graph.cursor))
+                                        self.graph.cursor, item.issuer_namespace))
         return canonical
 
     def _comparisons(self, relationship: ResolvedRelationship, proposal: RelationshipProposal,
@@ -574,6 +590,14 @@ class _Consumer:
                     relationship.attributed_to, relationship.attribution_span)
                 or not all(_span_matches(span, self.message) for span in (proposal.span, *proposal.qualifiers))):
             raise _Withheld("relationship_source_binding_mismatch")
+        subject_member = self.source_entities.get(source.subject_member_id)
+        profile = self.qualification.conversation_proof
+        needs_proof = (source.conversation_proof is not None or proposal.conversation_proof is not None
+                       or subject_member is not None and subject_member.issuer_namespace is not None
+                       or profile is not None and any(form.predicate == source.predicate for form in profile.forms))
+        if needs_proof and (subject_member is None or proposal.conversation_proof != source.conversation_proof
+                or not self.proof_verifier(self.message, self.qualification, self.policy, subject_member, source)):
+            raise _Withheld("conversation_proof_unverified")
         expected = source_evidence(self.message, proposal.member_id, proposal.span, relationship=source)
         rule = self.policy.for_key(self.before.scope, source.slot or proposal.predicate)
         if (rule is None or proposal.evidence != (expected,) or expected not in proposal.assessment.supporting
@@ -853,7 +877,7 @@ def replay(extractor: BeliefAwareEntityExtractor, messages: Iterable[SourceMessa
         result = extractor.assess(resolved)
         audit = reader.audit()
         updated, admitted, failures = _Consumer(message, source, resolved, result, audit, graph,
-                                                qualification, policy, clock).consume()
+                                                qualification, policy, clock, extractor.conversation_proof_is_current).consume()
         steps.append(ReplayStep(message, source, resolved, result, graph, updated, admitted, failures, audit))
         graph = updated
     return ReplayRun(tuple(steps), graph)

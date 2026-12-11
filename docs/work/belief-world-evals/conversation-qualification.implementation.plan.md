@@ -98,9 +98,58 @@ provider calls ran for this milestone.
   booking trust and removes a stale badge-test import. 152 focused tests
   passed on the aligned baseline before adding the scorer.
 - Offline scoring is ready on the same recovered branch. Live scoring and
-  the approved proof slice are independent later evidence.
+  runtime evidence are independent. `875b927e` checkpoints the offline
+  scorer. The recovered branch passed 165 focused tests at that point.
+
+## Direct Proof Evidence
+
+The additive direct qualifier is opt-in through `QualificationPack` and
+static host `BeliefPolicy` issuer grants. The direct class shares a
+pinned Stanza analysis with fallback and reports validation independently
+after a successful primary. It emits only source-bound explicit current
+attributes, declared-unit exact integers and proved denials within this
+profile. Identifiers carry their issuer through scoped query, audit and
+adoption. Replay recomputes current proof bindings. Existing legacy ID
+serialization is still supported and does not implicitly join a new issuer.
+
+Reviewer findings were reproduced before remediation. Provider-authored
+ID collisions cannot suppress independent proof. A supposed declaration
+with modal, noncurrent or unproved adverbial commitment cannot become a
+current fact. The retained tests exercise a colliding positive transport
+reply, wrong or withheld evidence, namespaced identity, changed profile,
+and exact source/qualification replay checks.
+
+From the recovery checkout, 200 focused tests passed with warnings
+treated as errors, including 14 real bilingual Stanza cases and two
+same-later-message comparisons among those cases. Ruff passed for the
+changed modules under `memorii/pyproject.toml`. The native tests used
+`MEMORII_STANZA_CANDIDATE_CONFIG` with the pinned bilingual inventory and
+`MEMORII_STANZA_ASSETS` pointing at the local verified model directory.
+
+The Vineyard-only native smoke preserved the question as a no-op and
+admitted the two release effects. Its evaluator/extractor digest is
+`190977d403a1b433b60d21acce3f0a531aa642debe5689ce6e9d693b1500d5fa`.
+Its report is `/private/tmp/memorii-vineyard-replay/recovered-vineyard-stanza.json`.
+The two signed booking messages use the exploratory source-class
+enrollment preserved in the recovery commit. The raw text and graph
+reference are unchanged, but the input envelope digest differs from the
+archived Luna comparison. The three legacy scorer value matches do not
+establish booking pointer or full opening-graph parity. The smoke used
+zero live provider calls and remains exploratory.
+
+## Remaining Dependencies
+
+The current revision transition needs a qualified initial pointer and a
+source-bound composite identity. Vineyard's later note says `revision 1`
+separately from the booking identifier. The current reader cannot verify
+that composite as the literal predecessor key. Keep the observed revision
+times separate from authorization to change the active pointer. Prove an
+explicit predecessor and stale-prior control before adding bounded relative
+revision references. Versioned actor and organization enrollment, broader
+reported beliefs, and fresh live qualification remain open. The current
+shell has no OpenAI API credential.
 
 ## Next Action
 
-Verify the approved direct-claim proof across English and Spanish,
-with the existing prototype paths and frozen baseline protected.
+Prove an authorized active-revision change against an exact scoped
+predecessor and a no-prior or stale-prior contrast.

@@ -42,6 +42,9 @@ from belief_worlds.vineyard import (
     load_vineyard,
 )
 from belief_worlds.vineyard import WORLD as VINEYARD_WORLD
+from pydantic import TypeAdapter
+from run_belief_extractor_evals import _live_key
+
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedRecordRule,
     ConversationFactRule,
@@ -52,8 +55,6 @@ from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
     luna_graph_contract,
     luna_graph_examples,
 )
-from pydantic import TypeAdapter
-from run_belief_extractor_evals import _live_key
 
 BUNDLE_ROOT = Path(__file__).resolve().parent / "belief_worlds"
 DEFAULT_MODEL = "gpt-6-luna"
@@ -311,7 +312,8 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
             "entities": [
                 {"entity_id": item.entity_id, "name": item.name, "type": item.proposed_type,
                  "key": item.distinguishing_key, "evidence": item.evidence.model_dump(mode="json"),
-                 "key_evidence": item.key_evidence.model_dump(mode="json")}
+                 "key_evidence": item.key_evidence.model_dump(mode="json"),
+                 **({"issuer_namespace": item.issuer_namespace} if item.issuer_namespace is not None else {})}
                 for item in graph.entities
             ],
             "propositions": [item.model_dump(mode="json") for item in graph.propositions],

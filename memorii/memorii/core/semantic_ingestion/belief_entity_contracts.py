@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, datetime, timedelta
+from hashlib import sha256
 from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import (
@@ -154,14 +155,19 @@ class EntityReference(_Contract):
     entity_id: _Label
 
 
+class CountedInteger(_Contract):
+    amount: int = Field(ge=0)
+    unit: _Label
+
+
 class ScalarValue(_Contract):
-    kind: Literal["date", "datetime", "label"]
-    value: date | datetime | _Label
+    kind: Literal["date", "datetime", "label", "integer"]
+    value: date | datetime | _Label | CountedInteger
 
     @field_validator("value", mode="wrap")
     @classmethod
     def _typed_scalar(cls, value: object, handler: ValidatorFunctionWrapHandler,
-                      info: ValidationInfo) -> date | datetime | str:
+                      info: ValidationInfo) -> date | datetime | str | CountedInteger:
         if (info.mode == "json" and isinstance(value, str)
                 and (adapter := _SCALAR_DATE_ADAPTERS.get(info.data.get("kind"))) is not None):
             return adapter.validate_json(json.dumps(value), strict=True)
@@ -171,7 +177,8 @@ class ScalarValue(_Contract):
     def _value_type(self) -> Self:
         if (self.kind == "date" and type(self.value) is not date
                 or self.kind == "datetime" and (not isinstance(self.value, datetime) or not _aware(self.value))
-                or self.kind == "label" and not isinstance(self.value, str)):
+                or self.kind == "label" and not isinstance(self.value, str)
+                or self.kind == "integer" and not isinstance(self.value, CountedInteger)):
             raise ValueError("scalar kind must match its value")
         return self
 
@@ -219,6 +226,7 @@ class EntityLookupKey(_Contract):
     name: _Label
     distinguishing_key: _Label | None = None
     proposed_type: _Label | None = None
+    issuer_namespace: _Label | None = None
 
 
 class IdentityMatch(_Contract):
@@ -231,6 +239,7 @@ class IdentityMatch(_Contract):
     identity_evidence: tuple[EvidenceReference, ...] = ()
     existence: PriorAssessment | None = None
     types: tuple[TypeBelief, ...] = ()
+    issuer_namespace: _Label | None = None
 
 
 class IdentityCoverage(_Contract):
@@ -339,14 +348,29 @@ class EvidenceRule(_Contract):
         )
 
 
+class ConversationProofIssuer(_Contract):
+    """Caller-enrolled issuer for an independently verified conversation predicate."""
+
+    scope: _Label
+    predicate: _Label
+    issuer_namespace: _Label
+    source_classes: tuple[_Label, ...] = Field(min_length=1)
+    actors: tuple[_Label, ...] = Field(min_length=1)
+
+
 class BeliefPolicy(_Contract):
     policy_id: _Label
     rules: tuple[EvidenceRule, ...]
+    conversation_issuers: tuple[ConversationProofIssuer, ...] = ()
 
     @model_validator(mode="after")
     def _rules(self) -> Self:
         if len({(item.scope, item.key) for item in self.rules}) != len(self.rules):
             raise ValueError("evidence rule is ambiguous in this scope")
+        enrolled = [(item.scope, item.predicate, actor, source_class) for item in self.conversation_issuers
+                    for actor in item.actors for source_class in item.source_classes]
+        if len(set(enrolled)) != len(enrolled):
+            raise ValueError("conversation proof issuer is ambiguous in this scope")
         return self
 
     def for_key(self, scope: str, key: str) -> EvidenceRule | None:
@@ -468,11 +492,68 @@ class ConversationFactRule(_Contract):
         return self
 
 
+class ConversationLiteralForm(_Contract):
+    surface: _Label
+    normalized: _Label
+
+
+class ConversationProofForm(_Contract):
+    """Declare exact surface forms independently of caller issuer authority."""
+
+    language: _Label
+    kind: Literal["attribute", "measurement", "denial"]
+    predicate: _Label
+    subject_type: _Label
+    cue_tokens: tuple[_Label, ...] = Field(min_length=1)
+    values: tuple[ConversationLiteralForm, ...] = ()
+    units: tuple[ConversationLiteralForm, ...] = ()
+    negator: _Label | None = None
+
+    @model_validator(mode="after")
+    def _form(self) -> Self:
+        if (bool(self.values) == bool(self.units) or self.kind == "attribute" and not self.values
+                or self.kind == "measurement" and not self.units):
+            raise ValueError("a conversation form needs one compatible value contract")
+        if (self.kind == "denial") != (self.negator is not None):
+            raise ValueError("an explicit scoped negator is required for a denial")
+        if any(not token.isalpha() for token in self.cue_tokens) or self.negator is not None and (
+            not self.negator.isalpha()
+            or sum(token.casefold() == self.negator.casefold() for token in self.cue_tokens) != 1
+        ):
+            raise ValueError("a conversation cue requires exact words and one declared negator")
+        literals = self.values or self.units
+        if (len({item.surface.casefold() for item in literals}) != len(literals)
+                or any(not all(word.isalpha() for word in item.surface.split(" ")) for item in literals)):
+            raise ValueError("conversation literals must be distinct, exact word sequences")
+        return self
+
+
+class ConversationProofProfile(_Contract):
+    version: Literal["conversation-proof-v1"] = "conversation-proof-v1"
+    forms: tuple[ConversationProofForm, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _forms(self) -> Self:
+        surfaces = [(form.language, tuple(word.casefold() for word in form.cue_tokens), bool(form.units),
+                     value.surface.casefold()) for form in self.forms for value in (form.values or form.units)]
+        if len(set(surfaces)) != len(surfaces):
+            raise ValueError("an exact conversation form may have only one meaning")
+        negators = {(form.language, form.negator.casefold()) for form in self.forms if form.negator is not None}
+        if any((form.language, token.casefold()) in negators for form in self.forms if form.kind != "denial"
+               for token in form.cue_tokens):
+            raise ValueError("an affirmative cue cannot contain a declared negator")
+        return self
+
+    def digest(self) -> str:
+        return sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+
+
 class QualificationPack(_Contract):
     facts: tuple[FactRule, ...] = ()
     actions: tuple[ActionRule, ...] = ()
     records: tuple[AttestedRecordRule, ...] = ()
     conversation: tuple[ConversationFactRule, ...] = ()
+    conversation_proof: ConversationProofProfile | None = None
 
 
 class UnresolvedItem(_Contract):
@@ -506,6 +587,7 @@ class SourceDiagnostics(_Contract):
     dispatches: tuple[DispatchDiagnostic, ...] = ()
     members: tuple[MemberDiagnostic, ...] = ()
     fallback_attempted: bool = False
+    local_proof_analysis: Literal["available", "unavailable"] | None = None
 
 
 class SourceEntity(_Contract):
@@ -514,6 +596,28 @@ class SourceEntity(_Contract):
     proposed_type: _Label | None = None
     distinguishing_key: _Label | None = None
     literal: ScalarValue | None = None
+    issuer_namespace: _Label | None = None
+
+
+class ConversationProof(_Contract):
+    """The trusted source stage's exact witness for one qualified effect."""
+
+    envelope_digest: _Digest
+    profile_digest: _Digest
+    selection_digest: _Digest
+    analyzer_fingerprint: _Digest
+    predicate: _Label
+    issuer_namespace: _Label
+    identifier: _Label
+    assertion: SourceSpan
+    subject: SourceSpan
+    cue: SourceSpan
+    value: SourceSpan
+    unit: SourceSpan | None = None
+    negator: SourceSpan | None = None
+    normalized: ScalarValue
+    polarity: Polarity
+    interval: EffectiveInterval
 
 
 class SourceRelationship(_Contract):
@@ -536,6 +640,7 @@ class SourceRelationship(_Contract):
     withdrawal: bool = False
     attributed_to_member_id: _Label | None = None
     occurrence: _Label | None = None
+    conversation_proof: ConversationProof | None = None
 
 
 class SourceStage(_Contract):
@@ -567,6 +672,7 @@ class EntityProposal(_Contract):
     evidence: tuple[EvidenceReference, ...] = ()
     disposition: Literal["link", "create", "unresolved"]
     literal: ScalarValue | None = None
+    issuer_namespace: _Label | None = None
 
 
 class ResolvedRelationship(_Contract):
@@ -635,6 +741,7 @@ class RelationshipProposal(_Contract):
     inference: InferenceCitation | None = None
     attributed_to: EntityReference | None = None
     attribution_span: SourceSpan | None = None
+    conversation_proof: ConversationProof | None = None
 
     @model_validator(mode="after")
     def _attachment_binding(self) -> Self:

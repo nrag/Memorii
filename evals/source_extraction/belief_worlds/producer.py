@@ -15,11 +15,15 @@ from typing import Literal
 
 from belief_extractor_eval_fixture import MANIFESTS, rule_pack
 from belief_extractor_eval_notes import entity, envelope, nested_relation, relation
+from run_belief_extractor_evals import _controlled_failure_sdk, _live_key
+
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ActionRule,
     AttestedRecordRule,
     BeliefPolicy,
     ConversationFactRule,
+    ConversationProofIssuer,
+    ConversationProofProfile,
     EvidenceRule,
     FactRule,
     QualificationPack,
@@ -34,7 +38,6 @@ from memorii.core.semantic_ingestion.stanza_candidate_extraction import (
     StanzaCandidateExtractor,
     StanzaCandidatePack,
 )
-from run_belief_extractor_evals import _controlled_failure_sdk, _live_key
 
 Backend = Literal["controlled", "live", "fallback"]
 
@@ -177,6 +180,8 @@ def make_session(
     record_forms: tuple[AttestedRecordRule, ...] = (),
     conversation_forms: tuple[ConversationFactRule, ...] = (),
     record_policy: tuple[EvidenceRule, ...] = (),
+    conversation_proof: ConversationProofProfile | None = None,
+    conversation_issuers: tuple[ConversationProofIssuer, ...] = (),
 ) -> ExtractorSession:
     allowed: dict[tuple[str, str], SourceMessage] = {}
     for message in messages:
@@ -186,9 +191,10 @@ def make_session(
         if allowed.setdefault(key, message) != message:
             raise ValueError("The producer session saw two envelopes for the same source revision")
     qualification = rule_pack(language)
-    if record_forms or conversation_forms:
+    if record_forms or conversation_forms or conversation_proof is not None:
         qualification = QualificationPack(
             facts=qualification.facts, actions=qualification.actions, records=record_forms, conversation=conversation_forms,
+            conversation_proof=conversation_proof,
         )
     policy = BeliefPolicy(
         policy_id="world-qualification", rules=tuple(
@@ -196,6 +202,7 @@ def make_session(
                          correction_actors=correction_actors if label == "task_lead" else ())
             for label in _POLICY_PREDICATES
         ) + record_policy,
+        conversation_issuers=conversation_issuers,
     )
 
     def authorized(message: SourceMessage) -> bool:

@@ -28,6 +28,10 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     UnresolvedItem,
 )
 from memorii.core.semantic_ingestion.belief_entity_conversation import qualify_conversation_facts
+from memorii.core.semantic_ingestion.belief_entity_conversation_proof import (
+    qualify_conversation_proof,
+    verify_conversation_proof,
+)
 from memorii.core.semantic_ingestion.belief_entity_qualification import (
     qualify_attested_records,
     qualify_candidate,
@@ -86,10 +90,12 @@ class _ObservedStanza(StanzaCandidateExtractor):
     def __init__(self, extractor: StanzaCandidateExtractor) -> None:
         self._delegate = extractor
         self.attempted = False
+        self.batch: StanzaCandidateBatch | None = None
 
     def extract(self, *, text: str, language: str) -> StanzaCandidateBatch:
         self.attempted = True
-        return self._delegate.extract(text=text, language=language)
+        self.batch = self._delegate.extract(text=text, language=language)
+        return self.batch
 
 
 class BeliefAwareEntityExtractor:
@@ -188,7 +194,7 @@ class BeliefAwareEntityExtractor:
             return self._unavailable(message, "source_processing_unauthorized", diagnostics=diagnostics, bounds=bounds)
         if run is None or run.candidate is None:
             return self._with_independent_source_facts(
-                self._without_candidate(message, diagnostics, bounds, missing_credentials, run is not None)
+                self._without_candidate(message, diagnostics, bounds, missing_credentials, run is not None), analyzer,
             )
         candidate = run.candidate
         rejected.extend(MemberDiagnostic(member_id=member, stage="binding", disposition="rejected", reason="invalid_source_evidence")
@@ -198,13 +204,78 @@ class BeliefAwareEntityExtractor:
         diagnostics = diagnostics.model_copy(update={"members": (*rejected, *qualification)})
         return self._with_independent_source_facts(SourceStage(message=message, entities=entities, relationships=relationships,
             unresolved=(*failures, *unresolved), outcome="partial" if failures or unresolved else "complete",
-            source_diagnostics=diagnostics, provider_dispatch_bounds=bounds))
+            source_diagnostics=diagnostics, provider_dispatch_bounds=bounds), analyzer)
 
-    def _with_independent_source_facts(self, stage: SourceStage) -> SourceStage:
+    def _with_independent_source_facts(self, stage: SourceStage, analyzer: _ObservedStanza) -> SourceStage:
         attested = qualify_attested_records(stage.message, self._qualification, self._policy)
         conversation = qualify_conversation_facts(stage.message, self._qualification, self._policy)
         stage = self._attach_source_facts(stage, *attested, collision="attested_record_member_collision")
-        return self._attach_source_facts(stage, *conversation, collision="conversation_fact_member_collision")
+        stage = self._attach_source_facts(stage, *conversation, collision="conversation_fact_member_collision")
+        profile = self._qualification.conversation_proof
+        message = stage.message
+        language = message.language
+        if profile is None or language is None or not any(form.language == language for form in profile.forms):
+            return stage
+        manifest = self._manifests.get(language)
+        batch = analyzer.batch
+        if manifest is not None and not analyzer.attempted:
+            try:
+                batch = self._analyzer.extract(text=message.text, language=language)
+            except (OSError, ValueError):
+                batch = None
+        if (reason := self._source_denial(message)) is not None:
+            return self._unavailable(message, reason, diagnostics=stage.source_diagnostics, bounds=stage.provider_dispatch_bounds)
+        valid = bool(batch and batch.sentences and manifest and (
+            batch.source_digest, batch.language, batch.analyzer_fingerprint,
+        ) == (message.digest, language, manifest[1]))
+        diagnostics = stage.source_diagnostics.model_copy(update={"local_proof_analysis": "available" if valid else "unavailable"})
+        stage = stage.model_copy(update={"source_diagnostics": diagnostics})
+        if not valid or batch is None or manifest is None:
+            return stage
+        proved = qualify_conversation_proof(message, profile, self._policy, batch,
+                                            selection=self._selection, fingerprint=manifest[1])
+        proved = self._give_proof_unique_members(stage, *proved)
+        verified = self._attach_source_facts(stage, *proved, collision="conversation_proof_member_collision")
+        if proved[1] and stage.outcome in {"source_only", "unavailable"}:
+            return verified.model_copy(update={"outcome": "partial"})
+        return verified
+
+    @staticmethod
+    def _give_proof_unique_members(
+        stage: SourceStage, entities: tuple[SourceEntity, ...], relationships: tuple[SourceRelationship, ...],
+    ) -> tuple[tuple[SourceEntity, ...], tuple[SourceRelationship, ...]]:
+        if not relationships:
+            return entities, relationships
+        subject, = entities
+        relationship, = relationships
+        occupied = {item.member_id for item in (*stage.entities, *stage.relationships, *stage.source_diagnostics.members)}
+
+        def reserve(base: str) -> str:
+            member = base
+            suffix = 1
+            while member in occupied:
+                member = f"{base}:{suffix}"
+                suffix += 1
+            occupied.add(member)
+            return member
+
+        subject_id = reserve(subject.member_id)
+        relationship_id = reserve(relationship.member_id)
+        return ((subject.model_copy(update={"member_id": subject_id}),), (relationship.model_copy(update={
+            "member_id": relationship_id, "subject_member_id": subject_id,
+        }),))
+
+    def conversation_proof_is_current(
+        self, message: SourceMessage, qualification: QualificationPack, policy: BeliefPolicy,
+        subject: SourceEntity, relationship: SourceRelationship,
+    ) -> bool:
+        """Recheck an in-process proof against current source, selected profile and grants."""
+        profile = self._qualification.conversation_proof
+        manifest = self._manifests.get(message.language or "")
+        return (profile is not None and profile == qualification.conversation_proof and policy == self._policy
+                and manifest is not None and self._source_denial(message) is None
+                and verify_conversation_proof(message, profile, policy, subject, relationship,
+                                              selection=self._selection, fingerprint=manifest[1]))
 
     @staticmethod
     def _attach_source_facts(stage: SourceStage, entities: tuple[SourceEntity, ...],
