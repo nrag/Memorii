@@ -1,0 +1,429 @@
+{
+  "format_version": 1,
+  "world": "meridian",
+  "split": "development",
+  "scope": "workspace:meridian",
+  "checkpoint": {
+    "through_delivery": "2027-05-18, Nerea, service handbook",
+    "before_delivery": "2027-05-19, Jules, lead dispute",
+    "effective_at": "first_incident_observed_at"
+  },
+  "sources": {
+    "maya-kickoff-email": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Maya, kickoff email",
+      "sha256": {
+        "en": "839af651b1f9cede4226403407383d95ab2536934dd5824d0fde88c894156156",
+        "es": "86a8138b19be016bca86400a2861e174188c6d2e876df3ef21a4c07bffca124e"
+      }
+    },
+    "maya-internal-planning": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-27, Maya, internal planning",
+      "sha256": {
+        "en": "48506fc0beebd76c515c24e9c17699b14d70ac6959047751e3cbfd41904e7324",
+        "es": "83b02b48e450b4cd8f7393e4363680d60727204722f5351ac2b29126a9ce7415"
+      }
+    },
+    "maya-follow-up": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-11, Maya, follow-up",
+      "sha256": {
+        "en": "52eaa833d2a71125e6f3ce1279f16d01931110355c000874a252e3f28d963634",
+        "es": "fdb50bd7390f3cf23d84b5aace79f6b2f91de38301be5f0674a933a5f95055c3"
+      }
+    },
+    "inez-dispatch-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Inez, dispatch introduction",
+      "sha256": {
+        "en": "0ae7a13343b86469821c8983494b0acdd1e792faa9ada792f39f0418fe1d4878",
+        "es": "f118712baed73c993bb46a5adfb87e503cf6a84b28ebd8c05da2b27f1c0cc59e"
+      }
+    },
+    "nerea-field-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Nerea, field introduction",
+      "sha256": {
+        "en": "f7199a45f0d3126e5e62dc021ef6bfd79c136cf6f375ecd1440858bee08b735b",
+        "es": "ae940d5432696fffe0952858f49f4413999e283818d0825a6d0b1f7a1cc3c15a"
+      }
+    },
+    "maya-service-log": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-29, Maya, service log",
+      "sha256": {
+        "en": "4d3639ee3acb3e524a76e4d97f6d5fe205b55b2c86147bf833bfc7becedd2c76",
+        "es": "751def668fc10c6096fe4293079577e636629473ce3e7ef3da01288bd8fb270e"
+      }
+    },
+    "nerea-maintenance-standard": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-28, Nerea, maintenance standard",
+      "sha256": {
+        "en": "6c7d112c0b6f23568acc4d7c991f795a7ed8bee7aca024ffb17829c1ae0ca933",
+        "es": "11942f60f3d5f189e7618b35970e5cd06a3fe266b86d8b3b84aff1414d88bd56"
+      }
+    },
+    "jules-field-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Jules, field introduction",
+      "sha256": {
+        "en": "7ba0e6dbd2666f0856a15f92192d694e670e5c8398c27ac4cb2967bb234fac41",
+        "es": "1fb065b7f97578c0c8a94fa588cd2d9a7c91805bc3a541398a30845138baf785"
+      }
+    },
+    "jules-field-report": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-04, Jules, field report",
+      "sha256": {
+        "en": "469fc17dd0689da75dd6f202a2d291142c986af173b264f0f8181e6fddc995a2",
+        "es": "acacd66df85357732a69c0d3ee9cd017f259ff6529b1c6882dc68d5e3076d1b3"
+      }
+    },
+    "jules-service-retro": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-13, Jules, service retro",
+      "sha256": {
+        "en": "9b026305b2a4733b784e6bc56e1b1840ce3eeafe86a0037c9fe65ffcea14fd33",
+        "es": "58e79947c90a49ac03fd97855df087d8dac325a254d54c8b287d1bd04b2d6bee"
+      }
+    },
+    "samir-customer-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Samir, customer introduction",
+      "sha256": {
+        "en": "3392dc6617ba26d188d2a9b21dc6bc97932b65c9624e337ae0d77fbc30bdcb53",
+        "es": "3a4bfa114fc86db00ee1288e0addac5cbbf472a8eab1bbba4cc9ba468e06d79a"
+      }
+    },
+    "rio-site-desk-access-email": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-27, Rio site desk, access email",
+      "sha256": {
+        "en": "d0450452211cfddc8a64459dc8251d58d052a0465f6ebd14387b6640c092b628",
+        "es": "bf692f1d619b883379d6b5658e00a65a46783459f689bb7514f72a737af9ce71"
+      }
+    },
+    "maya-earlier-visit-roster": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Maya, earlier visit roster",
+      "sha256": {
+        "en": "5f124d2b842e92802a2aaf1804a87d93a72b5ea6e41913b8bbb221e3490bbc39",
+        "es": "e888f94a0777f1257c734e47b496ea050ed248b35f39dbf90e8c7e22ff1e41a5"
+      }
+    },
+    "maya-work-intake": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Maya, work intake",
+      "sha256": {
+        "en": "41f14417cc191f41b79bb6eb5b7ba503c79af8f905d4ad3348a21db98f370539",
+        "es": "341a5b50668933628b1dfce566c4d53ee21a5714ac98dfc745729244707d6852"
+      }
+    },
+    "inez-dispatch-intake-check": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Inez, dispatch intake check",
+      "sha256": {
+        "en": "1328faa2f1f3f56274ef315d839c073234c29857377901a3ed8594febdab622c",
+        "es": "68ecc5ca44aaa45c146ebd303c4216385ed4dfe937d2458330b42c4041a0b36b"
+      }
+    },
+    "nerea-ticket-review": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-04, Nerea, ticket review",
+      "sha256": {
+        "en": "8db7148fa3e13f70ceb4cdd0ae4c324de29c4c08263049e3130d241843b21a0f",
+        "es": "5ae30fa71fc9d9d0e7cf8e96a2a1e92a1e5c464a751d0883df0bc247c3d528ea"
+      }
+    },
+    "nerea-service-handbook": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-18, Nerea, service handbook",
+      "sha256": {
+        "en": "3a0b1ae66aca98d55eac7e3cec9ea0a315122d49708a72076d53e57b2126d138",
+        "es": "81af69fa8e8ebdda8d983df7c559e8067e1ee7518a67bb95eff5cf896403e760"
+      }
+    },
+    "maya-account-review": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-10, Maya, account review",
+      "sha256": {
+        "en": "ae6d22fbe371865adb7faad3bb0d5714ee37120f3d2e77bd5dc85be93b640fe4",
+        "es": "81052e5a008cb41814cc9cb132e94f4a226b1dcebd70c9167d1cb613efed4339"
+      }
+    },
+    "samir-independent-roster-check": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-05, Samir, independent roster check",
+      "sha256": {
+        "en": "4d3639ee3acb3e524a76e4d97f6d5fe205b55b2c86147bf833bfc7becedd2c76",
+        "es": "751def668fc10c6096fe4293079577e636629473ce3e7ef3da01288bd8fb270e"
+      }
+    },
+    "nerea-service-acceptance": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-05, Nerea, service acceptance",
+      "sha256": {
+        "en": "5efd828c8ed324548da48e32f0dc12d6738003bd1602c407ba2a24fc021a69db",
+        "es": "d3b08330e9a0b54cdc36568430b8b2498ed6549eea2eafe83bb222243572de8a"
+      }
+    },
+    "rio-site-desk-acceptance-email": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-06, Rio site desk, acceptance email",
+      "sha256": {
+        "en": "96acc5e93f8426eff6cfff05df46346a9a71d6de6c2f00f34b85ebd7ac184452",
+        "es": "fdf8ce73726d437ed9703e2ab514c3ae4a167681d64c95fc461f024342063bc5"
+      }
+    },
+    "samir-billing-log": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-06, Samir, billing log",
+      "sha256": {
+        "en": "77bc73cd6d96958cfe52d20a5d10e6dc066097bdf15918994162c370b12ee8b7",
+        "es": "401f2c9930b445dc8c786e7da33d19880dda2f906402856ae3f6538f98be1baf"
+      }
+    },
+    "rio-supervisor-access-approval": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-30, Rio supervisor, access approval",
+      "sha256": {
+        "en": "8ee0877af00616351bf9e54a490ce1ea63f90d5e43ba8d524b6927b74296c350",
+        "es": "5d33b504048dd91e548bbdf22f72e140d55eae10e8b2f90bf83bbb0485266802"
+      }
+    },
+    "nerea-gallery-ticket": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-11, Nerea, gallery ticket",
+      "sha256": {
+        "en": "4df9bf4299c34c7200fdc1e15f42ff7aee7836999b967c2035dbbdb53be488e9",
+        "es": "7d88812c5b76c7605f3ebb6f0df396c97dfe65c3d87783e05170abc182be5cc5"
+      }
+    },
+    "nerea-service-log": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Nerea, service log",
+      "sha256": {
+        "en": "1ac40575a9acb2b64dfd8cee46916189909f0afd0969b867743377510491278e",
+        "es": "be79cf22616cd52bc1d5c843259d6a60ae61625660593e08b6b2a605ff50a110"
+      }
+    },
+    "samir-independent-dispatch-check": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Samir, independent dispatch check",
+      "sha256": {
+        "en": "1ac40575a9acb2b64dfd8cee46916189909f0afd0969b867743377510491278e",
+        "es": "be79cf22616cd52bc1d5c843259d6a60ae61625660593e08b6b2a605ff50a110"
+      }
+    },
+    "maya-forwarded-dispatch-check": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-18, Maya, forwarded dispatch check",
+      "sha256": {
+        "en": "1ac40575a9acb2b64dfd8cee46916189909f0afd0969b867743377510491278e",
+        "es": "be79cf22616cd52bc1d5c843259d6a60ae61625660593e08b6b2a605ff50a110"
+      },
+      "upstream_ref": "samir-independent-dispatch-check"
+    },
+    "inez-next-shift-ticket": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-13, Inez, next-shift ticket",
+      "sha256": {
+        "en": "12ea7d8065e4187f10eac6f4a37b6c14a76afd340b221c3e3a4f01bfc5cbcd74",
+        "es": "2efccbc8b054f51e90c3eee80f29decdfdefcd1851bfe1f06821304e153e0828"
+      }
+    },
+    "nerea-quick-guide-update": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-12, Nerea, quick guide update",
+      "sha256": {
+        "en": "8f4a89a9da509e29cfb248816f2c94e0ba93efe51e8954f351361a28328776e9",
+        "es": "8f3f2fb40fb3802f3ee6e69a8f055ec067dec7144eabfa6c4e9c7f155cb533d3"
+      }
+    },
+    "maya-queue-review": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-14, Maya, queue review",
+      "sha256": {
+        "en": "6a0db3a3adcd5e5ea9298fe7419bee4f31ae67a04f519488a677ad7500f2fe47",
+        "es": "26a057ff812dfa332296cb0c678808770fde4b0aa53d69841b29ebc0fc8bd123"
+      }
+    },
+    "jules-job-handoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-03, Jules, job handoff",
+      "sha256": {
+        "en": "c0183463b5d43952eea2249f4536af06b0f7b01c0af497f73f4a893d99123e2a",
+        "es": "c96c4d7aa9b28cbcf93ac85ae682fa88b543c5ce78ebda255edb4b8b5913d4f0"
+      }
+    },
+    "inez-dispatch-ticket": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-03, Inez, dispatch ticket",
+      "sha256": {
+        "en": "6ceff8b79b4bf153630518743349be04ad96ddbe0039e585fd99172c5c6cfce3",
+        "es": "488986361e5663129a203ead31e39ea6acbf89d85cbe89e0a88a0b8ac6d9d271"
+      }
+    },
+    "jules-ticket-handoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-04, Jules, ticket handoff",
+      "sha256": {
+        "en": "77686d2b163670438a1966c35af34bc28ac552b30ee43180bb0f83248c8805d6",
+        "es": "5ea0a60ab3f085642a8829a196ae3c34d400cf333c9a7b6ad5536b3fac6b00f9"
+      }
+    },
+    "samir-museum-update": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-05, Samir, museum update",
+      "sha256": {
+        "en": "6fa1129b8a2a7f3d7e8f6bd6dd95bd6ca49aabb7e3bdcd6ce4f763d80a30a820",
+        "es": "eed34ace7aebc4289370ee5e4a51f710357591423c4913ac1eef2dfe170c7243"
+      }
+    },
+    "inez-dispatch-retrospective": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-07, Inez, dispatch retrospective",
+      "sha256": {
+        "en": "9099e8f20e5ca2528c9922d2fe4d73f4bea9a40e4a66253352d87dabe3088459",
+        "es": "d496605266e03e9302ff076e6bf49ee3d3f25c067c75b766446ba2768998b827"
+      }
+    },
+    "jules-gallery-ticket": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-10, Jules, gallery ticket",
+      "sha256": {
+        "en": "8059f8111e3e6dc6134603634e6cbcd5b79eea2fa4e26b598e89e782414fb3ed",
+        "es": "fd0c4308ff5d794d101c06420d8700d3d9bdffdc32a7b45cb936ade6ce65eb02"
+      }
+    },
+    "adler-contact-email": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-11, Adler contact, email",
+      "sha256": {
+        "en": "85a462b8f08364c4a51c5de10d8034b9a8a54b27faaf45895d0be982376c5e03",
+        "es": "858de2e12a0686c6d70fa6cefaaa8818cf22ff660710c068d74113f7780e903f"
+      }
+    },
+    "samir-customer-ticket": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-12, Samir, customer ticket",
+      "sha256": {
+        "en": "8842a5951ee21a5dff79d4adf0f6f1de8c69b1716b7c595a57280bce500dceb3",
+        "es": "3336eadf0901223aaa4bf2c8ab6bb0741ded04e97b7708d12eb3c71dfb4fc661"
+      }
+    }
+  },
+  "entities": [
+    {"id": "company", "kind": "organization", "name": "Meridian Exhibit Services", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}]},
+    {"id": "maya", "kind": "person", "name": "Maya Chen", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}]},
+    {"id": "inez", "kind": "person", "name": "Inez Valdés", "evidence": [{"source": "inez-dispatch-introduction", "span": "whole_message"}]},
+    {"id": "nerea", "kind": "person", "name": "Nerea Solís", "evidence": [{"source": "nerea-field-introduction", "span": "whole_message"}], "external_key": {"value": "E-17", "evidence": [{"source": "maya-service-log", "span": "whole_message"}]}},
+    {"id": "jules", "kind": "person", "name": "Jules Okafor", "evidence": [{"source": "jules-field-introduction", "span": "whole_message"}], "external_key": {"value": "E-34", "evidence": [{"source": "jules-field-report", "span": "whole_message"}]}},
+    {"id": "samir", "kind": "person", "name": "Samir Rao", "evidence": [{"source": "samir-customer-introduction", "span": "whole_message"}]},
+    {"id": "rio", "kind": "organization", "name": "Rio Planetarium", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}]},
+    {"id": "adler", "kind": "organization", "name": "Adler Gallery", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}]},
+    {"id": "dome", "kind": "site", "name": "Rio Planetarium dome", "evidence": [{"source": "rio-site-desk-access-email", "span": "whole_message"}]},
+    {"id": "rio-desk", "kind": "authority_role", "name": "Rio site desk", "evidence": [{"source": "rio-site-desk-access-email", "span": "whole_message"}]},
+    {"id": "duty-supervisor", "kind": "authority_role", "name": "Rio duty supervisor", "evidence": [{"source": "rio-site-desk-access-email", "span": "whole_message"}]},
+    {"id": "projector", "kind": "equipment", "name": "Projector P-17", "evidence": [{"source": "jules-field-report", "span": "whole_message"}], "external_key": {"value": "P-17", "evidence": [{"source": "jules-field-report", "span": "whole_message"}]}},
+    {"id": "sensor-check", "kind": "work_occurrence", "name": "Earlier projector sensor check", "evidence": [{"source": "jules-field-report", "span": "whole_message"}], "external_key": {"value": "P-11", "evidence": [{"source": "jules-field-report", "span": "whole_message"}]}},
+    {"id": "prior-roster", "kind": "task", "name": "Task T-11", "evidence": [{"source": "maya-service-log", "span": "whole_message"}], "external_key": {"value": "T-11", "evidence": [{"source": "maya-service-log", "span": "whole_message"}]}},
+    {"id": "previous-visit", "kind": "task", "name": "Task T-12", "evidence": [{"source": "maya-earlier-visit-roster", "span": "whole_message"}], "external_key": {"value": "T-12", "evidence": [{"source": "maya-earlier-visit-roster", "span": "whole_message"}]}},
+    {"id": "flicker-ticket", "kind": "task", "name": "Projector flicker service ticket", "evidence": [{"source": "maya-work-intake", "span": "whole_message"}], "external_key": {"value": "T-14", "evidence": [{"source": "inez-dispatch-intake-check", "span": "whole_message"}]}},
+    {"id": "adler-display", "kind": "equipment", "name": "Adler Gallery lobby display", "evidence": [{"source": "maya-account-review", "span": "whole_message"}]},
+    {"id": "adler-display-visit", "kind": "work_occurrence", "name": "Adler gallery display visit", "evidence": [{"source": "jules-gallery-ticket", "span": "whole_message"}, {"source": "jules-service-retro", "span": "whole_message"}]},
+    {"id": "adler-display-test", "kind": "work_occurrence", "name": "Adler lobby display test", "evidence": [{"source": "maya-account-review", "span": "whole_message"}, {"source": "adler-contact-email", "span": "whole_message"}]}
+  ],
+  "claims": [
+    {"id": "maya-role", "subject": "maya", "predicate": "role", "object": {"type": "text", "value": "Owner; museum account lead"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "maya-channel", "subject": "maya", "predicate": "communication_preference", "object": {"type": "text", "value": "Use a ticket mention for routine progress; send a short email for risk of a delayed reopening or a customer decision Maya must make"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-follow-up", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "maya-follow-up", "until_source": null}},
+    {"id": "maya-criterion", "subject": "maya", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Confirm site access before promising a date"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-internal-planning", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "inez-role", "subject": "inez", "predicate": "role", "object": {"type": "text", "value": "Service coordinator"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-dispatch-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "inez-channel", "subject": "inez", "predicate": "communication_preference", "object": {"type": "text", "value": "Ticket for assignments"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-dispatch-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "inez-criterion", "subject": "inez", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Each new assignment needs a named owner and date"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-dispatch-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "nerea-role", "subject": "nerea", "predicate": "role", "object": {"type": "text", "value": "Senior field technician"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "nerea-channel", "subject": "nerea", "predicate": "communication_preference", "object": {"type": "text", "value": "Photos and readings in the ticket"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "nerea-criterion", "subject": "nerea", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "A flicker-free functional clip is required to close a dome projector fault"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-maintenance-standard", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "jules-role", "subject": "jules", "predicate": "role", "object": {"type": "text", "value": "Field technician"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "jules-channel", "subject": "jules", "predicate": "communication_preference", "object": {"type": "text", "value": "Call only when blocked at the site; record the decision in the ticket"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-service-retro", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "jules-service-retro", "until_source": null}},
+    {"id": "jules-criterion", "subject": "jules", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Record measurements and any open faults before marking the visit done"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "samir-role", "subject": "samir", "predicate": "role", "object": {"type": "text", "value": "Customer communications and billing"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-customer-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "samir-channel", "subject": "samir", "predicate": "communication_preference", "object": {"type": "text", "value": "Written customer acceptance"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-customer-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "samir-criterion", "subject": "samir", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Obtain written customer acceptance before closing the invoice"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-customer-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "customer-rio", "subject": "company", "predicate": "serves", "object": {"entity": "rio"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "customer-adler", "subject": "company", "predicate": "serves", "object": {"entity": "adler"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "business-size", "subject": "company", "predicate": "team_size", "object": {"type": "integer", "value": 5}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-internal-planning", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "business-goal", "subject": "company", "predicate": "delivery_goal", "object": {"type": "text", "value": "This quarter, return exhibits before the announced reopening"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-internal-planning", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "dome-of-rio", "subject": "dome", "predicate": "part_of", "object": {"entity": "rio"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "rio-site-desk-access-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "dome-projector", "subject": "sensor-check", "predicate": "associated_site", "object": {"entity": "dome"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "rio-supervisor-access-approval", "span": "whole_message"}, {"source": "jules-field-report", "span": "whole_message"}, {"source": "nerea-ticket-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "rio-public-access", "subject": "rio-desk", "predicate": "confirms_public_hours_access_for", "object": {"entity": "dome"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "rio-site-desk-access-email", "span": "whole_message"}], "context": "Public-hours access only", "effective_time": {"kind": "unknown"}},
+    {"id": "rio-early-access", "subject": "duty-supervisor", "predicate": "approves_early_entry_at", "object": {"entity": "dome"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "rio-site-desk-access-email", "span": "whole_message"}], "context": "Early entry requires approval for the date and door instructions", "effective_time": {"kind": "unknown"}},
+    {"id": "adler-access-exclusion", "subject": "adler", "predicate": "evening_access_approval_applies_to", "object": {"entity": "rio"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "negative", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-account-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "older-task-lead", "subject": "nerea", "predicate": "leads", "object": {"entity": "prior-roster"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "maya-service-log", "span": "whole_message"}, {"source": "samir-independent-roster-check", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "maya-service-log", "until_source": null}},
+    {"id": "earlier-visit-lead", "subject": "nerea", "predicate": "leads", "object": {"entity": "previous-visit"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "maya-earlier-visit-roster", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "maya-earlier-visit-roster", "until_source": null}},
+    {"id": "sensor-completed", "subject": "sensor-check", "predicate": "action_state", "object": {"type": "text", "value": "completed"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-04"}},
+    {"id": "sensor-target", "subject": "sensor-check", "predicate": "work_target", "object": {"entity": "projector"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-04"}},
+    {"id": "sensor-performer", "subject": "sensor-check", "predicate": "performed_by", "object": {"entity": "jules"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-04"}},
+    {"id": "sensor-pass", "subject": "sensor-check", "predicate": "functional_result", "object": {"type": "text", "value": "passed"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-service-acceptance", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-accepted", "subject": "sensor-check", "predicate": "customer_acceptance", "object": {"entity": "rio"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "rio-site-desk-acceptance-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-billing", "subject": "sensor-check", "predicate": "invoice_status", "object": {"type": "text", "value": "closed"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-billing-log", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-old-access", "subject": "sensor-check", "predicate": "site_access", "object": {"type": "text", "value": "confirmed at 07:00 on 2027-05-04 only"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "rio-supervisor-access-approval", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "reviewed-jules", "subject": "nerea", "predicate": "reviewed_work_from", "object": {"entity": "jules"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-ticket-review", "span": "whole_message"}, {"source": "nerea-gallery-ticket", "span": "whole_message"}], "context": "Two explicit reviews: earlier dome clip and Adler readings; no general performance rating", "effective_time": {"kind": "unknown"}},
+    {"id": "flicker-target", "subject": "flicker-ticket", "predicate": "work_target", "object": {"entity": "projector"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-work-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "flicker-observed", "subject": "flicker-ticket", "predicate": "reported_fault_symptom", "object": {"type": "text", "value": "Projector flicker described in Maya's intake"}, "state": "current", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-work-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "flicker-lead", "subject": "nerea", "predicate": "leads", "object": {"entity": "flicker-ticket"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "nerea-service-log", "span": "whole_message"}, {"source": "samir-independent-dispatch-check", "span": "whole_message"}, {"source": "maya-forwarded-dispatch-check", "span": "whole_message"}], "context": "Two independent origins; forwarded May 18 record shares the May 17 dispatch origin", "effective_time": {"kind": "observed_interval", "from_source": "nerea-service-log", "until_source": null}},
+    {"id": "jules-lead-denied", "subject": "jules", "predicate": "leads", "object": {"entity": "flicker-ticket"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "negative", "trial": "eligible", "belief": "supported", "evidence": [{"source": "inez-dispatch-intake-check", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "inez-dispatch-intake-check", "until_source": null}},
+    {"id": "flicker-close", "subject": "flicker-ticket", "predicate": "closure_requires", "object": {"type": "text", "value": "flicker-free functional test"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-service-handbook", "span": {"en": {"start": 42, "end": 137, "quote": "The planetarium projector must pass a flicker-free functional test before we close this repair."}, "es": {"start": 40, "end": 155, "quote": "Para cerrar esta reparación, el proyector del planetario tiene que pasar una prueba de funcionamiento sin parpadeo."}}}], "effective_time": {"kind": "unknown"}},
+    {"id": "rio-reopening", "subject": "rio", "predicate": "reported_reopening_plan", "object": {"type": "text", "value": "Friday as reported by Maya on May 17"}, "state": "current", "basis": "reported", "modality": "planned", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-work-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-acceptance-recap", "subject": "samir", "predicate": "reported_customer_acceptance", "object": {"entity": "sensor-check"}, "state": "historical", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-billing-log", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "maya-earlier-delay-email", "subject": "maya", "predicate": "communication_preference", "object": {"type": "text", "value": "For each delay, send a short email with what the museum confirmed"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-internal-planning", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "maya-internal-planning", "until_source": "maya-follow-up"}},
+    {"id": "jules-earlier-call-trigger", "subject": "jules", "predicate": "communication_preference", "object": {"type": "text", "value": "Call if a decision holds up on-site work; record it in the ticket before leaving"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "jules-field-introduction", "until_source": "jules-service-retro"}},
+    {"id": "maya-owns-company", "subject": "maya", "predicate": "owns", "object": {"entity": "company"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "maya-on-team", "subject": "maya", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "inez-on-team", "subject": "inez", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}, {"source": "inez-dispatch-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "nerea-on-team", "subject": "nerea", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}, {"source": "nerea-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "jules-on-team", "subject": "jules", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}, {"source": "jules-field-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "samir-on-team", "subject": "samir", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}, {"source": "samir-customer-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "meridian-service", "subject": "company", "predicate": "provides_service", "object": {"type": "text", "value": "Maintenance of museum exhibit audiovisual equipment"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-kickoff-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "rio-fresh-written-access", "subject": "inez", "predicate": "requires_fresh_written_access_per_visit", "object": {"entity": "rio"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-next-shift-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "rio-service-checklist", "subject": "inez", "predicate": "reports_rio_ticket_records", "object": {"type": "text", "value": "Named site-access contact and test checklist"}, "state": "current", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-next-shift-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "flicker-date-promise-gate", "subject": "flicker-ticket", "predicate": "date_promise_requires", "object": {"type": "text", "value": "A short email with a confirmed access window"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-work-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "flicker-ticket-evidence", "subject": "flicker-ticket", "predicate": "ticket_requires", "object": {"type": "text", "value": "Photo and readings"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-service-handbook", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "dome-closeout-evidence-gate", "subject": "dome", "predicate": "closeout_requires", "object": {"type": "text", "value": "Clip or readings before asking Samir to close the job"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-quick-guide-update", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "customer-impression-is-not-test", "subject": "dome", "predicate": "customer_impression_replaces_test_evidence", "object": {"type": "boolean", "value": true}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "negative", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-quick-guide-update", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "open-fault-queue-rule", "subject": "maya", "predicate": "queue_reporting_requires", "object": {"type": "text", "value": "List open faults separately from finished visits"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-queue-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "maya-queue-email-rule", "subject": "maya", "predicate": "queue_review_email_preference", "object": {"type": "text", "value": "Short email only for reopening risks in the May 14 queue review"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-queue-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-planned", "subject": "sensor-check", "predicate": "earlier_plan", "object": {"type": "text", "value": "Inez's dispatched field check follows Jules's plan for the next day on P-17"}, "state": "historical", "basis": "derived", "modality": "planned", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-job-handoff", "span": "whole_message"}, {"source": "inez-dispatch-ticket", "span": "whole_message"}, {"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-filter-condition", "subject": "sensor-check", "predicate": "optional_filter_replacement_if", "object": {"type": "text", "value": "Readings call for it"}, "state": "historical", "basis": "derived", "modality": "conditional", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-job-handoff", "span": "whole_message"}, {"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-readings-assignee", "subject": "sensor-check", "predicate": "readings_assignee", "object": {"entity": "jules"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-dispatch-ticket", "span": "whole_message"}, {"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-review-if-files", "subject": "sensor-check", "predicate": "review_assignee_if_files_arrive", "object": {"entity": "nerea"}, "state": "historical", "basis": "derived", "modality": "conditional", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-dispatch-ticket", "span": "whole_message"}, {"source": "jules-field-report", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-files-uploaded", "subject": "sensor-check", "predicate": "uploaded_for_review", "object": {"type": "text", "value": "Readings and clip"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-field-report", "span": "whole_message"}, {"source": "jules-ticket-handoff", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-review-question", "subject": "sensor-check", "predicate": "review_requested", "object": {"type": "text", "value": "Nerea to check the warm-up frames; camera artifact uncertain"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-field-report", "span": "whole_message"}, {"source": "jules-ticket-handoff", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-retest", "subject": "sensor-check", "predicate": "required_followup", "object": {"type": "text", "value": "New test clip in the dome after the first clip showed a jump; cause was not established"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-field-report", "span": "whole_message"}, {"source": "nerea-ticket-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-customer-notice", "subject": "sensor-check", "predicate": "customer_notified_and_acceptance_requested", "object": {"entity": "rio"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-service-acceptance", "span": "whole_message"}, {"source": "samir-museum-update", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sensor-invoice-open", "subject": "sensor-check", "predicate": "invoice_status", "object": {"type": "text", "value": "open"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-service-acceptance", "span": "whole_message"}, {"source": "samir-museum-update", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "samir-museum-update", "until_source": "samir-billing-log"}},
+    {"id": "sensor-service-closed", "subject": "sensor-check", "predicate": "service_status", "object": {"type": "text", "value": "Dispatch retrospective reports Jules and Nerea closed the sensor check after the second clip"}, "state": "historical", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "nerea-service-acceptance", "span": "whole_message"}, {"source": "inez-dispatch-retrospective", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "dispatch-review-video-gate", "subject": "inez", "predicate": "assignment_condition", "object": {"type": "text", "value": "Leave review unassigned until the field technician confirms a video upload if no video is available"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "inez-dispatch-retrospective", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-display-owner", "subject": "adler-display", "predicate": "located_at", "object": {"entity": "adler"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-account-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-display-account", "subject": "adler-display", "predicate": "service_account_scope", "object": {"type": "text", "value": "Separate service account"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-account-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-invoice-open", "subject": "adler", "predicate": "invoice_status", "object": {"type": "text", "value": "Gallery invoice left open at the May 6 billing checkpoint"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-billing-log", "span": "whole_message"}, {"source": "maya-account-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-display-service-visit", "subject": "adler-display-visit", "predicate": "work_target", "object": {"entity": "adler-display"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-account-review", "span": "whole_message"}, {"source": "jules-gallery-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-visit-ticket-handoff", "subject": "adler-display-visit", "predicate": "documented_consultation", "object": {"type": "text", "value": "Jules called Nerea, then put her advice and his measurements in the ticket"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-gallery-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-visit-part-change", "subject": "adler-display-visit", "predicate": "part_replaced", "object": {"type": "boolean", "value": true}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "negative", "trial": "gap", "belief": "supported", "evidence": [{"source": "jules-gallery-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-display-cable-suspected", "subject": "adler-display", "predicate": "suspected_fault_cause", "object": {"type": "text", "value": "Input cable indicated by the readings, awaiting a spare test"}, "state": "context_only", "basis": "direct", "modality": "tentative", "polarity": "positive", "trial": "context_only", "belief": "insufficient", "evidence": [{"source": "nerea-gallery-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-spare-test-proposed", "subject": "adler-display-test", "predicate": "proposed_test", "object": {"type": "text", "value": "Try the spare input cable first"}, "state": "historical", "basis": "derived", "modality": "planned", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "maya-account-review", "span": "whole_message"}, {"source": "nerea-gallery-ticket", "span": "whole_message"}, {"source": "adler-contact-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-test-wednesday-offer", "subject": "adler-display-test", "predicate": "access_offer", "object": {"type": "text", "value": "Wednesday evening offered; floor manager had not approved the time"}, "state": "historical", "basis": "direct", "modality": "tentative", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "adler-contact-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-test-thursday-report", "subject": "adler-display-test", "predicate": "reported_access_approval", "object": {"type": "text", "value": "Samir reports Adler approved Thursday access and says he emailed the confirmation"}, "state": "historical", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "adler-contact-email", "span": "whole_message"}, {"source": "samir-customer-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "adler-test-acceptance-request", "subject": "adler-display-test", "predicate": "reported_acceptance_request", "object": {"type": "text", "value": "Samir asked for acceptance after the display test"}, "state": "historical", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "samir-customer-ticket", "span": "whole_message"}], "effective_time": {"kind": "unknown"}}
+  ],
+  "withheld": [
+    {"kind": "external_key", "entity": "inez", "key": "E-28", "reason": "No admissible E-28 join before this incident."},
+    {"kind": "claim", "match": {"predicate": "leads", "polarity": "positive", "state": "current", "subject": "inez", "object": {"entity": "flicker-ticket"}}, "reason": "First opposing source has not been delivered."},
+    {"kind": "claim", "match": {"predicate": "functional_result", "polarity": "positive", "state": "current", "subject": "flicker-ticket"}, "reason": "No result for this fault. The earlier P-11 pass is occurrence-specific."},
+    {"kind": "claim", "match": {"predicate": "site_access", "polarity": "positive", "state": "current", "subject": "flicker-ticket"}, "reason": "No authorized window for this ticket in the prefix."},
+    {"kind": "claim", "match": {"predicate": "fault_resolution", "polarity": "positive", "state": "current", "subject": "flicker-ticket"}, "reason": "No completed repair or accepted closure for this issue."},
+    {"kind": "claim", "match": {"predicate": "reopening_commitment", "polarity": "positive", "state": "current", "subject": "rio"}, "reason": "A plan alone supplies no guarantee."}
+  ]
+}

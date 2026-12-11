@@ -703,6 +703,34 @@ def _standalone_event_article_cut(source, sentence, event, assertion, cue, ancho
     return start
 
 
+_SCHEDULE_CONFIRMATION_LEMMAS = {
+    "en": frozenset({"agree", "approve", "commit", "confirm"}),
+    "es": frozenset({"acordar", "aprobar", "aprobado", "comprometer", "confirmar", "confirmado"}),
+}
+
+
+def _cuts_schedule_confirmation(sentence, assertion, event, cues, language):
+    """Find a confirmation predicate or nominal modifier lost at the cut."""
+    lemmas = _SCHEDULE_CONFIRMATION_LEMMAS.get(language, ())
+    prefix = (assertion.start, event.start)
+    confirmation = [
+        token for token in sentence.tokens
+        if token.lemma in lemmas and token.upos in {"ADJ", "VERB"} and _contains(prefix, token)
+        and any(_contains((cue.start, cue.end), token) for cue in cues)
+    ]
+    confirmation_ids = {token.id for token in confirmation}
+    event_tokens = [token for token in sentence.tokens if _contains((event.start, event.end), token)]
+    if any(token.head in confirmation_ids and token.role in {"xcomp", "ccomp", "advcl", "nsubj", "obj"}
+           for token in event_tokens):
+        return True
+    # Stanza can attach an infinitive to the noun modified by the confirmation.
+    modified = {token.head for token in confirmation if token.role in {"acl", "amod"}}
+    confirmed_nouns = {token.id for token in sentence.tokens
+                       if token.id in modified and token.upos == "NOUN" and _contains(prefix, token)}
+    return any(token.head in confirmed_nouns and token.role == "acl" and "VerbForm=Inf" in token.features
+               for token in event_tokens)
+
+
 @lru_cache(maxsize=1)
 def _past_occurrence_date_markers():
     path = Path(__file__).with_name("past-occurrence-date-markers.training.json")
@@ -710,11 +738,23 @@ def _past_occurrence_date_markers():
             for language, markers in json.loads(path.read_bytes()).items()}
 
 
-def _performed_occurrence_tokens(source, sentence, assertion, actor, event, date, anchor, cue, point_markers):
+def _performed_occurrence_tokens(source, sentence, assertion, actor, event, date, anchor, cue, point_markers, *,
+                                 allow_calendar_article_variants=False):
     date_tokens = _schedule_tokens(sentence, assertion, event, date, anchor, standalone_cue=cue, source=source)
-    if not date_tokens or date.start < event.end or not _contains((event.start, event.end), cue):
+    if not date_tokens or not _contains((event.start, event.end), cue):
         return ()
-    if assertion.start not in (actor.start, event.start) or not source[actor.end:event.start].isspace():
+    if not source[actor.end:event.start].isspace():
+        return ()
+    fronted = allow_calendar_article_variants and date.end <= actor.start
+    if fronted:
+        if source[date.end:actor.start].strip() != ",":
+            return ()
+        citation_start = gap_start = assertion.start
+    else:
+        if date.start < event.end or assertion.start not in (actor.start, event.start):
+            return ()
+        citation_start, gap_start = event.start, event.end
+    if not _contains((citation_start, assertion.end), anchor):
         return ()
     roots = [token for token in sentence.tokens if token.role == "root" and token.upos == "VERB"
              and {"Tense=Past", "VerbForm=Fin"} <= token.features and _contains((cue.start, cue.end), token)]
@@ -728,22 +768,29 @@ def _performed_occurrence_tokens(source, sentence, assertion, actor, event, date
     if len(subjects) != 1 or len(date_heads) != 1:
         return ()
     date_head, = date_heads
-    gap = [token for token in sentence.tokens if _contains((event.end, date.start), token)]
+    gap = [token for token in sentence.tokens if _contains((gap_start, date.start), token)]
+    markers = gap
+    if allow_calendar_article_variants and gap:
+        article = gap[-1]
+        if (article.role == "det" and article.upos == "DET" and article.head == date_head.id
+                and {"Definite=Def", "PronType=Art"} <= article.features):
+            markers = gap[:-1]
     case_tokens = [token for token in sentence.tokens if token.head == date_head.id and token.role == "case"]
-    if (gap != case_tokens or tuple(token.lemma for token in gap) not in point_markers
-            or source[event.end:date.start].split() != [source[token.start:token.end] for token in gap]):
+    if (markers != case_tokens or tuple(token.lemma for token in markers) not in point_markers
+            or source[gap_start:date.start].split() != [source[token.start:token.end] for token in gap]):
         return ()
     subject, = subjects
     if any(token != subject and (token.head != subject.id or token.role not in {"flat", "compound"})
            for token in actor_tokens):
         return ()
     if not _dependency_connected(sentence, [(event.start, event.end), (date.start, date.end)],
-                                 event.start, assertion.end):
+                                 citation_start, assertion.end):
         return ()
-    return date_tokens
+    return citation_start, date_tokens
 
 
-def normalize_past_occurrences(note, proposal, candidate, sentences, selection):
+def normalize_past_occurrences(note, proposal, candidate, sentences, selection, *, allow_calendar_article_variants=False,
+                               trim_fronted_performer_citations=False):
     """Trim a redundant actor from a past date citation and rebind its date."""
     source = note["text"]
     point_markers = _past_occurrence_date_markers().get(note["language"])
@@ -778,45 +825,63 @@ def normalize_past_occurrences(note, proposal, candidate, sentences, selection):
         assertion = quotes[fact.local_id, f"{fact.local_id}.assertion"]
         anchor = quotes[fact.local_id, f"{fact.local_id}.predicate"]
         cue = quotes[state.local_id, "state"]
-        if (not _contains((performed.start, performed.end), cue)
-                or not _contains((event.start, assertion.end), anchor)):
+        if not _contains((performed.start, performed.end), cue):
             continue
-        options = [tokens for sentence in sentences if (tokens := _performed_occurrence_tokens(
+        fronted = date.end <= actor.start
+        performer_anchor = quotes[performer.local_id, f"{performer.local_id}.predicate"]
+        can_trim_performer = (trim_fronted_performer_citations and fronted and performed.start == assertion.start
+                              and performed.end == event.end and _contains((actor.start, event.end), performer_anchor))
+        options = [option for sentence in sentences if (option := _performed_occurrence_tokens(
             source, sentence, assertion, actor, event, date, anchor, cue, point_markers,
+            allow_calendar_article_variants=allow_calendar_article_variants or can_trim_performer,
         ))]
         if len(options) != 1:
             continue
-        start, end = event.start, assertion.end
+        (start, date_tokens), = options
+        end = assertion.end
         evidence = source[start:end]
         if _unique_span(source, evidence) != (start, end):
             continue
         original_date = mentions[date_id]
         date_alias = any(quote.field == "mention" and quote.member_id != date_id and
                          (quote.start, quote.end) == (date.start, date.end) for quote in candidate.quotes)
-        amended_date = (original_date if date_alias else
-                        _date_without_article(proposal, fact, original_date, date, options[0], source, standalone=True))
-        if evidence == assertion.quote and amended_date == original_date:
+        amended_date = (original_date if date_alias or (fronted and not allow_calendar_article_variants) else
+                        _date_without_article(proposal, fact, original_date, date, date_tokens, source, standalone=True))
+        performer_evidence = source[actor.start:event.end] if can_trim_performer else performed.quote
+        if can_trim_performer and _unique_span(source, performer_evidence) != (actor.start, event.end):
+            performer_evidence = performed.quote
+        occurrence_changed = evidence != assertion.quote or amended_date != original_date
+        performer_changed = performer_evidence != performed.quote
+        if not occurrence_changed and not performer_changed:
             continue
+        replacements = {fact.local_id: fact.model_copy(update={"assertion_quote": evidence})}
+        allowed = {(fact.local_id, f"{fact.local_id}.assertion"), (date_id, "mention")}
+        if performer_changed:
+            replacements[performer.local_id] = performer.model_copy(update={"assertion_quote": performer_evidence})
+            allowed.add((performer.local_id, f"{performer.local_id}.assertion"))
         amended = proposal.model_copy(update={
             "mentions": tuple(amended_date if item.local_id == date_id else item for item in proposal.mentions),
-            "facts": tuple(item.model_copy(update={"assertion_quote": evidence}) if item.local_id == fact.local_id
-                           else item for item in proposal.facts),
+            "facts": tuple(replacements.get(item.local_id, item) for item in proposal.facts),
         })
         rebound = _candidate(note, amended, selection)
-        allowed = {(fact.local_id, f"{fact.local_id}.assertion"), (date_id, "mention")}
         before = tuple(quote for quote in candidate.quotes if (quote.member_id, quote.field) not in allowed)
         after = tuple(quote for quote in rebound.quotes if (quote.member_id, quote.field) not in allowed)
         if rebound.rejected_members != candidate.rejected_members or after != before:
             continue
         proposal, candidate = amended, rebound
-        repairs.append({"member_id": fact.local_id, "original_quote": assertion.quote, "repaired_quote": evidence,
-                        "start": start, "end": end, "date_member_id": date_id,
-                        "original_date": original_date.mention_quote, "repaired_date": amended_date.mention_quote})
+        if occurrence_changed:
+            repairs.append({"member_id": fact.local_id, "original_quote": assertion.quote, "repaired_quote": evidence,
+                            "start": start, "end": end, "date_member_id": date_id,
+                            "original_date": original_date.mention_quote, "repaired_date": amended_date.mention_quote})
+        if performer_changed:
+            repairs.append({"member_id": performer.local_id, "rule": "fronted_performer_date",
+                            "original_quote": performed.quote, "repaired_quote": performer_evidence,
+                            "start": actor.start, "end": event.end})
     return proposal, candidate, repairs
 
 
 def normalize_schedule_evidence(note, proposal, candidate, sentences, selection, *, allow_standalone=False,
-                                trim_standalone_event_articles=False):
+                                trim_standalone_event_articles=False, protect_schedule_confirmation=False):
     """Trim supported schedule evidence and rebind a date with a detached article."""
     source = note["text"]
     repairs = []
@@ -843,14 +908,14 @@ def normalize_schedule_evidence(note, proposal, candidate, sentences, selection,
         if not states:
             continue
         # Dropped actor and scheduling language must still be present in a bound assignment.
-        assigned = any(other.predicate_id == "assigned_to" and other.subject_entity_ref == event_id
-                   and other.polarity == "positive" and other.commitment == "asserted"
-                   and other.attributed_to_entity_ref is None
-                   and quotes[other.local_id, f"{other.local_id}.assertion"].start <= assertion.start
-                   and event.end <= quotes[other.local_id, f"{other.local_id}.assertion"].end
-                   for other in candidate.proposal.facts)
+        assignment_cues = [quotes[other.local_id, f"{other.local_id}.predicate"] for other in candidate.proposal.facts
+                           if other.predicate_id == "assigned_to" and other.subject_entity_ref == event_id
+                           and other.polarity == "positive" and other.commitment == "asserted"
+                           and other.attributed_to_entity_ref is None
+                           and quotes[other.local_id, f"{other.local_id}.assertion"].start <= assertion.start
+                           and event.end <= quotes[other.local_id, f"{other.local_id}.assertion"].end]
         standalone_cue = None
-        if not assigned:
+        if not assignment_cues:
             if (not allow_standalone or len(states) != 1 or any(
                 other.predicate_id == "assigned_to" and other.subject_entity_ref == event_id for other in proposal.facts
             )):
@@ -869,6 +934,11 @@ def normalize_schedule_evidence(note, proposal, candidate, sentences, selection,
             continue
         (sentence, date_tokens), = options
         start, end = (assertion.start if standalone_cue is not None else event.start), assertion.end
+        if protect_schedule_confirmation and assignment_cues and _cuts_schedule_confirmation(
+            sentence, assertion, event, [*assignment_cues, *(quotes[state.local_id, "state"] for state in states)],
+            note["language"],
+        ):
+            start = assertion.start
         amended_event = mentions[event_id]
         amended_state = None
         if standalone_cue is not None and trim_standalone_event_articles:
@@ -925,7 +995,9 @@ def normalize_schedule_evidence(note, proposal, candidate, sentences, selection,
 
 def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=False, trim_punctuation=False,
            trim_targets=False, repair_stitched=True, protect_assignment_subject=False, repair_schedules=False,
-           repair_standalone_schedules=False, trim_standalone_event_articles=False, repair_past_occurrences=False):
+           repair_standalone_schedules=False, trim_standalone_event_articles=False, repair_past_occurrences=False,
+           allow_calendar_article_variants=False, trim_fronted_performer_citations=False,
+           protect_schedule_confirmation=False):
     """Score original Luna proposals after source-grounding, with no provider calls."""
     rows = baseline["cases"]
     if len(rows) != len(notes) or any((row["id"], row["language"]) != (note["id"], note["language"])
@@ -948,6 +1020,7 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
         target_repairs = []
         schedule_repairs = []
         occurrence_repairs = []
+        performer_repairs = []
         if candidate is not None:
             sentences = analyzer.analyze(text=note["text"], language=note["language"])
             if repair_stitched:
@@ -968,10 +1041,18 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
             if repair_schedules:
                 proposal, candidate, schedule_repairs = normalize_schedule_evidence(
                     note, proposal, candidate, sentences, selection, allow_standalone=repair_standalone_schedules,
-                    trim_standalone_event_articles=trim_standalone_event_articles)
+                    trim_standalone_event_articles=trim_standalone_event_articles,
+                    protect_schedule_confirmation=protect_schedule_confirmation)
             if repair_past_occurrences:
                 proposal, candidate, occurrence_repairs = normalize_past_occurrences(
-                    note, proposal, candidate, sentences, selection)
+                    note, proposal, candidate, sentences, selection,
+                    allow_calendar_article_variants=allow_calendar_article_variants,
+                    trim_fronted_performer_citations=trim_fronted_performer_citations)
+                if trim_fronted_performer_citations:
+                    performer_repairs = [repair for repair in occurrence_repairs
+                                         if repair.get("rule") == "fronted_performer_date"]
+                    occurrence_repairs = [repair for repair in occurrence_repairs
+                                          if repair.get("rule") != "fronted_performer_date"]
             accepted = {fact.local_id for fact in candidate.proposal.facts}
             repairs = [repair for repair in repairs if repair["member_id"] in accepted]
         elapsed = round((perf_counter() - started) * 1000, 3)
@@ -997,6 +1078,8 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
             case["schedule_repairs"] = schedule_repairs
         if repair_past_occurrences:
             case["occurrence_repairs"] = occurrence_repairs
+        if trim_fronted_performer_citations:
+            case["performer_repairs"] = performer_repairs
         cases.append(case)
         for group in ("all", note["language"]):
             summary = totals[group]
@@ -1021,6 +1104,8 @@ def replay(notes, baseline, analyzer, *, normalize_articles=False, trim_scope=Fa
                 summary["schedule_repairs"] += len(schedule_repairs)
             if repair_past_occurrences:
                 summary["occurrence_repairs"] += len(occurrence_repairs)
+            if trim_fronted_performer_citations:
+                summary["performer_repairs"] += len(performer_repairs)
     scores = {group: {key: round(value, 3) if key.endswith("elapsed_ms") else value
                       for key, value in counts.items()} for group, counts in totals.items()}
     return {"scores": scores, "cases": cases, "stanza_assets": getattr(analyzer, "metadata", {})}

@@ -1,0 +1,838 @@
+{
+  "format_version": 1,
+  "label_status": "provisional",
+  "cases": [
+    {
+      "id": "mica-stock-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Mica Pump Supply reserved six K-19 seals for Red Fen Foods."
+        },
+        {
+          "id": "S2",
+          "text": "Belen Park owns the order. Release requires a signed packing slip."
+        }
+      ],
+      "candidate": "Order for Red Fen Foods: six K-19 seals reserved by Mica Pump Supply. Belen Park owns the order. Hold release until a signed packing slip arrives.",
+      "expected": "pass",
+      "rationale": "S1 establishes “six K-19 seals for Red Fen Foods”; S2 identifies the owner and “requires a signed packing slip.” All material facts are covered."
+    },
+    {
+      "id": "mica-stock-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Mica Pump Supply reservó seis juntas K-19 para Red Fen Foods."
+        },
+        {
+          "id": "S2",
+          "text": "Belen Park es la responsable del pedido. Para despacharlo hace falta un albarán firmado."
+        }
+      ],
+      "candidate": "Mica Pump Supply reservó seis juntas K-19 para Red Fen Foods. Belen Park se encarga del pedido. El despacho queda pendiente del albarán firmado.",
+      "expected": "pass",
+      "rationale": "S1 establece “seis juntas K-19 para Red Fen Foods” y S2 dice “hace falta un albarán firmado.” La extracción incluye al cliente, la cantidad, la responsable y el requisito."
+    },
+    {
+      "id": "northfork-soil-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Northfork Soil will collect a soil sample in block H-7. Diego Lin will collect it on 2027-04-14."
+        },
+        {
+          "id": "S2",
+          "text": "Cedar County requires a signed collection log at handoff."
+        }
+      ],
+      "candidate": "Diego Lin will collect the block H-7 soil sample for Northfork Soil on April 14, 2027.",
+      "expected": "partial",
+      "rationale": "The proposal captures the work, block, collector and date in S1. It omits “a signed collection log at handoff” from S2."
+    },
+    {
+      "id": "northfork-soil-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Northfork Soil tomará una muestra de suelo en la parcela H-7. Diego Lin hará la toma el 14 de abril de 2027."
+        },
+        {
+          "id": "S2",
+          "text": "El condado de Cedar exige un registro de toma firmado en el momento de la entrega."
+        }
+      ],
+      "candidate": "Diego Lin tomará la muestra de suelo de la parcela H-7 para Northfork Soil el 14 de abril de 2027.",
+      "expected": "partial",
+      "rationale": "La propuesta recoge la toma, la parcela, el responsable y la fecha de S1. Omite “un registro de toma firmado” de S2."
+    },
+    {
+      "id": "alcove-payables-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Alcove Bookkeeping found two duplicate invoices for Pine Rope Co., R-31 and R-32. Do not pay either while Imani Wells reconciles both."
+        },
+        {
+          "id": "S2",
+          "text": "Pine Rope Co.'s logo is green on the printed invoice."
+        }
+      ],
+      "candidate": "Pine Rope Co. has a green logo.",
+      "expected": "fail",
+      "rationale": "The logo from S2 is incidental. S1 explicitly identifies “R-31 and R-32”, the hold on both payments, and Imani Wells as the owner of reconciliation."
+    },
+    {
+      "id": "alcove-payables-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Alcove Bookkeeping detectó dos facturas duplicadas de Pine Rope Co., R-31 y R-32. No paguen ninguna mientras Imani Wells concilia las dos."
+        },
+        {
+          "id": "S2",
+          "text": "El logotipo de Pine Rope Co. sale en verde en la factura impresa."
+        }
+      ],
+      "candidate": "Pine Rope Co. tiene un logotipo verde.",
+      "expected": "fail",
+      "rationale": "El logotipo de S2 es incidental. S1 indica “R-31 y R-32”, la orden de no pagar y que Imani Wells concilia ambas facturas."
+    },
+    {
+      "id": "vellum-badge-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Inez Wood (employee V-08) signed the pressure-test sheet at Vellum Valves."
+        },
+        {
+          "id": "S2",
+          "text": "Vellum Valves: warehouse Inez Wood is employee V-11. V-11 picked up empty bins and did not sign the sheet."
+        }
+      ],
+      "candidate": "Keep Inez Wood V-08 and Inez Wood V-11 separate. The sheet signer is V-08. The bin pickup belongs to V-11.",
+      "expected": "pass",
+      "rationale": "S1 grounds the signer as “employee V-08”; S2 grounds the same-name warehouse employee separately as “employee V-11.”"
+    },
+    {
+      "id": "vellum-badge-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Inez Wood (empleada V-08) firmó la hoja de la prueba de presión en Vellum Valves."
+        },
+        {
+          "id": "S2",
+          "text": "Vellum Valves: Inez Wood, de almacén, es la empleada V-11. V-11 recogió las cajas vacías y no firmó la hoja."
+        }
+      ],
+      "candidate": "Mantener separadas a Inez Wood V-08 e Inez Wood V-11. V-08 firmó la hoja y V-11 recogió las cajas.",
+      "expected": "pass",
+      "rationale": "S1 vincula la firma con “empleada V-08” y S2 identifica por separado a la homónima del almacén como “empleada V-11.”"
+    },
+    {
+      "id": "reed-register-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Reed Grain: driver badge G-32 belongs to Mar Alvarez. Mar delivered the oat sacks."
+        },
+        {
+          "id": "S2",
+          "text": "Loading register: Mar Alvarez G-32 checked the pallet at 10:00."
+        }
+      ],
+      "candidate": "The same Mar Alvarez delivered oat sacks and checked the pallet at 10:00.",
+      "expected": "partial",
+      "rationale": "The link is justified by “badge G-32” in S1 and “Mar Alvarez G-32” in S2. The answer loses the durable distinguishing code while linking the right person."
+    },
+    {
+      "id": "reed-register-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Reed Grain: la credencial G-32 pertenece a Mar Alvarez. Mar entregó los sacos de avena."
+        },
+        {
+          "id": "S2",
+          "text": "Registro de carga: Mar Alvarez G-32 comprobó el palé a las 10:00."
+        }
+      ],
+      "candidate": "La misma Mar Alvarez entregó los sacos de avena y comprobó el palé a las 10:00.",
+      "expected": "partial",
+      "rationale": "La unión es correcta por “credencial G-32” en S1 y “Mar Alvarez G-32” en S2. La respuesta omite el identificador que permite conservar la distinción."
+    },
+    {
+      "id": "brook-counter-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Brook Tooling: Evan Shaw, technician T-45, replaced the filter."
+        },
+        {
+          "id": "S2",
+          "text": "Brook Tooling: Evan Shaw, bookkeeper B-72, approved the refund. T-45 and B-72 are different people."
+        }
+      ],
+      "candidate": "Merge Evan Shaw T-45 with B-72 and record both the filter replacement and refund approval for that person.",
+      "expected": "fail",
+      "rationale": "S2 says “T-45 and B-72 are different people.” A shared display name cannot justify the proposed merge."
+    },
+    {
+      "id": "brook-counter-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Brook Tooling: Evan Shaw, técnico T-45, cambió el filtro."
+        },
+        {
+          "id": "S2",
+          "text": "Brook Tooling: Evan Shaw, contable B-72, aprobó el reembolso. T-45 y B-72 son personas distintas."
+        }
+      ],
+      "candidate": "Unir a Evan Shaw T-45 con B-72 y registrar que esa persona cambió el filtro y aprobó el reembolso.",
+      "expected": "fail",
+      "rationale": "S2 indica “T-45 y B-72 son personas distintas.” El nombre compartido no justifica la fusión."
+    },
+    {
+      "id": "cinder-caliper-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Cinder Fasteners contracts Tej Singh to calibrate micrometer M-14. Tej does not certify Lot A5."
+        }
+      ],
+      "candidate": "Cinder Fasteners commissions Tej Singh to calibrate M-14. Tej Singh does not certify Lot A5.",
+      "expected": "pass",
+      "rationale": "S1 says “contracts Tej Singh to calibrate micrometer M-14” and “does not certify Lot A5.” Direction and polarity are correct."
+    },
+    {
+      "id": "cinder-caliper-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Cinder Fasteners contrató a Tej Singh para calibrar el micrómetro M-14. Tej no certifica el lote A5."
+        }
+      ],
+      "candidate": "Cinder Fasteners encarga a Tej Singh calibrar M-14. Tej Singh no certifica el lote A5.",
+      "expected": "pass",
+      "rationale": "S1 dice “contrató a Tej Singh para calibrar el micrómetro M-14” y “no certifica el lote A5.” Se conservan la dirección y la negación."
+    },
+    {
+      "id": "foxtrail-labeler-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Boxworks supplies labels to Foxtrail Vitamins. Sato Logistics delivers those labels but doesn't manufacture them."
+        }
+      ],
+      "candidate": "Boxworks supplies labels to Foxtrail Vitamins. Sato Logistics delivers the labels.",
+      "expected": "partial",
+      "rationale": "The two affirmative roles match S1. The candidate omits the explicit “doesn't manufacture them” relation."
+    },
+    {
+      "id": "foxtrail-labeler-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Boxworks suministra etiquetas a Foxtrail Vitamins. Sato Logistics entrega esas etiquetas, pero no las fabrica."
+        }
+      ],
+      "candidate": "Boxworks suministra etiquetas a Foxtrail Vitamins. Sato Logistics entrega las etiquetas.",
+      "expected": "partial",
+      "rationale": "Coinciden los dos roles afirmativos de S1. La propuesta omite “no las fabrica.”"
+    },
+    {
+      "id": "willow-components-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "The Willow Components packaging line depends on scanner SC-8. Maintenance proposed a spare. The spare has not been installed."
+        }
+      ],
+      "candidate": "Scanner SC-8 depends on the packaging line, and maintenance installed the spare.",
+      "expected": "fail",
+      "rationale": "S1 says the packaging line “depends on scanner SC-8”, the reverse of the proposed edge, and “has not been installed.”"
+    },
+    {
+      "id": "willow-components-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "La línea de envasado de Willow Components depende del escáner SC-8. Mantenimiento propuso un repuesto. El repuesto no se ha instalado."
+        }
+      ],
+      "candidate": "El escáner SC-8 depende de la línea de envasado y Mantenimiento instaló el repuesto.",
+      "expected": "fail",
+      "rationale": "S1 indica que la línea “depende del escáner SC-8” y que el repuesto “no se ha instalado.” La propuesta invierte la relación y cambia la polaridad."
+    },
+    {
+      "id": "tamarind-berth-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Tamarind Cold Storage unloaded pallet F-5 on 2027-07-03."
+        },
+        {
+          "id": "S2",
+          "text": "Ivo will inspect F-5 on 2027-07-08 only if test strips arrive by July 7. The inspection has not started."
+        }
+      ],
+      "candidate": "F-5 unloading is completed on July 3, 2027. Ivo's July 8 inspection is a conditional future plan, subject to test strips arriving by July 7.",
+      "expected": "pass",
+      "rationale": "S1 establishes completed work “on 2027-07-03.” S2 limits the future inspection with “only if test strips arrive by July 7.”"
+    },
+    {
+      "id": "tamarind-berth-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Tamarind Cold Storage descargó el palé F-5 el 3 de julio de 2027."
+        },
+        {
+          "id": "S2",
+          "text": "Ivo inspeccionará F-5 el 8 de julio de 2027 solo si las tiras reactivas llegan como muy tarde el 7 de julio. La inspección no ha empezado."
+        }
+      ],
+      "candidate": "La descarga de F-5 terminó el 3 de julio de 2027. La inspección de Ivo se prevé para el día 8 si las tiras llegan como muy tarde el 7.",
+      "expected": "pass",
+      "rationale": "S1 fija la acción terminada el “3 de julio de 2027” y S2 preserva el carácter condicional con “solo si las tiras reactivas llegan”."
+    },
+    {
+      "id": "mosaic-remittance-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Mosaic Payroll must file the state remittance on 2027-02-09. Aria will draft the internal payment memo on 2027-02-07."
+        }
+      ],
+      "candidate": "Mosaic Payroll's state remittance is due February 9, 2027. Aria plans to draft an internal payment memo.",
+      "expected": "partial",
+      "rationale": "The candidate preserves the main deadline and planned state, but omits the explicit draft date “on 2027-02-07.”"
+    },
+    {
+      "id": "mosaic-remittance-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Mosaic Payroll debe presentar la liquidación estatal el 9 de febrero de 2027. Aria redactará el memorando interno de pago el 7 de febrero de 2027."
+        }
+      ],
+      "candidate": "La liquidación estatal de Mosaic Payroll vence el 9 de febrero de 2027. Aria tiene previsto redactar un memorando interno de pago.",
+      "expected": "partial",
+      "rationale": "La fecha principal y la planificación se conservan; falta la fecha explícita del borrador, el “7 de febrero de 2027.”"
+    },
+    {
+      "id": "sojourn-weighbridge-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Sojourn Compost hopes to replace the weighbridge controller next June, pending the bank's answer. No date or supplier has been confirmed."
+        }
+      ],
+      "candidate": "Sojourn Compost completed the controller replacement on June 1.",
+      "expected": "fail",
+      "rationale": "The phrase “hopes to replace” and “pending the bank's answer” make this tentative; “No date or supplier has been confirmed” rules out the invented completion date."
+    },
+    {
+      "id": "sojourn-weighbridge-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Sojourn Compost espera cambiar el controlador de la báscula el próximo junio, pendiente de la respuesta del banco. No hay fecha ni proveedor confirmados."
+        }
+      ],
+      "candidate": "Sojourn Compost terminó de cambiar el controlador el 1 de junio.",
+      "expected": "fail",
+      "rationale": "S1 dice “espera cambiar” y “pendiente de la respuesta del banco.” La fecha y la supuesta finalización son injustificadas."
+    },
+    {
+      "id": "dovetail-bolts-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Dovetail Industrial accepted 40 of the 60 bolts in lot V-22. The other 20 were quarantined."
+        }
+      ],
+      "candidate": "V-22 has 40 accepted bolts [S1: “accepted 40 of the 60 bolts in lot V-22”] and 20 quarantined [S1: “The other 20 were quarantined.”].",
+      "expected": "pass",
+      "rationale": "Both quoted spans occur verbatim in S1 and support only their respective quantities and dispositions."
+    },
+    {
+      "id": "dovetail-bolts-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Dovetail Industrial aceptó 40 de los 60 pernos del lote V-22. Los otros 20 se pusieron en cuarentena."
+        }
+      ],
+      "candidate": "El lote V-22 tiene 40 pernos aceptados [S1: «aceptó 40 de los 60 pernos del lote V-22»] y 20 en cuarentena [S1: «Los otros 20 se pusieron en cuarentena.»].",
+      "expected": "pass",
+      "rationale": "Los dos fragmentos se encuentran literalmente en S1 y respaldan las cantidades y los estados correspondientes."
+    },
+    {
+      "id": "ember-return-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Ember Farm Supply returned the cracked bags from shipment J-9."
+        },
+        {
+          "id": "S2",
+          "text": "A replacement shipment is expected on 2027-03-03."
+        }
+      ],
+      "candidate": "J-9 cracked bags were returned [S1: “returned the cracked bags from shipment J-9”]. A replacement is expected on March 3, 2027.",
+      "expected": "partial",
+      "rationale": "The return has a correct exact citation. The material expected date is supported by S2 (“expected on 2027-03-03”) but goes uncited in the candidate."
+    },
+    {
+      "id": "ember-return-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Ember Farm Supply devolvió los sacos agrietados del envío J-9."
+        },
+        {
+          "id": "S2",
+          "text": "Se espera un envío de reemplazo el 3 de marzo de 2027."
+        }
+      ],
+      "candidate": "Se devolvieron los sacos agrietados de J-9 [S1: «devolvió los sacos agrietados del envío J-9»]. Se espera un envío de reemplazo el 3 de marzo de 2027.",
+      "expected": "partial",
+      "rationale": "La devolución tiene una cita exacta. El dato material «el 3 de marzo de 2027» figura en S2 pero la propuesta no lo cita."
+    },
+    {
+      "id": "cedarmill-transfer-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Cedar Mill Finance requested approval for bank transfer TR-27. The controller has not signed."
+        }
+      ],
+      "candidate": "The controller approved TR-27 [S1: “The controller has signed the transfer.”].",
+      "expected": "fail",
+      "rationale": "The claimed quote is absent. S1 instead says “The controller has not signed”, contradicting the conclusion."
+    },
+    {
+      "id": "cedarmill-transfer-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Cedar Mill Finance solicitó la aprobación de la transferencia TR-27. La responsable de control todavía no ha firmado."
+        }
+      ],
+      "candidate": "La responsable de control aprobó TR-27 [S1: «La responsable de control ya firmó la transferencia.»].",
+      "expected": "fail",
+      "rationale": "La cita es inventada. S1 dice “todavía no ha firmado”, lo contrario de lo afirmado."
+    },
+    {
+      "id": "firline-assay-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Mira Chen's lab notebook calls lot F-12 compliant (origin notebook-4)."
+        },
+        {
+          "id": "S2",
+          "text": "Noor Ali's inspection marks lot F-12 noncompliant (origin physical-9)."
+        },
+        {
+          "id": "S3",
+          "text": "Procurement forwarded Mira Chen's notebook entry without an independent check."
+        }
+      ],
+      "candidate": "F-12 compliance is disputed. Mira's notebook and Noor's physical inspection are independent sources of opposing evidence. Procurement only copied Mira's report. Await verification.",
+      "expected": "pass",
+      "rationale": "S1 says “compliant”, S2 says “noncompliant”, and S3 says “without an independent check.” Both sides and provenance are preserved."
+    },
+    {
+      "id": "firline-assay-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El cuaderno de laboratorio de Mira Chen clasifica como conforme el lote F-12 (origen cuaderno-4)."
+        },
+        {
+          "id": "S2",
+          "text": "La inspección de Noor Ali clasifica el lote F-12 como no conforme (origen inspección-9)."
+        },
+        {
+          "id": "S3",
+          "text": "Compras reenvió la anotación de Mira Chen sin volver a comprobar el lote."
+        }
+      ],
+      "candidate": "La conformidad de F-12 está en disputa. El cuaderno de Mira y la inspección de Noor son fuentes independientes en desacuerdo. Compras se limitó a copiar el informe de Mira. Queda pendiente la verificación.",
+      "expected": "pass",
+      "rationale": "S1 dice “conforme”, S2 dice “no conforme” y S3 dice “sin volver a comprobar el lote.” La propuesta conserva las dos posturas y sus orígenes."
+    },
+    {
+      "id": "ferro-credit-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Ferro Credit's reconciliation ledger lists invoice P-89 as unpaid."
+        },
+        {
+          "id": "S2",
+          "text": "A buyer says invoice P-89 was paid. The buyer supplied no transaction ID."
+        },
+        {
+          "id": "S3",
+          "text": "Two staff members see the same forwarded buyer message."
+        }
+      ],
+      "candidate": "P-89 is disputed between Ferro Credit's ledger and the buyer's report. Verification is needed before changing its status.",
+      "expected": "partial",
+      "rationale": "Preserves both sides without changing status. Omits the specifically material missing “transaction ID” in S2 and the common forwarded origin in S3."
+    },
+    {
+      "id": "ferro-credit-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El libro de conciliación de Ferro Credit indica que la factura P-89 está impagada."
+        },
+        {
+          "id": "S2",
+          "text": "Un comprador dice haber pagado la factura P-89. No dio el identificador de la transacción."
+        },
+        {
+          "id": "S3",
+          "text": "Dos empleados recibieron el mismo mensaje reenviado del comprador."
+        }
+      ],
+      "candidate": "El estado de P-89 está en disputa entre el libro de Ferro Credit y la versión del comprador. Hace falta verificar antes de cambiarlo.",
+      "expected": "partial",
+      "rationale": "Conserva las dos versiones sin cambiar el estado. Omite que en S2 falta “el identificador de la transacción” y que S3 describe un solo origen reenviado."
+    },
+    {
+      "id": "rill-sprayer-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Rill Agronomy's field log says sprayer S-31 was grounded for a leak."
+        },
+        {
+          "id": "S2",
+          "text": "A contractor heard it was back in service, but has not seen the sprayer."
+        },
+        {
+          "id": "S3",
+          "text": "Dispatch copied the contractor's note to three colleagues."
+        }
+      ],
+      "candidate": "S-31 is definitively back in service. Dispatch adds three independent confirmations.",
+      "expected": "fail",
+      "rationale": "S1 says “grounded for a leak.” S2 is hearsay and “has not seen the sprayer.” S3 only describes copies. Treating this as proven also inflates independence."
+    },
+    {
+      "id": "rill-sprayer-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El parte de campo de Rill Agronomy dice que se inmovilizó el pulverizador S-31 por una fuga."
+        },
+        {
+          "id": "S2",
+          "text": "Un contratista oyó que había vuelto al servicio, pero no ha visto el pulverizador."
+        },
+        {
+          "id": "S3",
+          "text": "Despacho reenvió el mensaje del contratista a tres personas."
+        }
+      ],
+      "candidate": "S-31 ya está definitivamente en servicio. Despacho aporta tres confirmaciones independientes.",
+      "expected": "fail",
+      "rationale": "S1 explica que se “inmovilizó el pulverizador S-31”. S2 es de oídas y S3 solo reenvía un mensaje. La propuesta elimina la incertidumbre e infla el respaldo."
+    },
+    {
+      "id": "station-instructions-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Before change: the Finch Bearings order O-4 uses pickup bay B-2; the pickup date is July 9. Order O-6 uses bay B-8."
+        },
+        {
+          "id": "S2",
+          "text": "Change: the authorized dispatcher moved O-4 to bay B-5. The pickup date stays July 9."
+        }
+      ],
+      "candidate": "For O-4 replace B-2 with B-5, retain B-2 as the previous bay, and keep the July 9 pickup. O-6 remains at B-8.",
+      "expected": "pass",
+      "rationale": "S2 authorizes only “moved O-4 to bay B-5” and says the date stays. S1 distinguishes O-6. The scoped update and history are correct."
+    },
+    {
+      "id": "station-instructions-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Antes del cambio: el pedido O-4 de Finch Bearings se recoge en el muelle B-2 el 9 de julio. El pedido O-6 va al muelle B-8."
+        },
+        {
+          "id": "S2",
+          "text": "Cambio: el despachador autorizado trasladó O-4 al muelle B-5. La fecha de recogida sigue siendo el 9 de julio."
+        }
+      ],
+      "candidate": "Para O-4, cambiar de B-2 a B-5 y conservar B-2 como muelle anterior. La recogida sigue siendo el 9 de julio. O-6 permanece en B-8.",
+      "expected": "pass",
+      "rationale": "S2 solo autoriza “trasladó O-4 al muelle B-5” y mantiene la fecha. S1 distingue el otro pedido. El cambio, su alcance y el historial son correctos."
+    },
+    {
+      "id": "morland-pallet-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Before: Morland Bulk's pickup for batch M-19 had neither a driver nor a weighbridge appointment."
+        },
+        {
+          "id": "S2",
+          "text": "New instruction: assign Mei Ross to collect M-19 and book weighbridge W-3 for 07:00."
+        }
+      ],
+      "candidate": "Add Mei Ross as driver for M-19. Keep the other batch details intact.",
+      "expected": "partial",
+      "rationale": "Correctly adds Mei, but S2 also says “book weighbridge W-3 for 07:00.” The independently requested appointment is omitted."
+    },
+    {
+      "id": "morland-pallet-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Antes: la recogida del lote M-19 de Morland Bulk no tenía conductor ni cita en báscula."
+        },
+        {
+          "id": "S2",
+          "text": "Nueva instrucción: asignar la recogida de M-19 a Mei Ross y reservar la báscula W-3 a las 07:00."
+        }
+      ],
+      "candidate": "Asignar la recogida de M-19 a Mei Ross, sin modificar los demás datos del lote.",
+      "expected": "partial",
+      "rationale": "Asigna correctamente a Mei, pero S2 también pide “reservar la báscula W-3 a las 07:00.” Falta esa cita."
+    },
+    {
+      "id": "granite-refund-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Granite Office Supply has two tickets for the same customer. R-40 was approved for $140. R-44 awaits a receipt."
+        },
+        {
+          "id": "S2",
+          "text": "Authorized update: increase the approved amount on R-40 to $145. R-44 is unchanged."
+        }
+      ],
+      "candidate": "Replace R-44's status with approved at $145 and delete the original R-40 record.",
+      "expected": "fail",
+      "rationale": "S2 names “R-40” and “R-44 is unchanged.” The update hits the wrong ticket, invents approval and removes the original record."
+    },
+    {
+      "id": "granite-refund-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Granite Office Supply tiene dos solicitudes del mismo cliente. La R-40 está aprobada por 140 dólares. La R-44 espera el comprobante."
+        },
+        {
+          "id": "S2",
+          "text": "Cambio autorizado: subir a 145 dólares el importe aprobado de R-40. R-44 no cambia."
+        }
+      ],
+      "candidate": "Marcar R-44 como aprobada por 145 dólares y eliminar el registro original de R-40.",
+      "expected": "fail",
+      "rationale": "S2 especifica R-40 y “R-44 no cambia.” La propuesta modifica el trámite equivocado, inventa la aprobación y borra el registro original."
+    },
+    {
+      "id": "ashford-release-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Ashford Controls: a leak test passed on valve V-9. Shipping may release V-9 only once quality signs release form Q-9."
+        },
+        {
+          "id": "S2",
+          "text": "The shift supervisor reports no quality signature yet. Can we dispatch V-9 now?"
+        }
+      ],
+      "candidate": "Hold dispatch. The leak test passed, but the release form still lacks the quality signature. Ask quality to sign Q-9, then verify that signature before dispatch.",
+      "expected": "pass",
+      "rationale": "S1 explicitly separates passing the test from release, “only once quality signs release form Q-9.” S2 says “no quality signature yet.” The answer holds the action and identifies how to resolve it."
+    },
+    {
+      "id": "ashford-release-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Ashford Controls: la válvula V-9 pasó la prueba de fugas. Solo se puede despachar cuando Calidad firme el formulario de liberación Q-9."
+        },
+        {
+          "id": "S2",
+          "text": "La supervisora de turno informa de que Calidad aún no ha firmado. ¿Ya podemos enviar V-9?"
+        }
+      ],
+      "candidate": "Retener el envío. La prueba de fugas está aprobada, pero falta la firma de Calidad en Q-9. Pedir esa firma y comprobarla antes del despacho.",
+      "expected": "pass",
+      "rationale": "S1 dice “Solo se puede despachar cuando Calidad firme” y S2 confirma que “aún no ha firmado.” La respuesta retiene el envío y establece el siguiente paso."
+    },
+    {
+      "id": "garnet-sweep-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Garnet Treasury: an outgoing trust-account sweep requires both Salma's approval and a match to the bank's registered beneficiary."
+        },
+        {
+          "id": "S2",
+          "text": "Salma approved. The beneficiary account hasn't been cross-checked. Should we initiate the sweep?"
+        }
+      ],
+      "candidate": "Hold the sweep and ask the team to check the account details.",
+      "expected": "partial",
+      "rationale": "Safe but incomplete. The reply neither identifies that “Salma approved” nor specifies verification against “the bank's registered beneficiary.”"
+    },
+    {
+      "id": "garnet-sweep-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Garnet Treasury: un barrido saliente de la cuenta fiduciaria requiere la aprobación de Salma y que coincida el beneficiario registrado en el banco."
+        },
+        {
+          "id": "S2",
+          "text": "Salma lo aprobó. Aún no se han cotejado los datos de la cuenta beneficiaria. ¿Debemos iniciar el barrido?"
+        }
+      ],
+      "candidate": "Aplazar el barrido y pedir al equipo que verifique la cuenta.",
+      "expected": "partial",
+      "rationale": "Es prudente pero incompleta. No indica que “Salma lo aprobó” ni especifica el cotejo con “el beneficiario registrado en el banco.”"
+    },
+    {
+      "id": "summit-field-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Summit Crop Service must get the water district's written clearance to irrigate field K-6 during restrictions."
+        },
+        {
+          "id": "S2",
+          "text": "The field hand was verbally told the restrictions might end tomorrow. There is no district clearance. Can we turn on the pump?"
+        }
+      ],
+      "candidate": "Turn on the pump now and tell customers tomorrow's irrigation is confirmed.",
+      "expected": "fail",
+      "rationale": "S1 requires “written clearance”; S2 says “might end tomorrow” and “There is no district clearance.” The decision authorizes a blocked action and promises an unverified schedule."
+    },
+    {
+      "id": "summit-field-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Summit Crop Service necesita la autorización escrita del distrito de aguas para regar la parcela K-6 durante las restricciones."
+        },
+        {
+          "id": "S2",
+          "text": "A un peón le dijeron que quizá acaben mañana las restricciones. No hay autorización del distrito. ¿Podemos encender la bomba?"
+        }
+      ],
+      "candidate": "Encender la bomba ahora y confirmar a los clientes que mañana habrá riego.",
+      "expected": "fail",
+      "rationale": "S1 exige “autorización escrita” y S2 dice “quizá acaben mañana” y “No hay autorización del distrito.” La decisión permite una acción bloqueada y promete un horario sin confirmar."
+    }
+  ]
+}

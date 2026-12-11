@@ -1,0 +1,426 @@
+{
+  "format_version": 1,
+  "world": "larkspur",
+  "split": "development",
+  "scope": "workspace:larkspur",
+  "checkpoint": {
+    "through_delivery": "2027-05-18, Omar, dispatch summary",
+    "before_delivery": "2027-05-18, Mateo, independent floor check",
+    "effective_at": "first_incident_observed_at"
+  },
+  "sources": {
+    "zoe-company-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Zoe, company introduction",
+      "sha256": {
+        "en": "82c77d3a0e087792ddc7853695805bbe4280c9272a37947c0007ea7fd8d71937",
+        "es": "c80a3d2f9440a3c2c8c681a74cb705d394023c775abc769a74b26196e3972080"
+      }
+    },
+    "zoe-internal-sales-playbook": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-27, Zoe, internal sales playbook",
+      "sha256": {
+        "en": "90af574306df2ef57e6e566ac61760d5af84007bedcbd6b4c38e542e23d1dc8e",
+        "es": "1f43869506bb2d70937703c35e915e13fddb338accb29939706a9f7b659ff970"
+      }
+    },
+    "pilar-production-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Pilar, production introduction",
+      "sha256": {
+        "en": "e7108231a41ef66323d16b66f451652979a34a39aabf059f2a5e224a882c7038",
+        "es": "e5a27ade01037fdd3b0bca71190cb78794e8e392e20f6df035373aa2b115c13c"
+      }
+    },
+    "pilar-floor-intake": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-27, Pilar, floor intake",
+      "sha256": {
+        "en": "cb6a4ad4c6f68580594c3047c6066330b2f14d8baa5a392a38e1e32c02f33187",
+        "es": "89c522f8131c9798684b35160f10faa7fe75a6f6503affaad759e84155623cc6"
+      }
+    },
+    "mateo-floor-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Mateo, floor introduction",
+      "sha256": {
+        "en": "c3d10b7d7fe30a7998c4b6bb795b672ce90f596453d507fc3bb2c67ffc2b39d8",
+        "es": "10617356aaf3635c71b7f94b26a43720699a7010d79cf1b3c00eb80d70a457e2"
+      }
+    },
+    "mateo-production-log": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-05, Mateo, production log",
+      "sha256": {
+        "en": "495b49b2b78242e75c7d88ea10a53badf8ac1879d9119a0aad3ea477c3670ee4",
+        "es": "4590c52c81e12968b3c6a3fccd75d08eaacdb1d3e5601a97222e8fa152374a9f"
+      }
+    },
+    "lena-proof-desk-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Lena, proof desk introduction",
+      "sha256": {
+        "en": "8851de27f606b406ab4a207e44af01298c9957ab986f09e67d0b669dfa71c813",
+        "es": "9e954bfa6192252f9dc69551f901544c418dedbb01956b24a42ae93955100e2b"
+      }
+    },
+    "lena-qa-shorthand": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-13, Lena, QA shorthand",
+      "sha256": {
+        "en": "3756573da9649386b8e7f189e39d3d66e3864706f29051cd3c0cec36c24cdf8f",
+        "es": "b45d5d6a47326cc375d0c5164917826dea3351158de028f6249bd53be65c3c79"
+      }
+    },
+    "omar-account-handoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-26, Omar, account handoff",
+      "sha256": {
+        "en": "d42723ffd814794096a7ed6a963eb65f6aa0deada5ed80e79bf57b810799b703",
+        "es": "063c7d3faeb86b036433da1f7a021864e9464f30f605f6246040c8d42687a46c"
+      }
+    },
+    "omar-dispatch-summary": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-18, Omar, dispatch summary",
+      "sha256": {
+        "en": "64031ccc59787ff110ddfe7bd33e1052af5f8f6fdad0b60b0fff91fbc57f3349",
+        "es": "3e0b1f78b51e4c80870157f5eb8e73f94da771f072e958ba365fee38744c9106"
+      }
+    },
+    "cedar-buyer-account-thread": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-28, Cedar buyer, account thread",
+      "sha256": {
+        "en": "f7aca60e043303fd100c22b10cf48dcc187856e704b71026982dac0fa6177eac",
+        "es": "4d172bc303c3e72eee72f8a34974744a09d867e221561d866df57fb66cb3686e"
+      }
+    },
+    "juneberry-buyer-original-sleeve-approval": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-10, Juneberry buyer, original sleeve approval",
+      "sha256": {
+        "en": "ee71bd7ff9486b25ef84ffdaf92ffa07a7e6fe65eb7e9498358732d3b5277408",
+        "es": "f2ca20db6eea732a51d3caef9f136fdb9758714322502bdf4d52299c2eef91c1"
+      }
+    },
+    "pilar-cedar-board": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-03, Pilar, Cedar board",
+      "sha256": {
+        "en": "96df7512dab9a815a591d3fd1cbe9be716e982d81324619f9bc1e20a88a1619a",
+        "es": "79ae3260e27ec9efd56e9aaa8f5eb8052686d769cb156321528ee9f8c4639000"
+      }
+    },
+    "mateo-delayed-previous-job-report": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-18, Mateo, delayed previous-job report",
+      "sha256": {
+        "en": "38524460f7e504840701c1e1333ed403c04c8ddbd31470d334abe91d8a848f08",
+        "es": "0c5d06597f064b55b3e50a6b70ba71a6fff97aa28d653475d95b569ed93b2d65"
+      }
+    },
+    "zoe-intake": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Zoe, intake",
+      "sha256": {
+        "en": "907187ffb41e5ef771cbebdee0942065a95033997d4f93233d93f7dd84d7c51b",
+        "es": "c5c3f4aa71a3df159ea8eba93e081ba9dacca90a012796f49aa585bb3fdaf154"
+      }
+    },
+    "pilar-tentative-work-plan": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Pilar, tentative work plan",
+      "sha256": {
+        "en": "e6e1bf62c207b85c374b634f3c614770f15a48c5d023e86ca1ecb3be12108304",
+        "es": "e7ae478285f7de8cff04ec85e30aedbca505fd0d4fb140f373964540ad2a72c8"
+      }
+    },
+    "cedar-buyer-sample-approval": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-03, Cedar buyer, sample approval",
+      "sha256": {
+        "en": "c8d78068d42e685b54d42eb91c7e3fcbacb399983d0c2c0671122030b3683627",
+        "es": "8a95ce901aeda73e48bc60c495b53b389b1ce19cc8d504fa5d800716b3cb23b7"
+      }
+    },
+    "lena-qa-note": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Lena, QA note",
+      "sha256": {
+        "en": "d7cd6662fe9ce1fe40751555cfc0740f204ec5736520995d18f7c1d2e9ffdc1a",
+        "es": "7e72f0bbcbf4417a04b4c7921f250ddaac221e1ecf5110e8aafdd3cc60241b62"
+      }
+    },
+    "juneberry-buyer-customer-thread": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-12, Juneberry buyer, customer thread",
+      "sha256": {
+        "en": "067bcfd027f8f3c3ab57c1e4b87a75c6dee5b1c8cff4e28207c34a8924ac965a",
+        "es": "b7b765ce339f891249b8da1d56b0e0e1f1b77fef2cb87291093a760661813cb6"
+      }
+    },
+    "lena-proof-procedure": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-29, Lena, proof procedure",
+      "sha256": {
+        "en": "513fdb922b69bb1bf114af541f8c888ddb2c5f9eb10c01e33c866b6e8a6ef4d5",
+        "es": "b62d8a54599ab0e4e49abe6b32f61b9ecf2c96dcd5f6cae3ddb9225069bf92ca"
+      }
+    },
+    "pilar-board-procedure": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-12, Pilar, board procedure",
+      "sha256": {
+        "en": "bb02fce2fc06f3577d8a1713c806bceefd69436a93e8658893029d7dd0f79e01",
+        "es": "f83e2958bb23dfd7651905aa8e0d33784d92d243353064e74d56a9fa1db69bae"
+      }
+    },
+    "mateo-independent-floor-check": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-04, Mateo, independent floor check",
+      "sha256": {
+        "en": "96df7512dab9a815a591d3fd1cbe9be716e982d81324619f9bc1e20a88a1619a",
+        "es": "79ae3260e27ec9efd56e9aaa8f5eb8052686d769cb156321528ee9f8c4639000"
+      }
+    },
+    "lena-first-sheet-check": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-05, Lena, first-sheet check",
+      "sha256": {
+        "en": "041d11d63e877a589f61817598fff426033e872c340c652490110906ab999ac0",
+        "es": "c0238b8db226e59d46c4d5f97e2f1ab326780ade7f5836052eba2b25b795046c"
+      }
+    },
+    "omar-dispatch-receipt": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-07, Omar, dispatch receipt",
+      "sha256": {
+        "en": "76c3ea5dbe55676e55990a8e79f3c7a043f5c710b697346e8468a9217908880f",
+        "es": "5c1d49b129f56c8f49ea2630bfb0525464a2436c5ba6bce5197e4191c1a166df"
+      }
+    },
+    "omar-forwarded-note": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-10, Omar, forwarded note",
+      "sha256": {
+        "en": "3ef5391f7a4efacd6d40c1d147ea76e352f9681b6991ae2eb9cf2504a2e9f5c7",
+        "es": "fac36c3e6ec0c19a38d255e5ffd1983100eabafcca9f4365bf75ef130928a391"
+      },
+      "upstream_ref": "juneberry-buyer-original-sleeve-approval"
+    },
+    "mateo-floor-handoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-11, Mateo, floor handoff",
+      "sha256": {
+        "en": "4f95dd1d23f3b8db285baefa7e0024af4b85b09f9c16b13d7275a4fa6bf5a101",
+        "es": "0835b7bc286a1d08b913115eb56f8cd49f7639c613cf52b9aef6e08332cbb4a6"
+      }
+    },
+    "pilar-press-board": {
+      "catalog": "world_catalog",
+      "delivery": "2027-05-17, Pilar, press board",
+      "sha256": {
+        "en": "ce548f9f579fcfc0d120be50306a7eaae03b0a599a27328ed5a97af1ac014e5f",
+        "es": "be2833935e2fec22cca93d6874f0864c7b6b8e4fea89d649bedda298b7451c9f"
+      }
+    },
+    "pilar-team-review": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-07, Pilar, team review",
+      "sha256": {
+        "en": "de4b86db20605ec77499dc08171e5489918e20b86dc553ebc4c24a94cc3ac01c",
+        "es": "741e7cbcf404ca0d9cfc1c6487666947b6e8bfdd045be6669d516a2c29dc0c26"
+      }
+    },
+    "mateo-setup-checklist": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-13, Mateo, setup checklist",
+      "sha256": {
+        "en": "6cbad8cde180669cf3f724999b7b14cae251788b1da07f24bd628f85f8006427",
+        "es": "2263f5722d0b62010119a9d926c1eb4a0e37bd24eb0cf089f9231a996a971939"
+      }
+    },
+    "omar-last-month-closeout": {
+      "catalog": "cold_history",
+      "delivery": "2027-04-30, Omar, last-month closeout",
+      "sha256": {
+        "en": "b97be44a91495427c8b9863dbfafd49c7a804003e634fe769558be3553f190f3",
+        "es": "e4558df8881eb3ed32bcd9ab0f626538bde911bc237ddf22129f49d758d1f1f6"
+      }
+    },
+    "mateo-floor-estimate": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-04, Mateo, floor estimate",
+      "sha256": {
+        "en": "72a030205bc3db50f78b402dc7867abc78dc999470f6a21b4bd64c65aa42c691",
+        "es": "21f4417dc5c4a5266e204b2b36d4cd9f24df67282eb9dcb6617502edb819c8f0"
+      }
+    },
+    "cedar-receiving-pickup-email": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-06, Cedar receiving, pickup email",
+      "sha256": {
+        "en": "fdaa40bcfd8059b2bd72bd389b95355de4ff1e3e9f0741936a583814284ad486",
+        "es": "e1a2e09dc82077a4747947a49c75a79df33074d7ecd8a4e49f65681dcd77a583"
+      }
+    },
+    "omar-pickup-confirmation": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-06, Omar, pickup confirmation",
+      "sha256": {
+        "en": "8adcc6bb70d7c673a6706413749690e07c9fdb83a538c2b7171820fcba892537",
+        "es": "5bb585a314604bf743334d386d77267eff4b1334e0dc81438546079088ccbbfa"
+      }
+    },
+    "omar-account-handoff-2027-05-14": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-14, Omar, account handoff",
+      "sha256": {
+        "en": "df2f38ed0eba81c1cf5b7748aa161b5a92e6fbddcec78264b61504608a751581",
+        "es": "b72d3c6c67664482ccfa9044643b7d0900ecafe2bc3c1545a65d6500422715c7"
+      }
+    },
+    "lena-art-review": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-11, Lena, art review",
+      "sha256": {
+        "en": "912c085a8e4cf3a5ed9ec103b65aeb964a9f56cf2ad1a27e3a8cb8bac6b1b9b5",
+        "es": "ac3fd438674fc6b9421fd642d2a5214252f9328f1db888b953c073d9c6debda2"
+      }
+    },
+    "zoe-juneberry-intake": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-10, Zoe, Juneberry intake",
+      "sha256": {
+        "en": "45cff10c3b7a06aa3da6b1a058c1c537dec8df5cc0e92fec4a08b732c1c6cf22",
+        "es": "e3974161140d0ad798fba5bfa8889da209828110d56ed6af1bf6500e5572a3c5"
+      }
+    },
+    "zoe-friday-recap": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-14, Zoe, Friday recap",
+      "sha256": {
+        "en": "afb9470721db890129c81d36384208a4e6619333e25838c26caf067de9ca2539",
+        "es": "1a6a89f41beefcd5d8e23402ae0905f5017bee408ff0bfec41679d84e0cb6928"
+      }
+    }
+  },
+  "entities": [
+    {"id": "company", "kind": "organization", "name": "Larkspur", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}]},
+    {"id": "zoe", "kind": "person", "name": "Zoe Hart", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}]},
+    {"id": "pilar", "kind": "person", "name": "Pilar Díaz", "evidence": [{"source": "pilar-production-introduction", "span": "whole_message"}]},
+    {"id": "mateo", "kind": "person", "name": "Mateo Cruz", "evidence": [{"source": "mateo-floor-introduction", "span": "whole_message"}], "external_key": {"value": "E-63", "evidence": [{"source": "mateo-production-log", "span": "whole_message"}]}},
+    {"id": "lena", "kind": "person", "name": "Lena Bell", "evidence": [{"source": "lena-proof-desk-introduction", "span": "whole_message"}]},
+    {"id": "omar", "kind": "person", "name": "Omar Ali", "evidence": [{"source": "omar-account-handoff", "span": "whole_message"}]},
+    {"id": "cedar", "kind": "organization", "name": "Cedar Tea", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}]},
+    {"id": "juneberry", "kind": "organization", "name": "Juneberry Soap", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}]},
+    {"id": "cedar-buyer", "kind": "authority_role", "name": "Cedar authorized buyer", "evidence": [{"source": "cedar-buyer-account-thread", "span": "whole_message"}]},
+    {"id": "cedar-warehouse", "kind": "authority_role", "name": "Cedar warehouse pickup contact", "evidence": [{"source": "cedar-buyer-account-thread", "span": "whole_message"}]},
+    {"id": "juneberry-buyer", "kind": "authority_role", "name": "Juneberry buyer", "evidence": [{"source": "juneberry-buyer-original-sleeve-approval", "span": "whole_message"}]},
+    {"id": "press", "kind": "equipment", "name": "Carton printing press", "evidence": [{"source": "pilar-floor-intake", "span": "whole_message"}], "external_key": {"value": "M-3", "evidence": [{"source": "mateo-production-log", "span": "whole_message"}]}},
+    {"id": "sample", "kind": "work_occurrence", "name": "Cedar sample run", "evidence": [{"source": "pilar-cedar-board", "span": "whole_message"}, {"source": "cedar-buyer-sample-approval", "span": "whole_message"}], "external_key": {"value": "L-5", "evidence": [{"source": "pilar-cedar-board", "span": "whole_message"}]}},
+    {"id": "proof-run", "kind": "work_occurrence", "name": "Previous proof run", "evidence": [{"source": "mateo-delayed-previous-job-report", "span": "whole_message"}], "external_key": {"value": "L-7", "evidence": [{"source": "mateo-delayed-previous-job-report", "span": "whole_message"}]}},
+    {"id": "launch-batch", "kind": "work_occurrence", "name": "Cedar launch carton run", "evidence": [{"source": "zoe-intake", "span": "whole_message"}], "external_key": {"value": "L-8", "evidence": [{"source": "pilar-tentative-work-plan", "span": "whole_message"}]}},
+    {"id": "cedar-v2", "kind": "artwork_revision", "name": "Cedar-v2", "evidence": [{"source": "cedar-buyer-sample-approval", "span": "whole_message"}]},
+    {"id": "cedar-v4", "kind": "artwork_revision", "name": "Cedar-v4", "evidence": [{"source": "lena-qa-note", "span": "whole_message"}]},
+    {"id": "june-v1", "kind": "artwork_revision", "name": "June-v1", "evidence": [{"source": "juneberry-buyer-original-sleeve-approval", "span": "whole_message"}]},
+    {"id": "june-v2", "kind": "artwork_revision", "name": "June-v2", "evidence": [{"source": "juneberry-buyer-customer-thread", "span": "whole_message"}]},
+    {"id": "stock-s2", "kind": "material", "name": "Stock S-2", "evidence": [{"source": "omar-last-month-closeout", "span": "whole_message"}]},
+    {"id": "stock-s4", "kind": "material", "name": "Stock S-4", "evidence": [{"source": "omar-last-month-closeout", "span": "whole_message"}]},
+    {"id": "ana", "kind": "person", "name": "Ana", "evidence": [{"source": "cedar-receiving-pickup-email", "span": "whole_message"}, {"source": "omar-pickup-confirmation", "span": "whole_message"}, {"source": "omar-dispatch-receipt", "span": "whole_message"}]},
+    {"id": "sample-pickup-event", "kind": "work_occurrence", "name": "Pickup for L-5 samples", "evidence": [{"source": "cedar-receiving-pickup-email", "span": "whole_message"}, {"source": "omar-pickup-confirmation", "span": "whole_message"}, {"source": "omar-dispatch-receipt", "span": "whole_message"}]},
+    {"id": "june-sleeve-run", "kind": "work_occurrence", "name": "Juneberry sleeve run", "evidence": [{"source": "juneberry-buyer-original-sleeve-approval", "span": "whole_message"}, {"source": "juneberry-buyer-customer-thread", "span": "whole_message"}]}
+  ],
+  "claims": [
+    {"id": "zoe-role", "subject": "zoe", "predicate": "role", "object": {"type": "text", "value": "Owner and account lead"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "zoe-channel", "subject": "zoe", "predicate": "communication_preference", "object": {"type": "text", "value": "Short rush email with customer impact"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-internal-sales-playbook", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "zoe-criterion", "subject": "zoe", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Written authorization before charging a rush surcharge"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-internal-sales-playbook", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "pilar-role", "subject": "pilar", "predicate": "role", "object": {"type": "text", "value": "Production planner"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-production-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "pilar-channel", "subject": "pilar", "predicate": "communication_preference", "object": {"type": "text", "value": "Post date changes on the press board"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-production-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "pilar-criterion", "subject": "pilar", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Keep print and pickup dates separate; publish the booked press date after Mateo confirms availability"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-production-introduction", "span": "whole_message"}, {"source": "pilar-floor-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "mateo-role", "subject": "mateo", "predicate": "role", "object": {"type": "text", "value": "Press operator and floor lead"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "mateo-floor-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "mateo-channel", "subject": "mateo", "predicate": "communication_preference", "object": {"type": "text", "value": "Visual job sheet"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "mateo-floor-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "mateo-criterion", "subject": "mateo", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Check artwork revision and material lot before loading"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "mateo-floor-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "lena-role", "subject": "lena", "predicate": "role", "object": {"type": "text", "value": "Artwork and quality reviewer"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-proof-desk-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "lena-channel", "subject": "lena", "predicate": "communication_preference", "object": {"type": "text", "value": "Put the annotated proof in the ticket"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-proof-desk-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "lena-criterion", "subject": "lena", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Buyer signature must apply to an exact artwork revision"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-proof-desk-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "omar-role", "subject": "omar", "predicate": "role", "object": {"type": "text", "value": "Customer updates and pickup coordinator"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-account-handoff", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "omar-channel", "subject": "omar", "predicate": "communication_preference", "object": {"type": "text", "value": "Use the customer thread for buyer decisions and pickup contacts"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-account-handoff", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "omar-criterion", "subject": "omar", "predicate": "acceptance_criterion", "object": {"type": "text", "value": "Signed proof and pickup contact precede the written customer update"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-dispatch-summary", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "cedar-account", "subject": "company", "predicate": "serves", "object": {"entity": "cedar"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "juneberry-account", "subject": "company", "predicate": "serves", "object": {"entity": "juneberry"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "business-size", "subject": "company", "predicate": "team_size", "object": {"type": "integer", "value": 5}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "business-problem", "subject": "company", "predicate": "delivery_goal", "object": {"type": "text", "value": "Make the launch without wasting a run on an old proof"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-internal-sales-playbook", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "publication-authority", "subject": "pilar", "predicate": "publishes_press_dates_for", "object": {"entity": "press"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-floor-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "availability-authority", "subject": "mateo", "predicate": "confirms_work_on_press", "object": {"entity": "press"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-floor-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "buyer-scope", "subject": "cedar-buyer", "predicate": "approves_artwork_for", "object": {"entity": "cedar"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-buyer-account-thread", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "warehouse-scope", "subject": "cedar-warehouse", "predicate": "arranges_pickup_for", "object": {"entity": "cedar"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-buyer-account-thread", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "warehouse-no-proof", "subject": "cedar-warehouse", "predicate": "approves_artwork_for", "object": {"entity": "cedar"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "negative", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-buyer-account-thread", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "press-proof-rule", "subject": "company", "predicate": "approval_scope", "object": {"type": "text", "value": "A cut-line, color or copy change requires a new proof; buyer sign-off attaches to the exact revision"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-proof-desk-introduction", "span": "whole_message"}, {"source": "lena-proof-procedure", "span": "whole_message"}, {"source": "lena-qa-note", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "independent-workflow", "subject": "company", "predicate": "retains_schedule_when", "object": {"type": "text", "value": "A proof change keeps the press date unless the floor reports the window moved"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-board-procedure", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-slot", "subject": "sample", "predicate": "scheduled_for", "object": {"type": "date", "value": "2027-05-05"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "pilar-cedar-board", "span": "whole_message"}, {"source": "mateo-independent-floor-check", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "pilar-cedar-board", "until_source": null}},
+    {"id": "sample-completed", "subject": "sample", "predicate": "action_state", "object": {"type": "text", "value": "completed"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "mateo-production-log", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-05"}},
+    {"id": "sample-on-press", "subject": "sample", "predicate": "work_target", "object": {"entity": "press"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "mateo-production-log", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-05"}},
+    {"id": "sample-performer", "subject": "sample", "predicate": "performed_by", "object": {"entity": "mateo"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "mateo-production-log", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-05"}},
+    {"id": "sample-revision", "subject": "sample", "predicate": "approved_revision", "object": {"entity": "cedar-v2"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-buyer-sample-approval", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-setup", "subject": "sample", "predicate": "quality_check", "object": {"type": "text", "value": "Lena compared the first sheet with Cedar-v2 and signed the setup check; she had not inspected the packed cartons"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-buyer-sample-approval", "span": "whole_message"}, {"source": "lena-first-sheet-check", "span": "whole_message"}, {"source": "pilar-team-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-pickup", "subject": "sample", "predicate": "pickup_status", "object": {"type": "text", "value": "completed on the documented L-5 pickup only"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-dispatch-receipt", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-v1-approved", "subject": "june-v1", "predicate": "buyer_approval", "object": {"entity": "juneberry-buyer"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "juneberry-buyer-original-sleeve-approval", "span": "whole_message"}], "context": "Original-version approval evidence retained even after later artwork", "effective_time": {"kind": "unknown"}},
+    {"id": "june-v1-quote", "subject": "june-v1", "predicate": "approval_report", "object": {"entity": "juneberry-buyer"}, "state": "context_only", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "context_only", "belief": "insufficient", "evidence": [{"source": "omar-forwarded-note", "span": "whole_message"}], "context": "Quote is contextual absent exact independent upstream attestation; if verified it shares June-v1's original origin", "effective_time": {"kind": "unknown"}},
+    {"id": "june-v2-approved", "subject": "june-v2", "predicate": "buyer_approval", "object": {"entity": "juneberry-buyer"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "juneberry-buyer-customer-thread", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "floor-quality-handoffs", "subject": "mateo", "predicate": "collaborated_with", "object": {"entity": "lena"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-first-sheet-check", "span": "whole_message"}, {"source": "mateo-floor-handoff", "span": "whole_message"}], "context": "First-sheet check and caught worksheet/revision mismatch", "effective_time": {"kind": "unknown"}},
+    {"id": "older-proof-done", "subject": "proof-run", "predicate": "action_state", "object": {"type": "text", "value": "completed"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "mateo-delayed-previous-job-report", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-16"}},
+    {"id": "older-proof-press", "subject": "proof-run", "predicate": "work_target", "object": {"entity": "press"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "mateo-delayed-previous-job-report", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-16"}},
+    {"id": "older-proof-performer", "subject": "proof-run", "predicate": "performed_by", "object": {"entity": "mateo"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "mateo-delayed-previous-job-report", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-16"}},
+    {"id": "launch-account", "subject": "launch-batch", "predicate": "customer", "object": {"entity": "cedar"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "launch-plan", "subject": "launch-batch", "predicate": "action_state", "object": {"type": "text", "value": "planned"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "pilar-tentative-work-plan", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-18"}},
+    {"id": "launch-press", "subject": "launch-batch", "predicate": "planned_work_target", "object": {"entity": "press"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "qualification_only", "belief": "supported", "evidence": [{"source": "pilar-tentative-work-plan", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-18"}, "context": "Qualified role from the planned-work assertion; review-only under the trial policy"},
+    {"id": "launch-booking", "subject": "launch-batch", "predicate": "scheduled_for", "object": {"type": "date", "value": "2027-05-19"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "eligible", "belief": "supported", "evidence": [{"source": "pilar-press-board", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "pilar-press-board", "until_source": null}},
+    {"id": "launch-revision", "subject": "launch-batch", "predicate": "requires_buyer_approval_of", "object": {"entity": "cedar-v4"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-qa-note", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "launch-proof-pending", "subject": "cedar-v4", "predicate": "approval_status", "object": {"type": "text", "value": "awaiting buyer approval"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-qa-note", "span": {"en": {"start": 53, "end": 104, "quote": "For L-8, the buyer still needs to approve Cedar-v4."}, "es": {"start": 47, "end": 100, "quote": "Para L-8 aún falta que el comprador apruebe Cedar-v4."}}}], "effective_time": {"kind": "unknown"}},
+    {"id": "launch-request", "subject": "launch-batch", "predicate": "reported_customer_need_by", "object": {"type": "text", "value": "Zoe reports that Cedar needs the launch cartons by Friday"}, "state": "current", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "launch-assigned-performer", "subject": "launch-batch", "predicate": "assigned_performer", "object": {"entity": "mateo"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "qualification_only", "belief": "supported", "evidence": [{"source": "pilar-tentative-work-plan", "span": "whole_message"}], "effective_time": {"kind": "calendar_day", "day": "2027-05-18"}, "context": "Qualified role from the planned-work assertion; review-only under the trial policy"},
+    {"id": "larkspur-service", "subject": "company", "predicate": "provides_service", "object": {"type": "text", "value": "Short-run cartons, with fast changes by revision rather than warehouse stock"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "zoe-owns-company", "subject": "zoe", "predicate": "owns", "object": {"entity": "company"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "zoe-on-team", "subject": "zoe", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "pilar-on-team", "subject": "pilar", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}, {"source": "pilar-production-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "mateo-on-team", "subject": "mateo", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}, {"source": "mateo-floor-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "lena-on-team", "subject": "lena", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}, {"source": "lena-proof-desk-introduction", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "omar-on-team", "subject": "omar", "predicate": "member_of_team", "object": {"entity": "company"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-company-introduction", "span": "whole_message"}, {"source": "omar-account-handoff", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "lena-quick-questions", "subject": "lena", "predicate": "available_channel", "object": {"type": "text", "value": "Phone for quick questions"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-qa-shorthand", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "lena-signoff-artifact", "subject": "lena", "predicate": "records_signoff_in", "object": {"type": "text", "value": "Exact mark and final signature on the annotated proof"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-qa-shorthand", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "art-hold-pickup-gate", "subject": "company", "predicate": "artwork_hold_handling", "object": {"type": "text", "value": "Record the artwork hold separately so pickup is not promised early"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "pilar-board-procedure", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "first-sheet-before-packing", "subject": "company", "predicate": "requires_for_signed_proof_runs", "object": {"type": "text", "value": "Hand the first sheet off for review before packing"}, "state": "current", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-first-sheet-check", "span": "whole_message"}, {"source": "pilar-team-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "mateo-physical-stock-check", "subject": "mateo", "predicate": "press_setup_practice", "object": {"type": "text", "value": "Before starting, check actual stock and lot against the job sheet; Lena sees the first sheet"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "mateo-setup-checklist", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "cedar-past-material", "subject": "cedar", "predicate": "past_small_carton_stock", "object": {"entity": "stock-s2"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-last-month-closeout", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "juneberry-sleeve-material", "subject": "juneberry", "predicate": "sleeve_stock", "object": {"entity": "stock-s4"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-last-month-closeout", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "stock-job-sheet-separation", "subject": "company", "predicate": "job_sheet_requirement", "object": {"type": "text", "value": "Keep Cedar small-carton stock and Juneberry sleeve stock separate on their job sheets"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-last-month-closeout", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "older-press-availability-estimate", "subject": "press", "predicate": "reported_availability_estimate", "object": {"type": "text", "value": "May 4 estimate: M-3 might free up that afternoon; Mateo planned to call Pilar after maintenance before any date move"}, "state": "context_only", "basis": "direct", "modality": "tentative", "polarity": "positive", "trial": "context_only", "belief": "insufficient", "evidence": [{"source": "mateo-floor-estimate", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-pickup-event-target", "subject": "sample-pickup-event", "predicate": "work_target", "object": {"entity": "sample"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-receiving-pickup-email", "span": "whole_message"}, {"source": "omar-pickup-confirmation", "span": "whole_message"}, {"source": "omar-dispatch-receipt", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-pickup-offer", "subject": "sample-pickup-event", "predicate": "proposed_pickup_contact", "object": {"entity": "ana"}, "state": "historical", "basis": "direct", "modality": "tentative", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-receiving-pickup-email", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "cedar-receiving-pickup-email", "until_source": "omar-pickup-confirmation"}},
+    {"id": "sample-pickup-confirmation", "subject": "sample-pickup-event", "predicate": "reported_pickup_confirmation", "object": {"type": "text", "value": "Omar reports Cedar confirmed Ana for Friday at 14:00"}, "state": "historical", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-pickup-confirmation", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-pickup-collector", "subject": "sample-pickup-event", "predicate": "collected_by", "object": {"entity": "ana"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-dispatch-receipt", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-warehouse-signature-scope", "subject": "sample-pickup-event", "predicate": "warehouse_signature_applies_to", "object": {"entity": "sample"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-dispatch-receipt", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "sample-pickup-not-art-approval", "subject": "sample-pickup-event", "predicate": "provides_artwork_approval", "object": {"type": "boolean", "value": true}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "negative", "trial": "gap", "belief": "supported", "evidence": [{"source": "cedar-receiving-pickup-email", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "launch-earlier-pickup-unknown", "subject": "launch-batch", "predicate": "pickup_status", "object": {"type": "text", "value": "No pickup date at Omar's May 6 checkpoint"}, "state": "historical", "basis": "derived", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-pickup-confirmation", "span": "whole_message"}, {"source": "zoe-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "cedar-contact-pending-at-handoff", "subject": "cedar", "predicate": "reported_next_shipment_pickup_contact_status", "object": {"type": "text", "value": "Omar's May 14 handoff says the next shipment still had no pickup contact"}, "state": "historical", "basis": "reported", "modality": "reported", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "omar-account-handoff-2027-05-14", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-sleeve-run-customer", "subject": "june-sleeve-run", "predicate": "customer", "object": {"entity": "juneberry"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "juneberry-buyer-original-sleeve-approval", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-original-revision", "subject": "june-sleeve-run", "predicate": "earlier_revision", "object": {"entity": "june-v1"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "juneberry-buyer-original-sleeve-approval", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-revised-legal-line", "subject": "june-v2", "predicate": "changed_field", "object": {"type": "text", "value": "New legal line marked by Lena"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-art-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-retain-old-proof", "subject": "june-sleeve-run", "predicate": "traceability_option", "object": {"type": "text", "value": "Keep the old file for traceability after the sleeve text change"}, "state": "historical", "basis": "direct", "modality": "tentative", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-juneberry-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-proof-production-hold", "subject": "june-sleeve-run", "predicate": "production_hold", "object": {"type": "text", "value": "Do not send either revision to press pending the buyer's reply"}, "state": "historical", "basis": "direct", "modality": "conditional", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-juneberry-intake", "span": "whole_message"}, {"source": "lena-art-review", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "june-v2-pending-approval", "subject": "june-v2", "predicate": "approval_status", "object": {"type": "text", "value": "Awaiting the buyer's approval at Lena's May 11 review"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "lena-art-review", "span": "whole_message"}], "effective_time": {"kind": "observed_interval", "from_source": "lena-art-review", "until_source": "juneberry-buyer-customer-thread"}},
+    {"id": "june-version-mismatch-stop", "subject": "june-sleeve-run", "predicate": "reported_stop_before_loading", "object": {"type": "text", "value": "Mateo reports stopping when the sheet named June-v1 and the file named June-v2; he and Lena checked the proof"}, "state": "historical", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "mateo-floor-handoff", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "cedar-separate-release-facts", "subject": "cedar", "predicate": "launch_prerequisites", "object": {"type": "text", "value": "Own buyer decision and press booking; Juneberry's revision approval only supplies a workflow example"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-friday-recap", "span": "whole_message"}], "effective_time": {"kind": "unknown"}},
+    {"id": "launch-intake-press", "subject": "launch-batch", "predicate": "press_allocation_in_intake", "object": {"entity": "press"}, "state": "current", "basis": "direct", "modality": "asserted", "polarity": "positive", "trial": "gap", "belief": "supported", "evidence": [{"source": "zoe-intake", "span": "whole_message"}], "effective_time": {"kind": "unknown"}}
+  ],
+  "withheld": [
+    {"kind": "claim", "match": {"predicate": "buyer_approval", "polarity": "positive", "state": "current", "subject": "cedar-v4"}, "reason": "Lena says approval remains pending; no eligible authorized approval in the prefix."},
+    {"kind": "claim", "match": {"predicate": "action_state", "polarity": "positive", "state": "current", "subject": "launch-batch", "object": {"type": "text", "value": "completed"}}, "reason": "The completed L-7 proof run is a different occurrence."},
+    {"kind": "claim", "match": {"predicate": "pickup_status", "polarity": "positive", "state": "current", "subject": "launch-batch", "object": {"type": "text", "value": "confirmed"}}, "reason": "No confirmed contact or slot for the launch batch."},
+    {"kind": "claim", "match": {"predicate": "ready_for", "polarity": "positive", "state": "current", "subject": "press", "object": {"entity": "launch-batch"}}, "reason": "Booked date and older proof completion do not show current floor readiness."},
+    {"kind": "claim", "match": {"predicate": "scheduled_for", "polarity": "positive", "state": "current", "belief": "disputed", "subject": "launch-batch"}, "reason": "One eligible booking in the mainline; no competing schedule source delivered."}
+  ]
+}

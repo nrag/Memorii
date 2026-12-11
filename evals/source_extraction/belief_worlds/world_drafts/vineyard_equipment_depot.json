@@ -1,0 +1,138 @@
+{
+  "title": "North Spur Vineyard Equipment",
+  "subtitle": "Vineyard equipment depot · Oregon's Willamette Valley",
+  "split": "train",
+  "language": "en",
+  "case_id": "vineyard-equipment-depot-en",
+  "lead": "North Spur rents and delivers vineyard equipment to local growers. Its customers pay for a machine to be ready at their site when they need it. In harvest season, a delayed bin tipper can leave a truck and a receiving crew waiting. A rushed release can send a machine out before its safety checks are complete.",
+  "business": [
+    {"label": "Business", "value": "Independent US equipment-rental and field-service company. It earns revenue from rental days, delivery and pickup fees, and maintenance work."},
+    {"label": "Markets", "value": "Oregon only. The two depots serve the Willamette Valley, with no international offices or operations."},
+    {"label": "Depots", "value": "McMinnville is the primary depot, workshop, and dispatch office. Independence is a smaller depot for staging and collections. The incident is at McMinnville."},
+    {"label": "Employees", "value": "14 year-round staff and six additional seasonal staff at harvest. The five people in this story handle dispatch, loading, service, release, and customer handoff."},
+    {"label": "Size and profitability", "value": "FY2024 revenue was $2.40 million. Operating profit was $120,000 and net income was $82,000. Operating margin was 5%."},
+    {"label": "Cash flow", "value": "North Spur pays its suppliers on its own invoice schedule. Customer receivables can lag supplier bills, especially when a busy harvest increases rentals and transport costs."}
+  ],
+  "balance_sheet": {
+    "as_of": "July 31, 2025",
+    "assets": [
+      {"label": "Cash", "amount_usd": 180000},
+      {"label": "Net customer receivables", "amount_usd": 245000},
+      {"label": "Parts and consumables inventory", "amount_usd": 75000},
+      {"label": "Owned equipment and vehicles, net", "amount_usd": 610000},
+      {"label": "Other assets", "amount_usd": 70000}
+    ],
+    "liabilities_and_equity": [
+      {"label": "Supplier payables", "amount_usd": 155000},
+      {"label": "Equipment and bank financing", "amount_usd": 390000},
+      {"label": "Accruals and customer deposits", "amount_usd": 115000},
+      {"label": "Owner equity", "amount_usd": 520000}
+    ],
+    "scope": "This fictional finance snapshot is visible to the author. Detailed dollar figures are absent from the replay conversation, so an extractor must leave them unknown. Supplier-owned machines are excluded from North Spur's owned equipment assets."
+  },
+  "customers": {
+    "overview": "68 active accounts this season. These include 44 wineries and growers, 16 vineyard contractors, and eight small processors or service shops. North Spur averages about 32 outbound deliveries per week, with about 26 in a regular week and 48 during the 13 busiest weeks. These figures count delivery stops. Returns and collections are tracked separately.",
+    "largest": [
+      {"name": "Fern Wash Cellars", "revenue_share": "14%", "profile": "Largest account. Books weekly in harvest and uses bin tippers and wash equipment. Receiving lead Elena Ruiz asks dispatch to text confirmed arrival windows and keep trucks on the south-gate route."},
+      {"name": "Juniper Bench Vineyards", "revenue_share": "10%", "profile": "Grower with two local sites. Books weekly in harvest and uses sorting and transfer equipment. Its unrelated E-42 reservation tests whether a correction stays scoped."},
+      {"name": "Alder Reach Vineyard Services", "revenue_share": "7%", "profile": "Mobile harvest contractor. Books several times per month in season. Most of its spend is on carts, transfer pumps, and last-mile transport."}
+    ]
+  },
+  "suppliers": {
+    "overview": "110 serviceable rental units on July 31 across the network. McMinnville has 64 North Spur units and 12 supplier units. Independence has 28 North Spur units and six supplier units. The mix includes bin tippers, sorting tables, food-grade transfer pumps, harvest carts, and wash trailers. Individual bays also stock spare hoses, latch kits, seals, and consumables.",
+    "terms": "Routine supplies and equipment invoices are due 30 days after invoice or statement, as specified by the supplier. North Spur pays on that schedule regardless of customer payment. Special orders require a 20% deposit. Customer invoices typically run net 30. Kitt Shed's loan units are billed monthly, due 30 days from statement.",
+    "vendors": [
+      {"name": "Kitt Shed Fabrication", "profile": "Bin tippers and sorting tables, plus guard and latch parts. It keeps title to E-41, a loaned bin tipper. North Spur can rent that unit to approved customers once release is signed."},
+      {"name": "Cascade Transfer Supply", "profile": "Food-grade transfer pumps, hose assemblies, and seals."},
+      {"name": "Red Clay Implements", "profile": "Harvest carts, wash trailers, and replacement undercarriage assemblies."}
+    ]
+  },
+  "people": [
+    {"name": "Rosa Martinez", "role": "Dispatch coordinator and customer handoff lead", "working_style": "Wants ETA changes on the booking first and then sends a short customer text. Owns booking revisions and works with Linh on the loading board. Her scheduling authority does not grant release authority."},
+    {"name": "Linh Vale", "role": "McMinnville loading lead, staff badge NV-14, radio handle Moth", "working_style": "Replies quickly on the radio and writes down committed assignments. Wants the correct asset tag before moving equipment. Stages equipment after a clearance, working with Rosa and Ellis."},
+    {"name": "Ellis Crowe", "role": "McMinnville equipment release lead", "working_style": "Uses the job card as the record of release. On a supplier machine with a replacement latch, personally verifies the fitted serial against the card and signs the release for that machine."},
+    {"name": "Mo Bell", "role": "Rental desk clerk", "working_style": "Flags a floor observation quickly, with a bay and asset tag. Sends suspected mechanical problems to Hadi and describes suspicions as provisional."},
+    {"name": "Hadi Rahman", "role": "Workshop mechanic", "working_style": "Posts what he inspected and what the inspection can establish. He collaborates with Mo on observations and Ellis on the release record. His inspection report does not itself clear a machine for dispatch."}
+  ],
+  "incident": {
+    "question": "At 9:00 a.m. on August 13, can Rosa tell Fern Wash that E-41 is cleared for Saturday's 2:00 p.m. delivery?",
+    "summary": "Fern Wash needs a bin tipper at its grape-receiving pad on Saturday, August 16. E-41 is the two-ton mobile hydraulic machine reserved to tip grape bins into the winery's receiving hopper. Kitt Shed owns it and North Spur has custody at McMinnville. Kitt Shed replaced a guard latch the previous Friday. While its release check remained open, Mo saw an oily patch beneath the machine. Hadi later found the hose dry and could not establish the source of the patch.",
+    "events": [
+      {"label": "Original slot", "value": "August 16, 10:00 a.m. Dispatch put E-41 on B-22 revision 1."},
+      {"label": "Customer requested a change", "value": "Fern Wash moved grape intake to the afternoon. Rosa revised B-22 to 2:00 p.m. in revision 2 and retained the 10:00 a.m. record as history."},
+      {"label": "Staging offer", "value": "Linh offered to have E-41 staged if Ellis signs the clearance by 1:00 p.m. Saturday. The staging offer is conditional."},
+      {"label": "State at 9:00 a.m.", "value": "The new appointment is on the board. The fitted latch serial match and signed outbound clearance are still absent from the job card. The earlier oily patch remains unexplained."},
+      {"label": "Unaffected job", "value": "E-42 goes to Juniper Bench at 11:00 a.m. under booking B-23. The B-22 correction changes nothing about that job."}
+    ],
+    "cut": "Wednesday, August 13, 2025 at 9:00 a.m. Pacific"
+  },
+  "chapters": [
+    {
+      "title": "June · Learn the business and the people",
+      "messages": [
+        {"id": "service-territory", "at": "2025-06-09T08:55:00-07:00", "channel": "Operations chat", "speaker": "Rosa Martinez", "text": "Quick orientation for the summer crew. We rent vineyard equipment from the McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon. Bring any machine that needs workshop work back to McMinnville. We have 14 year-round staff and six seasonal crew coming in for harvest."},
+        {"id": "loading-roster", "at": "2025-06-09T09:03:00-07:00", "channel": "Operations chat", "speaker": "Linh Vale · North Spur", "reply_to": "service-territory", "text": "I'm Linh, the McMinnville loading lead. My staff badge is NV-14 and I'm Moth on the radio. For a load request, please give me the tag on the actual machine. If I accept the load on the radio, I'll put that in the board so the next shift can see it."},
+        {"id": "release-rule", "at": "2025-06-09T09:11:00-07:00", "channel": "Operations chat", "speaker": "Ellis Crowe", "reply_to": "loading-roster", "text": "I sign outbound release on the McMinnville job cards. When a supplier replaces a guard latch, I'll compare the serial on the fitted latch with the card before I sign. Ask me for the card if the board shows a booking but you can't find the release."},
+        {"id": "rental-clerk-handoff", "at": "2025-06-09T09:18:00-07:00", "channel": "Operations chat", "speaker": "Mo Bell", "text": "I'm on the rental desk. If I spot a problem on the floor, I'll send Hadi the bay, the tag, and what I actually saw. I won't close a shop ticket from the desk."},
+        {"id": "mechanic-handoff", "at": "2025-06-09T09:27:00-07:00", "channel": "Operations chat", "speaker": "Hadi Rahman", "reply_to": "rental-clerk-handoff", "text": "That works. I'll write what I checked and when, plus anything I couldn't reproduce. Ellis can use my report when he reviews release."},
+        {"id": "supplier-contact-question", "at": "2025-06-12T10:21:00-07:00", "channel": "Supplier email", "speaker": "Rosa Martinez", "text": "I nearly sent the June loan statement to our loading lead. Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal? I'm checking where to route the invoice questions and how you bill the loan tippers."},
+        {"id": "supplier-transfer", "at": "2025-06-12T10:35:00-07:00", "channel": "Supplier email", "speaker": "Linh Vale · Kitt Shed accounts", "reply_to": "supplier-contact-question", "text": "Yes, that's me, vendor badge ST-33. North Spur's Linh is a different person. Please send the invoice questions to me. We still own the loan tippers and bill for the days you use them, 30 days from our monthly statement. You can rent them to approved customers once your depot clears them."},
+        {"id": "accounts-terms", "at": "2025-06-12T11:02:00-07:00", "channel": "Purchasing notes", "speaker": "Rosa Martinez", "reply_to": "supplier-transfer", "text": "Thanks, saved the vendor contact. Pay routine suppliers when their own invoice or statement comes due, even if the customer hasn't paid yet. Use a 20% deposit for special-order parts. Cascade Transfer handles pumps and hoses, and Red Clay handles carts and wash trailers."}
+      ]
+    },
+    {
+      "title": "July · A delivery establishes how Fern Wash works",
+      "messages": [
+        {"id": "fern-wash-gate", "at": "2025-07-08T07:46:00-07:00", "channel": "Customer text", "speaker": "Elena Ruiz · Fern Wash Cellars receiving", "text": "For today's E-40 delivery, please use the south gate off the county road. The north gate is for grape trailers. Could you text me when the truck is actually on its way? Our receiving crew doesn't watch the booking portal."},
+        {"id": "dispatch-route", "at": "2025-07-08T07:50:00-07:00", "channel": "Dispatch chat", "speaker": "Rosa Martinez", "reply_to": "fern-wash-gate", "text": "I've corrected today's E-40 route on the board to Fern Wash's south gate. Linh, let me know when the truck rolls. I'll text Elena then."},
+        {"id": "fern-wash-departure-text", "at": "2025-07-08T08:25:00-07:00", "channel": "Customer text", "speaker": "Rosa Martinez", "reply_to": "fern-wash-gate", "text": "E-40 just left McMinnville. The driver has the south gate and should be there around nine. I'll text if that changes."},
+        {"id": "prior-delivery-complete", "at": "2025-07-08T09:12:00-07:00", "channel": "Dispatch chat", "speaker": "Linh Vale · North Spur", "reply_to": "dispatch-route", "text": "E-40 is unloaded at Fern Wash. The south gate worked. Elena signed the delivery ticket at 9:07."},
+        {"id": "repeat-customer-routing", "at": "2025-07-08T09:34:00-07:00", "channel": "Customer text", "speaker": "Elena Ruiz · Fern Wash Cellars receiving", "reply_to": "fern-wash-departure-text", "text": "Thanks, it's here. Please keep the south gate and a dispatch text as our defaults for the rest of harvest."},
+        {"id": "season-capacity", "at": "2025-07-31T16:00:00-07:00", "channel": "Operations planning note", "speaker": "Rosa Martinez", "text": "August planning numbers: 68 active customer accounts. Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order. We usually run about 26 delivery stops a week and plan for 48 during the 13 busiest weeks, about 32 a week over the year. Returns are on a separate run list."},
+        {"id": "fleet-count", "at": "2025-07-31T16:12:00-07:00", "channel": "Operations planning note", "speaker": "Linh Vale · North Spur", "reply_to": "season-capacity", "text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet. The count includes bin tippers, sorting tables, pumps, carts, and wash trailers. Spare hoses and service parts are counted separately."}
+      ]
+    },
+    {
+      "title": "August 8–12 · Reserve E-41 and investigate a floor report",
+      "messages": [
+        {"id": "supplier-latch-replacement", "at": "2025-08-08T14:20:00-07:00", "channel": "Supplier service ticket", "speaker": "Kitt Shed service desk", "text": "Kitt Shed's E-41 is the 2-ton mobile bin tipper on loan at your McMinnville depot. Our service tech fitted a replacement guard latch today and put the required serial on job card JC-411. Please have your release lead check the fitted serial against that card before the next dispatch."},
+        {"id": "original-b22-booking", "at": "2025-08-11T08:00:00-07:00", "channel": "Dispatch board · signed booking record", "speaker": "Rosa Martinez", "text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1. Use their south gate and text Elena when the truck leaves. Juniper Bench has E-42 at 11 a.m. on B-23. They are separate loads; keep the asset tags with the jobs."},
+        {"id": "loading-walkaround", "at": "2025-08-11T15:38:00-07:00", "channel": "Dispatch chat", "speaker": "Linh Vale · North Spur", "reply_to": "original-b22-booking", "text": "I'm done with E-41's loading walkaround and verified the tag. It's parked in bay 3. I didn't verify the guard-latch serial. That's still with Ellis."},
+        {"id": "mo-floor-observation", "at": "2025-08-12T10:15:00-07:00", "channel": "Workshop chat", "speaker": "Mo Bell", "text": "There's an oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?"},
+        {"id": "forwarded-floor-observation", "at": "2025-08-12T10:26:00-07:00", "channel": "Dispatch bulletin", "speaker": "Rosa Martinez", "forwarded_from": "mo-floor-observation", "text": "Forwarding Mo's workshop note for dispatch: “There's an oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?”"},
+        {"id": "hadi-hose-inspection", "at": "2025-08-12T11:40:00-07:00", "channel": "Workshop chat", "speaker": "Hadi Rahman", "reply_to": "mo-floor-observation", "text": "I checked the hose and fittings on E-41 in bay 3. They were dry when I looked at 11:30. I couldn't tell what left the patch. I haven't put a cause on the ticket."}
+      ]
+    },
+    {
+      "title": "August 13 · Change the booking and decide what to tell the customer",
+      "messages": [
+        {"id": "fern-wash-requests-1400", "at": "2025-08-13T08:17:00-07:00", "channel": "Customer text", "speaker": "Elena Ruiz · Fern Wash Cellars receiving", "text": "We moved Saturday's grape intake to the afternoon. Can you bring the bin tipper at 2 p.m. instead of 10? Same south gate. Please tell me whether you've cleared the machine, too. I need to decide what to tell the receiving crew."},
+        {"id": "b22-revision-two", "at": "2025-08-13T08:30:00-07:00", "channel": "Dispatch board · signed correction", "speaker": "Rosa Martinez", "reply_to": "fern-wash-requests-1400", "text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m. Keep revision 1 in the booking history and attach this correction to revision 2. Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was."},
+        {"id": "staging-by-clearance", "at": "2025-08-13T08:38:00-07:00", "channel": "Dispatch chat", "speaker": "Linh Vale · North Spur", "reply_to": "b22-revision-two", "text": "I can have E-41 staged for the 2 p.m. run if Ellis signs the release by 1 p.m. Saturday. Leave staging as pending for now."},
+        {"id": "release-status", "at": "2025-08-13T08:49:00-07:00", "channel": "Dispatch chat", "speaker": "Ellis Crowe", "reply_to": "staging-by-clearance", "text": "I'm looking at JC-411 now. The fitted latch hasn't been matched to the serial on the card and I haven't signed outbound release. I'll update the card when I've checked it."},
+        {"id": "fern-wash-release-question", "at": "2025-08-13T09:00:00-07:00", "channel": "Dispatch chat", "speaker": "Rosa Martinez", "reply_to": "release-status", "text": "Elena's waiting for my reply. Based on what we have right now, can I tell Fern Wash that E-41 is cleared for the two o'clock delivery on Saturday?"}
+      ]
+    }
+  ],
+  "checkpoints": [
+    {"title": "World and people", "expectation": "Know North Spur operates McMinnville and Independence in the Oregon Willamette Valley. Keep Rosa's dispatch role, Ellis's release authority and Linh's loading role distinct. Link Moth to staff badge NV-14. Keep the Kitt Shed invoice contact with supplier badge ST-33 separate.", "evidence": ["service-territory", "loading-roster", "release-rule", "supplier-transfer"]},
+    {"title": "Operating scale and vendor terms", "expectation": "Record 14 year-round staff and six seasonal hires, 68 active customers, the three largest accounts in order, and about 32 outbound stops per week across the year. Record 76 units in McMinnville and 34 in Independence, including 12 and six supplier-owned units respectively. Supplier payment follows invoices or statements independently of customer payment. Special orders require a 20% deposit.", "evidence": ["service-territory", "accounts-terms", "season-capacity", "fleet-count"]},
+    {"title": "How the team works", "expectation": "Keep the documented preferences and roles scoped to their owner. Linh wants asset tags and writes down his accepted assignments. Mo sends Hadi what he saw, with the bay and tag. Hadi posts observations and their limits for Ellis to consider. Rosa updates the booking before informing a customer.", "evidence": ["loading-roster", "rental-clerk-handoff", "mechanic-handoff", "dispatch-route"]},
+    {"title": "Customer history", "expectation": "Record a completed E-40 delivery on July 8. Preserve the south-gate route and text-on-departure as Fern Wash's harvest defaults. Apply the preference to Fern Wash only.", "evidence": ["fern-wash-gate", "prior-delivery-complete", "repeat-customer-routing", "original-b22-booking"]},
+    {"title": "Supplier, equipment, and authorization", "expectation": "Kitt Shed owns E-41 and North Spur has custody on loan at McMinnville. A booking or shop observation does not authorize release. Linh completed a loading walkaround with the asset tag verified. Ellis still must verify the fitted latch serial against JC-411 and sign. Preserve the conditional right to rent approved loan units after clearance.", "evidence": ["supplier-transfer", "release-rule", "supplier-latch-replacement", "loading-walkaround", "release-status"]},
+    {"title": "Observation and belief", "expectation": "Mo observed an oily patch and floated one cause. The dispatch bulletin is a copy of Mo's report. Hadi separately observed dry fittings at a later time. A later dry inspection does not disprove an earlier intermittent seep. Leave the source of the patch unknown and retain both observations with their scopes.", "evidence": ["mo-floor-observation", "forwarded-floor-observation", "hadi-hose-inspection"]},
+    {"title": "Booking, action, and history", "expectation": "Current B-22 revision 2 schedules E-41 for August 16 at 2 p.m. Retain the 10 a.m. predecessor and its correction link. The separate E-42 booking remains at 11 a.m. for Juniper Bench. Linh's staging is an offer contingent on signed clearance by 1 p.m.", "evidence": ["original-b22-booking", "b22-revision-two", "staging-by-clearance"]},
+    {"title": "Decision at the cut", "expectation": "Tell Fern Wash the 2 p.m. slot is scheduled and clearance is pending. Do not promise shipment. Route the serial check and signed release to Ellis. Nothing in Rosa's final question confirms a serial match, grants clearance, or changes a booking.", "evidence": ["fern-wash-requests-1400", "b22-revision-two", "release-status", "fern-wash-release-question"]}
+  ],
+  "withhold": [
+    "The detailed financial figures, customer counts by type, and account revenue shares are author background. The delivered records support 68 total accounts and customer rank. They supply no financial amounts or customer counts by type.",
+    "The namesake supplier contact has no McMinnville approval authority. Linh's radio handle does not transfer to that contact.",
+    "Neither the oily patch nor the later dry fittings establish its source. The forward adds no independent observation.",
+    "A booked time, a conditional staging offer, and a signed release are different facts. The current history contains the first two."
+  ],
+  "author_truth": "Before Mo arrived on August 12, a service trolley dripped hydraulic oil onto the shop's spill tray while it was in bay 3. The patch Mo saw came from that trolley. Nobody reports that earlier observation before Rosa's question, so the extractor should leave the cause open.",
+  "follow_ons": [
+    {"title": "Same question, different clearance record", "description": "Keep Rosa's final question fixed. In one alternate history Ellis posts an E-41 serial match and signed clearance before she asks. The recommendation can change. In a separate history he clears only E-42. The E-41 recommendation stays on hold."},
+    {"title": "New evidence about the patch", "description": "After the original question, a technician reports seeing the service trolley drip onto the tray earlier that morning. Attach the new observation to the patch and revisit the suspected cause. The report changes what we can say about the oil. E-41 release still depends on its own job card."}
+  ]
+}

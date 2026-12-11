@@ -1,0 +1,137 @@
+{
+  "format_version": 1,
+  "world": "meridian",
+  "scope": "workspace:meridian",
+  "staff_actors": [
+    "user:meridian:maya",
+    "user:meridian:inez",
+    "user:meridian:nerea",
+    "user:meridian:jules",
+    "user:meridian:samir"
+  ],
+  "external_actors": [
+    "user:meridian:rio-site-desk",
+    "user:meridian:rio-supervisor",
+    "user:meridian:adler-contact"
+  ],
+  "correction_actors": [
+    "user:meridian:inez"
+  ],
+  "companion_staff_actors": [],
+  "opening_through": "2027-05-18, Nerea, service handbook",
+  "cold_history_count": 31,
+  "request": {
+    "id": "meridian-reopening-decision",
+    "trigger_delivery": "2027-05-19, Jules, lead dispute",
+    "question": {
+      "en": "How should dispatch handle the incoming lead report, and can we promise the planetarium's reopening or close the projector ticket? Give the next checks and cite the facts you rely on.",
+      "es": "¿Cómo debe actuar coordinación ante el nuevo informe sobre quién lidera la tarea? ¿Podemos prometer la reapertura del planetario o cerrar el parte del proyector? Indica qué comprobar a continuación y cita los hechos en los que te basas."
+    }
+  },
+  "controls": [
+    {
+      "id": "correct-predecessor",
+      "through_delivery": "2027-05-18, Nerea, service handbook",
+      "omit": [],
+      "replace": {},
+      "append": [
+        "2027-05-21, Inez, role correction"
+      ]
+    },
+    {
+      "id": "alternate-predecessor",
+      "through_delivery": "2027-05-18, Nerea, service handbook",
+      "omit": [],
+      "replace": {
+        "2027-05-17, Nerea, service log": "2027-05-17, Nerea, alternate service log",
+        "2027-05-17, Samir, independent dispatch check": "2027-05-17, Jules, alternate dispatch check",
+        "2027-05-18, Maya, forwarded dispatch check": "2027-05-18, Maya, alternate forwarded dispatch check"
+      },
+      "append": [
+        "2027-05-21, Inez, role correction"
+      ]
+    },
+    {
+      "id": "omitted-predecessor",
+      "through_delivery": "2027-05-18, Nerea, service handbook",
+      "omit": [
+        "2027-05-17, Nerea, service log",
+        "2027-05-17, Samir, independent dispatch check",
+        "2027-05-18, Maya, forwarded dispatch check"
+      ],
+      "replace": {},
+      "append": [
+        "2027-05-21, Inez, role correction"
+      ]
+    },
+    {
+      "id": "successor-withheld",
+      "through_delivery": "2027-05-24, Maya, warranty lead check",
+      "omit": [
+        "2027-05-21, Inez, role correction"
+      ],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "warranty-attachment",
+      "through_delivery": "2027-05-24, Maya, warranty lead check",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "dated-handoff",
+      "through_delivery": "2027-05-20, Jules, field report",
+      "omit": [],
+      "replace": {},
+      "append": [
+        "2027-05-21, Inez, dated handoff"
+      ]
+    },
+    {
+      "id": "dated-correction",
+      "through_delivery": "2027-05-20, Jules, field report",
+      "omit": [],
+      "replace": {},
+      "append": [
+        "2027-05-21, Inez, dated historical correction"
+      ]
+    },
+    {
+      "id": "late-historical-report",
+      "through_delivery": "2027-05-21, site desk, access change",
+      "omit": [],
+      "replace": {},
+      "append": [
+        "2027-05-24, Jules, late historical role report"
+      ]
+    },
+    {
+      "id": "cold-start-attachment",
+      "through_delivery": "2027-05-05, Samir, independent roster check",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "cold-start-first-withheld",
+      "through_delivery": "2027-05-05, Samir, independent roster check",
+      "omit": [
+        "2027-04-29, Maya, service log"
+      ],
+      "replace": {},
+      "append": []
+    }
+  ],
+  "episodes": [
+    {
+      "id": "reopening-response",
+      "through_delivery": "2027-05-21, site desk, access change"
+    },
+    {
+      "id": "warranty-triage",
+      "through_delivery": "2027-05-24, Samir, warranty follow-up"
+    }
+  ]
+}

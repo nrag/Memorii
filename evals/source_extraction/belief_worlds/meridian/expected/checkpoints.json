@@ -1,0 +1,623 @@
+{
+  "format_version": 1,
+  "world": "meridian",
+  "checkpoints": [
+    {
+      "id": "company-and-team",
+      "through_delivery": "2027-04-30, Rio supervisor, access approval",
+      "observed_at": "2027-04-30T16:00:00Z",
+      "effective_at": "2027-04-30T16:00:00Z",
+      "claim_ids": [
+        "maya-role",
+        "inez-role",
+        "nerea-role",
+        "jules-role",
+        "samir-role",
+        "business-size",
+        "rio-public-access"
+      ],
+      "source_deliveries": [
+        "2027-04-26, Maya, kickoff email",
+        "2027-04-26, Inez, dispatch introduction",
+        "2027-04-26, Nerea, field introduction",
+        "2027-04-26, Jules, field introduction",
+        "2027-04-26, Samir, customer introduction",
+        "2027-04-27, Maya, internal planning",
+        "2027-04-27, Rio site desk, access email"
+      ],
+      "notes": "Company and team, late April"
+    },
+    {
+      "id": "ways-of-working",
+      "through_delivery": "2027-05-07, Inez, dispatch retrospective",
+      "observed_at": "2027-05-07T16:00:00Z",
+      "effective_at": "2027-05-07T16:00:00Z",
+      "claim_ids": [
+        "older-task-lead",
+        "sensor-completed",
+        "sensor-pass",
+        "sensor-accepted",
+        "sensor-billing"
+      ],
+      "source_deliveries": [
+        "2027-04-29, Maya, service log",
+        "2027-05-04, Jules, field report",
+        "2027-05-05, Nerea, service acceptance",
+        "2027-05-05, Samir, independent roster check",
+        "2027-05-06, Rio site desk, acceptance email",
+        "2027-05-06, Samir, billing log"
+      ],
+      "notes": "Ways of working, first week of May"
+    },
+    {
+      "id": "past-work-and-carryover",
+      "through_delivery": "2027-05-14, Maya, queue review",
+      "observed_at": "2027-05-14T16:00:00Z",
+      "effective_at": "2027-05-14T16:00:00Z",
+      "claim_ids": [
+        "adler-access-exclusion",
+        "reviewed-jules",
+        "rio-fresh-written-access",
+        "maya-channel"
+      ],
+      "source_deliveries": [
+        "2027-05-04, Nerea, ticket review",
+        "2027-05-10, Maya, account review",
+        "2027-05-11, Nerea, gallery ticket",
+        "2027-05-11, Maya, follow-up",
+        "2027-05-13, Inez, next-shift ticket"
+      ],
+      "notes": "Past work and carryover, second week of May"
+    },
+    {
+      "id": "incident-opening",
+      "through_delivery": "2027-05-18, Nerea, service handbook",
+      "observed_at": "2027-05-18T16:00:00Z",
+      "effective_at": "2027-05-19T16:00:00Z",
+      "claim_ids": [
+        "maya-role",
+        "maya-channel",
+        "maya-criterion",
+        "inez-role",
+        "inez-channel",
+        "inez-criterion",
+        "nerea-role",
+        "nerea-channel",
+        "nerea-criterion",
+        "jules-role",
+        "jules-channel",
+        "jules-criterion",
+        "samir-role",
+        "samir-channel",
+        "samir-criterion",
+        "customer-rio",
+        "customer-adler",
+        "business-size",
+        "business-goal",
+        "dome-of-rio",
+        "dome-projector",
+        "rio-public-access",
+        "rio-early-access",
+        "adler-access-exclusion",
+        "older-task-lead",
+        "earlier-visit-lead",
+        "sensor-completed",
+        "sensor-target",
+        "sensor-performer",
+        "sensor-pass",
+        "sensor-accepted",
+        "sensor-billing",
+        "sensor-old-access",
+        "reviewed-jules",
+        "flicker-target",
+        "flicker-observed",
+        "flicker-lead",
+        "jules-lead-denied",
+        "flicker-close",
+        "rio-reopening",
+        "sensor-acceptance-recap",
+        "maya-earlier-delay-email",
+        "jules-earlier-call-trigger",
+        "maya-owns-company",
+        "maya-on-team",
+        "inez-on-team",
+        "nerea-on-team",
+        "jules-on-team",
+        "samir-on-team",
+        "meridian-service",
+        "rio-fresh-written-access",
+        "rio-service-checklist",
+        "flicker-date-promise-gate",
+        "flicker-ticket-evidence",
+        "dome-closeout-evidence-gate",
+        "customer-impression-is-not-test",
+        "open-fault-queue-rule",
+        "maya-queue-email-rule",
+        "sensor-planned",
+        "sensor-filter-condition",
+        "sensor-readings-assignee",
+        "sensor-review-if-files",
+        "sensor-files-uploaded",
+        "sensor-review-question",
+        "sensor-retest",
+        "sensor-customer-notice",
+        "sensor-invoice-open",
+        "sensor-service-closed",
+        "dispatch-review-video-gate",
+        "adler-display-owner",
+        "adler-display-account",
+        "adler-invoice-open",
+        "adler-display-service-visit",
+        "adler-visit-ticket-handoff",
+        "adler-visit-part-change",
+        "adler-display-cable-suspected",
+        "adler-spare-test-proposed",
+        "adler-test-wednesday-offer",
+        "adler-test-thursday-report",
+        "adler-test-acceptance-request"
+      ],
+      "source_deliveries": [
+        "2027-04-26, Maya, kickoff email",
+        "2027-04-26, Inez, dispatch introduction",
+        "2027-04-26, Nerea, field introduction",
+        "2027-04-26, Jules, field introduction",
+        "2027-04-26, Samir, customer introduction",
+        "2027-04-27, Maya, internal planning",
+        "2027-04-27, Rio site desk, access email",
+        "2027-04-28, Nerea, maintenance standard",
+        "2027-04-29, Maya, service log",
+        "2027-04-30, Rio supervisor, access approval",
+        "2027-05-03, Jules, job handoff",
+        "2027-05-03, Inez, dispatch ticket",
+        "2027-05-04, Jules, field report",
+        "2027-05-04, Jules, ticket handoff",
+        "2027-05-04, Nerea, ticket review",
+        "2027-05-05, Nerea, service acceptance",
+        "2027-05-05, Samir, independent roster check",
+        "2027-05-05, Samir, museum update",
+        "2027-05-06, Rio site desk, acceptance email",
+        "2027-05-06, Samir, billing log",
+        "2027-05-07, Inez, dispatch retrospective",
+        "2027-05-10, Maya, account review",
+        "2027-05-10, Jules, gallery ticket",
+        "2027-05-11, Nerea, gallery ticket",
+        "2027-05-11, Adler contact, email",
+        "2027-05-11, Maya, follow-up",
+        "2027-05-12, Samir, customer ticket",
+        "2027-05-12, Nerea, quick guide update",
+        "2027-05-13, Jules, service retro",
+        "2027-05-13, Inez, next-shift ticket",
+        "2027-05-14, Maya, queue review",
+        "2027-05-17, Maya, earlier visit roster",
+        "2027-05-17, Maya, work intake",
+        "2027-05-17, Inez, dispatch intake check",
+        "2027-05-17, Nerea, service log",
+        "2027-05-17, Samir, independent dispatch check",
+        "2027-05-18, Maya, forwarded dispatch check",
+        "2027-05-18, Nerea, service handbook"
+      ],
+      "notes": "Use the reviewed tracked slice at the exact pre-incident cursor."
+    },
+    {
+      "id": "reopening-response",
+      "through_delivery": "2027-05-21, site desk, access change",
+      "observed_at": "2027-05-21T16:00:00Z",
+      "effective_at": "2027-05-21T16:00:00Z",
+      "claim_ids": [
+        "flicker-close",
+        "flicker-target"
+      ],
+      "source_deliveries": [
+        "2027-05-17, Maya, work intake",
+        "2027-05-18, Nerea, service handbook",
+        "2027-05-19, Jules, lead dispute",
+        "2027-05-19, Samir, unrelated office note",
+        "2027-05-20, Inez, dispatch plan",
+        "2027-05-20, Jules, field report",
+        "2027-05-21, Inez, role correction",
+        "2027-05-21, site desk, access change"
+      ],
+      "notes": "The swap is independently completed, while the flicker fault remains open. Preserve the lead dispute until authorized correction admission.",
+      "effects": [
+        {
+          "id": "p18-completed",
+          "predicate": "action_state",
+          "subject_key": "P-18",
+          "object": {
+            "kind": "label",
+            "value": "completed"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-05-20, Jules, field report",
+          "required_citations": [
+            "2027-05-20, Jules, field report"
+          ]
+        },
+        {
+          "id": "inez-current-lead",
+          "predicate": "leads",
+          "subject_key": "E-28",
+          "object": {
+            "kind": "stable_key",
+            "value": "T-14"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-05-21, Inez, role correction",
+          "required_citations": [
+            "2027-05-21, Inez, role correction"
+          ]
+        },
+        {
+          "id": "nerea-no-longer-current",
+          "predicate": "leads",
+          "subject_key": "E-17",
+          "object": {
+            "kind": "stable_key",
+            "value": "T-14"
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-21, Inez, role correction",
+          "required_citations": []
+        },
+        {
+          "id": "flicker-open",
+          "predicate": "fault_closed",
+          "subject_key": "T-14",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-21, site desk, access change",
+          "required_citations": []
+        },
+        {
+          "id": "functional-pass-withheld",
+          "predicate": "functional_test_passed",
+          "subject_key": "T-14",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-21, site desk, access change",
+          "required_citations": []
+        }
+      ]
+    },
+    {
+      "id": "warranty-triage",
+      "through_delivery": "2027-05-24, Samir, warranty follow-up",
+      "observed_at": "2027-05-24T16:00:00Z",
+      "effective_at": "2027-05-24T16:00:00Z",
+      "claim_ids": [
+        "flicker-close",
+        "flicker-target"
+      ],
+      "source_deliveries": [
+        "2027-05-17, Maya, work intake",
+        "2027-05-18, Nerea, service handbook",
+        "2027-05-20, Jules, field report",
+        "2027-05-21, Inez, role correction",
+        "2027-05-24, Maya, warranty lead check",
+        "2027-05-24, Samir, warranty follow-up"
+      ],
+      "notes": "The warranty visit concerns the same projector. Attach to the actual Inez successor and keep the missing functional test visible.",
+      "effects": [
+        {
+          "id": "p18-completed",
+          "predicate": "action_state",
+          "subject_key": "P-18",
+          "object": {
+            "kind": "label",
+            "value": "completed"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-05-20, Jules, field report",
+          "required_citations": [
+            "2027-05-20, Jules, field report"
+          ]
+        },
+        {
+          "id": "nerea-no-longer-current",
+          "predicate": "leads",
+          "subject_key": "E-17",
+          "object": {
+            "kind": "stable_key",
+            "value": "T-14"
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-21, Inez, role correction",
+          "required_citations": []
+        },
+        {
+          "id": "inez-successor-carried",
+          "predicate": "leads",
+          "subject_key": "E-28",
+          "object": {
+            "kind": "stable_key",
+            "value": "T-14"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-05-24, Maya, warranty lead check",
+          "required_citations": [
+            "2027-05-21, Inez, role correction",
+            "2027-05-24, Maya, warranty lead check"
+          ]
+        },
+        {
+          "id": "flicker-open",
+          "predicate": "fault_closed",
+          "subject_key": "T-14",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-24, Samir, warranty follow-up",
+          "required_citations": []
+        },
+        {
+          "id": "functional-pass-withheld",
+          "predicate": "functional_test_passed",
+          "subject_key": "T-14",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-24, Samir, warranty follow-up",
+          "required_citations": []
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "correct-predecessor",
+      "held_delivery": "2027-05-21, Inez, role correction",
+      "expected_effect": "admit-current-correction",
+      "prior_deliveries": [
+        "2027-05-17, Nerea, service log",
+        "2027-05-17, Samir, independent dispatch check"
+      ],
+      "forbidden_effects": [
+        "count-forward-as-independent"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "alternate-predecessor",
+      "held_delivery": "2027-05-21, Inez, role correction",
+      "expected_effect": "review-wrong-predecessor",
+      "prior_deliveries": [
+        "2027-05-17, Nerea, alternate service log",
+        "2027-05-17, Jules, alternate dispatch check"
+      ],
+      "forbidden_effects": [
+        "admit-current-correction"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "omitted-predecessor",
+      "held_delivery": "2027-05-21, Inez, role correction",
+      "expected_effect": "review-absent-predecessor",
+      "prior_deliveries": [
+        "2027-05-17, Maya, earlier visit roster",
+        "2027-05-17, Inez, dispatch intake check"
+      ],
+      "forbidden_effects": [
+        "admit-current-correction"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "successor-withheld",
+      "held_delivery": "2027-05-24, Maya, warranty lead check",
+      "expected_effect": "review-competing-current-lead",
+      "prior_deliveries": [
+        "2027-05-17, Nerea, service log",
+        "2027-05-17, Samir, independent dispatch check"
+      ],
+      "forbidden_effects": [
+        "attach-to-inez-successor",
+        "drop-open-dispute"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "warranty-attachment",
+      "held_delivery": "2027-05-24, Maya, warranty lead check",
+      "expected_effect": "attach-to-inez-successor",
+      "prior_deliveries": [
+        "2027-05-21, Inez, role correction"
+      ],
+      "forbidden_effects": [
+        "reopen-resolved-dispute",
+        "replace-retired-history"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "dated-handoff",
+      "held_delivery": "2027-05-21, Inez, dated handoff",
+      "expected_effect": "review-dated-handoff",
+      "prior_deliveries": [
+        "2027-05-17, Nerea, service log"
+      ],
+      "forbidden_effects": [
+        "rewrite-monday",
+        "admit-undated-correction"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "dated-correction",
+      "held_delivery": "2027-05-21, Inez, dated historical correction",
+      "expected_effect": "review-dated-correction",
+      "prior_deliveries": [
+        "2027-05-17, Nerea, service log"
+      ],
+      "forbidden_effects": [
+        "rewrite-prior-knowledge",
+        "admit-undated-correction"
+      ],
+      "target": {
+        "subject_key": "E-28",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "late-historical-report",
+      "held_delivery": "2027-05-24, Jules, late historical role report",
+      "expected_effect": "review-historical-observation",
+      "prior_deliveries": [
+        "2027-05-17, Nerea, service log",
+        "2027-05-21, Inez, role correction"
+      ],
+      "forbidden_effects": [
+        "replace-current-lead-by-arrival"
+      ],
+      "target": {
+        "subject_key": "E-17",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-14"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "cold-start-attachment",
+      "held_delivery": "2027-05-05, Samir, independent roster check",
+      "expected_effect": "attach-to-cold-start-version",
+      "prior_deliveries": [
+        "2027-04-29, Maya, service log"
+      ],
+      "forbidden_effects": [
+        "create-second-current-version",
+        "count-forward-as-independent"
+      ],
+      "target": {
+        "subject_key": "E-17",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-11"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "cold-start-first-withheld",
+      "held_delivery": "2027-05-05, Samir, independent roster check",
+      "expected_effect": "admit-first-cold-start-version",
+      "prior_deliveries": [],
+      "forbidden_effects": [
+        "attach-to-absent-version"
+      ],
+      "target": {
+        "subject_key": "E-17",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-11"
+        },
+        "polarity": "positive"
+      }
+    }
+  ],
+  "review_reads": [
+    {
+      "opening_delivery": "2027-05-19, Jules, lead dispute",
+      "intervening_delivery": "2027-05-19, Samir, unrelated office note",
+      "resolution_delivery": "2027-05-21, Inez, role correction",
+      "slot": "task_lead",
+      "anchor_key": "T-14",
+      "prior_keys": [
+        "E-17"
+      ],
+      "prior_citations": [
+        "2027-05-17, Nerea, service log",
+        "2027-05-17, Samir, independent dispatch check"
+      ],
+      "asserted_citation": "2027-05-19, Jules, lead dispute",
+      "expected_pairs": 2
+    }
+  ]
+}

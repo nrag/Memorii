@@ -51,6 +51,8 @@ PLANNED_ASSIGNMENT_VALIDATION_SHA256 = "84fb4d2fc590a8df787dedfee1a2bf8e49a373c5
 ENGLISH_ASSIGNMENT_VALIDATION_SHA256 = "3de314032beae3ae4640ba3bc4ff7192a6ef6f96ffc02d19b78c0d02a41776ab"
 STANDING_STANZA_VALIDATION_SHA256 = "e080374ee54619391f11d91e71dfb2913d8a5fbda1504d7c04246565578e7466"
 STANDING_TEMPORAL_VALIDATION_SHA256 = "e903c1a236328e792a129eb81c7102c01afb331fc25ce57a896170e8440c1720"
+UNCERTAIN_EVENT_VALIDATION_SHA256 = "50d50668dd60a8ba06f7572a73a9101d86fcb96b221c65ce839b1ced05f7eaea"
+PLANNED_TARGET_SMOKE_SHA256 = "f069d992de5e7d885b44122ef353cf54b253fed65e3a7ad344dbdd03dd14e0e5"
 STANDING_STANZA_VALIDATION_DIGESTS = frozenset({STANDING_STANZA_VALIDATION_SHA256, STANDING_TEMPORAL_VALIDATION_SHA256})
 EVENT_INTEGRITY_EVAL_SPLITS = {
     "7d4a9ac5a3396ee407d5f6b98c444030c2f040a169507d1b7b500c55eb8ba1ad": "validation",
@@ -69,6 +71,8 @@ CORPUS_SIZES = {
     ASSIGNMENT_TYPING_VALIDATION_SHA256: 16,
     PLANNED_ASSIGNMENT_VALIDATION_SHA256: 16,
     ENGLISH_ASSIGNMENT_VALIDATION_SHA256: 16,
+    UNCERTAIN_EVENT_VALIDATION_SHA256: 16,
+    PLANNED_TARGET_SMOKE_SHA256: 4,
     **dict.fromkeys(STANDING_STANZA_VALIDATION_DIGESTS, 16),
     **dict.fromkeys(EVENT_INTEGRITY_EVAL_SPLITS, 16),
 }
@@ -84,6 +88,8 @@ def load_corpus(path):
     notes = [json.loads(line) for line in data.splitlines() if line.strip()]
     if len(notes) != expected_size or len({note["id"] for note in notes}) != expected_size:
         raise ValueError("the extraction corpus has an invalid number of unique notes")
+    if digest == UNCERTAIN_EVENT_VALIDATION_SHA256 and Counter(note["language"] for note in notes) != {"en": 8, "es": 8}:
+        raise ValueError("uncertain-event validation requires eight notes per language")
     return notes, digest
 
 
@@ -227,6 +233,8 @@ def main() -> None:
     if args.mode == "live" and not os.environ.get("OPENAI_API_KEY"):
         parser.error("OPENAI_API_KEY is required for live mode")
     notes, corpus_digest = load_corpus(args.corpus)
+    if corpus_digest == UNCERTAIN_EVENT_VALIDATION_SHA256:
+        parser.error("the uncertain-event validation corpus requires the direct comparison workflow")
     config_bytes = args.config.read_bytes()
     config = json.loads(config_bytes)
     packs = tuple(OpenGraphStanzaPack.model_validate(item) for item in config["stanza_packs"])

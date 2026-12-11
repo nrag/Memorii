@@ -397,9 +397,50 @@ They do not establish accuracy on new cases. Preserve the committed
 baseline and strict citation checks. No new model calls or calibration
 were used in this review.
 
+## Haiku EN and Mistral ES identity A/Bs
+
+Both variants use the alias-only baseline and the strict citation
+validator. `jury_prompts_identity_haiku_en.json` asks Haiku to find
+the identity link in the English submission. The Spanish Mistral
+variant, `jury_prompts_identity_mistral_es.json`, shows that a compact
+name, ID, and alias phrase can establish the identity.
+
+`jury_training_identity_contrasts.json` provides fresh bilingual cases
+with an explicit link, an omitted link, an unsupported merge, and
+correctly preserved ambiguity. None of their evidence appears in the
+new worked examples. Each test exercises the targeted language twice
+with 24 seats per repeat. All four worked votes passed strict citation
+checks. The four offline runs recorded 96 valid simulated votes and
+changed just the four intended judge requests per repeat. Requests
+matched byte for byte between repeats. All 24 focused tests passed.
+No calibration ran.
+
+## Repeat A/B live results
+
+The [four live reports](/tmp/world-jury-identity-ab.vERj6X) matched
+the offline request hashes. They recorded 96 OpenRouter attempts,
+zero 429s, and four rejected votes for missing citations. All four
+were Haiku. Every accepted citation rechecked against its exact
+source. No calibration ran.
+
+In English, Haiku scored 7/8 correct and 7/8 valid cited votes in each
+arm, with zero abstentions. It judged the omitted alias partial in
+both repeats in both arms. The first-repeat missing citation moved
+from the explicit alias in the baseline to the preserved-ambiguity
+case in the candidate. English panels tied at 7/8. On unchanged
+requests Mistral misread the explicit English alias in three of four
+replies.
+
+In Spanish, Mistral scored 6/8 correct in each arm. The explicit
+alias improved from 0/2 to 2/2. In repeat two the candidate softened
+the unsupported merge from fail to partial and abstained on the
+correctly preserved ambiguity. The abstention included valid
+citations. Spanish panels improved from 6/8 to 8/8 alongside two
+missing Haiku citations in the baseline on unchanged requests.
+The target judge did not improve overall in either language.
+
 ## Next action
 
-For the next training iteration, test separate Haiku and Mistral
-identity prompt edits on new contrasting training cases. Compare
-complete alias links, omitted links, and unsupported same-name merges
-across repeated requests before considering promotion.
+Keep the alias-only pack as the training baseline. Review any further
+Mistral prompt variant against all three identity boundaries before
+considering promotion.

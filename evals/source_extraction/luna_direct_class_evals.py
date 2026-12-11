@@ -31,6 +31,9 @@ from luna_prompt_quality import (
     SPAN_CONTROL_WORKFLOWS,
     STANDING_ONE_CALL_WORKFLOW,
     STANDING_PROMPT_ASSETS,
+    UNCERTAIN_EVENT_DEMONSTRATIONS_SHA256,
+    UNCERTAIN_EVENT_VARIANT,
+    UNCERTAIN_EVENT_WORKFLOW,
     coordinated_extraction_prompt,
     variants,
 )
@@ -55,6 +58,7 @@ from stanza_runtime_class_evals import (
     EVENT_INTEGRITY_EVAL_SPLITS,
     PLANNED_ASSIGNMENT_VALIDATION_SHA256,
     STANDING_STANZA_VALIDATION_DIGESTS,
+    UNCERTAIN_EVENT_VALIDATION_SHA256,
     graph_scores,
     load_corpus,
     scored_graph_exact,
@@ -374,6 +378,7 @@ def main(
     print(f"Selected direct workflow: {args.workflow}", flush=True)
     compares_prompt_quality = args.workflow in _PROMPT_COMPARISONS
     standing_one_call = args.workflow == STANDING_ONE_CALL_WORKFLOW
+    uncertain_event_comparison = args.workflow == UNCERTAIN_EVENT_WORKFLOW
     planned_validation_digest = {
         PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW: PLANNED_ASSIGNMENT_VALIDATION_SHA256,
         ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: ENGLISH_ASSIGNMENT_VALIDATION_SHA256,
@@ -382,7 +387,7 @@ def main(
     uses_standing_prompt = args.workflow in (STANDING_ONE_CALL_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW,
                                              ASSIGNMENT_TYPING_WORKFLOW, PLANNED_GRAPH_TYPING_WORKFLOW,
                                              PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW,
-                                             ENGLISH_ASSIGNMENT_EDITS_WORKFLOW)
+                                             ENGLISH_ASSIGNMENT_EDITS_WORKFLOW, UNCERTAIN_EVENT_WORKFLOW)
     uses_event_prompt = args.workflow in EVENT_EVALUATION_WORKFLOWS or standing_one_call
     if (compares_prompt_quality or standing_one_call) and args.baseline != "persona":
         parser.error(f"{args.workflow} requires the frozen --baseline persona")
@@ -408,6 +413,10 @@ def main(
 
     notes, corpus_digest = load_corpus(args.corpus)
     eval_split = EVENT_INTEGRITY_EVAL_SPLITS.get(corpus_digest)
+    if uncertain_event_comparison != (corpus_digest == UNCERTAIN_EVENT_VALIDATION_SHA256):
+        parser.error(f"{UNCERTAIN_EVENT_WORKFLOW} requires its dedicated frozen validation corpus")
+    if uncertain_event_comparison:
+        eval_split = "validation"
     if corpus_digest in STANDING_STANZA_VALIDATION_DIGESTS:
         if not standing_one_call:
             parser.error("the standing Stanza validation corpus requires standing-one-call")
@@ -426,7 +435,8 @@ def main(
     if args.limit is not None and not 1 <= args.limit <= len(notes):
         parser.error(f"--limit must be between 1 and {len(notes)}")
     selected = notes[:args.limit]
-    must_run_full_split = standing_one_call or checks_assignment_and_typing or planned_validation_digest is not None
+    must_run_full_split = (standing_one_call or uncertain_event_comparison or checks_assignment_and_typing
+                           or planned_validation_digest is not None)
     if must_run_full_split and len(selected) != len(notes):
         parser.error(f"{args.workflow} requires the full selected split")
     prepared_analyzer = None
@@ -536,6 +546,9 @@ def main(
             if (planned_validation_digest is not None and variant == PLANNED_GRAPH_VARIANT
                     and variant_demonstrations_digest != PLANNED_GRAPH_DEMONSTRATIONS_SHA256):
                 parser.error("The planned-assignment demonstrations no longer match the frozen candidate")
+            if (variant == UNCERTAIN_EVENT_VARIANT
+                    and variant_demonstrations_digest != UNCERTAIN_EVENT_DEMONSTRATIONS_SHA256):
+                parser.error("The uncertain-event demonstrations no longer match the frozen candidate")
             quality_variants[variant] = (
                 persona_sdk_factory(variant_contract, variant_examples, sdk_factory),
                 {**baseline_assets, "prompt_registration_digest": variant_contract.registration_digest,

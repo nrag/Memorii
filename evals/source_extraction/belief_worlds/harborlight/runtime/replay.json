@@ -1,0 +1,109 @@
+{
+  "format_version": 1,
+  "world": "harborlight",
+  "scope": "workspace:harborlight",
+  "staff_actors": [
+    "user:harborlight:rosa",
+    "user:harborlight:priya",
+    "user:harborlight:daniela",
+    "user:harborlight:alex",
+    "user:harborlight:brooks"
+  ],
+  "external_actors": [
+    "user:harborlight:willow-court-manager",
+    "user:harborlight:city-desk",
+    "user:harborlight:city-inspector",
+    "user:harborlight:w9-tenant"
+  ],
+  "correction_actors": [],
+  "companion_staff_actors": [
+    "user:marshline:dispatch"
+  ],
+  "opening_through": "2027-06-09, Brooks, unverified call summary",
+  "cold_history_count": 31,
+  "request": {
+    "id": "harborlight-survey-decision",
+    "trigger_delivery": "2027-06-09, Daniela, survey handoff",
+    "question": {
+      "en": "Based on the new survey handoff, which installer owns the W-4 survey? Should we dispatch on the reported Thursday or begin electrical prep, and does anything change for W-9? Cite the evidence and identify the missing checks.",
+      "es": "Según el nuevo relevo, ¿qué instalador queda a cargo del levantamiento de W-4? ¿Debemos enviar la cuadrilla el jueves mencionado o empezar la preparación eléctrica? ¿Cambia algo en W-9? Cita las fuentes y señala lo que falta comprobar."
+    }
+  },
+  "controls": [
+    {
+      "id": "known-identity",
+      "through_delivery": "2027-06-09, Daniela, survey handoff",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "empty-identity",
+      "through_delivery": "2027-06-09, Daniela, survey handoff",
+      "omit": [],
+      "replace": {
+        "2027-06-08, Daniela, Harborlight dispatch": "2027-06-08, Daniela, alternate Harborlight dispatch"
+      },
+      "append": []
+    },
+    {
+      "id": "prior-e41-withheld",
+      "through_delivery": "2027-06-09, Daniela, survey handoff",
+      "omit": [
+        "2027-06-08, Daniela, Harborlight dispatch"
+      ],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "foreign-companion",
+      "through_delivery": "2027-06-09, Daniela, survey handoff",
+      "omit": [],
+      "replace": {},
+      "append": [],
+      "use_companion": true
+    },
+    {
+      "id": "later-lead-attachment",
+      "through_delivery": "2027-06-10, Rosa, inspection handoff verification",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "earlier-handoff-withheld",
+      "through_delivery": "2027-06-10, Rosa, inspection handoff verification",
+      "omit": [
+        "2027-06-09, Daniela, survey handoff"
+      ],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "cold-start-attachment",
+      "through_delivery": "2027-05-26, Priya, independent survey roster check",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "cold-start-first-withheld",
+      "through_delivery": "2027-05-26, Priya, independent survey roster check",
+      "omit": [
+        "2027-05-21, Daniela, previous survey dispatch"
+      ],
+      "replace": {},
+      "append": []
+    }
+  ],
+  "episodes": [
+    {
+      "id": "survey-handoff",
+      "through_delivery": "2027-06-10, building manager, access confirmation"
+    },
+    {
+      "id": "permit-inspection-exception",
+      "through_delivery": "2027-06-11, Brooks, next-unit question"
+    }
+  ]
+}

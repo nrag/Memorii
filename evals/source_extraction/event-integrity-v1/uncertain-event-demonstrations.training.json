@@ -1,0 +1,82 @@
+[
+  {
+    "split": "training",
+    "group": "scheduled-and-possible-future",
+    "language": "en",
+    "source": "Kira Voss is scheduled to check in on 2028-07-14. Niko Bell might arrive on 2028-07-15.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Kira Voss", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "event", "quote": "check in", "occurrence": 1, "state": "planned", "state_anchor": "is scheduled to", "state_evidence": "Kira Voss is scheduled to check in"},
+        {"id": 3, "type": "time_expression", "quote": "2028-07-14", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "person", "quote": "Niko Bell", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "time_expression", "quote": "2028-07-15", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 2, "object_id": 1, "evidence": "Kira Voss is scheduled to check in", "anchor": "is scheduled to", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 2, "object_id": 3, "evidence": "check in on 2028-07-14", "anchor": "2028-07-14", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "scheduled-and-possible-future",
+    "language": "es",
+    "source": "Kira Voss tiene programado registrarse el 2028-07-14. Puede que Niko Bell llegue el 2028-07-15.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Kira Voss", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "event", "quote": "registrarse", "occurrence": 1, "state": "planned", "state_anchor": "tiene programado", "state_evidence": "Kira Voss tiene programado registrarse"},
+        {"id": 3, "type": "time_expression", "quote": "2028-07-14", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "person", "quote": "Niko Bell", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "time_expression", "quote": "2028-07-15", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 2, "object_id": 1, "evidence": "Kira Voss tiene programado registrarse", "anchor": "tiene programado", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 2, "object_id": 3, "evidence": "registrarse el 2028-07-14", "anchor": "2028-07-14", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "completed-and-unconfirmed-past",
+    "language": "en",
+    "source": "Inez Lau arrived on 2028-06-02. It is unclear whether Bram Holt departed on 2028-06-03.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Inez Lau", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "event", "quote": "arrived", "occurrence": 1, "state": "completed", "state_anchor": "arrived", "state_evidence": "Inez Lau arrived"},
+        {"id": 3, "type": "time_expression", "quote": "2028-06-02", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "person", "quote": "Bram Holt", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "time_expression", "quote": "2028-06-03", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 2, "object_id": 1, "evidence": "Inez Lau arrived", "anchor": "arrived", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "occurred_at", "subject_id": 2, "object_id": 3, "evidence": "arrived on 2028-06-02", "anchor": "2028-06-02", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  },
+  {
+    "split": "training",
+    "group": "completed-and-unconfirmed-past",
+    "language": "es",
+    "source": "Inez Lau llegó el 2028-06-02. No se sabe si Bram Holt salió el 2028-06-03.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "person", "quote": "Inez Lau", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "event", "quote": "llegó", "occurrence": 1, "state": "completed", "state_anchor": "llegó", "state_evidence": "Inez Lau llegó"},
+        {"id": 3, "type": "time_expression", "quote": "2028-06-02", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 4, "type": "person", "quote": "Bram Holt", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 5, "type": "time_expression", "quote": "2028-06-03", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "performed_by", "subject_id": 2, "object_id": 1, "evidence": "Inez Lau llegó", "anchor": "llegó", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "occurred_at", "subject_id": 2, "object_id": 3, "evidence": "llegó el 2028-06-02", "anchor": "2028-06-02", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ],
+      "action_states": [], "corrections": [], "retractions": []
+    }
+  }
+]

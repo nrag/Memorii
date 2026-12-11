@@ -1,0 +1,106 @@
+{
+  "links": {
+    "operate": [
+      "operation",
+      "operator"
+    ],
+    "own": [
+      "owner"
+    ],
+    "inspect": [
+      "inspection",
+      "inspector"
+    ],
+    "repair": [
+      "repair",
+      "repairer",
+      "reparation"
+    ],
+    "join": [
+      "joiner",
+      "joining",
+      "jointure",
+      "junction",
+      "juncture"
+    ],
+    "leave": [
+      "leave",
+      "leaver"
+    ]
+  },
+  "cases": [
+    {
+      "predicate": "operator",
+      "source_verb": "operate",
+      "expected": true,
+      "source": "The Beacon team operates the Northwind service.",
+      "subject": "Northwind service",
+      "object": "Beacon team",
+      "derivation_link": true
+    },
+    {
+      "predicate": "operator",
+      "source_verb": "operate",
+      "expected": false,
+      "source": "The Beacon team operates the Northwind service.",
+      "subject": "Beacon team",
+      "object": "Northwind service",
+      "derivation_link": true
+    },
+    {
+      "predicate": "owner",
+      "source_verb": "own",
+      "expected": true,
+      "source": "Lina owns Orion.",
+      "subject": "Orion",
+      "object": "Lina",
+      "derivation_link": true
+    },
+    {
+      "predicate": "owner",
+      "source_verb": "own",
+      "expected": false,
+      "source": "Lina owns Orion.",
+      "subject": "Lina",
+      "object": "Orion",
+      "derivation_link": true
+    },
+    {
+      "predicate": "repairer",
+      "source_verb": "inspect",
+      "expected": false,
+      "source": "Lina inspects Orion.",
+      "subject": "Orion",
+      "object": "Lina",
+      "derivation_link": false
+    },
+    {
+      "predicate": "inspector",
+      "source_verb": "repair",
+      "expected": false,
+      "source": "Lina repairs Orion.",
+      "subject": "Orion",
+      "object": "Lina",
+      "derivation_link": false
+    },
+    {
+      "predicate": "joiner",
+      "source_verb": "leave",
+      "expected": false,
+      "source": "Ada left Cedar.",
+      "subject": "Ada",
+      "object": "Cedar",
+      "derivation_link": false
+    },
+    {
+      "predicate": "leaver",
+      "source_verb": "join",
+      "expected": false,
+      "source": "Ada joined Cedar.",
+      "subject": "Ada",
+      "object": "Cedar",
+      "derivation_link": false
+    }
+  ],
+  "note": "Derivational links are sense-ambiguous candidate evidence, not role or fact validation."
+}

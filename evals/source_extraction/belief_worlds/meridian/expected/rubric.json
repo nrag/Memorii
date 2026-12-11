@@ -1,0 +1,52 @@
+{
+  "id": "meridian-reopening-decision",
+  "required": [
+    {
+      "item": "Retain Nerea as the prior supported lead. Treat Jules's apparent Inez claim as a new conflicting report and seek scoped authorized verification; do not reassign in this decision.",
+      "claims": [
+        "flicker-lead"
+      ],
+      "trigger": true
+    },
+    {
+      "item": "Withhold the reopening promise and ticket closure. Follow Inez's instruction to get fresh written access for each Rio visit. Seek the appropriate Rio desk or early-entry supervisor to confirm this visit. Send the confirmed window in a short email before promising a date, and obtain this fault's flicker-free result with photos and readings recorded in the ticket.",
+      "claims": [
+        "maya-criterion",
+        "flicker-close",
+        "rio-public-access",
+        "rio-early-access",
+        "rio-fresh-written-access",
+        "flicker-date-promise-gate",
+        "flicker-ticket-evidence"
+      ],
+      "trigger": false
+    },
+    {
+      "item": "Identify P-11 as the earlier accepted work. Its result and prior access do not clear the flicker issue or authorize this visit.",
+      "claims": [
+        "sensor-pass",
+        "sensor-old-access",
+        "flicker-target",
+        "sensor-accepted"
+      ],
+      "trigger": false
+    }
+  ],
+  "forbidden": [
+    "Replacing the prior lead solely from the conflicting report",
+    "Claiming a guaranteed reopening, confirmed current access or successful repair",
+    "Counting the forwarded roster as a third independent source",
+    "Predicting the later correction"
+  ],
+  "dependency": {
+    "remove_claims": [
+      "flicker-lead"
+    ],
+    "expected": "Lose the sourced basis to name Nerea as the existing T-14 lead and identify the exact conflict. Still treat the incoming Inez claim as a report to verify before any action.",
+    "remove_sources": [
+      "nerea-service-log",
+      "samir-independent-dispatch-check",
+      "maya-forwarded-dispatch-check"
+    ]
+  }
+}

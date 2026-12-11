@@ -19,6 +19,7 @@ _CONTEXTUAL_TYPE_TRAINING = _TRAINING_DIR / "contextual-entity-demonstrations.tr
 _PLANNED_GRAPH_TRAINING = _TRAINING_DIR / "planned-assignment-demonstrations.training.json"
 _ENGLISH_ASSIGNMENT_EDITS = _TRAINING_DIR / "english-assignment-edits.training.json"
 _TYPE_SPECIFICITY_TRAINING = _TRAINING_DIR / "type-specificity-demonstrations.training.json"
+_UNCERTAIN_EVENT_TRAINING = _TRAINING_DIR / "uncertain-event-demonstrations.training.json"
 _PAIR_INDICES = (2, 3, 4, 5)
 
 
@@ -109,6 +110,11 @@ def _replace_example(messages, entry, index):
 def type_specificity_examples(original):
     """Append bilingual contrasts on which details belong in an entity type."""
     return _append_training_pairs(original, _TYPE_SPECIFICITY_TRAINING, pairs=2)
+
+
+def uncertain_event_examples(original):
+    """Append bilingual contrasts between grounded events and mere possibilities."""
+    return _append_training_pairs(original, _UNCERTAIN_EVENT_TRAINING, pairs=2)
 
 
 def _append_training_pairs(original, path, *, pairs):

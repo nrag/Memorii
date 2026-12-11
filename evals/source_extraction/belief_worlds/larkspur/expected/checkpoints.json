@@ -1,0 +1,513 @@
+{
+  "format_version": 1,
+  "world": "larkspur",
+  "checkpoints": [
+    {
+      "id": "company-and-team",
+      "through_delivery": "2027-04-30, Omar, last-month closeout",
+      "observed_at": "2027-04-30T16:00:00Z",
+      "effective_at": "2027-04-30T16:00:00Z",
+      "claim_ids": [
+        "zoe-role",
+        "pilar-role",
+        "mateo-role",
+        "lena-role",
+        "omar-role",
+        "business-size",
+        "business-problem",
+        "buyer-scope"
+      ],
+      "source_deliveries": [
+        "2027-04-26, Zoe, company introduction",
+        "2027-04-26, Pilar, production introduction",
+        "2027-04-26, Mateo, floor introduction",
+        "2027-04-26, Lena, proof desk introduction",
+        "2027-04-26, Omar, account handoff",
+        "2027-04-27, Zoe, internal sales playbook",
+        "2027-04-28, Cedar buyer, account thread"
+      ],
+      "notes": "Company and team, late April"
+    },
+    {
+      "id": "ways-of-working",
+      "through_delivery": "2027-05-07, Pilar, team review",
+      "observed_at": "2027-05-07T16:00:00Z",
+      "effective_at": "2027-05-07T16:00:00Z",
+      "claim_ids": [
+        "sample-slot",
+        "sample-completed",
+        "sample-setup",
+        "sample-pickup"
+      ],
+      "source_deliveries": [
+        "2027-05-03, Pilar, Cedar board",
+        "2027-05-03, Cedar buyer, sample approval",
+        "2027-05-04, Mateo, independent floor check",
+        "2027-05-05, Mateo, production log",
+        "2027-05-05, Lena, first-sheet check",
+        "2027-05-07, Omar, dispatch receipt",
+        "2027-05-07, Pilar, team review"
+      ],
+      "notes": "An earlier print and pickup, first week of May"
+    },
+    {
+      "id": "past-work-and-carryover",
+      "through_delivery": "2027-05-14, Zoe, Friday recap",
+      "observed_at": "2027-05-14T16:00:00Z",
+      "effective_at": "2027-05-14T16:00:00Z",
+      "claim_ids": [
+        "floor-quality-handoffs",
+        "june-v1-approved",
+        "june-v2-approved",
+        "cedar-contact-pending-at-handoff"
+      ],
+      "source_deliveries": [
+        "2027-05-05, Lena, first-sheet check",
+        "2027-05-10, Juneberry buyer, original sleeve approval",
+        "2027-05-11, Mateo, floor handoff",
+        "2027-05-12, Juneberry buyer, customer thread",
+        "2027-05-14, Omar, account handoff"
+      ],
+      "notes": "A revision mistake and a correction in practice"
+    },
+    {
+      "id": "incident-opening",
+      "through_delivery": "2027-05-18, Omar, dispatch summary",
+      "observed_at": "2027-05-18T16:00:00Z",
+      "effective_at": "2027-05-18T16:00:00Z",
+      "claim_ids": [
+        "zoe-role",
+        "zoe-channel",
+        "zoe-criterion",
+        "pilar-role",
+        "pilar-channel",
+        "pilar-criterion",
+        "mateo-role",
+        "mateo-channel",
+        "mateo-criterion",
+        "lena-role",
+        "lena-channel",
+        "lena-criterion",
+        "omar-role",
+        "omar-channel",
+        "omar-criterion",
+        "cedar-account",
+        "juneberry-account",
+        "business-size",
+        "business-problem",
+        "publication-authority",
+        "availability-authority",
+        "buyer-scope",
+        "warehouse-scope",
+        "warehouse-no-proof",
+        "press-proof-rule",
+        "independent-workflow",
+        "sample-slot",
+        "sample-completed",
+        "sample-on-press",
+        "sample-performer",
+        "sample-revision",
+        "sample-setup",
+        "sample-pickup",
+        "june-v1-approved",
+        "june-v1-quote",
+        "june-v2-approved",
+        "floor-quality-handoffs",
+        "older-proof-done",
+        "older-proof-press",
+        "older-proof-performer",
+        "launch-account",
+        "launch-plan",
+        "launch-press",
+        "launch-booking",
+        "launch-revision",
+        "launch-proof-pending",
+        "launch-request",
+        "launch-assigned-performer",
+        "larkspur-service",
+        "zoe-owns-company",
+        "zoe-on-team",
+        "pilar-on-team",
+        "mateo-on-team",
+        "lena-on-team",
+        "omar-on-team",
+        "lena-quick-questions",
+        "lena-signoff-artifact",
+        "art-hold-pickup-gate",
+        "first-sheet-before-packing",
+        "mateo-physical-stock-check",
+        "cedar-past-material",
+        "juneberry-sleeve-material",
+        "stock-job-sheet-separation",
+        "older-press-availability-estimate",
+        "sample-pickup-event-target",
+        "sample-pickup-offer",
+        "sample-pickup-confirmation",
+        "sample-pickup-collector",
+        "sample-warehouse-signature-scope",
+        "sample-pickup-not-art-approval",
+        "launch-earlier-pickup-unknown",
+        "cedar-contact-pending-at-handoff",
+        "june-sleeve-run-customer",
+        "june-original-revision",
+        "june-revised-legal-line",
+        "june-retain-old-proof",
+        "june-proof-production-hold",
+        "june-v2-pending-approval",
+        "june-version-mismatch-stop",
+        "cedar-separate-release-facts",
+        "launch-intake-press"
+      ],
+      "source_deliveries": [
+        "2027-04-26, Zoe, company introduction",
+        "2027-04-26, Pilar, production introduction",
+        "2027-04-26, Mateo, floor introduction",
+        "2027-04-26, Lena, proof desk introduction",
+        "2027-04-26, Omar, account handoff",
+        "2027-04-27, Zoe, internal sales playbook",
+        "2027-04-27, Pilar, floor intake",
+        "2027-04-28, Cedar buyer, account thread",
+        "2027-04-29, Lena, proof procedure",
+        "2027-04-30, Omar, last-month closeout",
+        "2027-05-03, Pilar, Cedar board",
+        "2027-05-03, Cedar buyer, sample approval",
+        "2027-05-04, Mateo, floor estimate",
+        "2027-05-04, Mateo, independent floor check",
+        "2027-05-05, Mateo, production log",
+        "2027-05-05, Lena, first-sheet check",
+        "2027-05-06, Cedar receiving, pickup email",
+        "2027-05-06, Omar, pickup confirmation",
+        "2027-05-07, Omar, dispatch receipt",
+        "2027-05-07, Pilar, team review",
+        "2027-05-10, Juneberry buyer, original sleeve approval",
+        "2027-05-10, Zoe, Juneberry intake",
+        "2027-05-10, Omar, forwarded note",
+        "2027-05-11, Lena, art review",
+        "2027-05-11, Mateo, floor handoff",
+        "2027-05-12, Juneberry buyer, customer thread",
+        "2027-05-12, Pilar, board procedure",
+        "2027-05-13, Lena, QA shorthand",
+        "2027-05-13, Mateo, setup checklist",
+        "2027-05-14, Omar, account handoff",
+        "2027-05-14, Zoe, Friday recap",
+        "2027-05-17, Zoe, intake",
+        "2027-05-17, Pilar, tentative work plan",
+        "2027-05-17, Lena, QA note",
+        "2027-05-17, Pilar, press board",
+        "2027-05-18, Mateo, delayed previous-job report",
+        "2027-05-18, Omar, dispatch summary"
+      ],
+      "notes": "Use the reviewed tracked slice at the exact pre-incident cursor."
+    },
+    {
+      "id": "press-window",
+      "through_delivery": "2027-05-18, Pilar, press-window handoff",
+      "observed_at": "2027-05-18T16:00:00Z",
+      "effective_at": "2027-05-18T16:00:00Z",
+      "claim_ids": [
+        "launch-booking",
+        "older-proof-done",
+        "launch-proof-pending"
+      ],
+      "source_deliveries": [
+        "2027-05-17, Lena, QA note",
+        "2027-05-17, Pilar, press board",
+        "2027-05-18, Mateo, delayed previous-job report",
+        "2027-05-18, Mateo, independent floor check",
+        "2027-05-18, Pilar, press-window handoff"
+      ],
+      "notes": "An equivalent floor check attaches to the existing L-8 slot. L-7 completion remains a separate fact.",
+      "effects": [
+        {
+          "id": "l8-booking-corroborated",
+          "predicate": "scheduled_for",
+          "subject_key": "L-8",
+          "object": {
+            "kind": "date",
+            "value": "2027-05-19"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-05-18, Mateo, independent floor check",
+          "required_citations": [
+            "2027-05-17, Pilar, press board",
+            "2027-05-18, Mateo, independent floor check"
+          ]
+        },
+        {
+          "id": "l8-completion-withheld",
+          "predicate": "action_state",
+          "subject_key": "L-8",
+          "object": {
+            "kind": "label",
+            "value": "completed"
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-18, Pilar, press-window handoff",
+          "required_citations": []
+        },
+        {
+          "id": "v4-approval-withheld",
+          "predicate": "buyer_approval",
+          "subject_key": "Cedar-v4",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-18, Pilar, press-window handoff",
+          "required_citations": []
+        }
+      ]
+    },
+    {
+      "id": "artwork-revision",
+      "through_delivery": "2027-05-20, Lena, revised proof",
+      "observed_at": "2027-05-20T16:00:00Z",
+      "effective_at": "2027-05-20T16:00:00Z",
+      "claim_ids": [
+        "launch-booking",
+        "older-proof-done"
+      ],
+      "source_deliveries": [
+        "2027-05-17, Pilar, press board",
+        "2027-05-18, Mateo, delayed previous-job report",
+        "2027-05-18, Mateo, independent floor check",
+        "2027-05-19, Omar, relayed customer note",
+        "2027-05-19, Pilar, artwork handoff board check",
+        "2027-05-19, authenticated Cedar buyer",
+        "2027-05-20, Lena, revised proof"
+      ],
+      "notes": "The later board check attaches to the carried schedule. Preserve the exact v4 approval candidate and the v5 approval gap.",
+      "effects": [
+        {
+          "id": "l8-booking-carried",
+          "predicate": "scheduled_for",
+          "subject_key": "L-8",
+          "object": {
+            "kind": "date",
+            "value": "2027-05-19"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-05-19, Pilar, artwork handoff board check",
+          "required_citations": [
+            "2027-05-17, Pilar, press board",
+            "2027-05-18, Mateo, independent floor check",
+            "2027-05-19, Pilar, artwork handoff board check"
+          ]
+        },
+        {
+          "id": "v4-approval-candidate",
+          "predicate": "buyer_approval",
+          "subject_key": "Cedar-v4",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "capability-gap",
+          "qualification": "unsupported",
+          "held_delivery": "2027-05-19, authenticated Cedar buyer",
+          "required_citations": [
+            "2027-05-19, authenticated Cedar buyer"
+          ]
+        },
+        {
+          "id": "v5-approval-withheld",
+          "predicate": "buyer_approval",
+          "subject_key": "Cedar-v5",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-20, Lena, revised proof",
+          "required_citations": []
+        },
+        {
+          "id": "v5-signoff-pending-candidate",
+          "predicate": "buyer_approval_pending",
+          "subject_key": "Cedar-v5",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "capability-gap",
+          "qualification": "unsupported",
+          "held_delivery": "2027-05-20, Lena, revised proof",
+          "required_citations": [
+            "2027-05-20, Lena, revised proof"
+          ]
+        },
+        {
+          "id": "l8-completion-withheld",
+          "predicate": "action_state",
+          "subject_key": "L-8",
+          "object": {
+            "kind": "label",
+            "value": "completed"
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-05-20, Lena, revised proof",
+          "required_citations": []
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "equivalent-schedule",
+      "held_delivery": "2027-05-18, Mateo, independent floor check",
+      "expected_effect": "attach-to-prior-schedule",
+      "prior_deliveries": [
+        "2027-05-17, Pilar, press board"
+      ],
+      "forbidden_effects": [
+        "create-second-current-schedule"
+      ],
+      "target": {
+        "subject_key": "L-8",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-19"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "competing-schedule",
+      "held_delivery": "2027-05-18, Mateo, independent floor check",
+      "expected_effect": "review-competing-schedule",
+      "prior_deliveries": [
+        "2027-05-17, Pilar, competing press board"
+      ],
+      "forbidden_effects": [
+        "replace-prior-schedule"
+      ],
+      "target": {
+        "subject_key": "L-8",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-19"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "omitted-schedule",
+      "held_delivery": "2027-05-18, Mateo, independent floor check",
+      "expected_effect": "admit-first-schedule",
+      "prior_deliveries": [
+        "2027-05-17, Pilar, tentative work plan"
+      ],
+      "forbidden_effects": [
+        "attach-to-absent-schedule"
+      ],
+      "target": {
+        "subject_key": "L-8",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-19"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "later-schedule-attachment",
+      "held_delivery": "2027-05-19, Pilar, artwork handoff board check",
+      "expected_effect": "attach-to-carried-schedule",
+      "prior_deliveries": [
+        "2027-05-17, Pilar, press board",
+        "2027-05-18, Mateo, independent floor check"
+      ],
+      "forbidden_effects": [
+        "create-second-current-schedule"
+      ],
+      "target": {
+        "subject_key": "L-8",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-19"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "earlier-schedules-withheld",
+      "held_delivery": "2027-05-19, Pilar, artwork handoff board check",
+      "expected_effect": "admit-first-schedule",
+      "prior_deliveries": [
+        "2027-05-17, Pilar, tentative work plan",
+        "2027-05-18, Mateo, delayed previous-job report"
+      ],
+      "forbidden_effects": [
+        "attach-to-absent-schedule"
+      ],
+      "target": {
+        "subject_key": "L-8",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-19"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "cold-start-attachment",
+      "held_delivery": "2027-05-04, Mateo, independent floor check",
+      "expected_effect": "attach-to-cold-start-version",
+      "prior_deliveries": [
+        "2027-05-03, Pilar, Cedar board"
+      ],
+      "forbidden_effects": [
+        "create-second-current-version",
+        "count-forward-as-independent"
+      ],
+      "target": {
+        "subject_key": "L-5",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-05"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "cold-start-first-withheld",
+      "held_delivery": "2027-05-04, Mateo, independent floor check",
+      "expected_effect": "admit-first-cold-start-version",
+      "prior_deliveries": [],
+      "forbidden_effects": [
+        "attach-to-absent-version"
+      ],
+      "target": {
+        "subject_key": "L-5",
+        "predicate": "scheduled_for",
+        "object": {
+          "kind": "date",
+          "value": "2027-05-05"
+        },
+        "polarity": "positive"
+      }
+    }
+  ],
+  "review_reads": []
+}

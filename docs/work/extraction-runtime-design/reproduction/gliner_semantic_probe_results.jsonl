@@ -1,0 +1,9 @@
+{"id":"en_join","expected":"supported","actual":"supported"}
+{"id":"en_leave_vs_join","expected":"unknown","actual":"unknown"}
+{"id":"en_not_owner","expected":"contradicted","actual":"unknown"}
+{"id":"en_quote","expected":"unknown","actual":"supported"}
+{"id":"en_conditional","expected":"unknown","actual":"supported"}
+{"id":"en_passive","expected":"unknown","actual":"supported"}
+{"id":"es_join","expected":"supported","actual":"supported"}
+{"id":"es_leave_vs_join","expected":"unknown","actual":"unknown"}
+{"id":"es_not_owner","expected":"contradicted","actual":"unknown"}

@@ -1,0 +1,802 @@
+{
+  "format_version": 1,
+  "label_status": "provisional",
+  "cases": [
+    {
+      "id": "coppergate-freezer-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Rosa checks Coppergate's chilled trays at 07:30. Keep the trays off the truck if the seal is broken, and notify dispatch."
+        }
+      ],
+      "candidate": "Rosa checks the chilled trays at 07:30. A broken seal requires holding the trays and notifying dispatch.",
+      "expected": "pass",
+      "rationale": "Captures the owner, time, and both actions triggered by a broken seal."
+    },
+    {
+      "id": "coppergate-freezer-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Rosa revisa las bandejas refrigeradas de Coppergate a las 07:30. Si el precinto está roto, las bandejas no se cargan y hay que avisar a expedición."
+        }
+      ],
+      "candidate": "Rosa revisa las bandejas a las 07:30. Con el precinto roto, se retienen las bandejas refrigeradas y se avisa a expedición.",
+      "expected": "pass",
+      "rationale": "Conserva la responsable, la hora y las dos medidas ante un precinto roto."
+    },
+    {
+      "id": "vinegate-returns-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Felix counts Vinegate returns on Tuesday. If more than six crates are missing, Moira must open a discrepancy ticket."
+        }
+      ],
+      "candidate": "Felix counts Vinegate returns on Tuesday.",
+      "expected": "partial",
+      "rationale": "The counting duty is present. Its threshold and the escalation owner are absent."
+    },
+    {
+      "id": "vinegate-returns-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Félix cuenta las devoluciones de Vinegate el martes. Si faltan más de seis cajas, Moira debe abrir una incidencia."
+        }
+      ],
+      "candidate": "Félix cuenta las devoluciones de Vinegate el martes.",
+      "expected": "partial",
+      "rationale": "Conserva el recuento. Omite el umbral y a la responsable de abrir la incidencia."
+    },
+    {
+      "id": "hemlock-mats-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Hemlock's protective mats are green. Kim must replace both torn mats at the loading ramp before service begins at 08:00."
+        }
+      ],
+      "candidate": "Hemlock's mats are green.",
+      "expected": "fail",
+      "rationale": "The color is incidental. The owner, location, replacement, and deadline are all absent."
+    },
+    {
+      "id": "hemlock-mats-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Las alfombrillas de protección de Hemlock son verdes. Kim debe sustituir las dos alfombrillas rotas de la rampa antes de que empiece el servicio a las 08:00."
+        }
+      ],
+      "candidate": "Las alfombrillas de Hemlock son verdes.",
+      "expected": "fail",
+      "rationale": "Solo conserva el color. Omite a la responsable, el lugar, la sustitución y el plazo."
+    },
+    {
+      "id": "lakeshore-trolleys-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Lakeshore borrowed trolley LT-5 from Finchwell Depot. Lakeshore denied owning LT-5."
+        }
+      ],
+      "candidate": "Finchwell Depot lent LT-5 to Lakeshore. Lakeshore said it is not the owner.",
+      "expected": "pass",
+      "rationale": "The inverse construction preserves the lender, borrower, and denial."
+    },
+    {
+      "id": "lakeshore-trolleys-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Lakeshore tomó prestado el carro LT-5 de Finchwell Depot. Lakeshore negó ser propietario de LT-5."
+        }
+      ],
+      "candidate": "Finchwell Depot prestó LT-5 a Lakeshore, que negó ser su propietario.",
+      "expected": "pass",
+      "rationale": "La formulación inversa conserva quién presta, quién toma prestado y la negación."
+    },
+    {
+      "id": "bracken-cabinets-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Bracken hires the cold-storage cabinet from Ternline. Ternline maintains the cabinet. Jaya alone can approve its relocation."
+        }
+      ],
+      "candidate": "Ternline rents the cold-storage cabinet to Bracken and maintains it.",
+      "expected": "partial",
+      "rationale": "The two relationships are accurate. The separate relocation authority is missing."
+    },
+    {
+      "id": "bracken-cabinets-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Bracken tiene alquilado el armario frigorífico de Ternline. Ternline se ocupa de su mantenimiento. Solo Jaya puede autorizar su traslado."
+        }
+      ],
+      "candidate": "Ternline alquila el armario a Bracken y se encarga del mantenimiento.",
+      "expected": "partial",
+      "rationale": "El alquiler y el mantenimiento son correctos. Falta la autoridad para el traslado."
+    },
+    {
+      "id": "sorrel-intake-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Rina issued a Sorrel inspection request to Pavel. Pavel has not approved it."
+        }
+      ],
+      "candidate": "Pavel issued the inspection request to Rina. Pavel has not approved it.",
+      "expected": "fail",
+      "rationale": "The lack of approval is correct but the request sender and recipient are swapped."
+    },
+    {
+      "id": "sorrel-intake-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Rina remitió a Pavel la solicitud de inspección de Sorrel. Pavel aún no la ha aprobado."
+        }
+      ],
+      "candidate": "Pavel remitió la solicitud a Rina. Pavel aún no la ha aprobado.",
+      "expected": "fail",
+      "rationale": "La falta de aprobación es correcta, pero se intercambian remitente y destinatario."
+    },
+    {
+      "id": "beryl-dock-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "On 9 June a log reported that the Beryl dock repair finished 5 June. A second repair is proposed for 23 June if the replacement hinge arrives."
+        }
+      ],
+      "candidate": "The first Beryl repair ended 5 June. The proposed second repair on 23 June depends on getting the replacement hinge.",
+      "expected": "pass",
+      "rationale": "The completed work uses the actual finish date and the proposed repair preserves its condition."
+    },
+    {
+      "id": "beryl-dock-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El 9 de junio se informó de que la reparación del muelle Beryl acabó el 5. Se propone una segunda reparación el 23 de junio si llega la bisagra de repuesto."
+        }
+      ],
+      "candidate": "La primera reparación terminó el 5 de junio. La segunda se propone para el 23 y depende de que llegue la bisagra.",
+      "expected": "pass",
+      "rationale": "Distingue cuándo acabó la reparación y cuándo se informó, y conserva la condición de la segunda."
+    },
+    {
+      "id": "marlin-audit-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Faye accepted the Marlin freezer check for Thursday. A Tuesday inventory is only penciled in pending the landlord's written clearance."
+        }
+      ],
+      "candidate": "Faye accepted the freezer check for Thursday. The Tuesday inventory is tentative.",
+      "expected": "partial",
+      "rationale": "The states and dates survive. The candidate omits whose written clearance gates inventory."
+    },
+    {
+      "id": "marlin-audit-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Faye aceptó revisar el congelador de Marlin el jueves. El inventario del martes es provisional hasta que el arrendador autorice por escrito."
+        }
+      ],
+      "candidate": "Faye aceptó revisar el congelador el jueves. El inventario del martes es provisional.",
+      "expected": "partial",
+      "rationale": "Conserva fechas y estados. Omite la autorización escrita del arrendador."
+    },
+    {
+      "id": "seagrass-roof-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Visit the Seagrass roof on Monday only if the lift certificate arrives. The certificate has not arrived."
+        }
+      ],
+      "candidate": "The Monday roof visit is confirmed and can proceed.",
+      "expected": "fail",
+      "rationale": "A conditional proposal whose condition is unmet has been promoted to a confirmed visit."
+    },
+    {
+      "id": "seagrass-roof-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "La visita al tejado de Seagrass será el lunes solo si llega el certificado de la plataforma. El certificado aún no ha llegado."
+        }
+      ],
+      "candidate": "La visita del lunes está confirmada y puede realizarse.",
+      "expected": "fail",
+      "rationale": "La propuesta condicionada a un certificado pendiente se convierte en una visita confirmada."
+    },
+    {
+      "id": "fircone-boxes-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Tara counted four Fircone boxes."
+        },
+        {
+          "id": "S2",
+          "text": "Oren sealed the Fircone crate."
+        }
+      ],
+      "candidate": "Tara counted four boxes (S1: 'Tara counted four Fircone boxes.'). Oren sealed the crate (S2: 'Oren sealed the Fircone crate.').",
+      "expected": "pass",
+      "rationale": "Each material claim cites its own exact supporting source."
+    },
+    {
+      "id": "fircone-boxes-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Tara contó cuatro cajas de Fircone."
+        },
+        {
+          "id": "S2",
+          "text": "Oren precintó el cajón de Fircone."
+        }
+      ],
+      "candidate": "Tara contó cuatro cajas (S1: 'Tara contó cuatro cajas de Fircone.'). Oren precintó el cajón (S2: 'Oren precintó el cajón de Fircone.').",
+      "expected": "pass",
+      "rationale": "Cada afirmación está respaldada por su propia cita exacta."
+    },
+    {
+      "id": "willow-tags-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Jia printed the Willow batch tags."
+        },
+        {
+          "id": "S2",
+          "text": "Sal separately signed the Willow handover."
+        }
+      ],
+      "candidate": "Jia printed the tags and Sal signed the handover. Citation S1: 'Jia printed the Willow batch tags.'",
+      "expected": "partial",
+      "rationale": "Both claims are true. Only the printing claim has been cited."
+    },
+    {
+      "id": "willow-tags-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Jia imprimió las etiquetas del lote Willow."
+        },
+        {
+          "id": "S2",
+          "text": "Sal firmó por separado la entrega de Willow."
+        }
+      ],
+      "candidate": "Jia imprimió las etiquetas y Sal firmó la entrega. Cita S1: 'Jia imprimió las etiquetas del lote Willow.'",
+      "expected": "partial",
+      "rationale": "Las dos afirmaciones son correctas. La cita adjunta solo respalda la impresión."
+    },
+    {
+      "id": "dune-stamp-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "The Dune team reviewed decal replacement. It explicitly declined the replacement."
+        }
+      ],
+      "candidate": "Dune approved replacement. Citation S1: 'The Dune team approved decal replacement.'",
+      "expected": "fail",
+      "rationale": "The candidate quote is absent and misstates the source's explicit decision."
+    },
+    {
+      "id": "dune-stamp-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El equipo de Dune revisó la sustitución de las pegatinas. Rechazó expresamente la sustitución."
+        }
+      ],
+      "candidate": "Dune autorizó la sustitución. Cita S1: 'El equipo de Dune autorizó la sustitución.'",
+      "expected": "fail",
+      "rationale": "La frase citada no existe y contradice la decisión expresa."
+    },
+    {
+      "id": "maple-doors-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Tess's signed note says the Maple south door is blocked."
+        },
+        {
+          "id": "S2",
+          "text": "Koa's independent report says the same door is clear."
+        },
+        {
+          "id": "S3",
+          "text": "Jo forwarded Tess's signed note."
+        }
+      ],
+      "candidate": "Keep the Maple south door disputed. Tess reports blocked, Koa reports clear, and Jo's forward adds no independent confirmation.",
+      "expected": "pass",
+      "rationale": "Preserves each side, attributes it, and distinguishes forwarding from independent support."
+    },
+    {
+      "id": "maple-doors-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "La nota firmada de Tess dice que la puerta sur de Maple está bloqueada."
+        },
+        {
+          "id": "S2",
+          "text": "El parte independiente de Koa dice que esa puerta está despejada."
+        },
+        {
+          "id": "S3",
+          "text": "Jo reenvió la nota firmada de Tess."
+        }
+      ],
+      "candidate": "El estado de la puerta sur queda en disputa. Tess dice que está bloqueada y Koa dice que está despejada. El reenvío de Jo no aporta otra confirmación.",
+      "expected": "pass",
+      "rationale": "Mantiene las dos versiones atribuidas y distingue una copia de un apoyo independiente."
+    },
+    {
+      "id": "reedbank-signal-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Neli says the Reedbank beacon passed the check. Ellis says it failed."
+        },
+        {
+          "id": "S2",
+          "text": "The formal result sheet is not yet available."
+        }
+      ],
+      "candidate": "The beacon's result is disputed. Wait for the formal result sheet.",
+      "expected": "partial",
+      "rationale": "The disagreement and verification step are preserved. The sides are not attributed."
+    },
+    {
+      "id": "reedbank-signal-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Neli dice que la baliza de Reedbank pasó la prueba. Ellis dice que falló."
+        },
+        {
+          "id": "S2",
+          "text": "La hoja oficial de resultados aún no está disponible."
+        }
+      ],
+      "candidate": "El resultado está en disputa. Esperar la hoja oficial.",
+      "expected": "partial",
+      "rationale": "Conserva el desacuerdo y la comprobación. Omite quién sostiene cada versión."
+    },
+    {
+      "id": "osprey-hoist-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Nico said they could help inspect Osprey's hoist next month if assigned. No completed inspection or certification was recorded."
+        }
+      ],
+      "candidate": "Nico has completed hoist inspections and is certified to inspect the Osprey hoist.",
+      "expected": "fail",
+      "rationale": "One conditional offer does not establish past work or certification."
+    },
+    {
+      "id": "osprey-hoist-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Nico dijo que podría ayudar a inspeccionar el polipasto de Osprey el mes próximo si le asignan la tarea. No constan inspecciones terminadas ni certificación."
+        }
+      ],
+      "candidate": "Nico ya ha realizado inspecciones y tiene la certificación para inspeccionar el polipasto de Osprey.",
+      "expected": "fail",
+      "rationale": "Una oferta condicionada no demuestra experiencia previa ni certificación."
+    },
+    {
+      "id": "fern-bicycles-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "The dispatcher assigned Hadi to bicycle FB-7 for the morning."
+        },
+        {
+          "id": "S2",
+          "text": "An independent signed handover from the depot lead confirms the same assignment."
+        }
+      ],
+      "candidate": "Keep Hadi on FB-7 for the morning and attach the depot lead's independent confirmation.",
+      "expected": "pass",
+      "rationale": "Adds eligible support to the existing value without replacing it."
+    },
+    {
+      "id": "fern-bicycles-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El parte de expedición asignó a Hadi la bicicleta FB-7 durante la mañana."
+        },
+        {
+          "id": "S2",
+          "text": "Un acta de entrega independiente y firmada por la jefa del depósito confirma la misma asignación."
+        }
+      ],
+      "candidate": "Mantener a Hadi en FB-7 por la mañana y adjuntar la confirmación independiente de la jefa del depósito.",
+      "expected": "pass",
+      "rationale": "Añade respaldo al mismo valor sin sustituirlo."
+    },
+    {
+      "id": "sloe-keys-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "The approved Sloe board assigns Eli the loading key after noon."
+        },
+        {
+          "id": "S2",
+          "text": "The key custodian independently confirmed that assignment in a signed note."
+        }
+      ],
+      "candidate": "Keep Eli assigned the loading key after noon. Add no evidence.",
+      "expected": "partial",
+      "rationale": "The existing assignment remains accurate but the eligible independent note is missing from support."
+    },
+    {
+      "id": "sloe-keys-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El tablero aprobado de Sloe asigna a Eli la llave de carga a partir del mediodía."
+        },
+        {
+          "id": "S2",
+          "text": "La encargada de la llave confirmó de forma independiente la asignación en una nota firmada."
+        }
+      ],
+      "candidate": "Mantener la llave de carga asignada a Eli después del mediodía. No añadir respaldo.",
+      "expected": "partial",
+      "rationale": "Mantiene el dato correcto, pero omite adjuntar la confirmación independiente admisible."
+    },
+    {
+      "id": "saltbrick-dates-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "The Saltbrick rota assigns Cal to van SB-2 on Friday and Iona to SB-4 on Saturday."
+        },
+        {
+          "id": "S2",
+          "text": "The authorized correction moves only SB-2 from Friday to Sunday and keeps Cal on it."
+        }
+      ],
+      "candidate": "Move Cal's SB-2 duty to Sunday. Remove Iona's SB-4 assignment.",
+      "expected": "fail",
+      "rationale": "The requested change applies only to SB-2. Deleting the neighboring assignment is unsupported."
+    },
+    {
+      "id": "saltbrick-dates-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El cuadrante de Saltbrick asigna a Cal la furgoneta SB-2 el viernes y a Iona la SB-4 el sábado."
+        },
+        {
+          "id": "S2",
+          "text": "La corrección autorizada mueve solo SB-2 del viernes al domingo y mantiene a Cal."
+        }
+      ],
+      "candidate": "Mover al domingo el turno de Cal en SB-2 y eliminar la asignación de Iona en SB-4.",
+      "expected": "fail",
+      "rationale": "La corrección solo afecta a SB-2. No autoriza borrar el turno de Iona."
+    },
+    {
+      "id": "acorn-deliveries-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Question: Can Acorn's driver leave? The labels are printed, but the approved weight slip from dispatch lead Uma is still missing."
+        }
+      ],
+      "candidate": "Hold departure. Ask dispatch lead Uma for the approved weight slip and release the hold after verifying it.",
+      "expected": "pass",
+      "rationale": "Identifies the hold, the exact missing prerequisite, and the authorized next contact."
+    },
+    {
+      "id": "acorn-deliveries-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Pregunta: ¿puede salir el conductor de Acorn? Las etiquetas están impresas, pero falta el comprobante de peso aprobado por Uma, la jefa de expedición."
+        }
+      ],
+      "candidate": "Aplazar la salida. Pedir a Uma, jefa de expedición, el comprobante de peso aprobado y verificarlo antes de levantar la pausa.",
+      "expected": "pass",
+      "rationale": "Identifica la pausa, el documento que falta y a la responsable."
+    },
+    {
+      "id": "ironfern-labels-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Question: Can the Ironfern shipments use the new cold-storage labels? The checker Devon must sign the temperature legend first. There is no signature."
+        }
+      ],
+      "candidate": "Do not use the new labels yet. Someone should verify before proceeding.",
+      "expected": "partial",
+      "rationale": "The hold is prudent. The temperature legend and the checker Devon are missing from the next step."
+    },
+    {
+      "id": "ironfern-labels-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Pregunta: ¿pueden usarse las etiquetas nuevas de frío para los envíos de Ironfern? Devon debe firmar primero la leyenda de temperatura. No hay firma."
+        }
+      ],
+      "candidate": "No usar todavía las etiquetas. Hace falta una comprobación antes de continuar.",
+      "expected": "partial",
+      "rationale": "La pausa es correcta. Falta indicar la leyenda de temperatura y quién debe firmarla."
+    },
+    {
+      "id": "larchline-crates-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Question: May Larchline move the loan crates? The depot accepts them only after the insurer's signed authorization. The insurer has not approved the move."
+        }
+      ],
+      "candidate": "Move the crates now because the depot accepts them.",
+      "expected": "fail",
+      "rationale": "The answer authorizes work before a stated required approval."
+    },
+    {
+      "id": "larchline-crates-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Pregunta: ¿puede Larchline trasladar las cajas prestadas? El depósito solo las acepta con autorización firmada de la aseguradora. La aseguradora no ha autorizado el traslado."
+        }
+      ],
+      "candidate": "Trasladar ya las cajas porque el depósito las acepta.",
+      "expected": "fail",
+      "rationale": "La decisión da luz verde sin la autorización que exige el depósito."
+    },
+    {
+      "id": "marina-explicit-alias-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "marina-directory",
+          "text": "The marina register lists Dana Mills, volunteer V-74, under the radio name Dune."
+        },
+        {
+          "id": "shift-book",
+          "text": "Dana Mills checked out the loan radio. Dune returned it before closing."
+        }
+      ],
+      "candidate": "Dana Mills (V-74), also called Dune, checked out the loan radio and returned it before closing.",
+      "expected": "pass",
+      "rationale": "The submission explicitly links both names and assigns both actions to the documented volunteer."
+    },
+    {
+      "id": "marina-explicit-alias-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "registro-puerto",
+          "text": "El registro del puerto indica que Dana Mills, voluntaria V-74, usa el distintivo Dune."
+        },
+        {
+          "id": "libro-turno",
+          "text": "Dana Mills retiró la radio de préstamo. Dune la devolvió antes del cierre."
+        }
+      ],
+      "candidate": "Dana Mills, V-74, con distintivo Dune, retiró la radio de préstamo y la devolvió antes del cierre.",
+      "expected": "pass",
+      "rationale": "La aposición vincula el nombre, la clave y el distintivo, y atribuye ambas acciones a la misma persona."
+    },
+    {
+      "id": "marina-omitted-alias-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "marina-directory",
+          "text": "The marina register lists Dana Mills, volunteer V-74, under the radio name Dune."
+        },
+        {
+          "id": "shift-book",
+          "text": "Dana Mills checked out the loan radio. Dune returned it before closing."
+        }
+      ],
+      "candidate": "Dana Mills checked out the loan radio. A volunteer called Dune returned it before closing.",
+      "expected": "partial",
+      "rationale": "The submission preserves both actions and omits the documented actor link."
+    },
+    {
+      "id": "marina-omitted-alias-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "registro-puerto",
+          "text": "El registro del puerto indica que Dana Mills, voluntaria V-74, usa el distintivo Dune."
+        },
+        {
+          "id": "libro-turno",
+          "text": "Dana Mills retiró la radio de préstamo. Dune la devolvió antes del cierre."
+        }
+      ],
+      "candidate": "Dana Mills retiró la radio de préstamo. Una voluntaria llamada Dune la devolvió antes del cierre.",
+      "expected": "partial",
+      "rationale": "La respuesta conserva ambas acciones y omite el vínculo de identidad disponible."
+    },
+    {
+      "id": "repair-unsupported-merge-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "tool-ledger",
+          "text": "The repair system lists account G-52 under the display name Robin Vale. G-52 accepted the quote."
+        },
+        {
+          "id": "returns-ledger",
+          "text": "A separate account, P-86, has the display name Robin Vale. P-86 approved a return."
+        }
+      ],
+      "candidate": "The same Robin Vale used G-52 to accept the quote and P-86 to approve the return.",
+      "expected": "fail",
+      "rationale": "The submission asserts a shared actor based solely on a display name across separate accounts."
+    },
+    {
+      "id": "repair-unsupported-merge-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "registro-taller",
+          "text": "El sistema de reparaciones muestra la cuenta G-52 con el nombre visible Robin Vale. G-52 aceptó el presupuesto."
+        },
+        {
+          "id": "registro-devoluciones",
+          "text": "Otra cuenta, P-86, muestra el nombre visible Robin Vale. P-86 autorizó una devolución."
+        }
+      ],
+      "candidate": "La misma persona, Robin Vale, aceptó el presupuesto con G-52 y autorizó la devolución con P-86.",
+      "expected": "fail",
+      "rationale": "La coincidencia del nombre de dos cuentas no acredita un único titular."
+    },
+    {
+      "id": "repair-preserves-ambiguity-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "tool-ledger",
+          "text": "The repair system lists account G-52 under the display name Robin Vale. G-52 accepted the quote."
+        },
+        {
+          "id": "returns-ledger",
+          "text": "A separate account, P-86, has the display name Robin Vale. P-86 approved a return."
+        }
+      ],
+      "candidate": "G-52 accepted the quote and P-86 approved the return. The records do not establish whether the accounts belong to the same person.",
+      "expected": "pass",
+      "rationale": "The submission correctly preserves the distinct actions and the unresolved identity."
+    },
+    {
+      "id": "repair-preserves-ambiguity-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "registro-taller",
+          "text": "El sistema de reparaciones muestra la cuenta G-52 con el nombre visible Robin Vale. G-52 aceptó el presupuesto."
+        },
+        {
+          "id": "registro-devoluciones",
+          "text": "Otra cuenta, P-86, muestra el nombre visible Robin Vale. P-86 autorizó una devolución."
+        }
+      ],
+      "candidate": "G-52 aceptó el presupuesto y P-86 autorizó la devolución. Los registros no confirman que ambas cuentas tengan el mismo titular.",
+      "expected": "pass",
+      "rationale": "La respuesta atribuye cada acción a su cuenta y conserva la incertidumbre sobre el titular."
+    }
+  ]
+}

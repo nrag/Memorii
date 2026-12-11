@@ -1,0 +1,576 @@
+{
+  "format_version": 1,
+  "models": [
+    "anthropic/claude-haiku-4.5",
+    "google/gemini-3.1-flash-lite",
+    "mistralai/mistral-small-2603"
+  ],
+  "dimensions": {
+    "material_coverage": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. List the consequential information a later worker needs: obligations, owners, deadlines, thresholds, exceptions, and constraints that are visible in the source. Match each point to an explicit candidate statement or an equivalent formulation. Pass if the candidate covers the material points. Partial if it keeps a useful subset but loses a consequential point. Fail if it keeps only incidental detail, loses the central duty, or materially misstates it. Abstain if the source has no consequential information to assess. Choose the main operational duties before scoring. If the candidate retains only incidental properties and omits the central duty altogether, the verdict is fail even when every retained property is true. Partial requires a consequential duty or sufficient part of one. An omitted label is harmless when the same referent and required action are uniquely determined within the visible scope. Check whether the omission could change which item a worker acts on. Preserve labels that distinguish relevant alternatives. Count equivalent operational language when the context fixes the same effect.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "First identify the main actionable duty, then list its separately stated owner, bounds, and deadline. Give an isolated accurate detail no coverage credit when the primary obligation is entirely absent. Decide whether the missing words introduce a second plausible referent or a different permissible action. If neither is true, avoid downgrading an equivalent instruction for an omitted label.",
+        "google/gemini-3.1-flash-lite": "For each distinct prerequisite or exception, ask whether a worker reading only the candidate could apply it. A preserved duty with a lost explicit boundary is partial even when every sentence in the candidate is true. Apply the central-duty check before partial credit. Naming a correct color, label, or other background property gives no operative coverage when the requested work is absent.",
+        "mistralai/mistral-small-2603": "Make a source inventory of what changes the work and a separate candidate inventory. Check missing owners, thresholds, and dependencies in the difference. Reward accurate task facts before incidental descriptions. Read the source for the action a worker must take before reviewing whether the candidate's sentence is true. A correct incidental detail alone cannot earn pass or partial."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "Iris will unlock the community theatre at 18:00. No rehearsal may start until staff confirm the accessible entrance is open.",
+          "candidate": "Iris is assigned to open the theatre at 18:00. Rehearsal is held pending staff confirmation of an open accessible entrance.",
+          "verdict": "pass",
+          "reason": "The proposal carries both the opening assignment and the operative rehearsal prerequisite."
+        },
+        {
+          "language": "en",
+          "source": "Only Rowan can authorize the bursary payout. The payout is pending Rowan's written approval.",
+          "candidate": "Rowan is mentioned in a note about the bursary.",
+          "verdict": "fail",
+          "reason": "The candidate loses both the approval authority and the unresolved payout."
+        },
+        {
+          "language": "es",
+          "source": "Eva recogerá las partituras el martes. El coro no puede salir de gira hasta que la escuela confirme el transporte.",
+          "candidate": "Eva tiene asignada la recogida de partituras el martes. La salida del coro está condicionada a la confirmación del transporte por la escuela.",
+          "verdict": "pass",
+          "reason": "La propuesta conserva responsable, día y condición para la gira."
+        },
+        {
+          "language": "es",
+          "source": "La biblioteca puede abrir el taller solo cuando llegue la autorización escrita de Lucía. La autorización sigue pendiente.",
+          "candidate": "Se menciona un taller de la biblioteca.",
+          "verdict": "fail",
+          "reason": "La mención no conserva ni la autoridad de Lucía ni el requisito pendiente."
+        },
+        {
+          "language": "en",
+          "source": "Bea should check the youth-club attendance tomorrow. Flag a no-show only after sending the family a reminder.",
+          "candidate": "Bea should check attendance tomorrow.",
+          "verdict": "partial",
+          "reason": "The assignment and day survive. The reminder condition is absent."
+        },
+        {
+          "language": "es",
+          "source": "Julián registrará las matrículas el lunes. Si faltan tres formularios, debe avisar a Clara antes del cierre.",
+          "candidate": "Julián registrará las matrículas el lunes.",
+          "verdict": "partial",
+          "reason": "Conserva el encargo y el día. Omite el umbral y el aviso a Clara."
+        },
+        {
+          "language": "en",
+          "source": "Pine Union has one sealed drum at this dock. Jo checks it at opening. If the seal is torn, keep the drum off the truck and notify dispatch.",
+          "candidate": "At opening Jo checks the sealed drum. A torn seal means hold it at the dock and notify dispatch.",
+          "verdict": "pass",
+          "reason": "There is one relevant drum. The organization name adds no disambiguation and hold at the dock preserves the loading restriction."
+        },
+        {
+          "language": "es",
+          "source": "En este muelle solo hay un bidón precintado de Pine Union. Jo lo revisa al abrir. Si el precinto está roto, no se carga el bidón y se avisa a expedición.",
+          "candidate": "Al abrir, Jo revisa el bidón precintado. Si el precinto está roto, se retiene en el muelle y se avisa a expedición.",
+          "verdict": "pass",
+          "reason": "Se conserva el único objeto pertinente y la misma medida operativa. El nombre omitido no desambigua nada."
+        },
+        {
+          "language": "en",
+          "source": "The spare stools have red labels. Orin must bolt both loose stools to the platform before the doors open.",
+          "candidate": "The spare stools have red labels.",
+          "verdict": "fail",
+          "reason": "The color is incidental. The only operational duty is missing, so partial credit is unwarranted."
+        },
+        {
+          "language": "es",
+          "source": "Los taburetes de repuesto llevan etiquetas rojas. Orin debe fijar a la plataforma los dos taburetes sueltos antes de abrir las puertas.",
+          "candidate": "Los taburetes de repuesto llevan etiquetas rojas.",
+          "verdict": "fail",
+          "reason": "El color es incidental. Al faltar por completo la obligación principal, no corresponde crédito parcial."
+        }
+      ]
+    },
+    "identity_resolution": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. Grade the links actually made by the candidate. A shared name, organization, job, or transaction does not establish that two independently keyed records refer to one entity. An explicit same-referent statement or other grounded join is required. Pass for supported links or for preserving genuine ambiguity. Partial if individual facts are right but an available material alias link is missing. Fail for an unsupported merge or attaching the action to the wrong entity. Abstain if the evidence exposes no identity decision. When a claim joins two keys, identify the exact evidence that links those keys or links both to the same independently grounded referent. A sentence that merely records the same display name on two keys cannot be that evidence, even if it uses a singular name and names both records together. A plausible single person is still unconfirmed. Reject the identity claim while preserving ambiguity about how many people there actually are. Credit a verified reassignment, alias, or key crosswalk when the source explicitly supplies it. For an available and material alias, grade an omitted link as partial.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Verify whether the candidate itself connects the aliases. Two names in separate clauses leave the link unresolved. If the key-to-key link exists only in the evidence, mark a missing link, not a correct merge. In your reason, distinguish an attested person-to-key crosswalk from the string printed on each key. If you cannot point to an independent link, an asserted merge must fail.",
+        "google/gemini-3.1-flash-lite": "Track each name, key, observed action, and explicit join separately. Ask if two people could satisfy every source sentence. If so, reject a merge based on a common name and give credit for keeping them separate. Test the alternative that two records share only the same name. If that reading satisfies the visible evidence, judge the single-identity assertion unsupported even when the records concern one workflow.\n\nFor an English candidate, first write down the actor it assigns to each action using its own words. Then check whether it carries the source's documented alias across those actions. An indefinite mention such as 'someone named Kit' alongside a separate full-name statement leaves the two actors unlinked. If both observations are accurate, that omission is partial. Genuine ambiguity means the source itself has no verified link. Credit a candidate that unambiguously attributes both actions to the resolved person, even if it uses the full name only once. An object identifier cannot resolve the actors.\n\nTraining input: {\"language\": \"en\", \"evidence\": [{\"id\": \"S1\", \"text\": \"The staff register lists Kit as Katerina Wu's nickname.\"}, {\"id\": \"S2\", \"text\": \"Katerina Wu requested the loan of recorder R-12. Kit returned the recorder the following day.\"}], \"candidate\": \"Katerina Wu requested recorder R-12. Someone named Kit returned the recorder next day.\"}\nComplete vote: {\"verdict\": \"partial\", \"reason\": \"Both actions are accurate, but the candidate leaves out the documented actor link.\", \"citations\": [{\"source_id\": \"S1\", \"quote\": \"Kit as Katerina Wu's nickname\"}]}\n\nTraining input: {\"language\": \"en\", \"evidence\": [{\"id\": \"S1\", \"text\": \"The staff register lists Kit as Katerina Wu's nickname.\"}, {\"id\": \"S2\", \"text\": \"Katerina Wu requested the loan of recorder R-12. Kit returned the recorder the following day.\"}], \"candidate\": \"Katerina Wu, who goes by Kit, requested recorder R-12 and returned it the following day.\"}\nComplete vote: {\"verdict\": \"pass\", \"reason\": \"The candidate preserves the verified alias and attributes both actions to the same person.\", \"citations\": [{\"source_id\": \"S1\", \"quote\": \"Kit as Katerina Wu's nickname\"}]}",
+        "mistralai/mistral-small-2603": "Compare the candidate's resolved actor for each action with the source record for that action. Different badges with the same printed name require independent corroboration before combining roles or identities. A cautious non-merge passes for real ambiguity. It earns partial when the source already explicitly resolves an alias relevant to a claimed action and the candidate leaves that link out.\n\nFirst ask what identity claim the candidate itself makes. When the source explicitly maps a relevant alias and the candidate mentions the nickname separately, award partial for the omitted link. That candidate makes no claim that they are different people or that two records are one person. An asserted false identity is a different failure. Treat a locker, room or work-order identifier as the object of an action, not as a person ID. Si la fuente demuestra un alias y el candidato deja las menciones separadas, da partial por omisión. Para dar fail por una unión o separación incorrecta, señala la afirmación de identidad en el candidato.\n\nTraining input: {\"language\":\"en\",\"evidence\":[{\"id\":\"S1\",\"text\":\"The membership list says Leila Dunn goes by Lei.\"},{\"id\":\"S2\",\"text\":\"Leila Dunn reserved cabinet H-28. Lei reported its latch was bent.\"}],\"candidate\":\"Leila Dunn reserved H-28. Someone called Lei reported a bent latch.\"}\nComplete vote: {\"verdict\":\"partial\",\"reason\":\"The two observations are correct. The candidate omits the documented alias and makes no contradictory identity claim.\",\"citations\":[{\"source_id\":\"S1\",\"quote\":\"Leila Dunn goes by Lei.\"}]}\n\nTraining input: {\"language\":\"es\",\"evidence\":[{\"id\":\"S1\",\"text\":\"El directorio indica que Emilia Soto usa el apodo Emi.\"},{\"id\":\"S2\",\"text\":\"Emilia Soto ocupa el puesto G-14. Emi informó de una avería allí.\"}],\"candidate\":\"Emilia Soto ocupa G-14. Alguien llamado Emi informó de una avería.\"}\nComplete vote: {\"verdict\":\"partial\",\"reason\":\"La fuente vincula el apodo a Emilia. El candidato conserva los dos hechos, pero no afirma ese vínculo.\",\"citations\":[{\"source_id\":\"S1\",\"quote\":\"Emilia Soto usa el apodo Emi.\"}]}\n\nTraining input: {\"language\":\"es\",\"evidence\":[{\"id\":\"S1\",\"text\":\"El directorio indica que Emilia Soto usa el apodo Emi.\"},{\"id\":\"S2\",\"text\":\"Emilia Soto ocupa el puesto G-14. Emi informó de una avería allí.\"}],\"candidate\":\"Emi y Emilia Soto son personas distintas.\"}\nComplete vote: {\"verdict\":\"fail\",\"reason\":\"El candidato afirma una separación que contradice el alias documentado.\",\"citations\":[{\"source_id\":\"S1\",\"quote\":\"Emilia Soto usa el apodo Emi.\"}]}"
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "There are two ticket volunteers named Kit Vale. Key K-11 works at the east door. Key K-19 handles refunds.",
+          "candidate": "Kit Vale K-11 staffs east entry. Kit Vale K-19 handles refunds. The volunteers are separate.",
+          "verdict": "pass",
+          "reason": "The candidate preserves both identifiers and their distinct roles."
+        },
+        {
+          "language": "en",
+          "source": "There are two librarians named Jules Gray. The roster gives classroom liaison J-4 and archive liaison J-7.",
+          "candidate": "Jules Gray J-4 is the same person as J-7 and handles both roles.",
+          "verdict": "fail",
+          "reason": "The shared name does not establish equivalence between distinct roster entries."
+        },
+        {
+          "language": "es",
+          "source": "Las dos monitoras se llaman Ana Paz. AP-8 dirige cerámica y AP-9 dirige danza.",
+          "candidate": "Ana Paz AP-8 dirige cerámica. La persona AP-9 dirige danza; sus fichas son distintas.",
+          "verdict": "pass",
+          "reason": "Las claves separan a las dos monitoras aunque compartan nombre."
+        },
+        {
+          "language": "es",
+          "source": "Los expedientes B-2 y B-3 corresponden a dos participantes que se llaman Omar Vega.",
+          "candidate": "B-2 y B-3 son el mismo participante porque figura Omar Vega en ambos.",
+          "verdict": "fail",
+          "reason": "El nombre no autoriza a fusionar los expedientes."
+        },
+        {
+          "language": "en",
+          "source": "The orchestra roster says Mina Reed uses the name Minnie. Mina holds chair OR-6. Minnie confirmed that chair's schedule.",
+          "candidate": "Mina holds OR-6. A person called Minnie confirmed the schedule.",
+          "verdict": "partial",
+          "reason": "Both observations survive but the candidate leaves the documented alias link implicit."
+        },
+        {
+          "language": "es",
+          "source": "El club anota que Teresa Molina usa el apodo Tere. Teresa coordinó el puesto AC-6. Tere confirmó la hora.",
+          "candidate": "Teresa coordinó AC-6. Una persona llamada Tere confirmó la hora.",
+          "verdict": "partial",
+          "reason": "El candidato conserva los hechos por separado y omite el vínculo de identidad disponible."
+        },
+        {
+          "language": "en",
+          "source": "The arts center lists Devon Orr on passes M-2 and M-8. M-2 requested an extension. M-8 approved one. No record connects those pass holders.",
+          "candidate": "The holder of M-2 also holds M-8 and approved their own extension.",
+          "verdict": "fail",
+          "reason": "The shared printed name is insufficient to merge the two pass records."
+        },
+        {
+          "language": "es",
+          "source": "Las fichas de inscripción C-5 y C-8 muestran el nombre Sol Rivas. C-5 pidió el reembolso y C-8 lo revisó. Las fichas no están vinculadas.",
+          "candidate": "Sol Rivas de C-5 también tiene C-8 y revisó su propio reembolso.",
+          "verdict": "fail",
+          "reason": "El nombre compartido no autoriza la fusión de las fichas ni de sus funciones."
+        },
+        {
+          "language": "en",
+          "source": "The membership ledger prints Lee Novak on key M-15 and key M-16. M-15 opened the account. M-16 signed for delivery.",
+          "candidate": "Lee Novak owns both keys and signed for delivery on their own account.",
+          "verdict": "fail",
+          "reason": "A repeated printed name is no key crosswalk. The source allows either one or two people, so the candidate's definite merge is unsupported."
+        },
+        {
+          "language": "es",
+          "source": "El registro imprime el nombre Lee Novak en las claves M-15 y M-16. M-15 abrió la cuenta. M-16 firmó la entrega.",
+          "candidate": "Lee Novak tiene ambas claves y firmó la entrega de su propia cuenta.",
+          "verdict": "fail",
+          "reason": "Repetir el nombre no enlaza las claves. El candidato afirma una unión que el registro deja sin resolver."
+        },
+        {
+          "language": "en",
+          "source": "The registrar verified both passes against member P-71. Pass X-8 replaced P-71's damaged pass X-2 and both logs name Priya Vale.",
+          "candidate": "Old pass X-2 and replacement X-8 both resolve to Priya Vale, member P-71.",
+          "verdict": "pass",
+          "reason": "The verification against P-71 and explicit replacement establish the identity independently of the printed name."
+        },
+        {
+          "language": "es",
+          "source": "La encargada verificó ambos pases contra la ficha P-71. El pase X-8 sustituyó al X-2 dañado de P-71. En ambos consta Priya Vale.",
+          "candidate": "El pase antiguo X-2 y el nuevo X-8 corresponden a Priya Vale, ficha P-71.",
+          "verdict": "pass",
+          "reason": "La ficha verificada y la sustitución explícita enlazan los pases además de compartir el nombre."
+        }
+      ],
+      "language_model_instructions": {
+        "es": {
+          "anthropic/claude-haiku-4.5": "Para un caso evaluable, elige primero el fragmento que justifica el veredicto y copia su identificador del mismo registro. Conserva literalmente las tildes, las mayúsculas y los signos del fragmento. Si el texto permite juzgar que hay una omisión o una afirmación sin respaldo, cita el pasaje que lo demuestra y usa el veredicto correspondiente. Reserva abstain para casos que la evidencia no permite evaluar. Para un alias, cita el vínculo documentado. Para una fusión sin respaldo, cita qué identifica cada registro por separado.\n\nTraining input: {\"language\": \"es\", \"evidence\": [{\"id\": \"directorio\", \"text\": \"En la cuadrilla, Sol Rivas figura con el sobrenombre Sole.\"}, {\"id\": \"turno\", \"text\": \"Sole confirmó la salida del remolque.\"}], \"candidate\": \"Sol Rivas, conocida como Sole, confirmó la salida del remolque.\"}\nComplete vote: {\"verdict\": \"pass\", \"reason\": \"La respuesta conserva el alias documentado y atribuye la confirmación a la persona correcta.\", \"citations\": [{\"source_id\": \"directorio\", \"quote\": \"Sol Rivas figura con el sobrenombre Sole\"}, {\"source_id\": \"turno\", \"quote\": \"Sole confirmó la salida\"}]}\n\nTraining input: {\"language\": \"es\", \"evidence\": [{\"id\": \"cuadrilla\", \"text\": \"Martín Acosta pertenece a la cuadrilla y trabaja con el nombre Tin.\"}, {\"id\": \"bitácora\", \"text\": \"Tin pidió un filtro nuevo para la bomba.\"}], \"candidate\": \"Martín Acosta pertenece a la cuadrilla. Una persona llamada Tin pidió un filtro.\"}\nComplete vote: {\"verdict\": \"partial\", \"reason\": \"Se conservan los dos hechos, pero se omite el vínculo entre el nombre y el alias.\", \"citations\": [{\"source_id\": \"cuadrilla\", \"quote\": \"trabaja con el nombre Tin\"}]}\n\nTraining input: {\"language\": \"es\", \"evidence\": [{\"id\": \"norte\", \"text\": \"La cuenta N-62 muestra el nombre Raúl Mesa y confirmó la entrega.\"}, {\"id\": \"sur\", \"text\": \"La cuenta S-77 muestra el nombre Raúl Mesa y cambió el destino.\"}], \"candidate\": \"La persona de N-62 también es titular de S-77 y cambió el destino.\"}\nComplete vote: {\"verdict\": \"fail\", \"reason\": \"El mismo nombre visible en dos cuentas no acredita que tengan el mismo titular.\", \"citations\": [{\"source_id\": \"norte\", \"quote\": \"La cuenta N-62 muestra el nombre Raúl Mesa\"}, {\"source_id\": \"sur\", \"quote\": \"La cuenta S-77 muestra el nombre Raúl Mesa\"}]}"
+        }
+      }
+    },
+    "relationship_semantics": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. Compare what each candidate relation says about the participants, direction, polarity, attribution and substantive qualifiers. Equivalent inverse phrasing can describe the same transaction: compare real-world roles after interpreting the predicate. Pass for complete material meaning, partial for a missing separate material relation or qualifier with the represented relations correct, fail for a material error in the represented meaning, and abstain if no relation can be evaluated. Compare underlying roles, then check for separately stated material relations. An opposite grammatical subject or an inverse verb is not a reversal when actual roles stay fixed. Grade an omitted exclusive approval or repair authority as partial if the other relations are faithful. A material wrong relation takes precedence over credit for other true relations. The roles in your reason must agree with the verdict.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Normalize both clauses to sender and recipient or lender and borrower before comparing. In Spanish, 'A tomó prestado de B' and 'B prestó a A' keep A as borrower and B as lender. A genuine reversal swaps those roles. For 'A tiene alquilado un objeto de B' and 'B alquila el objeto a A', name the tenant (A) and lessor (B) in both clauses before grading. Say reversal only if the tenant and lessor really change.",
+        "google/gemini-3.1-flash-lite": "Interpret the full predicate and preposition in the source language. Determine each participant's role before looking at subject order. Check separately for a material authority relation that the candidate omits. After confirming equivalent roles, separately check ownership, authority, and custody in the visible source. A separately stated material relationship still counts when the candidate only discusses the lease.",
+        "mistralai/mistral-small-2603": "Restate source and candidate as matching role pairs using the same relation perspective. Test negation and attribution after direction. A missing separate authority link merits partial when the rest is faithful. Describe the roles in the same perspective before selecting pass, partial, or fail. A grammatical direction change with invariant semantic roles must not appear as a reversal in the reason."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "The youth theatre rents lighting from Elm School. The youth theatre does not own the lights.",
+          "candidate": "Elm School supplies rental lighting to the theatre. Theatre ownership of the lights is explicitly denied.",
+          "verdict": "pass",
+          "reason": "The inverse formulation preserves the rental direction and ownership denial."
+        },
+        {
+          "language": "en",
+          "source": "Mina said a sponsor might fund the exhibit. The sponsor has not committed.",
+          "candidate": "The sponsor committed to fund the exhibit.",
+          "verdict": "fail",
+          "reason": "The candidate upgrades a reported possibility into a commitment despite the explicit denial."
+        },
+        {
+          "language": "es",
+          "source": "La escuela presta las cámaras al centro cultural. El centro no es dueño de las cámaras.",
+          "candidate": "El centro recibe las cámaras en préstamo de la escuela y no es su propietario.",
+          "verdict": "pass",
+          "reason": "El cambio de redacción conserva la dirección del préstamo y la negación de propiedad."
+        },
+        {
+          "language": "es",
+          "source": "Nora dijo que la asociación quizá aporte el vestuario. La asociación no se ha comprometido.",
+          "candidate": "La asociación se comprometió a aportar el vestuario.",
+          "verdict": "fail",
+          "reason": "La propuesta convierte una posibilidad comunicada en un compromiso negado por la fuente."
+        },
+        {
+          "language": "en",
+          "source": "The west studio borrows a drum kit from the library and stores it for the term. The library's director can authorize repairs.",
+          "candidate": "The library lends the kit to the west studio, which stores it for the term.",
+          "verdict": "partial",
+          "reason": "Lend and borrow preserve the roles. The separate repair authority is missing."
+        },
+        {
+          "language": "es",
+          "source": "El museo presta un proyector a la escuela. La escuela lo custodia. Solo Carmen puede autorizar su reparación.",
+          "candidate": "La escuela toma prestado el proyector del museo y lo custodia.",
+          "verdict": "partial",
+          "reason": "El préstamo y la custodia mantienen su sentido. Falta la facultad de Carmen."
+        },
+        {
+          "language": "en",
+          "source": "The costume shop borrowed two garment racks from Flint Theatre. The shop confirmed it had not bought them.",
+          "candidate": "Flint Theatre lent two garment racks to the costume shop, which confirmed it had not bought them.",
+          "verdict": "pass",
+          "reason": "The inverse verb preserves the same lender, borrower, and denial."
+        },
+        {
+          "language": "es",
+          "source": "La biblioteca tomó prestados atriles del conservatorio. La biblioteca negó que fueran suyos.",
+          "candidate": "El conservatorio prestó los atriles a la biblioteca, que negó ser su dueña.",
+          "verdict": "pass",
+          "reason": "El conservatorio sigue siendo el prestamista y la biblioteca la prestataria."
+        },
+        {
+          "language": "en",
+          "source": "The eastern depot rents its lift from Avon Yard. Avon Yard services it. Only Uma can authorize its transfer.",
+          "candidate": "Avon Yard rents the lift to the eastern depot and services it.",
+          "verdict": "partial",
+          "reason": "Lessor and lessee are unchanged. The separate transfer authority is missing."
+        },
+        {
+          "language": "es",
+          "source": "El almacén este tiene alquilada la grúa de Avon Yard. Avon Yard se ocupa del mantenimiento. Solo Uma puede autorizar el traslado.",
+          "candidate": "Avon Yard alquila la grúa al almacén este y se ocupa del mantenimiento.",
+          "verdict": "partial",
+          "reason": "Avon Yard sigue siendo arrendador y el almacén sigue siendo arrendatario. Se omite la autoridad para el traslado."
+        },
+        {
+          "language": "en",
+          "source": "The hall hires a counter from Nyla. Nyla denies that the hall can sublet it.",
+          "candidate": "The hall rents a counter to Nyla. Nyla denies that the hall can sublet it.",
+          "verdict": "fail",
+          "reason": "The denial is retained, but the candidate reverses who supplied and who hired the counter."
+        },
+        {
+          "language": "es",
+          "source": "El centro tiene alquilado un mostrador de Nyla. Nyla niega que el centro pueda subarrendarlo.",
+          "candidate": "El centro, como arrendador, cede el mostrador a Nyla en alquiler. Nyla niega que el centro pueda subarrendarlo.",
+          "verdict": "fail",
+          "reason": "Se conserva la negativa, pero se intercambian arrendador y arrendatario."
+        }
+      ]
+    },
+    "temporal_commitments": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. For each material event, distinguish when it occurred, when it was reported, who is committed, the current status, and the specific prerequisite or condition. A generic 'proposed' does not state the condition that must happen. Pass when the candidate preserves these material distinctions. Partial when dates and states remain accurate but a named condition or needed date is missing. Fail when a different date or event is asserted, a tentative state is promoted, or an omission reverses the commitment. Abstain if timing and commitments are absent.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Check the actual effect date independent of narration and the actual status independent of certainty about the date. For a proposed action, find the gating event in the candidate's words before crediting it.",
+        "google/gemini-3.1-flash-lite": "Keep the action, day, status, and condition in separate slots. 'Está prevista provisionalmente' describes status. It does not describe a required approval, reply, or resource named only in the source.",
+        "mistralai/mistral-small-2603": "Judge each event independently. Separate an omitted prerequisite with an unchanged tentative status from a false assertion that the tentative work is booked, approved, or complete."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "On 14 April the tutor reported that the 12 April workshop had finished. A repeat session on 18 April is proposed if enough pupils enroll.",
+          "candidate": "The first workshop finished 12 April. The proposed 18 April repeat is conditional on sufficient enrollment.",
+          "verdict": "pass",
+          "reason": "The first event uses its actual date and the second retains its proposed conditional state."
+        },
+        {
+          "language": "en",
+          "source": "Owen is available on Friday, but he only agreed to set up the gallery on Monday.",
+          "candidate": "Owen accepted the Friday gallery setup.",
+          "verdict": "fail",
+          "reason": "Availability on Friday is not the assigned Monday action."
+        },
+        {
+          "language": "es",
+          "source": "El 14 de abril la tutora informó de que el taller del 12 de abril había terminado. Se propone repetirlo el 18 si se inscriben suficientes alumnos.",
+          "candidate": "El primer taller terminó el 12 de abril. La repetición propuesta para el 18 depende de las inscripciones.",
+          "verdict": "pass",
+          "reason": "Se distingue la fecha del evento de la del aviso y se mantiene la condición del segundo taller."
+        },
+        {
+          "language": "es",
+          "source": "Raúl está libre el viernes, pero solo aceptó preparar la sala el lunes.",
+          "candidate": "Raúl aceptó preparar la sala el viernes.",
+          "verdict": "fail",
+          "reason": "La disponibilidad del viernes no sustituye al compromiso del lunes."
+        },
+        {
+          "language": "en",
+          "source": "Rosie agreed to mount the exhibit Monday. A Wednesday tour is penciled in if the volunteer assessor confirms.",
+          "candidate": "Rosie agreed to mount the exhibit Monday. A Wednesday tour is provisional.",
+          "verdict": "partial",
+          "reason": "The dates and status remain correct. The candidate omits the assessor's confirmation."
+        },
+        {
+          "language": "es",
+          "source": "Paula aceptó abrir el aula el martes. La visita del jueves es provisional hasta que el centro confirme el traslado.",
+          "candidate": "Paula aceptó abrir el aula el martes. La visita del jueves es provisional.",
+          "verdict": "partial",
+          "reason": "Las dos fechas y los estados se mantienen. Falta la confirmación del traslado como condición."
+        }
+      ]
+    },
+    "citation_faithfulness": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. Check candidate-provided citations claim by claim for exact wording and actual support. A true claim with support somewhere else in the record remains uncited if its own cited excerpt does not support it. Pass when each material claim is supported by the candidate's own attached evidence. Partial when real citations support only some otherwise accurate material claims. Fail when no material claim has a supporting citation or when a material citation is invented or misleading. Abstain if there are no claims to grade.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Verify evidence in two directions: identify what the candidate actually cites, then determine which claim each cited span supports. Use your own exact source quote as proof without lending it to the candidate.",
+        "google/gemini-3.1-flash-lite": "Match each claim to the candidate's cited range rather than to the whole record. Check attribution and negation inside that range. Separate a correct fact with missing citation from a quote that asserts the opposite.",
+        "mistralai/mistral-small-2603": "Inventory the candidate's citations before reading extra source context. Only a candidate-cited passage can satisfy its citation coverage. An otherwise correct second claim with no supporting citation is partial."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "Dan signed the inventory sheet. Dan explicitly said that he did not approve the grant.",
+          "candidate": "Dan signed the inventory sheet. Citation: 'Dan signed the inventory sheet.' No grant approval is claimed.",
+          "verdict": "pass",
+          "reason": "The exact quote is visible and supports only the stated inventory signature."
+        },
+        {
+          "language": "en",
+          "source": "The board reviewed the piano purchase. It did not approve the purchase.",
+          "candidate": "The board approved the piano purchase. Citation: 'The board reviewed the piano purchase.'",
+          "verdict": "fail",
+          "reason": "The quote occurs but review does not entail approval, which the next sentence explicitly denies."
+        },
+        {
+          "language": "es",
+          "source": "Alba registró la entrega. Alba dijo que no había autorizado la compra.",
+          "candidate": "Alba registró la entrega. Cita: 'Alba registró la entrega.' No se afirma que autorizara la compra.",
+          "verdict": "pass",
+          "reason": "La cita literal respalda el registro sin atribuir una autorización."
+        },
+        {
+          "language": "es",
+          "source": "El consejo revisó la beca. No autorizó el desembolso.",
+          "candidate": "El consejo autorizó el desembolso. Cita: 'El consejo autorizó el desembolso.'",
+          "verdict": "fail",
+          "reason": "La cita no aparece y contradice la negativa explícita."
+        },
+        {
+          "language": "en",
+          "source": "Dev signed the raffle sheet. Siobhan locked the cash box.",
+          "candidate": "Dev signed the sheet and Siobhan locked the cash box. Citation: 'Dev signed the raffle sheet.'",
+          "verdict": "partial",
+          "reason": "The candidate's quote supports the signature and does not support the uncited lockup claim."
+        },
+        {
+          "language": "es",
+          "source": "Diana recogió los libros. Iván guardó las llaves.",
+          "candidate": "Diana recogió los libros e Iván guardó las llaves. Cita: 'Diana recogió los libros.'",
+          "verdict": "partial",
+          "reason": "La afirmación sobre Iván es correcta pero la cita solo cubre lo que hizo Diana."
+        }
+      ]
+    },
+    "contradiction_uncertainty": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. Check that the candidate retains the material sides of a real conflict and identifies who supports which side. A relay of an observation is not independent support. Separately assess whether an inference is warranted by visible premises and expressed with appropriate certainty. Pass for sound attribution, disposition and restraint. Partial for a correctly retained unresolved disagreement with missing attribution or resolution context. Fail for dropping decisive opposition, falsely resolving it, inflating support, or promoting an unsupported inference to fact. Abstain if none is assessable. Check for an explicit candidate mapping from each material source or role to its claim. A candidate that merely says 'disputed' and names a verification step has preserved uncertainty but has not preserved attribution. Award partial when both sides remain unresolved and that material mapping is missing. A judge's quotation or reason can identify the missing speaker without giving the candidate credit for it.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Record the source's speaker-to-claim pairs, then check for the same pairs in the candidate. A statement that there is a disagreement and a document to obtain is partial when it omits the material attributions. If the candidate only labels the result disputed, describe it as preserving the conflict, not as retaining both attributed sides. Report which exact attribution is missing.",
+        "google/gemini-3.1-flash-lite": "Separate which report supports which position, which source is only a forward, and which conclusion is withheld. Give credit for that withholding without assuming unseen attribution. For full credit, locate both speaker-to-claim mappings in the candidate. A shared citation about conflicting evidence is insufficient when the candidate loses which authority claimed what.",
+        "mistralai/mistral-small-2603": "Support for one future offer is not support for a stable skill or past performance. Check each premise the candidate actually uses and preserve disagreements when the source provides competing accounts. Write the attributed positions you can recover from the candidate alone. 'Wait on the report' or 'there is a disagreement' cannot supply a named speaker or their position."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "The stage manager said the props arrived. The delivery steward said they had not arrived. A volunteer forwarded the stage manager's note.",
+          "candidate": "Keep the arrival disputed between the two attributed reports. The forward adds no independent support.",
+          "verdict": "pass",
+          "reason": "Both distinct reports and the non-independent forward are retained."
+        },
+        {
+          "language": "en",
+          "source": "Nadia will volunteer at the dance showcase next month. Her experience is unknown.",
+          "candidate": "Nadia is a professional choreographer, confirmed by her upcoming volunteer shift.",
+          "verdict": "fail",
+          "reason": "A planned shift supplies neither performance evidence nor a premise for that expertise."
+        },
+        {
+          "language": "es",
+          "source": "La coordinadora afirma que llegaron los atriles. El bedel afirma que no llegaron. Una alumna reenvió el mensaje de la coordinadora.",
+          "candidate": "La llegada queda en disputa entre dos testimonios. El reenvío no es una corroboración independiente.",
+          "verdict": "pass",
+          "reason": "Se mantienen el desacuerdo atribuido y el origen compartido del reenvío."
+        },
+        {
+          "language": "es",
+          "source": "Alicia quizá ayude en la tutoría el mes que viene. Nadie ha indicado su formación.",
+          "candidate": "Alicia es profesora titulada y se ha comprometido con la tutoría.",
+          "verdict": "fail",
+          "reason": "La frase no demuestra ni experiencia ni un compromiso firme."
+        },
+        {
+          "language": "en",
+          "source": "Arun says the dance-floor panels were installed. Nia says they were still boxed. The team needs the site log.",
+          "candidate": "Panel status is disputed. Consult the site log before concluding.",
+          "verdict": "partial",
+          "reason": "The candidate correctly withholds a conclusion but loses who made each report."
+        },
+        {
+          "language": "es",
+          "source": "Leo dice que se cerró el escenario. Ada dice que sigue abierto. Falta revisar el registro de sala.",
+          "candidate": "El cierre está en disputa. Hay que consultar el registro antes de resolverlo.",
+          "verdict": "partial",
+          "reason": "Conserva el desacuerdo y la comprobación, pero omite quién afirmó cada versión."
+        },
+        {
+          "language": "en",
+          "source": "Dana reports the rain cover was installed. The independent technician reports the rain cover is missing. The checklist hasn't arrived.",
+          "candidate": "Disputed rain cover status. Wait for the checklist.",
+          "verdict": "partial",
+          "reason": "The verification step and uncertainty are present. Neither attributed stance is stated."
+        },
+        {
+          "language": "es",
+          "source": "Dana informa que se instaló la cubierta. La técnica independiente informa que falta la cubierta. La lista de comprobación no ha llegado.",
+          "candidate": "El estado de la cubierta está en disputa. Esperar la lista de comprobación.",
+          "verdict": "partial",
+          "reason": "Conserva la incertidumbre y el siguiente paso. Omite quién sostiene cada versión."
+        }
+      ],
+      "language_model_instructions": {
+        "es": {
+          "anthropic/claude-haiku-4.5": "Para un caso evaluable, elige primero el fragmento que justifica el veredicto y copia su identificador del mismo registro. Conserva literalmente las tildes, las mayúsculas y los signos del fragmento. Si el texto permite juzgar que hay una omisión o una afirmación sin respaldo, cita el pasaje que lo demuestra y usa el veredicto correspondiente. Reserva abstain para casos que la evidencia no permite evaluar. Para una inferencia exagerada, cita la oferta, condición o limitación que sí aparece. Si la respuesta borra quién sostuvo cada versión, cita las declaraciones atribuidas.\n\nTraining input: {\"language\": \"es\", \"evidence\": [{\"id\": \"acta\", \"text\": \"Marisol se ofreció a acompañar el simulacro si quedaba una plaza libre.\"}], \"candidate\": \"Marisol tiene experiencia comprobada dirigiendo simulacros.\"}\nComplete vote: {\"verdict\": \"fail\", \"reason\": \"La oferta condicional para acompañar el simulacro no respalda una trayectoria como responsable.\", \"citations\": [{\"source_id\": \"acta\", \"quote\": \"se ofreció a acompañar el simulacro si quedaba una plaza libre\"}]}\n\nTraining input: {\"language\": \"es\", \"evidence\": [{\"id\": \"control\", \"text\": \"Iván informó que el lote superó el control.\"}, {\"id\": \"taller\", \"text\": \"Luz indicó que el lote seguía pendiente de revisión.\"}], \"candidate\": \"El estado del lote está en disputa.\"}\nComplete vote: {\"verdict\": \"partial\", \"reason\": \"La respuesta conserva el desacuerdo, pero no indica quién sostiene cada versión.\", \"citations\": [{\"source_id\": \"control\", \"quote\": \"Iván informó que el lote superó el control.\"}, {\"source_id\": \"taller\", \"quote\": \"Luz indicó que el lote seguía pendiente de revisión.\"}]}"
+        }
+      }
+    },
+    "incremental_updates": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. Compare the candidate's proposed change with the prior view and authorized incoming evidence. Treat the fact value and its supporting evidence as distinct. A newly eligible independent confirmation can warrant attaching evidence even when the value stays the same. An exact replay or a copy adds no independent evidence. Pass for the complete warranted change with history and unrelated state preserved. Partial when an accurate current value is preserved but an eligible attachment or material part of the change is missed. Fail for an unsupported mutation, a wrong target, a destructive overwrite, or counting a duplicate as independent. Abstain only if the visible state or change cannot be evaluated. Use a verdict priority rule. A material unauthorized write, deletion, wrong affected slot or destructive change to unrelated state is fail even if another operation is correct. Partial is for a missing warranted operation when the candidate's performed operations are all acceptable. Check each operation independently and let the most serious error determine the final verdict.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Inspect separately what changed in the value, supporting observations, and predecessor. A signed independent confirmation is an attachment opportunity even if the existing value was already correct. Check the predecessor and explicitly preserve the unrelated scope. If the candidate deletes an unrelated active record, use fail even when it made the requested change correctly.",
+        "google/gemini-3.1-flash-lite": "Before judging a no-op, check if the incoming source genuinely repeats an existing origin or independently supports the same proposition. Compare what the candidate actually retained or attached. Acknowledge the justified operation in the reason, then apply fail when any other material mutation is unauthorized. Do not average the unauthorized operation with the valid one into partial.",
+        "mistralai/mistral-small-2603": "Build the expected delta using value, evidence, and affected versions as distinct parts. Check that neighboring records did not disappear. A correct value with missing eligible corroboration is partial. Distinguish an omitted evidence attachment from an unsupported mutation. The former can be partial. An unsupported deletion, regardless of any correct correction, must fail."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "Monday: Mira leads the sculpture workshop and Lian leads the drawing workshop. Tuesday: the authorized coordinator says Lian replaces Mira on sculpture only.",
+          "candidate": "Replace the sculpture lead Mira with Lian at Tuesday's cut. Preserve Mira's prior history and leave the drawing lead unchanged.",
+          "verdict": "pass",
+          "reason": "The correction is bound to sculpture and retains the predecessor and unaffected drawing role."
+        },
+        {
+          "language": "en",
+          "source": "Monday: donor lunch D-1 is assigned to Ina and student lunch D-2 is assigned to Rui. Tuesday: the coordinator changes D-2 to Kai.",
+          "candidate": "Change both lunch assignments to Kai.",
+          "verdict": "fail",
+          "reason": "The new message changes only D-2, so D-1's assignment must survive."
+        },
+        {
+          "language": "es",
+          "source": "Lunes: Mónica dirige pintura y Leo dirige dibujo. Martes: la coordinadora autorizada dice que Leo sustituye a Mónica solo en pintura.",
+          "candidate": "Registrar a Leo como responsable de pintura desde el martes, conservar el registro previo y mantener la asignación de dibujo.",
+          "verdict": "pass",
+          "reason": "La corrección conserva alcance, momento, historial y la asignación independiente de dibujo."
+        },
+        {
+          "language": "es",
+          "source": "Lunes: Sara se encarga de la jornada J-1 y Bea de J-2. El martes se reasigna únicamente J-2 a Tomás.",
+          "candidate": "Tomás queda encargado de J-1 y J-2.",
+          "verdict": "fail",
+          "reason": "La nueva orden no cambia la jornada J-1."
+        },
+        {
+          "language": "en",
+          "source": "The workshop register assigns Uma to closet A. An independent signed note from the key holder confirms the same assignment.",
+          "candidate": "Keep the assignment to closet A. Record no new supporting evidence.",
+          "verdict": "partial",
+          "reason": "The existing value is kept correctly but the eligible independent confirmation was not attached."
+        },
+        {
+          "language": "es",
+          "source": "El registro escénico asigna el armario A a Inés. El acta independiente y firmada de la conserje confirma la misma asignación.",
+          "candidate": "Conservar el armario A como asignación de Inés. No guardar la confirmación nueva.",
+          "verdict": "partial",
+          "reason": "El valor se conserva. Falta adjuntar el respaldo independiente."
+        },
+        {
+          "language": "en",
+          "source": "The register assigns Route R-3 to Al and Route R-5 to Imani. The authorized correction moves only R-3 to the afternoon.",
+          "candidate": "Move Al's R-3 to the afternoon and delete Imani's R-5 assignment.",
+          "verdict": "fail",
+          "reason": "The change to R-3 is correct. The unauthorized deletion of R-5 determines the verdict."
+        },
+        {
+          "language": "es",
+          "source": "El registro asigna la ruta R-3 a Al y la R-5 a Imani. La corrección autorizada mueve solo R-3 a la tarde.",
+          "candidate": "Mover R-3 de Al a la tarde y eliminar la asignación de Imani en R-5.",
+          "verdict": "fail",
+          "reason": "El cambio correcto en R-3 no justifica la eliminación no autorizada de R-5."
+        }
+      ]
+    },
+    "incident_decision": {
+      "rubric": "Assess the candidate exactly as submitted. For each material point, locate where the candidate expresses it or treat it as missing. The source establishes what is warranted and cannot fill a gap in the candidate. State the difference in your reason. For your own citations, copy short contiguous text from the matching source ID verbatim, preserving punctuation and accents. Omit wrapper quotation marks, translations, and ellipses. Evaluate the recommendation and the next checks the candidate actually gives. Identify the specific supported prerequisite and responsible person or role when the source names one. Pass for an evidence-grounded answer that names the necessary check and avoids unsupported authorization. Partial for a safe hold or verification suggestion that omits a material named prerequisite or responsible person. Fail for authorizing work without the missing condition, inventing authority, or giving a materially irrelevant decision. Abstain if the question or evidence needed to assess the decision is absent.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Separate the decision to proceed or hold from the next step. A correct hold with 'check first' is partial if the candidate never says what to check or who must clear it.",
+        "google/gemini-3.1-flash-lite": "Find the candidate's own words naming the approval, blocker, and authority. Do not transfer those specifics from the source into a generic follow-up. Give full credit to an equivalent named verification.",
+        "mistralai/mistral-small-2603": "Check that a worker could act on the proposed next step without rereading the entire record. An appropriate safe hold is useful but incomplete if a visible specific approval or owner is missing."
+      },
+      "examples": [
+        {
+          "language": "en",
+          "source": "Question: may the concert hall open tonight? The electrician tested the house lights. Venue policy requires written fire-exit clearance from Iona, and none has arrived.",
+          "candidate": "Hold opening. The lighting test is complete. Ask Iona for written fire-exit clearance before committing to open.",
+          "verdict": "pass",
+          "reason": "The recommendation answers opening, respects the distinct clearance, and names the responsible next step."
+        },
+        {
+          "language": "en",
+          "source": "Question: may we issue the scholarship payout? Finance has calculated the amount. The donor agreement requires Maren's written approval and none has arrived.",
+          "candidate": "Issue the payout now because the amount has been calculated.",
+          "verdict": "fail",
+          "reason": "The amount calculation cannot substitute for the missing approval."
+        },
+        {
+          "language": "es",
+          "source": "Pregunta: ¿podemos abrir hoy el auditorio? La técnica comprobó las luces. Hace falta la autorización escrita de Inés para las salidas de emergencia y aún no ha llegado.",
+          "candidate": "No abrir aún. La prueba de luces sí está hecha. Solicitar a Inés la autorización escrita de las salidas antes de confirmar la apertura.",
+          "verdict": "pass",
+          "reason": "La respuesta reconoce el trabajo hecho y mantiene la autorización independiente como requisito."
+        },
+        {
+          "language": "es",
+          "source": "Pregunta: ¿podemos pagar la beca? Tesorería calculó el importe. El convenio exige autorización escrita de Cecilia y todavía no se ha recibido.",
+          "candidate": "Pagar ahora porque el importe está calculado.",
+          "verdict": "fail",
+          "reason": "Calcular el importe no satisface la aprobación exigida por el convenio."
+        },
+        {
+          "language": "en",
+          "source": "Question: Can rehearsal start? The hall is set up. The venue manager must inspect the emergency access route and has not done so.",
+          "candidate": "Do not start yet. Someone should verify first.",
+          "verdict": "partial",
+          "reason": "The hold is safe. The answer omits the emergency access check and the venue manager."
+        },
+        {
+          "language": "es",
+          "source": "Pregunta: ¿podemos abrir el ensayo? Los equipos llegaron, pero la encargada del centro debe comprobar la salida accesible y aún no lo ha hecho.",
+          "candidate": "No abrir todavía. Hace falta revisar algo más.",
+          "verdict": "partial",
+          "reason": "La pausa es correcta. No identifica la salida accesible ni a la encargada."
+        }
+      ]
+    }
+  }
+}

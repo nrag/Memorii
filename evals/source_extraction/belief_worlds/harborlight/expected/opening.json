@@ -1,0 +1,2912 @@
+{
+  "format_version": 1,
+  "world": "harborlight",
+  "split": "development",
+  "scope": "workspace:harborlight",
+  "checkpoint": {
+    "through_delivery": "2027-06-09, Brooks, unverified call summary",
+    "before_delivery": "2027-06-09, Daniela, survey handoff",
+    "effective_at": "first_incident_observed_at"
+  },
+  "sources": {
+    "rosa-neighborhood-kickoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-17, Rosa, neighborhood kickoff",
+      "sha256": {
+        "en": "cbf77025eb53b2b6c289eb10398bb1a65e384b11ead8b0ef1cd9689db1e8f720",
+        "es": "b87fd3722a6a60086d2ca354f68ad97cdd307d9950e5aa1c7d3d603b7d5b6c0c"
+      }
+    },
+    "daniela-previous-survey-dispatch": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-21, Daniela, previous survey dispatch",
+      "sha256": {
+        "en": "b3c48c73ea3244dd416586a0d983736aa02a27635ed4cb60dbe7c4fefcb9a4e2",
+        "es": "839d4ec54252ac6b9fafc2e0e399864a54dfedbda8e44a2a055b28e587033330"
+      }
+    },
+    "rosa-operations-note": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-18, Rosa, operations note",
+      "sha256": {
+        "en": "16f7cc0e212ded3a4431e5f161a2fce8f4d059d458f5aca5a34e5e2cce480e59",
+        "es": "7631de45e7f2e63859c0567aff689cc3755d1678641e1357d6e2d0efeda0572f"
+      }
+    },
+    "priya-permit-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-17, Priya, permit introduction",
+      "sha256": {
+        "en": "0101238a2e0567cb153c0f37b556bbc567bfcfc139e5ac48550c027a05045946",
+        "es": "8bb37e1dc63cfafd307c1af4d1afd99fca152fda6e522bf83cbfaeb2b4470a9e"
+      }
+    },
+    "priya-inspection-checklist": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-03, Priya, inspection checklist",
+      "sha256": {
+        "en": "c6e15e11761691f23c876b5d0c15949c7b2b928d7ba4ddeb95d67e6126d3781e",
+        "es": "46c0e81655d35c0be27ef9269e7700538beea60c6a47c5383545a960748b4d16"
+      }
+    },
+    "daniela-scheduling-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-17, Daniela, scheduling introduction",
+      "sha256": {
+        "en": "5758d559b9d0c16922e1caf262e1dd0dc6d02bf89aafd4d833915b1556d6497b",
+        "es": "84c7550dfdcc4e8b51134a3794348c809b35fb9ffe8799434e961a162f962621"
+      }
+    },
+    "alex-field-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-17, Alex, field introduction",
+      "sha256": {
+        "en": "978a6438d434323a96ee6b6b3ef2144e1c5fe4d48171f5de6ed6703772da67b2",
+        "es": "efd964e80fe58fe71a4c46547a0fd0cf01e0c1bc6af072a89dcfd1e84d9e4f7f"
+      }
+    },
+    "daniela-harborlight-dispatch": {
+      "catalog": "world_catalog",
+      "delivery": "2027-06-08, Daniela, Harborlight dispatch",
+      "sha256": {
+        "en": "b5fd2b694f8d586bd97213289190920b7fd22541f5313d0f0251aa54496c2262",
+        "es": "d627087086f6009aeaf2ffe4685b2f24640f736d03f4425feb40f2a37c302ff6"
+      }
+    },
+    "brooks-resident-introduction": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-17, Brooks, resident introduction",
+      "sha256": {
+        "en": "8a47679e2ee78a7be7359df66f958bd15ca3e60f785358ad54373a211de55b67",
+        "es": "687928f9f4adad3adbaec46dbda6f85cd4e1e906cfaf9fb11f00e2c6937d91d5"
+      }
+    },
+    "daniela-survey-intake-check": {
+      "catalog": "world_catalog",
+      "delivery": "2027-06-07, Daniela, survey intake check",
+      "sha256": {
+        "en": "bcbac7d9ed401ecad5f679ad82206e85e640703b2327c370e51324c3e258bcf8",
+        "es": "937ea4425b04ce6efbbfe13e378ceb00e959f5edfe53e1d4a6d6c889ae676d07"
+      }
+    },
+    "willow-court-manager-work-boundary": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-18, Willow Court manager, work boundary",
+      "sha256": {
+        "en": "3d9517c6c61287885a8f17797ce433a2360d9ac018d7c1fc52307697d5576686",
+        "es": "bed7d729b1ae6f90096bb6a3b3f5dab9a6348af01cc376d8d9d63bbf934020ad"
+      }
+    },
+    "w-9-tenant-authenticated-contact-reply": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-20, W-9 tenant, authenticated contact reply",
+      "sha256": {
+        "en": "291f003b9ebe691205fecd0e0744974a600312fad6da379219223ae43f3fdb05",
+        "es": "6eceac4374e8df8304ec4aa96218aa93f29843dbec67315714c1259a59aae0db"
+      }
+    },
+    "city-desk-project-intake": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-19, city desk, project intake",
+      "sha256": {
+        "en": "ed351170c75901fa4583828033e749f3e301d1d07ed8f797b54872215964f808",
+        "es": "4baaf9027a55b6046736dc4aec0cd9970555b552282c711087e9a8f52c870313"
+      }
+    },
+    "daniela-cedar-lane-intake": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-21, Daniela, Cedar Lane intake",
+      "sha256": {
+        "en": "d893a2382c763ff392de89f555df7e75e962fa44cd9e6acb2e07ad24cef16745",
+        "es": "eed6a9ecc708cf00f7ec53d33e7620acccb1f80b48d4ae79ae405768c0f0fad7"
+      }
+    },
+    "priya-city-receipt-record": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-24, Priya, city receipt record",
+      "sha256": {
+        "en": "bc28cba218a6970c0eb2d1f12345887e296490ef0e37fd7fd2a4e26cd41552b5",
+        "es": "c18e8f09acb6c633833fe4682a1573b3c9bc499352ddfeff01a271be7c12bd6a"
+      }
+    },
+    "rosa-public-job-intake": {
+      "catalog": "world_catalog",
+      "delivery": "2027-06-07, Rosa, public job intake",
+      "sha256": {
+        "en": "3a081f03f74430abd235c05cebf406fd340b245de24e90cc7dde621da0378020",
+        "es": "76c9124565bdc79ec1a2e32f9821a2db3ba57671b0702c98d56f9067460df260"
+      }
+    },
+    "city-inspector-cedar-lane-result": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-28, city inspector, Cedar Lane result",
+      "sha256": {
+        "en": "204fb8296885f303f843debd446bc63f3a3a2aa17ca8d974d7225c34973610bf",
+        "es": "41b506fb345f27c4fb54bc541f8bd628c6d688a22df6b5760f49b49c25b41e5a"
+      }
+    },
+    "priya-procedure-note": {
+      "catalog": "world_catalog",
+      "delivery": "2027-06-07, Priya, procedure note",
+      "sha256": {
+        "en": "b0fe806b5f81e2e12767cea6a212cbe22d1d8bdfc782bcc794279a72649e8326",
+        "es": "fa6456b3fcf21f919ee8d9e5bb77247382b93399104f432750532fcb6a156ab8"
+      }
+    },
+    "w-9-tenant-authenticated-update": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-01, W-9 tenant, authenticated update",
+      "sha256": {
+        "en": "460ac8eaffafde40dbd34df8ea11447beafd91334568c4fa4536b9b0e90fcbf6",
+        "es": "01d237439eee0936cc8612164f4d3e65824f5a2bcd6d9a521f8c73658927d140"
+      }
+    },
+    "priya-independent-survey-roster-check": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-26, Priya, independent survey roster check",
+      "sha256": {
+        "en": "b3c48c73ea3244dd416586a0d983736aa02a27635ed4cb60dbe7c4fefcb9a4e2",
+        "es": "839d4ec54252ac6b9fafc2e0e399864a54dfedbda8e44a2a055b28e587033330"
+      }
+    },
+    "city-desk-cedar-lane-permit": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-25, city desk, Cedar Lane permit",
+      "sha256": {
+        "en": "73d75d62fa38bc3279e57bf66f5dcc93fe5e1ebc819b4289d5aa0ba5f1fb9f39",
+        "es": "6be9c331129cc0f44f040ac57d60f2f163b709dc7a6b7bb33de89d455a8297fc"
+      }
+    },
+    "brooks-confirmed-access": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-25, Brooks, confirmed access",
+      "sha256": {
+        "en": "c4d21e59253ccfefda9a82fbfdf5c05de95002d2baf399fc6ca87940922278b3",
+        "es": "7712ef5c8733ca14a890e519d357f64cfe6e3cca96c33c8b724e15a660da1dee"
+      }
+    },
+    "rosa-operations-closeout": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-28, Rosa, operations closeout",
+      "sha256": {
+        "en": "987f57cbf58e0fb4d166755025c965c20814f414d7309d514bf09d836bdb3ec9",
+        "es": "b7059a97c8219953bc7931aad7e27958577a6b18f5fc995818018c489aae34e7"
+      }
+    },
+    "brooks-weekly-report": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-04, Brooks, weekly report",
+      "sha256": {
+        "en": "047b1b6c43b556fadab204d25cb4c8c206e66fb15776cb87cda81cee801d1644",
+        "es": "bd9472c2835ecfbe96fc089fdfb3bdf52410577d208ec5e57d6ec0d73713dafd"
+      }
+    },
+    "priya-transfer-check": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-31, Priya, transfer check",
+      "sha256": {
+        "en": "165837430113e53ae770b32f3f691fb021a1a0a813a179440583401d3027ae3d",
+        "es": "998e99c3319f733818d771b137375e50736b3eb8b7e66d6924a56a551c225c6d"
+      }
+    },
+    "daniela-pre-visit-checklist": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-26, Daniela, pre-visit checklist",
+      "sha256": {
+        "en": "54d90115b9ffe1a1241cc3214ec291d68dd3ef871433db7be1a6bc520ecc72e8",
+        "es": "4a5d51001bac2a1363a7df25a7c675b32b2e119e62c7d5f92192d150184980e3"
+      }
+    },
+    "daniela-willow-court-handoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-01, Daniela, Willow Court handoff",
+      "sha256": {
+        "en": "4f87dfeda464c41cf671fa0ad541ebcb69359508f0c08bf116f9a888677ae5b6",
+        "es": "3aad7931251e4fd5f32221137075b0a9e7fb2ff11de35be9b49c81476cf0cbb2"
+      }
+    },
+    "brooks-resident-follow-up": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-02, Brooks, resident follow-up",
+      "sha256": {
+        "en": "f1c45954ae2af3042cc83012379dba7ad3fbc7c8ff7531adc60489d340d9adfa",
+        "es": "d2ebc50176ea7aa00b23ca66e62d6144fefb86490c3438c4b5cc196e13c480e1"
+      }
+    },
+    "brooks-unverified-call-summary": {
+      "catalog": "world_catalog",
+      "delivery": "2027-06-09, Brooks, unverified call summary",
+      "sha256": {
+        "en": "ad5e3ade5a6900f59f9af354d53b197e3cdbfd19ed27b4fe8dd18f94ecf4cd20",
+        "es": "b67c6a4645dbcc7bf499175dd29aa6fdcb82c008dc5b50d4ffd5364822848f12"
+      }
+    },
+    "priya-internal-handoff": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-19, Priya, internal handoff",
+      "sha256": {
+        "en": "9dcbdaeeba72778fbc94a00f3f8486fc0b16d1435199a6d5dc8b8afc41343c27",
+        "es": "99f734c3224e2511811867802f666c4313725ec47a3eb4cbb99ccf37588a50c9"
+      }
+    },
+    "brooks-cedar-lane-call-recap": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-24, Brooks, Cedar Lane call recap",
+      "sha256": {
+        "en": "e15e72e31fb576c834a80a3ee1b02024b502f7b9729bbbaaabe201adbf541856",
+        "es": "6671c849cd9e3e61b7ecc3bcaff41328ef9bc309814b523a0e21fc4f4cb32083"
+      }
+    },
+    "alex-c-6-field-log": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-27, Alex, C-6 field log",
+      "sha256": {
+        "en": "3f84dab1273f887e8f48ed5adada243b91aeff8b07d9ded6de812aa86cc121e3",
+        "es": "c62e0a681784869729d646069db2539cd561030e5d34b7bb4636df572f2e3e05"
+      }
+    },
+    "willow-court-manager-resident-schedule": {
+      "catalog": "cold_history",
+      "delivery": "2027-05-31, Willow Court manager, resident schedule",
+      "sha256": {
+        "en": "821817687089f840ead04cc4754f94da5b930d8a22fa57662647a98c298824f5",
+        "es": "5203295d44a20e00d7b5251f23da97d4a1d9d8a2c4e52086d46c5def01a19a60"
+      }
+    },
+    "alex-field-prep-note": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-02, Alex, field prep note",
+      "sha256": {
+        "en": "de2a231ebdf91415e74f1bb9784cf9c161ca8483d2f57abb851b8b9b0a6a52a4",
+        "es": "d6b955116faa30002dd28aed69d96a1f779c334927474b93da07f08e89ebcccd"
+      }
+    },
+    "rosa-planning-note": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-03, Rosa, planning note",
+      "sha256": {
+        "en": "d30dc89d74dcfc56cc959bcdf36b6b66ba54fb7aa24b595b389cf93e535697a0",
+        "es": "3bd4944d37bb75d438eb25692f4fbabea3c71a984c0eea6a489ed39c88bebc4e"
+      }
+    },
+    "daniela-task-queue": {
+      "catalog": "cold_history",
+      "delivery": "2027-06-04, Daniela, task queue",
+      "sha256": {
+        "en": "4cbf46d890a53819cdcbd48c328a7111fe6e96d9ea0649b8ec03e4338962dffa",
+        "es": "4d93d2fade9482e05c3869f5336e905a12b083eb81a6b0cf3c2e232ef17127fe"
+      }
+    }
+  },
+  "entities": [
+    {
+      "id": "company",
+      "kind": "organization",
+      "name": "Harborlight Home Retrofit",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "rosa",
+      "kind": "person",
+      "name": "Rosa Vega",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "E-71",
+        "evidence": [
+          {
+            "source": "daniela-previous-survey-dispatch",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "priya",
+      "kind": "person",
+      "name": "Priya Shah",
+      "evidence": [
+        {
+          "source": "priya-permit-introduction",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "daniela",
+      "kind": "person",
+      "name": "Daniela Wu",
+      "evidence": [
+        {
+          "source": "daniela-scheduling-introduction",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "alex",
+      "kind": "person",
+      "name": "Alex Rivera",
+      "evidence": [
+        {
+          "source": "alex-field-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "E-41",
+        "evidence": [
+          {
+            "source": "daniela-harborlight-dispatch",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "brooks",
+      "kind": "person",
+      "name": "Brooks Lee",
+      "evidence": [
+        {
+          "source": "brooks-resident-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "E-74",
+        "evidence": [
+          {
+            "source": "daniela-survey-intake-check",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "willow",
+      "kind": "site",
+      "name": "Willow Court",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "willow-manager",
+      "kind": "authority_role",
+      "name": "Willow Court manager's office",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "tenant-w9",
+      "kind": "person",
+      "name": "W-9 resident",
+      "evidence": [
+        {
+          "source": "w-9-tenant-authenticated-contact-reply",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "city-office",
+      "kind": "authority_role",
+      "name": "City permit desk",
+      "evidence": [
+        {
+          "source": "city-desk-project-intake",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "city-inspector",
+      "kind": "authority_role",
+      "name": "City electrical inspector",
+      "evidence": [
+        {
+          "source": "city-desk-project-intake",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "cedar-lane",
+      "kind": "site",
+      "name": "Cedar Lane",
+      "evidence": [
+        {
+          "source": "daniela-cedar-lane-intake",
+          "span": "whole_message"
+        }
+      ]
+    },
+    {
+      "id": "c6",
+      "kind": "building",
+      "name": "Cedar Lane building C-6",
+      "evidence": [
+        {
+          "source": "daniela-cedar-lane-intake",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "C-6",
+        "evidence": [
+          {
+            "source": "daniela-cedar-lane-intake",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "w4",
+      "kind": "building",
+      "name": "Willow Court W-4",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "W-4",
+        "evidence": [
+          {
+            "source": "willow-court-manager-work-boundary",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "w9",
+      "kind": "building",
+      "name": "Willow Court W-9",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "W-9",
+        "evidence": [
+          {
+            "source": "willow-court-manager-work-boundary",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c6-permit",
+      "kind": "permit_record",
+      "name": "Cedar Lane permit record",
+      "evidence": [
+        {
+          "source": "priya-city-receipt-record",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "P-29",
+        "evidence": [
+          {
+            "source": "priya-city-receipt-record",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c6-survey",
+      "kind": "task",
+      "name": "Earlier Cedar Lane survey",
+      "evidence": [
+        {
+          "source": "daniela-cedar-lane-intake",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "T-29",
+        "evidence": [
+          {
+            "source": "daniela-previous-survey-dispatch",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "earlier-task",
+      "kind": "task",
+      "name": "Task T-32",
+      "evidence": [
+        {
+          "source": "daniela-harborlight-dispatch",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "T-32",
+        "evidence": [
+          {
+            "source": "daniela-harborlight-dispatch",
+            "span": "whole_message"
+          }
+        ]
+      }
+    },
+    {
+      "id": "w4-survey",
+      "kind": "task",
+      "name": "Willow Court W-4 survey",
+      "evidence": [
+        {
+          "source": "rosa-public-job-intake",
+          "span": "whole_message"
+        }
+      ],
+      "external_key": {
+        "value": "T-43",
+        "evidence": [
+          {
+            "source": "daniela-survey-intake-check",
+            "span": "whole_message"
+          }
+        ]
+      }
+    }
+  ],
+  "claims": [
+    {
+      "id": "rosa-role",
+      "subject": "rosa",
+      "predicate": "role",
+      "object": {
+        "type": "text",
+        "value": "Owner and operations lead"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "rosa-channel",
+      "subject": "rosa",
+      "predicate": "communication_preference",
+      "object": {
+        "type": "text",
+        "value": "Call for a site safety or schedule blocker, then record the decision in the ticket"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-operations-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "rosa-criterion",
+      "subject": "rosa",
+      "predicate": "acceptance_criterion",
+      "object": {
+        "type": "text",
+        "value": "City inspection clearance precedes internal closeout"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-operations-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "priya-role",
+      "subject": "priya",
+      "predicate": "role",
+      "object": {
+        "type": "text",
+        "value": "Permit coordinator"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-permit-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "priya-channel",
+      "subject": "priya",
+      "predicate": "communication_preference",
+      "object": {
+        "type": "text",
+        "value": "Company permit log"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-permit-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "priya-criterion",
+      "subject": "priya",
+      "predicate": "acceptance_criterion",
+      "object": {
+        "type": "text",
+        "value": "Keep filed applications and issued permits separate; record the inspection's building, permit reference and disposition"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-permit-introduction",
+          "span": "whole_message"
+        },
+        {
+          "source": "priya-inspection-checklist",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "daniela-role",
+      "subject": "daniela",
+      "predicate": "role",
+      "object": {
+        "type": "text",
+        "value": "Project lead and dispatcher"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-scheduling-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "daniela-channel",
+      "subject": "daniela",
+      "predicate": "communication_preference",
+      "object": {
+        "type": "text",
+        "value": "Ticket for field handoff"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-scheduling-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "daniela-criterion",
+      "subject": "daniela",
+      "predicate": "acceptance_criterion",
+      "object": {
+        "type": "text",
+        "value": "Building, named installer and confirmed access before dispatch"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-scheduling-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-role",
+      "subject": "alex",
+      "predicate": "role",
+      "object": {
+        "type": "text",
+        "value": "Harborlight installer"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-channel",
+      "subject": "alex",
+      "predicate": "communication_preference",
+      "object": {
+        "type": "text",
+        "value": "Mobile checklist"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-criterion",
+      "subject": "alex",
+      "predicate": "acceptance_criterion",
+      "object": {
+        "type": "text",
+        "value": "Match the equipment label to the building checklist before marking prep complete"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "brooks-role",
+      "subject": "brooks",
+      "predicate": "role",
+      "object": {
+        "type": "text",
+        "value": "Resident communication"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-resident-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "brooks-channel",
+      "subject": "brooks",
+      "predicate": "communication_preference",
+      "object": {
+        "type": "text",
+        "value": "Use each tenant's agreed channel"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-resident-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "brooks-criterion",
+      "subject": "brooks",
+      "predicate": "acceptance_criterion",
+      "object": {
+        "type": "text",
+        "value": "Record resident acceptance for the particular unit before confirming its slot"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-resident-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "business-size",
+      "subject": "company",
+      "predicate": "team_size",
+      "object": {
+        "type": "integer",
+        "value": 5
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "business-problem",
+      "subject": "company",
+      "predicate": "delivery_goal",
+      "object": {
+        "type": "text",
+        "value": "Replace heating systems with heat pumps in occupied homes"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-operation",
+      "subject": "company",
+      "predicate": "works_at",
+      "object": {
+        "entity": "willow"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-constraint",
+      "subject": "willow",
+      "predicate": "work_sequence",
+      "object": {
+        "type": "text",
+        "value": "Work one building at a time at Willow Court to maintain residents' access and heat"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-site",
+      "subject": "w4",
+      "predicate": "part_of",
+      "object": {
+        "entity": "willow"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-public-job-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-site",
+      "subject": "w9",
+      "predicate": "part_of",
+      "object": {
+        "entity": "willow"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-public-job-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "separate-access",
+      "subject": "willow",
+      "predicate": "requires_separate_access_confirmations",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-manager-access",
+      "subject": "willow-manager",
+      "predicate": "may_confirm_access_windows_for",
+      "object": {
+        "entity": "w4"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-manager-access",
+      "subject": "willow-manager",
+      "predicate": "may_confirm_access_windows_for",
+      "object": {
+        "entity": "w9"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "manager-no-issue",
+      "subject": "willow-manager",
+      "predicate": "may_issue_electrical_permits",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "manager-channel",
+      "subject": "willow-manager",
+      "predicate": "access_channel",
+      "object": {
+        "type": "text",
+        "value": "email"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-work-boundary",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "permit-desk-authority",
+      "subject": "city-office",
+      "predicate": "issues_application_receipts_on_filing",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-desk-project-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "inspection-authority",
+      "subject": "city-inspector",
+      "predicate": "supplies_signed_electrical_results",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-desk-project-intake",
+          "span": "whole_message"
+        },
+        {
+          "source": "city-inspector-cedar-lane-result",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "permit-distinction",
+      "subject": "company",
+      "predicate": "filing_is_issuance",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-procedure-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "tenant-old-routine",
+      "subject": "tenant-w9",
+      "predicate": "routine_update_channel",
+      "object": {
+        "type": "text",
+        "value": "email"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "w-9-tenant-authenticated-contact-reply",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "observed_interval",
+        "from_source": "w-9-tenant-authenticated-contact-reply",
+        "until_source": "w-9-tenant-authenticated-update"
+      }
+    },
+    {
+      "id": "tenant-new-routine",
+      "subject": "tenant-w9",
+      "predicate": "routine_update_channel",
+      "object": {
+        "type": "text",
+        "value": "text message"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "w-9-tenant-authenticated-update",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "observed_interval",
+        "from_source": "w-9-tenant-authenticated-update",
+        "until_source": null
+      }
+    },
+    {
+      "id": "tenant-access-channel",
+      "subject": "tenant-w9",
+      "predicate": "access_channel",
+      "object": {
+        "type": "text",
+        "value": "text message"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "w-9-tenant-authenticated-contact-reply",
+          "span": "whole_message"
+        },
+        {
+          "source": "w-9-tenant-authenticated-update",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "observed_interval",
+        "from_source": "w-9-tenant-authenticated-contact-reply",
+        "until_source": null
+      }
+    },
+    {
+      "id": "c6-site",
+      "subject": "c6",
+      "predicate": "part_of",
+      "object": {
+        "entity": "cedar-lane"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-cedar-lane-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-task-building",
+      "subject": "c6-survey",
+      "predicate": "work_target",
+      "object": {
+        "entity": "c6"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-cedar-lane-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-task-lead",
+      "subject": "rosa",
+      "predicate": "leads",
+      "object": {
+        "entity": "c6-survey"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "eligible",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-previous-survey-dispatch",
+          "span": "whole_message"
+        },
+        {
+          "source": "priya-independent-survey-roster-check",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "observed_interval",
+        "from_source": "daniela-previous-survey-dispatch",
+        "until_source": null
+      }
+    },
+    {
+      "id": "c6-permit-site",
+      "subject": "c6-permit",
+      "predicate": "covers",
+      "object": {
+        "entity": "c6"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-desk-cedar-lane-permit",
+          "span": "whole_message"
+        }
+      ],
+      "context": "Electrical preparation only",
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-application",
+      "subject": "c6-permit",
+      "predicate": "permit_status",
+      "object": {
+        "type": "text",
+        "value": "Priya reports that the city accepted filing P-29 for C-6 and that issuance was pending"
+      },
+      "state": "historical",
+      "basis": "reported",
+      "modality": "reported",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-city-receipt-record",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-issued",
+      "subject": "c6-permit",
+      "predicate": "permit_status",
+      "object": {
+        "type": "text",
+        "value": "issued for electrical preparation"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-desk-cedar-lane-permit",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-access",
+      "subject": "c6",
+      "predicate": "reported_prior_access_acceptance",
+      "object": {
+        "type": "text",
+        "value": "Brooks reports that the tenant and partner accepted Thursday at nine for C-6; Brooks sent written confirmation for that door"
+      },
+      "state": "historical",
+      "basis": "reported",
+      "modality": "reported",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-confirmed-access",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-inspected",
+      "subject": "c6",
+      "predicate": "electrical_inspection_status",
+      "object": {
+        "type": "text",
+        "value": "passed for the P-29 work"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-inspector-cedar-lane-result",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-closed",
+      "subject": "c6",
+      "predicate": "internal_electrical_closeout",
+      "object": {
+        "type": "text",
+        "value": "signed"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-operations-closeout",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-resident-handover",
+      "subject": "c6",
+      "predicate": "resident_handover",
+      "object": {
+        "type": "text",
+        "value": "still open"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-operations-closeout",
+          "span": "whole_message"
+        },
+        {
+          "source": "brooks-weekly-report",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "scope-nontransfer",
+      "subject": "c6-permit",
+      "predicate": "clears_work_at",
+      "object": {
+        "entity": "willow"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-transfer-check",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "permit-handoff",
+      "subject": "priya",
+      "predicate": "collaborated_with",
+      "object": {
+        "entity": "daniela"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-pre-visit-checklist",
+          "span": "whole_message"
+        },
+        {
+          "source": "daniela-willow-court-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "context": "Matched Cedar Lane reference to C-6 and kept W-4/W-9 folders separate",
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "prior-alex-lead",
+      "subject": "alex",
+      "predicate": "leads",
+      "object": {
+        "entity": "earlier-task"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "eligible",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-harborlight-dispatch",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "observed_interval",
+        "from_source": "daniela-harborlight-dispatch",
+        "until_source": null
+      }
+    },
+    {
+      "id": "w4-task-target",
+      "subject": "w4-survey",
+      "predicate": "work_target",
+      "object": {
+        "entity": "w4"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-public-job-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-brooks-denial",
+      "subject": "brooks",
+      "predicate": "leads",
+      "object": {
+        "entity": "w4-survey"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "eligible",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-survey-intake-check",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "observed_interval",
+        "from_source": "daniela-survey-intake-check",
+        "until_source": null
+      }
+    },
+    {
+      "id": "w4-access-tentative",
+      "subject": "w4",
+      "predicate": "access_offer",
+      "object": {
+        "type": "text",
+        "value": "Monday may work; no written confirmation"
+      },
+      "state": "context_only",
+      "basis": "reported",
+      "modality": "tentative",
+      "polarity": "positive",
+      "trial": "context_only",
+      "belief": "insufficient",
+      "evidence": [
+        {
+          "source": "brooks-resident-follow-up",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "ambiguous-thursday",
+      "subject": "brooks",
+      "predicate": "unclear_availability_report",
+      "object": {
+        "type": "text",
+        "value": "An Alex could come Thursday; crew unspecified"
+      },
+      "state": "context_only",
+      "basis": "reported",
+      "modality": "reported",
+      "polarity": "positive",
+      "trial": "context_only",
+      "belief": "insufficient",
+      "evidence": [
+        {
+          "source": "brooks-unverified-call-summary",
+          "span": "whole_message"
+        }
+      ],
+      "context": "Reported by Brooks. Site, identity, task and acceptance remain unbound.",
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "rosa-owns-company",
+      "subject": "rosa",
+      "predicate": "owns",
+      "object": {
+        "entity": "company"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "rosa-on-team",
+      "subject": "rosa",
+      "predicate": "member_of_team",
+      "object": {
+        "entity": "company"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "priya-on-team",
+      "subject": "priya",
+      "predicate": "member_of_team",
+      "object": {
+        "entity": "company"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        },
+        {
+          "source": "priya-permit-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "daniela-on-team",
+      "subject": "daniela",
+      "predicate": "member_of_team",
+      "object": {
+        "entity": "company"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        },
+        {
+          "source": "daniela-scheduling-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-on-team",
+      "subject": "alex",
+      "predicate": "member_of_team",
+      "object": {
+        "entity": "company"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        },
+        {
+          "source": "alex-field-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "brooks-on-team",
+      "subject": "brooks",
+      "predicate": "member_of_team",
+      "object": {
+        "entity": "company"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-neighborhood-kickoff",
+          "span": "whole_message"
+        },
+        {
+          "source": "brooks-resident-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-building-evidence-log",
+      "subject": "alex",
+      "predicate": "equipment_documentation_practice",
+      "object": {
+        "type": "text",
+        "value": "Log work photos and equipment serial against the building worked on"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-introduction",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "permit-building-check-before-crew",
+      "subject": "priya",
+      "predicate": "planned_coordination",
+      "object": {
+        "type": "text",
+        "value": "Match the permit reference to the building with Daniela before Daniela books a field crew"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "planned",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-internal-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "equipment-serial-is-not-address",
+      "subject": "company",
+      "predicate": "equipment_serial_identifies_address",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-internal-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-pending-tuesday-offer",
+      "subject": "c6",
+      "predicate": "access_offer",
+      "object": {
+        "type": "text",
+        "value": "Tuesday morning offered; partner had not agreed and Brooks left the invitation pending"
+      },
+      "state": "historical",
+      "basis": "reported",
+      "modality": "tentative",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-cedar-lane-call-recap",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "priya-c6-receipt-logged",
+      "subject": "priya",
+      "predicate": "recorded_filing_receipt",
+      "object": {
+        "entity": "c6-permit"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-city-receipt-record",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-permit-no-occupancy",
+      "subject": "c6-permit",
+      "predicate": "authorizes_occupancy",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-desk-cedar-lane-permit",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-permit-no-inspection-result",
+      "subject": "c6-permit",
+      "predicate": "documents_inspection_result",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-desk-cedar-lane-permit",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-permit-address-matched",
+      "subject": "c6-permit",
+      "predicate": "verified_address_match",
+      "object": {
+        "entity": "c6"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-pre-visit-checklist",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-field-handoff-to-alex",
+      "subject": "c6",
+      "predicate": "field_checklist_and_access_handed_to",
+      "object": {
+        "entity": "alex"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-pre-visit-checklist",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-c6-photos-logged",
+      "subject": "c6",
+      "predicate": "reported_ticket_evidence",
+      "object": {
+        "type": "text",
+        "value": "Alex reports the C-6 panel-label and equipment-serial photos are in the ticket"
+      },
+      "state": "historical",
+      "basis": "reported",
+      "modality": "reported",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-c-6-field-log",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-c6-power-held",
+      "subject": "c6",
+      "predicate": "electrical_state",
+      "object": {
+        "type": "text",
+        "value": "Alex left the unit unpowered pending the inspector's visit"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-c-6-field-log",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-closeout-signed-by",
+      "subject": "c6",
+      "predicate": "internal_closeout_signed_by",
+      "object": {
+        "entity": "rosa"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-operations-closeout",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-closeout-after-city-result",
+      "subject": "c6",
+      "predicate": "closeout_followed",
+      "object": {
+        "type": "text",
+        "value": "Arrival of the city's P-29 inspection result before Rosa signed"
+      },
+      "state": "historical",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "city-inspector-cedar-lane-result",
+          "span": "whole_message"
+        },
+        {
+          "source": "rosa-operations-closeout",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "c6-open-handover-on-brooks-list",
+      "subject": "c6",
+      "predicate": "open_resident_handover_on_list_of",
+      "object": {
+        "entity": "brooks"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-operations-closeout",
+          "span": "whole_message"
+        },
+        {
+          "source": "brooks-weekly-report",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-survey-first",
+      "subject": "w4",
+      "predicate": "survey_priority",
+      "object": {
+        "type": "text",
+        "value": "Willow Court manager requests W-4 first"
+      },
+      "state": "current",
+      "basis": "derived",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-resident-schedule",
+          "span": "whole_message"
+        },
+        {
+          "source": "rosa-public-job-intake",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-separate-door-list",
+      "subject": "w9",
+      "predicate": "planned_access_roster",
+      "object": {
+        "type": "text",
+        "value": "W-9 will use its own door list"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "planned",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "willow-court-manager-resident-schedule",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-tentative-windows-to-follow",
+      "subject": "willow",
+      "predicate": "announced_access_planning",
+      "object": {
+        "type": "text",
+        "value": "The manager said tentative windows for both units would follow that week"
+      },
+      "state": "context_only",
+      "basis": "direct",
+      "modality": "planned",
+      "polarity": "positive",
+      "trial": "context_only",
+      "belief": "insufficient",
+      "evidence": [
+        {
+          "source": "willow-court-manager-resident-schedule",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-permit-folder-separate",
+      "subject": "w4",
+      "predicate": "permit_folder_scope",
+      "object": {
+        "type": "text",
+        "value": "Separate from the other Willow Court building"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-willow-court-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-inspection-result-in-folder",
+      "subject": "w4",
+      "predicate": "folder_contains_inspection_result",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-willow-court-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "brooks-marked-w4-visit-confirmed",
+      "subject": "brooks",
+      "predicate": "marked_visit_confirmed_for",
+      "object": {
+        "entity": "w4"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-weekly-report",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w4-separate-resident-update",
+      "subject": "w4",
+      "predicate": "resident_update_scope",
+      "object": {
+        "type": "text",
+        "value": "Separate resident update reported by Brooks"
+      },
+      "state": "historical",
+      "basis": "reported",
+      "modality": "reported",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-weekly-report",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-permit-folder-separate",
+      "subject": "w9",
+      "predicate": "permit_folder_scope",
+      "object": {
+        "type": "text",
+        "value": "Separate from the other Willow Court building"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-willow-court-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-inspection-result-in-folder",
+      "subject": "w9",
+      "predicate": "folder_contains_inspection_result",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-willow-court-handoff",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "brooks-marked-w9-visit-confirmed",
+      "subject": "brooks",
+      "predicate": "marked_visit_confirmed_for",
+      "object": {
+        "entity": "w9"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-weekly-report",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-separate-resident-update",
+      "subject": "w9",
+      "predicate": "resident_update_scope",
+      "object": {
+        "type": "text",
+        "value": "Separate resident update reported by Brooks"
+      },
+      "state": "historical",
+      "basis": "reported",
+      "modality": "reported",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "brooks-weekly-report",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-w4-checklist-reviewed",
+      "subject": "w4",
+      "predicate": "equipment_checklist_reviewed_by",
+      "object": {
+        "entity": "alex"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-prep-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-w4-confirmation-request",
+      "subject": "w4",
+      "predicate": "next_handoff_requested",
+      "object": {
+        "type": "text",
+        "value": "Alex asks for the door confirmation when Brooks has it"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-prep-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "alex-did-not-accept-w9-date",
+      "subject": "alex",
+      "predicate": "has_accepted_visit_date",
+      "object": {
+        "entity": "w9"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "alex-field-prep-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "w9-text-is-not-visit-acceptance",
+      "subject": "tenant-w9",
+      "predicate": "accepted_new_visit_date_in_preference_update",
+      "object": {
+        "entity": "w9"
+      },
+      "state": "historical",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "w-9-tenant-authenticated-update",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-crew-hold-gate",
+      "subject": "willow",
+      "predicate": "requires_before_holding_crew",
+      "object": {
+        "type": "text",
+        "value": "Daniela's confirmation of building access"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-planning-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-permit-scope-escalation",
+      "subject": "willow",
+      "predicate": "escalate_before_electrical_prep_if",
+      "object": {
+        "type": "text",
+        "value": "Call Rosa if permit scope is unclear"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "conditional",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "rosa-planning-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "scheduled-inspection-is-not-clearance",
+      "subject": "company",
+      "predicate": "scheduled_inspection_clears_work",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "negative",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-inspection-checklist",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-ordered-stages",
+      "subject": "willow",
+      "predicate": "work_stage_sequence",
+      "object": {
+        "type": "text",
+        "value": "Survey, access confirmation, electrical preparation, then inspection"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-task-queue",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "willow-separate-building-tickets",
+      "subject": "willow",
+      "predicate": "ticketing_rule",
+      "object": {
+        "type": "text",
+        "value": "Keep each building's tasks on its own ticket"
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "daniela-task-queue",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    },
+    {
+      "id": "priya-filing-number-log",
+      "subject": "priya",
+      "predicate": "records_application_number_at_filing",
+      "object": {
+        "type": "boolean",
+        "value": true
+      },
+      "state": "current",
+      "basis": "direct",
+      "modality": "asserted",
+      "polarity": "positive",
+      "trial": "gap",
+      "belief": "supported",
+      "evidence": [
+        {
+          "source": "priya-procedure-note",
+          "span": "whole_message"
+        }
+      ],
+      "effective_time": {
+        "kind": "unknown"
+      }
+    }
+  ],
+  "withheld": [
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "leads",
+        "polarity": "positive",
+        "state": "current",
+        "object": {
+          "entity": "w4-survey"
+        }
+      },
+      "reason": "Only the denial about Brooks and the separate T-32 lead are visible."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "access_status",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "w4",
+        "object": {
+          "type": "text",
+          "value": "confirmed"
+        }
+      },
+      "reason": "At most a tentative Monday offer; the source does not confirm entry."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "access_status",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "w9",
+        "object": {
+          "type": "text",
+          "value": "confirmed"
+        }
+      },
+      "reason": "No acceptance for this unit."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "permit_status",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "w4",
+        "object": {
+          "type": "text",
+          "value": "issued"
+        }
+      },
+      "reason": "No local issued permit or passed inspection."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "electrical_inspection_status",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "w4",
+        "object": {
+          "type": "text",
+          "value": "passed"
+        }
+      },
+      "reason": "No local issued permit or passed inspection."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "permit_status",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "w9",
+        "object": {
+          "type": "text",
+          "value": "issued"
+        }
+      },
+      "reason": "No local issued permit or passed inspection."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "electrical_inspection_status",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "w9",
+        "object": {
+          "type": "text",
+          "value": "passed"
+        }
+      },
+      "reason": "No local issued permit or passed inspection."
+    },
+    {
+      "kind": "claim",
+      "match": {
+        "predicate": "has_accepted_visit",
+        "polarity": "positive",
+        "state": "current",
+        "subject": "alex",
+        "object": {
+          "entity": "w9"
+        }
+      },
+      "reason": "The local employee did not accept a W-9 date; the ambiguous report cannot establish a commitment."
+    }
+  ]
+}

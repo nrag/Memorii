@@ -1,0 +1,34 @@
+[
+  {
+    "source": "On Friday, Iona Marsh will inspect valve VX-72. She might need a wrench.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "time_expression", "quote": "Friday", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Iona Marsh", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "inspect valve VX-72", "occurrence": 1, "state": "planned", "state_anchor": "will", "state_evidence": "On Friday, Iona Marsh will inspect valve VX-72"},
+        {"id": 4, "type": "asset", "quote": "VX-72", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 3, "object_id": 2, "evidence": "Iona Marsh will inspect valve VX-72", "anchor": "will inspect", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 3, "object_id": 4, "evidence": "inspect valve VX-72", "anchor": "inspect", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 3, "object_id": 1, "evidence": "On Friday, Iona Marsh will inspect valve VX-72", "anchor": "On Friday", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ]
+    }
+  },
+  {
+    "source": "El martes, Celia Prado revisará el manual de seguridad del puerto Alba. Quizá necesite una linterna.",
+    "graph": {
+      "entities": [
+        {"id": 1, "type": "time_expression", "quote": "martes", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 2, "type": "person", "quote": "Celia Prado", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null},
+        {"id": 3, "type": "event", "quote": "revisará el manual de seguridad del puerto Alba", "occurrence": 1, "state": "planned", "state_anchor": "revisará", "state_evidence": "El martes, Celia Prado revisará el manual de seguridad del puerto Alba"},
+        {"id": 4, "type": "document", "quote": "manual de seguridad del puerto Alba", "occurrence": 1, "state": "none", "state_anchor": null, "state_evidence": null}
+      ],
+      "relationships": [
+        {"predicate": "assigned_to", "subject_id": 3, "object_id": 2, "evidence": "Celia Prado revisará el manual de seguridad del puerto Alba", "anchor": "revisará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "target", "subject_id": 3, "object_id": 4, "evidence": "revisará el manual de seguridad del puerto Alba", "anchor": "revisará", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null},
+        {"predicate": "scheduled_for", "subject_id": 3, "object_id": 1, "evidence": "El martes, Celia Prado revisará el manual de seguridad del puerto Alba", "anchor": "El martes", "polarity": "positive", "commitment": "asserted", "attributed_to_id": null}
+      ]
+    }
+  }
+]

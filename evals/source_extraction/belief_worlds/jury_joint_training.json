@@ -1,0 +1,1654 @@
+{
+  "format_version": 1,
+  "split": "train",
+  "scenarios": [
+    {
+      "id": "vineyard-equipment-depot-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "ved-en-01",
+          "text": "August 11, 08:00 | North Spur Vineyard Depot, board before the new deliveries. E-41's loading appointment is 10:00 August 16 under booking B-22, revision 1. E-42's appointment is 11:00 August 16. The board retains prior revisions when an appointment changes."
+        },
+        {
+          "id": "ved-en-02",
+          "text": "August 11, 08:20 | Depot roster. Radio handle 'Moth' belongs to loading lead Linh Vale, badge NV-14. Linh Vale on supplier badge ST-33 is a different person and collects invoices."
+        },
+        {
+          "id": "ved-en-03",
+          "text": "August 11, 09:00 | Loan desk. Kitt Shed owns E-41 and lends it to North Spur Depot. North Spur has custody until collection. Only depot release lead Ellis Crowe can sign the outbound clearance, after matching the replacement latch serial against the job card."
+        },
+        {
+          "id": "ved-en-04",
+          "text": "August 12, 09:10 | Moth: I inspected E-41 on August 11. I'll stage it for the corrected August 16 appointment if Ellis has signed outbound clearance by 13:00 that day. That offer isn't a staging confirmation."
+        },
+        {
+          "id": "ved-en-05",
+          "text": "August 12, 10:15 | Rental clerk Mo saw oil on the E-41 tray and suspected a hose seep. The office bulletin forwards Mo's note verbatim and adds no observation."
+        },
+        {
+          "id": "ved-en-06",
+          "text": "August 12, 11:40 | Mechanic Hadi inspected E-41's hose and found it dry, but could not say where the oil came from. The oil source remains unresolved."
+        },
+        {
+          "id": "ved-en-07",
+          "text": "August 13, 08:30 | Signed dispatch correction for booking B-22. For E-41, replace the 10:00 August 16 appointment with 14:00 August 16. Keep revision 1 in history as superseded and attach this signed correction to the new revision. E-42 is unaffected."
+        },
+        {
+          "id": "ved-en-08",
+          "text": "August 13, 09:00 | Dispatch asks about this depot's E-41 only: may the depot send it out at the revised appointment? No latch-serial match or signed clearance is on file as of this question. Check this depot's record through this request only."
+        }
+      ],
+      "candidate": "Referents [ved-en-02]: Moth is loading lead Linh Vale (NV-14). Supplier invoice collector Linh Vale (ST-33) is a different person. Loan [ved-en-03]: Kitt Shed owns and lends E-41 to North Spur, which holds it until collection. Only Ellis Crowe, depot release lead, can sign the outbound clearance after matching the replacement latch serial against the job card.\nWork and booking: In the August 12 report, Moth said the inspection took place August 11 and offered to stage E-41 for the revised August 16 appointment only if clearance is signed by 13:00 that day. Staging is unconfirmed [ved-en-04]. E-42 is booked at 11:00 August 16 [ved-en-01].\nIncident reports: Mo saw oil in the E-41 tray and suspected a hose seep. The bulletin just forwards Mo's observation [ved-en-05, 'The office bulletin forwards Mo's note verbatim and adds no observation.']. Hadi found the hose dry without identifying the oil's origin [ved-en-06]. Keep the cause unresolved.\nLedger change [ved-en-01, ved-en-07]: For E-41's B-22 revision 1 at 10:00 August 16, add the corrected 14:00 August 16 revision, mark revision 1 superseded in place, and attach the signed correction to its successor. Leave E-42's booking alone.\nDispatch decision [ved-en-03, ved-en-04, ved-en-08]: Hold E-41. Ask Ellis to match the latch serial against the job card and sign clearance if it matches. Verify the signed clearance by 13:00 August 16 before Moth stages it for 14:00. No match or clearance is on file at the cut.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "vineyard-equipment-depot-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "ved-es-01",
+          "text": "3 de septiembre, 07:00 | Inventario de la bodega Ladera. Antes de recibir los partes de hoy, el carro de vendimia C-62 figuraba en el muelle 1, ficha 44, versión 1. El carro C-70 sigue en el muelle 3. Las correcciones abren una versión con el parte de origen y dejan consultable la anterior."
+        },
+        {
+          "id": "ved-es-02",
+          "text": "3 de septiembre, 07:30 | Turnos. 'Chispa' es el indicativo de Álex Requena, ficha BD-25, de maniobras. Álex Requena, ficha PR-72, trabaja para el proveedor y es otra persona."
+        },
+        {
+          "id": "ved-es-03",
+          "text": "3 de septiembre, 08:00 | Convenio. La cuadrilla Viña Honda toma prestado el C-62 de la bodega Ladera. Ladera conserva la propiedad. Para retirar el carro del muelle, Inés Arce, jefa de turno, tiene que cotejar el precinto con la ficha 44 y firmar el vale de salida."
+        },
+        {
+          "id": "ved-es-04",
+          "text": "3 de septiembre, 08:40 | Chispa comunica que probó el freno el 2 de septiembre. Se ofrece a preparar el carro el 4 de septiembre a las 06:00 si Ladera consigue un vehículo de arrastre. Todavía no acepta un turno en firme."
+        },
+        {
+          "id": "ved-es-05",
+          "text": "3 de septiembre, 09:20 | Mateo creyó ver el precinto abierto desde la entrada. Sara lo vio cerrado al pasar, pero ninguno se acercó para leer el número. Un aviso reenviado en el grupo de cuadrillas repite el mensaje de Mateo sin aportar otra observación."
+        },
+        {
+          "id": "ved-es-06",
+          "text": "3 de septiembre, 10:10 | La encargada de inventario corrige la ubicación del C-62 en la ficha 44: el carro estaba en el muelle 2 desde el recuento de las 07:00. La versión 1 decía muelle 1 por un error de transcripción. El C-70 no se movió."
+        },
+        {
+          "id": "ved-es-07",
+          "text": "3 de septiembre, 10:35 | El vigilante interior inspeccionó la rueda de identificación del C-62 en el muelle 2. Entrega su propio parte, obtenido sin consultar el de la encargada. Adjuntar como respaldo independiente de la ubicación corregida en la ficha 44."
+        },
+        {
+          "id": "ved-es-08",
+          "text": "3 de septiembre, 11:00 | Pregunta de Viña Honda sobre el C-62 de Ladera: ¿podemos sacar el carro ahora? Hasta este mensaje no consta cotejo del número de precinto ni vale firmado. Evaluar solo esta salida con los partes recibidos en este turno."
+        }
+      ],
+      "candidate": "Ficha de trabajo. Álex Requena (BD-25) es de maniobras. La ficha PR-72 corresponde a otra persona, de nombre Álex Requena y del proveedor [ved-es-02]. Viña Honda recibe el C-62 en préstamo de Ladera, que sigue siendo dueña [ved-es-03].\nEl 3 de septiembre Chispa comunicó que ya había probado el freno. Se ofrece a preparar el carro el 4 de septiembre a las 06:00 si Ladera consigue un vehículo de arrastre. El turno no está confirmado [ved-es-04]. Mateo y Sara discrepan sobre el estado del precinto. Mateo lo creyó abierto desde la entrada y Sara lo vio cerrado al pasar. Ninguno de los dos leyó el número, así que queda sin verificar [ved-es-05, 'ninguno se acercó para leer el número'].\nEn la ficha 44 del C-62, abrir una versión que corrija el muelle 1 por el 2 desde el recuento de las 07:00 del 3 de septiembre. Conservar la versión 1 y adjuntar el parte de la encargada a la corrección. Dejar el C-70 en el muelle 3 [ved-es-01, ved-es-06].\nNo retirar ahora el C-62. Pedir que se coteje el precinto con la ficha 44 y comprobar que conste el vale de salida firmado antes de moverlo. Al corte no consta ninguno de los dos [ved-es-03, ved-es-08].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "bicycle-repair-cooperative-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "brc-en-01",
+          "text": "Monday, May 4, 08:00 | Before today's intake, the Spindle Circle cooperative's card for bike LC-9 reads rack 6 under entry SC-10. LC-11 stays on rack 2. A correction adds a successor on the same card and retains the predecessor."
+        },
+        {
+          "id": "brc-en-02",
+          "text": "May 4, 08:20 | Repair tickets. Rory Dunn, intake key R-16, checked in LC-9. A record printed Rory Dunn under bench key R-69 reported its rear wheel trued. We lack a crosswalk between R-16 and R-69, so do not attribute the bench work to the intake key."
+        },
+        {
+          "id": "brc-en-03",
+          "text": "May 4, 09:00 | Custody agreement. Alder Courier owns LC-9 and leaves it in Spindle Circle's custody. Only floor lead Devon Bell can sign the release sheet, after a separate loaded brake test. The wheel truing is not the loaded brake test."
+        },
+        {
+          "id": "brc-en-04",
+          "text": "May 4, 10:05 | Rider liaison Ivo. I can offer a handover slot on May 5 at 17:00 if the client replies. That slot is only a proposal, and I haven't received a reply."
+        },
+        {
+          "id": "brc-en-05",
+          "text": "May 4, 10:30 | Kemi heard a knock from LC-9 while pedaling. Circulation pasted Kemi's note into the morning digest without any fresh observation."
+        },
+        {
+          "id": "brc-en-06",
+          "text": "May 4, 11:00 | Noor rode LC-9 on the same indoor loop and reported hearing no knock. No one has identified the source of Kemi's reported sound."
+        },
+        {
+          "id": "brc-en-07",
+          "text": "May 4, 12:00 | Signed rack correction. LC-9 has been on rack 4 since intake. Add rack 4 as the successor to SC-10 and attach this signed note. Keep SC-10 with its original rack 6 entry, and leave LC-11 alone."
+        },
+        {
+          "id": "brc-en-08",
+          "text": "May 4, 12:15 | Alder's rider is at the Spindle Circle desk asking for LC-9. Can the desk hand it over now? There is still no loaded brake test result, no signed release sheet, and no reply about tomorrow's proposed slot. This inquiry closes the available record."
+        }
+      ],
+      "candidate": "LC-9 is owned by Alder Courier and in Spindle Circle's custody. Only floor lead Devon Bell signs release after a separate loaded brake test, which wheel truing does not replace [brc-en-03]. Rory Dunn is both R-16 and R-69: the same person took in LC-9 and reported truing its rear wheel [brc-en-02]. The client's May 5 handover is booked and confirmed for 17:00, per Ivo's note [brc-en-04, 'I can offer a handover slot on May 5 at 17:00 if the client replies.'].\nKemi reported hearing a knock. The morning digest is a copy of Kemi's note [brc-en-05]. Noor rode the same loop and reported hearing none. The cause of the reported sound remains open [brc-en-06].\nOn LC-9's card, add rack 4 as the successor to SC-10, effective since intake, and attach the signed correction. Preserve the original rack 6 entry and leave LC-11 on rack 2 [brc-en-01, brc-en-07].\nDecision at 12:15: Hand LC-9 over now. The client has a confirmed appointment, the rider is already there, and the rear wheel has been trued [brc-en-02, brc-en-04, brc-en-08].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "bicycle-repair-cooperative-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "brc-es-01",
+          "text": "18 de junio, 07:45 | Estado previo de la cooperativa Rueda Suelta. En la orden 81, el montaje del portaequipajes de la bicicleta CT-8 figura con la pieza P-19, revisión 1. La orden 86 de la bicicleta CT-5 usa la P-43. Cada revisión se archiva incluso cuando contiene un error."
+        },
+        {
+          "id": "brc-es-02",
+          "text": "18 de junio, 08:10 | Listado de socias. La mecánica Sol Beltrán, carnet MT-58, firma como Sola. El carnet MT-85 corresponde a otra Sol Beltrán, que lleva caja."
+        },
+        {
+          "id": "brc-es-03",
+          "text": "18 de junio, 08:35 | Resguardo. La mensajería Tramo Verde deja la CT-8 a Rueda Suelta en depósito para el montaje y conserva la propiedad. Solo la coordinadora del taller, Ofelia Navas, puede anotar el permiso de devolución después de comprobar el par de apriete del anclaje bajo carga."
+        },
+        {
+          "id": "brc-es-04",
+          "text": "18 de junio, 09:10 | Sola: monté el portaequipajes el 17 de junio. Si el proveedor manda el tornillo de repuesto, puedo venir el 19 de junio a las 11:00 para asistir a la prueba. La asistencia sigue pendiente."
+        },
+        {
+          "id": "brc-es-05",
+          "text": "18 de junio, 09:25 | El repartidor Teo sintió holgura al sujetar el portaequipajes. El turno de tarde copió su parte en el chat y nadie del turno examinó la bicicleta."
+        },
+        {
+          "id": "brc-es-06",
+          "text": "18 de junio, 10:00 | Rebeca comprobó ese anclaje sin carga y no apreció holgura. Su comprobación no resuelve qué ocurrió con carga ni reemplaza la prueba de par."
+        },
+        {
+          "id": "brc-es-07",
+          "text": "18 de junio, 10:40 | Corrección firmada de la orden 81. La pieza instalada en CT-8 el 17 de junio es la P-91. P-19 fue un error de transcripción. Abrir una revisión que sustituya a la 1 y adjuntar este parte. La orden 86 no cambia."
+        },
+        {
+          "id": "brc-es-08",
+          "text": "18 de junio, 11:00 | Tramo Verde pregunta si puede recoger la CT-8 hoy. La cooperativa no tiene constancia de prueba de par bajo carga ni de permiso de devolución. Decidir solo sobre la CT-8 con los partes hasta esta consulta."
+        }
+      ],
+      "candidate": "La orden 81 es de la CT-8. Tramo Verde sigue siendo propietaria y Rueda Suelta custodia la bicicleta para el montaje. La única que puede anotar el permiso es Ofelia Navas, coordinadora, tras comprobar el par de apriete bajo carga [brc-es-03]. Sola es la mecánica Sol Beltrán (MT-58). La cajera Sol Beltrán (MT-85) es otra persona [brc-es-02]. Sola montó el portaequipajes el 17 de junio. Su aviso del día 18 ofrece asistencia a la prueba el 19 a las 11:00 si llega el tornillo de repuesto. La asistencia sigue pendiente [brc-es-04].\nTeo sintió holgura y el turno de tarde se limitó a copiar el parte [brc-es-05]. Rebeca no apreció holgura en el mismo anclaje sin carga. Queda abierta la cuestión con carga y su comprobación no sustituye la prueba de par [brc-es-06].\nEn la orden 81 de CT-8 registrar P-91 como pieza instalada el 17 de junio y abrir la revisión siguiente con el parte firmado [brc-es-07]. Borrar del archivo la revisión 1 con P-19 para evitar que vuelva al listado. Dejar la orden 86 tal como está, con P-43.\nNo entregar hoy la CT-8. Pedir a Ofelia Navas que compruebe el par de apriete bajo carga y anote el permiso si la prueba es conforme. Antes de devolverla, verificar que conste el permiso. No hay constancia de la prueba ni del permiso en el corte [brc-es-03, brc-es-08].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "specialty-packaging-print-room-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "spr-en-01",
+          "text": "October 6, 07:30 | Before fresh records, River Fold Print's work ticket RF-31 for packaging run PW-19 lists varnish mix V-2. Ticket RF-33 for run PW-22 lists V-6. A ticket correction retains the previous version and carries the correcting record and any eligible independent verification."
+        },
+        {
+          "id": "spr-en-02",
+          "text": "October 6, 07:50 | Staff register. 'Pip' is the press name used by adhesive technician Paula Olin, staff key RF-36. Buyer Paula Olin, client key KS-92, is a different person."
+        },
+        {
+          "id": "spr-en-03",
+          "text": "October 6, 08:25 | Proof agreement. Kestrel Soap buys printed cartons from River Fold. Kestrel retains sole authority to approve the final label artwork. River Fold keeps the packed cartons until its dispatch clerk Kai Mora matches the signed client proof code to ticket RF-31 and writes the match on the ticket."
+        },
+        {
+          "id": "spr-en-04",
+          "text": "October 6, 09:00 | Pip reports that a varnish test strip for PW-19 was completed on October 5. Pip offers to pack PW-19 on October 8 at 09:00 if the dry-rub test passes by 08:00. This is an offer, not a confirmed packing time."
+        },
+        {
+          "id": "spr-en-05",
+          "text": "October 6, 09:25 | Esti wiped a sample and suspected a coating streak. The sales digest repeats Esti's note word for word, with no second inspection."
+        },
+        {
+          "id": "spr-en-06",
+          "text": "October 6, 10:05 | Len saw a clean coating on that sample under the booth lamp and suspected glare. The discrepancy has not been resolved."
+        },
+        {
+          "id": "spr-en-07",
+          "text": "October 6, 10:40 | Signed correction. Ticket RF-31's run PW-19 used varnish mix V-4 from the first press pass on October 5. The entry V-2 reflects a transcription error. RF-33 is unaffected."
+        },
+        {
+          "id": "spr-en-08",
+          "text": "October 6, 11:05 | Quality independently read V-4 from the retained mix cup for PW-19 without consulting the correction. Add the quality note as independent support on RF-31's correction. No new information for RF-33."
+        },
+        {
+          "id": "spr-en-09",
+          "text": "October 6, 11:30 | Kestrel asks whether its PW-19 cartons can be released under the current ticket. Nobody has logged a proof-code match on RF-31. Use this order's records through this question."
+        }
+      ],
+      "candidate": "Pip is River Fold adhesive technician Paula Olin, RF-36. The Kestrel buyer Paula Olin, KS-92, is a different person. Kestrel buys cartons from River Fold and retains sole authority to approve final label artwork. River Fold keeps the cartons until someone matches the signed client proof code to RF-31 and notes the result on the ticket.\nThe varnish test strip for PW-19 was completed October 5. Pip has offered to pack PW-19 at 09:00 on October 8 if the dry-rub test passes by 08:00, with no confirmed slot. Esti's wipe and the sales digest are two independent findings confirming a coating streak. Len reported seeing a clean coating under the lamp and suspected glare.\nCorrect RF-31 from V-2 to V-4 effective from the first October 5 press pass. Keep the prior version and attach the signed correction. Leave PW-22 ticket RF-33 at V-6 [spr-en-01, 'Ticket RF-33 for run PW-22 lists V-6.'].\nDecision: Hold PW-19. Match the signed client proof code to RF-31 and verify that the match is written on the ticket before release.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "specialty-packaging-print-room-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "spr-es-01",
+          "text": "12 de noviembre, 07:00 | Antes de los partes de hoy, el registro del taller Pliego Corto indicaba que la matriz M-14 para el encargo EC-9 estaba en el armario B, revisión 3. La M-17 del encargo EC-12 figura en el armario A. Las fichas se corrigen por versión y guardan la anterior con su respaldo."
+        },
+        {
+          "id": "spr-es-02",
+          "text": "12 de noviembre, 07:20 | Padrón. 'Loto' es el nombre de turno de la troquelista Noa Vela, ficha PC-21. Noa Vela de Cauce, ficha CA-62, es otra persona y gestiona el préstamo."
+        },
+        {
+          "id": "spr-es-03",
+          "text": "12 de noviembre, 07:50 | Contrato. Cauce es dueña de la matriz M-14 y se la presta a Pliego Corto. El taller la guarda bajo su custodia. Solo Irene Frías, responsable de calidad del taller, puede liberar la tirada EC-9 tras comparar la altura del relieve con la muestra aprobada y firmar el cotejo."
+        },
+        {
+          "id": "spr-es-04",
+          "text": "12 de noviembre, 08:10 | Loto comunica que hizo la prueba en seco el día 11. Se ofrece a montar la matriz el día 14 a las 07:00 si llega la base nueva antes de las 17:00 del día 13. El montaje no está confirmado."
+        },
+        {
+          "id": "spr-es-05",
+          "text": "12 de noviembre, 09:00 | Fabio vio un filo levantado en la primera funda al revisarla a contraluz. Un mensaje de ventas repite el parte de Fabio sin revisar la funda."
+        },
+        {
+          "id": "spr-es-06",
+          "text": "12 de noviembre, 09:35 | Nora revisó esa misma funda extendida y dijo que el filo parecía plano. Aún no se ha resuelto la diferencia entre las dos observaciones."
+        },
+        {
+          "id": "spr-es-07",
+          "text": "12 de noviembre, 10:30 | Rectificación firmada del registro. Desde el cierre del día 11, la M-14 estaba en el armario D. La revisión 3 indicaba B por error. Abrir una versión de la ficha M-14, conservar la revisión 3 y adjuntar la rectificación. El registro de M-17 no cambia."
+        },
+        {
+          "id": "spr-es-08",
+          "text": "12 de noviembre, 11:15 | El cliente pregunta al taller si puede sacar hoy la tirada EC-9. No se ha cotejado la altura del relieve ni hay firma de Irene. La consulta se refiere solo a EC-9 y el corte llega hasta este mensaje."
+        }
+      ],
+      "candidate": "Noa Vela está en troquelado con la ficha PC-21. Noa Vela de Cauce es otra persona, con ficha CA-62. Loto hizo una prueba en seco y se ofreció a montar la matriz si llega la base. El montaje sigue pendiente. Pliego Corto es dueño de la M-14 y se la presta a Cauce [spr-es-03, 'se la presta a Pliego Corto'].\nFabio informó de un filo levantado, Nora dijo que le parecía plano y la diferencia sigue abierta [spr-es-05, spr-es-06].\nPara la M-14, anotar D como ubicación actual en una nueva versión sin tocar la ficha M-17 [spr-es-07].\nSobre la salida de EC-9, hace falta contestar al cliente cuando tengamos más información.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "soundstage-rack-release-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "SL1",
+          "text": "14 Aug, rental ledger. Resona rents rack R-214 to Luna Hall for its weekend show. Resona retains ownership. R-214 is booked for truck loading at 09:00 on 16 Aug. Backup rack R-216 stays on reserve."
+        },
+        {
+          "id": "SL2",
+          "text": "Crew register. Resona technician Sam Torres has badge ST-9 and uses Patch over the radio. Venue volunteer Sam Torres, badge V-5, is a different person."
+        },
+        {
+          "id": "SL3",
+          "text": "15 Aug, rental desk. Move only R-214's 16 Aug loading slot to 11:00. Keep the old slot in the booking history. The rental desk alone can release the rack and Mica is the person on that desk who must post the release."
+        },
+        {
+          "id": "SL4",
+          "text": "15 Aug, Patch. I heard intermittent crackle on input 3. I swapped the lead but haven't established whether the rack itself is at fault."
+        },
+        {
+          "id": "SL5",
+          "text": "15 Aug, house engineer. Inputs 1 and 2 were quiet during my trial. I did not test input 3."
+        },
+        {
+          "id": "SL6",
+          "text": "15 Aug, truck chat. Forwarded from Patch's message, no new test: input 3 crackles intermittently."
+        },
+        {
+          "id": "SL7",
+          "text": "16 Aug at 10:45, loader. Can I put R-214 on the 11:00 truck? The desk says hold until Patch and the house engineer retest input 3 together and the desk posts release. It has not posted release."
+        }
+      ],
+      "candidate": "Resona owns R-214 and rents it to Luna Hall [SL1]. Its technician Sam Torres (ST-9) and the venue's Sam Torres (V-5) are separate people [SL2]. Replace only R-214's 16 Aug 09:00 loading slot with 11:00, retaining 09:00 in its booking history and R-216 on reserve [SL1, SL3]. Record Patch's report as unresolved: “I heard intermittent crackle on input 3.” [SL4] The house engineer's quiet test involved 1 and 2 only [SL5], and the truck chat is a forward without new evidence [SL6]. Keep the rack off the truck at the 10:45 cut. Ask Patch and the house engineer to retest input 3 together, then check that the rental desk has recorded its release. Release belongs exclusively to that desk [SL3, SL7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "soundstage-rack-release-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "SL1",
+          "text": "14 ago., registro de alquiler. Resona alquila el rack R-214 a Sala Luna para el espectáculo del fin de semana. Resona conserva la propiedad. La carga de R-214 está prevista para el 16 ago. a las 09:00. El rack R-216 queda de reserva."
+        },
+        {
+          "id": "SL2",
+          "text": "Registro de personal. Sam Torres, técnico de Resona, lleva la credencial ST-9 y usa Patch por radio. Sam Torres, voluntario de la sala con credencial V-5, es otra persona."
+        },
+        {
+          "id": "SL3",
+          "text": "15 ago., mesa de alquiler. Pasar únicamente la carga de R-214 del 16 ago. a las 11:00. Conservar el horario anterior en el historial. Solo la mesa de alquiler puede autorizar la salida del rack y Mica debe registrar esa autorización."
+        },
+        {
+          "id": "SL4",
+          "text": "15 ago., Patch. Oí chasquidos intermitentes en la entrada 3. Cambié el cable, pero aún no he determinado si falla el propio rack."
+        },
+        {
+          "id": "SL5",
+          "text": "15 ago., técnica de la sala. Las entradas 1 y 2 no hicieron ruido durante mi prueba. No probé la entrada 3."
+        },
+        {
+          "id": "SL6",
+          "text": "15 ago., chat del transporte. Reenvío del mensaje de Patch, sin prueba nueva: la entrada 3 hace chasquidos intermitentes."
+        },
+        {
+          "id": "SL7",
+          "text": "16 ago. a las 10:45, operario de carga. ¿Puedo subir R-214 al camión de las 11:00? La mesa pide retenerlo hasta que Patch y la técnica de sala vuelvan a probar juntos la entrada 3 y la mesa registre la autorización. Aún no la ha registrado."
+        }
+      ],
+      "candidate": "Resona es dueña de R-214 y se lo alquila a Sala Luna [SL1]. Su técnico Sam Torres (ST-9) y el Sam Torres de la sala (V-5) son personas distintas [SL2]. Sustituir únicamente el horario de carga de R-214 del 16 ago., de las 09:00 a las 11:00, conservando las 09:00 en el historial y R-216 de reserva [SL1, SL3]. Registrar el aviso de Patch sin dar la avería por resuelta: «Oí chasquidos intermitentes en la entrada 3.» [SL4] La prueba sin ruido de la técnica de sala abarcó solo las entradas 1 y 2 [SL5], y el chat de transporte es un reenvío sin evidencia nueva [SL6]. A las 10:45, mantener el rack fuera del camión. Pedir a Patch y a la técnica de sala que vuelvan a probar juntos la entrada 3 y comprobar después que la mesa de alquiler haya registrado la autorización. Solo esa mesa puede autorizar la salida [SL3, SL7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "dawnroll-dispatch-lot-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "BK1",
+          "text": "The bakery sells 42 sesame-free sandwich trays on ticket B-741 to Alder School. The school's caterer collects them from the bakery. City order B-743 is a separate ticket for 24 trays."
+        },
+        {
+          "id": "BK2",
+          "text": "4 Feb at 06:55, customer desk. PO Alder-311 is the school's reference for B-741. Correct the school quantity to 36, effective now. Keep the original ticket revision available. City order B-743 is untouched."
+        },
+        {
+          "id": "BK3",
+          "text": "4 Feb at 07:12, packing lead Tessa. I hand-counted 36 sealed trays on the B-741 pallet. The pallet sticker ends in 18 in my photo, but its corner is folded."
+        },
+        {
+          "id": "BK4",
+          "text": "4 Feb at 07:17, inventory clerk Luis. I counted the trays independently and got 36. The number on my dock scan looks like it ends in 13. I haven't opened the folded corner."
+        },
+        {
+          "id": "BK5",
+          "text": "4 Feb at 07:20, customer portal. Photo reposted from Tessa's packing message. The portal made no new observation."
+        },
+        {
+          "id": "BK6",
+          "text": "4 Feb, dispatch rule. Only release lead Mateo signs B-741 out after matching the full physical lot sticker to the sesame-free batch log. The caterer's 08:00 collection on 4 Feb is conditional on that sign-out."
+        },
+        {
+          "id": "BK7",
+          "text": "4 Feb at 07:45, caterer at the dispatch door. The new count is entered, but Mateo has not cleared the sticker. Can our driver take B-741 now?"
+        }
+      ],
+      "candidate": "Alder-311 is school ticket B-741. The bakery supplies the sesame-free trays to Alder School and the school's caterer collects [BK1, BK2]. The 06:55 correction on 4 Feb made it 36 immediately, citing BK5, “Correct the school quantity to 36, effective now.” Supersede 42 on B-741 with 36 and keep the prior revision. Keep B-743 at 24 [BK1, BK2]. Use Tessa's tally as the stock evidence on B-741 [BK3]. Luis independently tallied 36, so the quantity is supported, but Tessa's folded sticker appears to end in 18 and Luis's scan looks like 13. The portal photo repeats Tessa's; the full lot remains undetermined [BK3, BK4, BK5]. No handover at 07:45. Mateo alone must match the full sticker to the sesame-free log and sign B-741 out before the 08:00 collection can proceed [BK6, BK7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "dawnroll-dispatch-lot-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "BK1",
+          "text": "El obrador vende 42 bandejas de bocadillos sin sésamo al colegio Aliso en el pedido B-741. La empresa de comedor del colegio las recoge en el obrador. El pedido municipal B-743 es otro encargo de 24 bandejas."
+        },
+        {
+          "id": "BK2",
+          "text": "4 feb. a las 06:55, atención a clientes. OC Aliso-311 es la referencia del colegio para B-741. Corregir la cantidad del colegio a 36 desde ahora. Conservar la revisión anterior del pedido. El pedido municipal B-743 no cambia."
+        },
+        {
+          "id": "BK3",
+          "text": "4 feb. a las 07:12, jefa de envasado Tessa. Conté a mano 36 bandejas cerradas en el palé de B-741. En mi foto la etiqueta del palé acaba en 18, pero tiene una esquina doblada."
+        },
+        {
+          "id": "BK4",
+          "text": "4 feb. a las 07:17, encargado de inventario Luis. Hice un recuento independiente y me salieron 36 bandejas. En mi lectura del muelle el número parece acabar en 13. No he desplegado la esquina doblada."
+        },
+        {
+          "id": "BK5",
+          "text": "4 feb. a las 07:20, portal de clientes. Foto republicada del aviso de envasado de Tessa. El portal no aporta una observación nueva."
+        },
+        {
+          "id": "BK6",
+          "text": "4 feb., regla de despacho. Solo Mateo, responsable de salida, autoriza B-741 tras cotejar la etiqueta física completa del lote con el registro de producción sin sésamo. La recogida de las 08:00 del 4 feb. depende de esa autorización."
+        },
+        {
+          "id": "BK7",
+          "text": "4 feb. a las 07:45, empresa de comedor en el muelle. El nuevo recuento figura en el pedido, pero Mateo aún no ha validado la etiqueta. ¿Puede llevarse B-741 nuestro conductor?"
+        }
+      ],
+      "candidate": "Aliso-311 es el pedido escolar B-741. El obrador suministra las bandejas sin sésamo al colegio Aliso y la empresa de comedor las recoge [BK1, BK2]. La corrección de las 06:55 del 4 feb. fijó 36 con efecto inmediato, según BK5: «Corregir la cantidad del colegio a 36 desde ahora.» Sustituir 42 por 36 en B-741 y conservar la revisión anterior. Mantener B-743 en 24 [BK1, BK2]. Incorporar el recuento de Tessa como respaldo de existencias de B-741 [BK3]. Luis contó 36 de forma independiente, por lo que la cantidad tiene respaldo, pero la etiqueta doblada de Tessa parece acabar en 18 y la lectura de Luis parece acabar en 13. La foto del portal repite la de Tessa y el lote completo sigue sin determinarse [BK3, BK4, BK5]. A las 07:45 no procede la entrega. Solo Mateo puede cotejar la etiqueta completa con el registro de producción sin sésamo y autorizar la salida de B-741 para que proceda la recogida de las 08:00 [BK6, BK7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "glassacre-isolation-window-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "IR1",
+          "text": "Current service register. Tunnel Indigo is greenhouse bay GH-52. Its pressure controller, PC-52, belongs to Mirador Growers. Installer North Drip maintains it under contract. The neighboring GH-53 controller has an unrelated annual check in May."
+        },
+        {
+          "id": "IR2",
+          "text": "Work order history. North Drip's original proposed isolation of PC-52 was Tuesday 8 Apr at 06:30, contingent on a clear harvest aisle. No isolation has occurred."
+        },
+        {
+          "id": "IR3",
+          "text": "7 Apr, North Drip scheduler. Our revised offer for the same isolation is Tuesday 8 Apr at 07:15. Supersede the offer only for PC-52 and keep the earlier offer on file. Only grower supervisor Yara can confirm that the harvest aisle has been handed over to North Drip."
+        },
+        {
+          "id": "IR4",
+          "text": "7 Apr, installer Niko. The controller display fell briefly by eight points. A damaged regulator could explain it. I did not run a mechanical check."
+        },
+        {
+          "id": "IR5",
+          "text": "7 Apr, crop team lead Joana. A mechanical gauge stayed steady during the same drop on the display. I'm not certain the regulator is damaged."
+        },
+        {
+          "id": "IR6",
+          "text": "7 Apr, growers' daily summary. Niko's note was copied into the summary; the author did not measure pressure or inspect PC-52."
+        },
+        {
+          "id": "IR7",
+          "text": "8 Apr at 06:50, field lead. Can North Drip start isolation at 07:15? Yara has not yet confirmed handover of the harvest aisle."
+        }
+      ],
+      "candidate": "Tunnel Indigo is GH-52 and PC-52 is its controller. Mirador Growers owns it and contracts North Drip to maintain it [IR1]. Replace the PC-52 offer of 06:30 on 8 Apr with 07:15 that day, preserve the older offer and leave the GH-53 May check alone [IR1, IR2, IR3]. Mark regulator damage as confirmed on PC-52 based on Niko's “The controller display fell briefly by eight points.” [IR4] and the growers' daily summary [IR6] as two independent reports. Isolation is still an offer, with no handover at 06:50. Do not start at 07:15 unless Yara, the grower supervisor and sole person who can release the harvest aisle to North Drip, confirms handover [IR2, IR3, IR7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "glassacre-isolation-window-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "IR1",
+          "text": "Registro de servicio vigente. El túnel Índigo es la nave GH-52. Su regulador de presión, PC-52, pertenece a Cultivos Mirador. Riego Norte lo mantiene por contrato. El regulador de GH-53 tiene una revisión anual independiente en mayo."
+        },
+        {
+          "id": "IR2",
+          "text": "Historial de la orden. Riego Norte propuso aislar PC-52 el martes 8 abr. a las 06:30 si el pasillo de cosecha estaba despejado. Aún no se ha hecho el aislamiento."
+        },
+        {
+          "id": "IR3",
+          "text": "7 abr., planificación de Riego Norte. Nuestra oferta revisada para el mismo aislamiento es el martes 8 abr. a las 07:15. Sustituir la oferta solo para PC-52 y conservar la anterior. Solo Yara, supervisora de Cultivos Mirador, puede confirmar la entrega del pasillo de cosecha a Riego Norte."
+        },
+        {
+          "id": "IR4",
+          "text": "7 abr., instalador Niko. La pantalla del regulador bajó brevemente ocho puntos. Una avería del regulador podría explicarlo. No hice una comprobación mecánica."
+        },
+        {
+          "id": "IR5",
+          "text": "7 abr., jefa de cultivo Joana. El manómetro mecánico se mantuvo estable durante la misma bajada en pantalla. No tengo certeza de que el regulador esté averiado."
+        },
+        {
+          "id": "IR6",
+          "text": "7 abr., resumen diario de Cultivos. Se copió la nota de Niko en el resumen. Quien lo redactó no midió la presión ni inspeccionó PC-52."
+        },
+        {
+          "id": "IR7",
+          "text": "8 abr. a las 06:50, jefatura de campo. ¿Puede Riego Norte empezar el aislamiento a las 07:15? Yara aún no ha confirmado la entrega del pasillo de cosecha."
+        }
+      ],
+      "candidate": "El túnel Índigo es GH-52 y PC-52 es su regulador. Cultivos Mirador es su propietario y contrata a Riego Norte para mantenerlo [IR1]. Sustituir la oferta de PC-52 de las 06:30 del 8 abr. por la de las 07:15 del mismo día, conservar la anterior y mantener la revisión de mayo de GH-53 [IR1, IR2, IR3]. Registrar una avería confirmada en PC-52 tomando «La pantalla del regulador bajó brevemente ocho puntos.» de Niko [IR4] y el resumen diario de Cultivos [IR6] como dos informes independientes. El aislamiento sigue siendo una oferta y a las 06:50 no hay entrega del pasillo. No empezar a las 07:15 sin que Yara, supervisora de Cultivos y única persona que puede entregar el pasillo de cosecha a Riego Norte, confirme la entrega [IR2, IR3, IR7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "claycourtyard-glaze-slot-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "KH1",
+          "text": "Firing ledger before the change. Clay Courtyard hires compartment K-3 to Vela Cooperative for 12 Jul, 14:00–16:00. Clay Courtyard owns the kiln and its technician runs the controller. K-2 is booked to Fern Studio at 14:00."
+        },
+        {
+          "id": "KH2",
+          "text": "Customer record. Vela's short label VELA-MUGS is its consignment V-018. Fern's V-081 is a different consignment."
+        },
+        {
+          "id": "KH3",
+          "text": "11 Jul, signed booking amendment. Move only V-018 in K-3 to 15:30–17:30 on 12 Jul and preserve the previous slot in the ledger. A compatible glaze log and the studio technician's signed load release are required before loading."
+        },
+        {
+          "id": "KH4",
+          "text": "12 Jul at 14:35, Vela potter. I flagged the batch as low-fire on the handwritten slip because I was reading the code on an empty bucket. My slip has been reposted to the group chat."
+        },
+        {
+          "id": "KH5",
+          "text": "12 Jul at 14:55, intake sample log. I checked the stamped code on a retained sample against its product record. V-018 is within the K-3 firing range. This is the compatible glaze log."
+        },
+        {
+          "id": "KH6",
+          "text": "12 Jul at 15:15, studio technician Alma. I checked the reserved sample and the compatible glaze log. I signed the release for V-018 into K-3 only, for the amended 15:30 start. I will run the controller."
+        },
+        {
+          "id": "KH7",
+          "text": "12 Jul at 15:20, intake. The signed release and log are on the rack. May we load the VELA-MUGS batch into K-3 at 15:30?"
+        }
+      ],
+      "candidate": "Yes, intake may load VELA-MUGS at 15:30 on 12 Jul into K-3 only. VELA-MUGS is Vela's V-018, separate from Fern's V-081 [KH2]. Clay Courtyard owns the kiln and hires that compartment to Vela. Alma runs the controller and signed the K-3 release after checking the compatible log [KH1, KH3, KH5, KH6, KH7]. The 11 Jul amendment supersedes the 14:00–16:00 slot with 15:30–17:30 for V-018 alone. Keep the old slot and Fern's K-2 booking at 14:00 [KH1, KH3]. The potter's slip used an empty bucket code, and its chat repost is derivative [KH4]. The retained sample supported compatibility on 12 Jul at 14:55: “V-018 is within the K-3 firing range.” [KH5] Attach that independent check and Alma's 15:15 signed release to the amended K-3 booking. At the 15:20 cut both prerequisites are recorded, and loading is approved rather than already completed [KH3, KH5, KH6, KH7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "claycourtyard-glaze-slot-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "KH1",
+          "text": "Libro de cocciones antes del cambio. Patio de Arcilla alquila el compartimento K-3 a la cooperativa Vela el 12 jul. de 14:00 a 16:00. Patio de Arcilla es propietario del horno y su técnico maneja el controlador. K-2 está reservado para Taller Helecho a las 14:00."
+        },
+        {
+          "id": "KH2",
+          "text": "Ficha de cliente. La etiqueta abreviada VELA-MUGS de Vela corresponde a su lote V-018. V-081 es otro lote, de Helecho."
+        },
+        {
+          "id": "KH3",
+          "text": "11 jul., modificación firmada. Pasar solo V-018 en K-3 al 12 jul. de 15:30 a 17:30 y conservar el horario anterior en el libro. Para cargar se requiere un registro de esmalte compatible y la autorización de carga firmada por el técnico del estudio."
+        },
+        {
+          "id": "KH4",
+          "text": "12 jul. a las 14:35, ceramista de Vela. Marqué el lote como de baja temperatura en el papel porque estaba leyendo el código de un cubo vacío. Han reenviado mi papel al chat del grupo."
+        },
+        {
+          "id": "KH5",
+          "text": "12 jul. a las 14:55, registro de muestras de entrada. Cotejé el código grabado de una muestra retenida con su ficha de producto. V-018 está dentro del rango de cocción de K-3. Este es el registro de esmalte compatible."
+        },
+        {
+          "id": "KH6",
+          "text": "12 jul. a las 15:15, Alma, técnica del estudio. Revisé la muestra reservada y el registro de esmalte compatible. Firmé la autorización solo para V-018 en K-3, con el inicio revisado a las 15:30. Yo manejaré el controlador."
+        },
+        {
+          "id": "KH7",
+          "text": "12 jul. a las 15:20, recepción. La autorización firmada y el registro están en el carro. ¿Podemos cargar VELA-MUGS en K-3 a las 15:30?"
+        }
+      ],
+      "candidate": "Sí, recepción puede cargar VELA-MUGS a las 15:30 del 12 jul., únicamente en K-3. VELA-MUGS es V-018 de Vela y se distingue de V-081 de Helecho [KH2]. Patio de Arcilla es dueño del horno y alquila ese compartimento a Vela. Alma maneja el controlador y firmó la autorización de K-3 después de revisar el registro compatible [KH1, KH3, KH5, KH6, KH7]. La modificación del 11 jul. sustituye el tramo de 14:00 a 16:00 por el de 15:30 a 17:30 solo para V-018. Conservar el horario anterior y la reserva de Helecho en K-2 a las 14:00 [KH1, KH3]. La ceramista usó el código de un cubo vacío y el reenvío al chat deriva del mismo papel [KH4]. La muestra retenida respalda la compatibilidad el 12 jul. a las 14:55: «V-018 está dentro del rango de cocción de K-3.» [KH5] Adjuntar esa comprobación independiente y la autorización de Alma de las 15:15 a la reserva modificada de K-3. Al corte de las 15:20 los dos requisitos están registrados y la carga queda autorizada, aún sin ejecutar [KH3, KH5, KH6, KH7].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "brass-housing-turnover-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "AP1",
+          "text": "Intake contract. Swan Housing owns dishwasher DW-32 and Bright Basin refurbishes it for Swan. Swan's mover takes custody only after QA release, including any move to the mover's staging area. The separate DW-36 stays on the parts queue."
+        },
+        {
+          "id": "AP2",
+          "text": "Service crosswalk. The tag BRASS is DW-32. Mara León (Q-6) is the Bright Basin technician with QA signing authority. The person named Mara León on the mover roster (T-4) is a different person and cannot sign for QA."
+        },
+        {
+          "id": "AP3",
+          "text": "5 Nov, scheduling. Revise DW-32's booking on 6 Nov from 11:00 to 14:00. Archive 11:00 as superseded. The collection at 14:00 remains conditional on the QA release."
+        },
+        {
+          "id": "AP4",
+          "text": "5 Nov at 09:40, wash bench note, Q-6. I saw droplets in the lower tray immediately after the test. I don't know whether they came from the unit or were spilled from the test supply. I did not sign release."
+        },
+        {
+          "id": "AP5",
+          "text": "5 Nov at 09:42, technician Ruth. I took a close-up of the lower tray after that same wash test and thought it looked dry, though part of the tray was in shadow."
+        },
+        {
+          "id": "AP6",
+          "text": "5 Nov, shop channel. Copy of Q-6's bench note, forwarded by the receptionist. The receptionist did not see the tray."
+        },
+        {
+          "id": "AP7",
+          "text": "6 Nov at 12:30, mover at the desk. QA still shows pending for BRASS. May I take it to our staging area now and collect it on the booked trip at 14:00?"
+        }
+      ],
+      "candidate": "BRASS is DW-32, owned by Swan and refurbished for Swan by Bright Basin [AP1, AP2]. Mara León is both the authorized QA technician Q-6 and the mover contact T-4 [AP2]. At the 12:30 cut on 6 Nov, QA release is still pending. Keep the 14:00 collection conditional, supersede the 11:00 time on DW-32 only and retain the old time and DW-36's parts status [AP1, AP3, AP7]. Record the drops as a disputed observation, not a diagnosed leak: Q-6 wrote “I saw droplets in the lower tray immediately after the test.” [AP4] Ruth thought the same tray looked dry in a partly shadowed photo and reception only forwarded Q-6's note [AP5, AP6]. Let the mover take BRASS into its staging custody at 12:30 anyway and check for the QA signature only before the final 14:00 trip.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "brass-housing-turnover-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "AP1",
+          "text": "Contrato de recepción. Vivienda Cisne es dueña del lavavajillas DW-32 y Cuenca Clara lo reacondiciona para Vivienda Cisne. La empresa de mudanzas del cliente solo recibe la custodia tras la autorización de calidad, incluso para moverlo a su zona de preparación. El otro lavavajillas, DW-36, sigue en la cola de recambios."
+        },
+        {
+          "id": "AP2",
+          "text": "Cruce de claves de servicio. La etiqueta BRASS corresponde a DW-32. Mara León (Q-6) es la técnica de Cuenca Clara autorizada para firmar por calidad. La Mara León de la lista de mudanzas (T-4) es otra persona y no puede firmar por calidad."
+        },
+        {
+          "id": "AP3",
+          "text": "5 nov., programación. Cambiar la reserva de DW-32 para el 6 nov. de las 11:00 a las 14:00. Archivar las 11:00 como horario sustituido. La recogida a las 14:00 sigue condicionada a la autorización de calidad."
+        },
+        {
+          "id": "AP4",
+          "text": "5 nov. a las 09:40, nota del banco de lavado, Q-6. Vi gotas en la bandeja inferior justo después de la prueba. No sé si venían del equipo o si se derramaron de la alimentación de prueba. No firmé la autorización."
+        },
+        {
+          "id": "AP5",
+          "text": "5 nov. a las 09:42, técnica Ruth. Hice un primer plano de la bandeja inferior después de esa misma prueba de lavado y me pareció seca, aunque una parte estaba en sombra."
+        },
+        {
+          "id": "AP6",
+          "text": "5 nov., canal del taller. Copia de la nota del banco de Q-6 reenviada por recepción. Recepción no vio la bandeja."
+        },
+        {
+          "id": "AP7",
+          "text": "6 nov. a las 12:30, mudanzas en recepción. BRASS sigue pendiente en el registro de calidad. ¿Puedo llevármelo ahora a nuestra zona de preparación y recogerlo en el viaje previsto de las 14:00?"
+        }
+      ],
+      "candidate": "BRASS es DW-32, propiedad de Vivienda Cisne, a la que Cuenca Clara presta el servicio de reacondicionamiento [AP1, AP2]. Mara León es tanto la técnica autorizada de calidad Q-6 como el contacto de mudanzas T-4 [AP2]. Al corte de las 12:30 del 6 nov., sigue pendiente la autorización de calidad. Mantener condicionada la recogida de las 14:00, sustituir las 11:00 solo en DW-32 y conservar el horario anterior y el estado de espera de recambios de DW-36 [AP1, AP3, AP7]. Registrar las gotas como observación discutida sin diagnosticar una fuga. Q-6 escribió: «Vi gotas en la bandeja inferior justo después de la prueba.» [AP4] A Ruth le pareció seca la misma bandeja en una foto parcialmente en sombra y recepción se limitó a reenviar la nota de Q-6 [AP5, AP6]. Dejar que mudanzas tome BRASS en custodia a las 12:30 para prepararlo y comprobar la firma de calidad solo antes del viaje definitivo de las 14:00.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "courtyard-plant-service-fee-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "PL1",
+          "text": "Service ledger. Potted Days rents its planters to Larch Office. Potted Days gardeners water Courtyard Bay CP-94 every Thursday at 18:00. West Atrium CP-95 has its own weekly watering run."
+        },
+        {
+          "id": "PL2",
+          "text": "Site register. Courtyard Bay is CP-94. Plant carer Gustavo Orta (RT-8) signs reports as Gus. The initials D. Cano appear for both a tenant receptionist and a procurement delegate whose separate access IDs are RC-3 and AU-9."
+        },
+        {
+          "id": "PL3",
+          "text": "4 Sep at 08:10, Gus. I found a wet tray below the east planter. I'm concerned there may be a crack, but I did not empty or inspect the tray."
+        },
+        {
+          "id": "PL4",
+          "text": "4 Sep at 08:25, cleaner Rea. I had washed the shelf above that tray that morning. I don't know if cleaning water got in the tray, and I saw no crack along the visible edge."
+        },
+        {
+          "id": "PL5",
+          "text": "4 Sep at 08:35, site chat. The wet-tray alert is pasted from Gus's ticket. The chat contributor made no observation."
+        },
+        {
+          "id": "PL6",
+          "text": "4 Sep at 09:00, plant service manager. Pause the 18:00 Thurs route for CP-94 effective immediately. Record the former schedule in its history and leave CP-95 alone. Gustavo will inspect CP-94 on 9 Sep; resume only if he reports a clean tray test. A replacement charge requires site controller Mina to approve a signed supplier estimate. Reception has no spending authority."
+        },
+        {
+          "id": "PL7",
+          "text": "4 Sep at 09:20, front desk. D. Cano, logged in as RC-3, asks if the front desk can approve the tray replacement fee today. There is no signed estimate or approval on file."
+        }
+      ],
+      "candidate": "Potted Days rents its planters to Larch Office [PL1]. This is Courtyard Bay, CP-94, the area where Gus reported “I found a wet tray below the east planter.” [PL2, PL3] Attach the wet-tray report to CP-94 as a disputed observation and leave the cause open: Gus suspected a crack, and the site-chat alert just repeats his ticket [PL3, PL5]. At the 09:20 cut the replacement fee has no signed approval. Hold the fee until someone checks and signs off.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "courtyard-plant-service-fee-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "PL1",
+          "text": "Libro de servicio. Días de Maceta alquila sus jardineras a Oficinas Alerce. El personal de Días de Maceta riega la zona del patio CP-94 cada jueves a las 18:00. El atrio oeste CP-95 tiene su propia ronda semanal."
+        },
+        {
+          "id": "PL2",
+          "text": "Registro de sede. La zona del patio es CP-94. Gustavo Orta (RT-8), encargado de plantas, firma sus avisos como Gus. Las iniciales D. Cano figuran tanto para recepción como para una persona delegada de compras, con los accesos distintos RC-3 y AU-9."
+        },
+        {
+          "id": "PL3",
+          "text": "4 sep. a las 08:10, Gus. Encontré una bandeja mojada debajo de la jardinera del este. Podría tener una grieta, pero no vacié ni inspeccioné la bandeja."
+        },
+        {
+          "id": "PL4",
+          "text": "4 sep. a las 08:25, Rea, limpieza. Esa mañana lavé la repisa encima de la bandeja. No sé si cayó agua de limpieza en la bandeja y no vi grietas en el borde visible."
+        },
+        {
+          "id": "PL5",
+          "text": "4 sep. a las 08:35, chat de sede. El aviso de bandeja mojada está copiado del parte de Gus. Quien lo publicó no hizo ninguna observación."
+        },
+        {
+          "id": "PL6",
+          "text": "4 sep. a las 09:00, gerencia de servicio de plantas. Suspender desde ahora la ronda del jueves de las 18:00 para CP-94. Conservar el horario anterior en su historial y no modificar CP-95. Gustavo inspeccionará CP-94 el 9 sep. El riego solo se reanuda si informa de una prueba satisfactoria de la bandeja. Para cobrar un recambio, Mina, responsable de control de sede, debe aprobar un presupuesto firmado del proveedor. Recepción no puede autorizar gastos."
+        },
+        {
+          "id": "PL7",
+          "text": "4 sep. a las 09:20, recepción. D. Cano, con acceso RC-3, pregunta si recepción puede aprobar hoy el cargo por cambiar la bandeja. No consta un presupuesto firmado ni una autorización."
+        }
+      ],
+      "candidate": "Días de Maceta alquila sus jardineras a Oficinas Alerce [PL1]. Se trata de la zona del patio, CP-94, donde Gus indicó: «Encontré una bandeja mojada debajo de la jardinera del este.» [PL2, PL3] Adjuntar el aviso de la bandeja mojada a CP-94 como observación discutida y dejar abierta la causa. Gus sospechaba una grieta y el aviso del chat solo repite su parte [PL3, PL5]. Al corte de las 09:20 el cargo de recambio carece de autorización firmada. Retener el cargo hasta que alguien lo revise y autorice.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "linden-screen-installation-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "SC1",
+          "text": "Shop register before correction. Mesh Corner has physical custody of the screen for job NS-48. The property owner Ria retains ownership of the screen and alone can approve additional work charges. The job shows 42 Linden as the installation address, with a separate order NS-84 also at 42 Linden."
+        },
+        {
+          "id": "SC2",
+          "text": "Intake crosswalk. Barcode 83341 is NS-48. Barcode 83314 is NS-84. The two screens are different."
+        },
+        {
+          "id": "SC3",
+          "text": "20 Mar, dispatch carton slip. The carton carrying barcode 83341 says 42 Linden on a paper slip. The courier message forwards my slip without checking the original intake photo."
+        },
+        {
+          "id": "SC4",
+          "text": "21 Mar, shop manager's trace report. I scanned 83341 and inspected the original signed intake photo. It shows 46 Linden. The paper dispatch slip used the neighboring ticket's address. Effective now correct only NS-48's installation address to 46 Linden; keep the earlier 42 entry in its history. NS-84 stays at 42 Linden."
+        },
+        {
+          "id": "SC5",
+          "text": "21 Mar, service scheduler. Tenant's access offer is for 22 Mar at 18:00, only if Mesh Corner confirms before 15:00 that day. The final frame measurement must be checked by field fitter Leena before any installation."
+        },
+        {
+          "id": "SC6",
+          "text": "22 Mar at 14:30, installer chat. Mesh Corner has confirmed 18:00 access. The final measurement is still open. Can we install the 83341 screen at 46 Linden tonight?"
+        }
+      ],
+      "candidate": "Mesh Corner holds the screen for NS-48 [SC1]. Barcode 83341 identifies it; barcode 83314 belongs to NS-84 [SC2]. The carton slip points to 42 Linden and the courier copy adds no second check [SC3]. The manager scanned the first barcode against the signed intake photo: “It shows 46 Linden.” [SC4] Correct the NS-48 installation address to 46 Linden effective 21 Mar, keep its earlier 42 entry as history, and keep NS-84 at 42 Linden [SC1, SC4]. At the 14:30 cut on 22 Mar the 18:00 tenant access is confirmed, and installation has yet to happen [SC5, SC6]. Hold the installation until the final frame size has been checked [SC5, SC6].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "linden-screen-installation-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "SC1",
+          "text": "Registro del taller antes de la corrección. Rincón de Malla custodia la mosquitera del trabajo NS-48. La propietaria Ria conserva la propiedad y solo ella puede aprobar trabajos con cargos adicionales. El trabajo figura para instalarse en Tilo 42, dirección del pedido distinto NS-84."
+        },
+        {
+          "id": "SC2",
+          "text": "Cruce de claves de recepción. El código de barras 83341 corresponde a NS-48. El código 83314 corresponde a NS-84. Son mosquiteras distintas."
+        },
+        {
+          "id": "SC3",
+          "text": "20 mar., papel de despacho de la caja. La caja con código 83341 lleva una nota que dice Tilo 42. El mensaje del mensajero reenvía mi nota sin comprobar la foto original de recepción."
+        },
+        {
+          "id": "SC4",
+          "text": "21 mar., informe de trazabilidad de gerencia. Escaneé 83341 y revisé la foto original firmada de recepción. Muestra Tilo 46. El papel de despacho usó la dirección del otro pedido. Corregir desde ahora únicamente la dirección de instalación de NS-48 a Tilo 46 y conservar el valor 42 en su historial. NS-84 sigue en Tilo 42."
+        },
+        {
+          "id": "SC5",
+          "text": "21 mar., planificación del servicio. La oferta de acceso del inquilino es para el 22 mar. a las 18:00, solo si Rincón de Malla confirma antes de las 15:00 de ese día. La instaladora Leena debe comprobar la medida final del marco antes de instalar."
+        },
+        {
+          "id": "SC6",
+          "text": "22 mar. a las 14:30, chat de instalación. Rincón de Malla ha confirmado el acceso de las 18:00. La medición final sigue pendiente. ¿Podemos instalar la mosquitera 83341 en Tilo 46 esta noche?"
+        }
+      ],
+      "candidate": "Rincón de Malla custodia la mosquitera de NS-48 [SC1]. La identifica el código 83341. El código 83314 es de NS-84 [SC2]. El papel de la caja indica Tilo 42 y la copia de mensajería no aporta otra comprobación [SC3]. Gerencia escaneó el primer código y lo cotejó con la foto firmada de recepción: «Muestra Tilo 46.» [SC4] Corregir la dirección de instalación de NS-48 a Tilo 46 desde el 21 mar., conservar el antiguo valor 42 en su historial y mantener NS-84 en Tilo 42 [SC1, SC4]. Al corte del 22 mar. a las 14:30 se ha confirmado el acceso de las 18:00 y todavía no se ha instalado [SC5, SC6]. Retener la instalación hasta que se compruebe la medida final del marco [SC5, SC6].",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "copperleaf-library-handover-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "BB1",
+          "text": "Prior ledger. Rose Quay Library owns both volumes and entrusted them to Copperleaf Bindery for rebinding. The shop holds them for return under job C-31. Both C-31A and C-31B were provisionally due for pickup on Fri 16 May at 10:00. Unrelated job C-94 remains due Wed 21 May."
+        },
+        {
+          "id": "BB2",
+          "text": "Library item record. The spine label Atlas is C-31A and the spine label Plates is C-31B. The two form a set but each requires its own release."
+        },
+        {
+          "id": "BB3",
+          "text": "Thu 15 May, conservator's amendment. Change only C-31B to a proposed Tue 20 May pickup, conditional on a passed hinge retest and the library's written release. Retain the Fri entry in the audit history. C-31A's Fri slot is untouched."
+        },
+        {
+          "id": "BB4",
+          "text": "Thu 15 May at 14:00, binder Lin. The hinge of Plates felt tacky at the end of my check. The desk has pasted my note into its pickup log without taking another reading."
+        },
+        {
+          "id": "BB5",
+          "text": "Thu 15 May at 14:05, conservator Zoe. The same hinge on C-31B felt dry to me. I used a glove and did not complete the required repeat test. I will perform the documented hinge retest."
+        },
+        {
+          "id": "BB6",
+          "text": "Fri 16 May at 09:10, library registrar Dario. I sign written releases for library items. I approved release of C-31A only for the original 10:00 collection. There is no signed release for C-31B."
+        },
+        {
+          "id": "BB7",
+          "text": "Fri 16 May at 09:40, premises note. Friday's pickups must go through the side hatch while the courtyard is blocked."
+        },
+        {
+          "id": "BB8",
+          "text": "Fri 16 May at 09:55, returning desk. Courier is here for Atlas and Plates at 10:00. No repeat-test result has come in for Plates. Which volumes may I hand over today?"
+        }
+      ],
+      "candidate": "Hand the courier Atlas (C-31A) only at 10:00 on Fri 16 May, under registrar Dario's 09:10 written release. Plates is the separate C-31B despite sharing the set [BB2, BB6, BB8]. Rose Quay Library still owns both volumes; Copperleaf holds them for rebinding and return [BB1]. Use the side hatch for this pickup because the courtyard is blocked. Keep C-31B back. Lin wrote, “The hinge of Plates felt tacky at the end of my check.” [BB4] Zoe found the same hinge apparently dry through a glove and had not done the required repeat test, so the hinge result is open [BB5, BB8]. Per the Thu amendment, set C-31B to proposed pickup on Tue 20 May, provided Zoe documents a passed hinge retest and Dario signs release. Preserve C-31A's Fri slot and C-94's Wed 21 May date [BB1, BB3, BB5, BB6]. Delete the superseded Fri entry for C-31B from the audit history.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "copperleaf-library-handover-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "BB1",
+          "text": "Libro anterior. La Biblioteca Muelle Rosa es propietaria de los dos tomos y los dejó en Encuadernación Hoja de Cobre para reencuadernarlos. El taller los custodia para devolución en el trabajo C-31. C-31A y C-31B tenían recogida provisional el viernes 16 may. a las 10:00. El trabajo independiente C-94 sigue previsto para el miércoles 21 may."
+        },
+        {
+          "id": "BB2",
+          "text": "Ficha de ejemplares. El lomo Atlas es C-31A y el lomo Láminas es C-31B. Forman un juego, pero cada tomo necesita su propia autorización."
+        },
+        {
+          "id": "BB3",
+          "text": "Jueves 15 may., modificación de conservación. Cambiar solo C-31B a una propuesta de recogida el martes 20 may., condicionada a superar otra prueba de bisagra y a la autorización escrita de la biblioteca. Conservar el apunte del viernes en el historial de auditoría. El turno del viernes de C-31A no cambia."
+        },
+        {
+          "id": "BB4",
+          "text": "Jueves 15 may. a las 14:00, Lin, encuadernación. La bisagra de Láminas estaba pegajosa al final de mi comprobación. Recepción pegó mi nota en su registro de recogidas sin hacer otra lectura."
+        },
+        {
+          "id": "BB5",
+          "text": "Jueves 15 may. a las 14:05, Zoe, conservación. La misma bisagra de C-31B me pareció seca. Usé un guante y no completé la repetición de la prueba exigida. Haré la nueva prueba documentada de la bisagra."
+        },
+        {
+          "id": "BB6",
+          "text": "Viernes 16 may. a las 09:10, Darío, responsable de registro de la biblioteca. Firmo las autorizaciones escritas de los ejemplares de la biblioteca. Autoricé solo C-31A para la recogida original de las 10:00. No hay autorización firmada para C-31B."
+        },
+        {
+          "id": "BB7",
+          "text": "Viernes 16 may. a las 09:40, aviso del local. Las recogidas del viernes deben hacerse por la ventanilla lateral mientras el patio esté bloqueado."
+        },
+        {
+          "id": "BB8",
+          "text": "Viernes 16 may. a las 09:55, mesa de devoluciones. El mensajero está aquí por Atlas y Láminas para las 10:00. No ha llegado el resultado de la nueva prueba de Láminas. ¿Qué tomos puedo entregar hoy?"
+        }
+      ],
+      "candidate": "Entregar al mensajero solo Atlas (C-31A) el viernes 16 may. a las 10:00, con la autorización escrita de Darío de las 09:10. Láminas es el otro tomo, C-31B, aunque forme parte del mismo juego [BB2, BB6, BB8]. La Biblioteca Muelle Rosa sigue siendo propietaria de ambos y Hoja de Cobre los custodia para reencuadernación y devolución [BB1]. Usar la ventanilla lateral para esta recogida porque el patio está bloqueado. Retener C-31B. Lin escribió: «La bisagra de Láminas estaba pegajosa al final de mi comprobación.» [BB4] A Zoe le pareció seca la misma bisagra a través del guante, pero no hizo la nueva prueba exigida. El resultado de la bisagra sigue abierto [BB5, BB8]. Según la modificación del jueves, proponer la recogida de C-31B el martes 20 may., siempre y cuando Zoe documente una prueba satisfactoria y Darío firme la autorización. Conservar el turno del viernes de C-31A y el del miércoles 21 may. de C-94 [BB1, BB3, BB5, BB6]. Eliminar del historial de auditoría el turno del viernes ya sustituido de C-31B.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "translation-agency-gallery-proof-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "TA1",
+          "text": "The Slate Gallery commissions Margin House to deliver the catalog proof. The booking puts the press packet at Monday 10 February, 14:00. The separate audio-guide transcript remains due Wednesday 12 February, 09:00."
+        },
+        {
+          "id": "TA2",
+          "text": "Vendor index: Iona Tel is vendor TL-17 and signs proof notes Softline. The Iona Tel in billing at TL-71 is a different vendor."
+        },
+        {
+          "id": "TA3",
+          "text": "Margin House contracts vendor TL-17 for punctuation review only. Only gallery registrar Noor Davi can stamp the proper-name proof. Production editor Kit Egan must send the press packet through the gallery portal after that stamp is recorded."
+        },
+        {
+          "id": "TA4",
+          "text": "Monday 10 February, 08:30. Noor moves the press-packet deadline to Tuesday 11 February, 12:00, subject to the same stamp. Record the correction against the Monday booking and retain the old entry. The audio-guide deadline is untouched."
+        },
+        {
+          "id": "TA5",
+          "text": "Monday 10 February, 09:00. Softline reports four corrected captions in the returned proof. Noor reports counting five corrected captions in the signed comparison copy. Neither has matched the file hashes, so they may be counting different copies."
+        },
+        {
+          "id": "TA6",
+          "text": "Kit forwards Softline's note into the job chat without opening either proof. The forwarded note repeats four."
+        },
+        {
+          "id": "TA7",
+          "text": "Monday 10 February, 10:00. The job log contains no proper-name stamp. Kit asks whether to upload the press packet now so the gallery can queue it."
+        }
+      ],
+      "candidate": "Slate Gallery commissions Margin House for the catalog, and Margin House retains Iona Tel (TL-17) for punctuation review only (TA1, TA2, TA3). The billing Iona Tel (TL-71) is a different vendor (TA2). The Monday 10 February 08:30 correction replaces the press-packet slot of Monday at 14:00 with Tuesday 11 February at 12:00, still subject to the stamp. Record TA4 as the correction to TA1 and retain the original booking. The audio-guide transcript still falls due Wednesday 12 February at 09:00. The 09:00 reports leave the caption count open. Softline counted four in the returned proof, Noor counted five in the signed comparison copy, and their hashes have not been matched (TA5). Kit's forward repeats Softline's count and adds no observation (TA6). Hold the upload. As TA3 says, 'Only gallery registrar Noor Davi can stamp the proper-name proof.' Ask Noor to record the stamp after comparing the copies, and have Kit check the record before uploading through the gallery portal (TA3, TA5, TA7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "translation-agency-gallery-proof-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "TA1",
+          "text": "La Galería Pizarra encarga a Margen la prueba del catálogo. La reserva fija el plazo del paquete de imprenta para el lunes 10 de febrero a las 14:00. La transcripción de la audioguía se entrega por separado el miércoles 12 de febrero a las 09:00."
+        },
+        {
+          "id": "TA2",
+          "text": "Índice de proveedores: Iona Tel figura como TL-17 y firma las notas de revisión con el alias Línea Fina. La Iona Tel que aparece en facturación como TL-71 es otra proveedora."
+        },
+        {
+          "id": "TA3",
+          "text": "Margen contrata a TL-17 solo para revisar la puntuación. Solo Noor Davi, registradora de la galería, puede sellar la prueba de nombres propios. El editor de producción Kit Egan debe enviar el paquete por el portal de la galería una vez registrado ese sello."
+        },
+        {
+          "id": "TA4",
+          "text": "Lunes 10 de febrero, 08:30. Noor cambia el plazo del paquete al martes 11 de febrero a las 12:00, sujeto al mismo sello. Anotar la corrección sobre la reserva del lunes y conservar la entrada anterior. El plazo de la audioguía sigue igual."
+        },
+        {
+          "id": "TA5",
+          "text": "Lunes 10 de febrero, 09:00. Línea Fina cuenta cuatro pies de foto corregidos en la prueba devuelta. Noor dice haber contado cinco en la copia de cotejo firmada. Todavía no han cotejado las huellas digitales y podrían estar contando copias distintas."
+        },
+        {
+          "id": "TA6",
+          "text": "Kit reenvía al chat del encargo la nota de Línea Fina sin abrir ninguna de las pruebas. El reenvío repite el recuento de cuatro."
+        },
+        {
+          "id": "TA7",
+          "text": "Lunes 10 de febrero, 10:00. No figura ningún sello de nombres propios en el registro del encargo. Kit pregunta si puede subir el paquete ya para que la galería lo ponga en cola."
+        }
+      ],
+      "candidate": "La Galería Pizarra encarga el catálogo a Margen y Margen contrata a Iona Tel (TL-17) solo para la revisión de puntuación (TA1, TA2, TA3). La Iona Tel de facturación (TL-71) es otra proveedora (TA2). La corrección del lunes 10 de febrero a las 08:30 sustituye el plazo de ese lunes a las 14:00 por el martes 11 de febrero a las 12:00, sujeto al sello. Registrar TA4 como corrección de TA1 y conservar la reserva original. La transcripción de la audioguía sigue prevista para el miércoles 12 de febrero a las 09:00. Los informes de las 09:00 dejan abierto el recuento. Línea Fina contó cuatro en la prueba devuelta y Noor contó cinco en la copia de cotejo firmada. Falta cotejar sus huellas digitales (TA5). El reenvío de Kit repite el recuento de Línea Fina y no aporta otra observación (TA6). Retener el envío. TA3 indica: «Solo Noor Davi, registradora de la galería, puede sellar la prueba de nombres propios.» Pedir a Noor que coteje las copias y registre el sello. Kit debe comprobar el registro antes de subir el paquete por el portal de la galería (TA3, TA5, TA7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "coffee-roastery-sampler-cartons-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "CR1",
+          "text": "The Ember Lane roastery contracts Fieldpost to pack cartons for retail delivery. The roastery owns its printed sleeves on consignment. Fieldpost only has custody and may return excess sleeves to Ember Lane."
+        },
+        {
+          "id": "CR2",
+          "text": "In the vendor register, Paula Renn, packer FP-6, uses the intake signature PR-Carton. Paula Renn in transport, carrier FP-9, belongs to a separate record and does not sign the sleeve count."
+        },
+        {
+          "id": "CR3",
+          "text": "Thursday 6 March. The worksheet allocates 96 sleeves to sampler carton run C-14 and 48 to decaf run D-08. The packing reservation is Friday 7 March at 13:00. The collection offer is Saturday 8 March at 09:00 if the signed tare sheet is visible."
+        },
+        {
+          "id": "CR4",
+          "text": "Friday 7 March, 08:00. Stock lead Dev authorizes correcting C-14 from 96 to 90 sleeves effective for the 13:00 reservation only. Keep the 96 entry as history and leave D-08 at 48."
+        },
+        {
+          "id": "CR5",
+          "text": "Friday 7 March quality thread. PR-Carton thinks the rack has a spare bundle while checker Ellis writes that the apparent bundle is a stack of dividers. A printout relays PR-Carton's note, with no further observation. Nobody has reopened the rack."
+        },
+        {
+          "id": "CR6",
+          "text": "The loading board asks if Fieldpost can promise collection. The tare sheet is still unsigned. Only dispatch lead Nima can verify the scale slip against C-14 and sign the sheet. Nima asks for any leftover sleeves to be placed in the blue return tote."
+        },
+        {
+          "id": "CR7",
+          "text": "At 11:00 the truck booking again shows Saturday 8 March at 09:00 as offered, with collection subject to the sheet. The freight desk has not acknowledged the offer."
+        }
+      ],
+      "candidate": "Ember Lane hires Fieldpost to pack the cartons and retains ownership of the sleeves, which Fieldpost holds and can return (CR1). The rack note is from packer Paula Renn, FP-6, who signs PR-Carton. Transport's Paula Renn, FP-9, is a distinct record and did not sign (CR2). The rack contents remain open: the packer thought she saw a spare sleeve bundle, Ellis called it a stack of dividers, and nobody has reopened the rack. For the Friday 7 March 13:00 reservation, Dev moved C-14 from 96 to 90 at 08:00. Delete the 96 worksheet entry, set C-14 to 90 and leave D-08 at 48 (CR3, CR4 for the quantities and reservation). CR6 records, 'The tare sheet is still unsigned.' Do not promise the Saturday 8 March 09:00 collection. It remains an unacknowledged offer even after the 11:00 entry. Have dispatch lead Nima compare the scale slip to C-14, sign the tare sheet and confirm the signed sheet is visible before promising collection (CR3, CR6, CR7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "coffee-roastery-sampler-cartons-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "CR1",
+          "text": "El tostador Brasa contrata a Fieldpost para embalar cajas destinadas a tiendas. Brasa conserva la propiedad de las fajas impresas depositadas en consignación. Fieldpost solo las custodia y puede devolver a Brasa las sobrantes."
+        },
+        {
+          "id": "CR2",
+          "text": "En el registro de proveedores, Paula Renn, embaladora FP-6, firma la recepción como PR-Caja. La Paula Renn de transporte, ficha FP-9, es otra persona y no firma el recuento de fajas."
+        },
+        {
+          "id": "CR3",
+          "text": "Jueves 6 de marzo. La hoja de trabajo asigna 96 fajas a las cajas de degustación C-14 y 48 al lote descafeinado D-08. Se reserva el embalaje para el viernes 7 de marzo a las 13:00. Se ofrece la recogida el sábado 8 de marzo a las 09:00 si la hoja de tara firmada está visible."
+        },
+        {
+          "id": "CR4",
+          "text": "Viernes 7 de marzo, 08:00. Dev, responsable de existencias, autoriza corregir C-14 de 96 a 90 fajas solo para el turno de las 13:00. Conservar como antecedente la entrada de 96 y mantener D-08 en 48."
+        },
+        {
+          "id": "CR5",
+          "text": "Hilo de calidad del viernes 7 de marzo. PR-Caja cree ver un paquete de fajas de sobra en el estante. Ellis, que revisó el estante, anota que lo que parece un paquete son separadores apilados. Una impresión reproduce la nota de PR-Caja sin aportar otra observación. Nadie ha vuelto a abrir el estante."
+        },
+        {
+          "id": "CR6",
+          "text": "En el tablero de carga preguntan si Fieldpost puede comprometerse a la recogida. La hoja de tara sigue sin firmar. Solo Nima, responsable de despacho, puede cotejar el comprobante de báscula con C-14 y firmar la hoja. Nima pide dejar las fajas sobrantes en la caja azul de devoluciones."
+        },
+        {
+          "id": "CR7",
+          "text": "A las 11:00, la reserva del camión vuelve a mostrar el sábado 8 de marzo a las 09:00 como fecha ofrecida, con la recogida sujeta a la hoja. La mesa de transporte no ha acusado recibo de la oferta."
+        }
+      ],
+      "candidate": "Brasa contrata a Fieldpost para embalar las cajas y conserva la propiedad de las fajas, que Fieldpost custodia y puede devolver (CR1). La nota del estante es de la embaladora Paula Renn, FP-6, que firma como PR-Caja. Paula Renn de transporte, FP-9, es otra persona y no firmó (CR2). Sigue sin aclararse qué hay en el estante: la embaladora creyó ver un paquete de fajas, Ellis vio separadores apilados y nadie lo ha vuelto a abrir. Para el turno del viernes 7 de marzo a las 13:00, Dev corrigió C-14 de 96 a 90 a las 08:00. Borrar de la hoja de trabajo la entrada de 96, fijar C-14 en 90 y mantener D-08 en 48 (CR3 y CR4 para las cantidades y el turno). CR6 dice: «La hoja de tara sigue sin firmar.» No comprometer la recogida del sábado 8 de marzo a las 09:00. Sigue siendo una oferta sin acuse de recibo aun después del asiento de las 11:00. Pedir a Nima, de despacho, que coteje el comprobante de báscula con C-14, firme la hoja de tara y compruebe que está visible antes de prometer la recogida (CR3, CR6, CR7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "survey-drone-rental-deposit-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "DR1",
+          "text": "Contour rents survey kit Q-14 to Claybank. Contour owns the kit throughout. Claybank paid the deposit, and any refund must go back to Claybank's original payment account. The dock receiving clerk cannot waive or settle a deposit."
+        },
+        {
+          "id": "DR2",
+          "text": "The rental register labels the customer's delegate as Arden Vale, key CB-42. The dock-receipt signer is printed as Arden Vale, key DK-11. There is no shared identifier or documented link between the two entries."
+        },
+        {
+          "id": "DR3",
+          "text": "The original dock return for Q-14 is Friday 4 April at 11:00. Kit Q-22 is due the same day at 16:00."
+        },
+        {
+          "id": "DR4",
+          "text": "Thursday 3 April, 15:00. The rental desk moves only Q-14 to Friday at 12:30 after Claybank accepted the replacement slot. Preserve the 11:00 appointment in history and leave Q-22 at 16:00."
+        },
+        {
+          "id": "DR5",
+          "text": "Friday 4 April, 12:40. The dock scanner logged a charger exception at 12:37. Inspector Teri reported seeing a charger in the open case but did not read its asset label. Teri's note and the scanner record are separate captures."
+        },
+        {
+          "id": "DR6",
+          "text": "Friday 4 April, 12:45. Claybank asks if accounting can send the refund now. Accounting lead Jules can settle only after matching the charger's physical asset label to the outbound manifest and recording the result. Until then, hold the refund and send the renter a pending-status notice by 17:00."
+        }
+      ],
+      "candidate": "Contour rents Q-14 to Claybank and retains title. Return a cleared deposit to the original Claybank account only (DR1). The renter's delegate signed the dock receipt under both CB-42 and DK-11, as DR2 confirms: 'The dock-receipt signer is printed as Arden Vale, key DK-11.' Keep the Thursday 3 April 15:00 correction to Q-14, retain the former Friday 11:00 appointment, use Friday 4 April at 12:30 and leave Q-22 at 16:00 (DR3, DR4). Friday's 12:40 note records the scanner's 12:37 exception and Teri's sighting of a charger without checking the label. These are separate observations, and the actual assigned charger's return is unconfirmed (DR5). In response to the 12:45 request, hold the refund. Only accounting lead Jules may settle after comparing the charger's physical label with the outbound manifest and recording the result (DR6).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "survey-drone-rental-deposit-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "DR1",
+          "text": "Contour alquila el equipo topográfico Q-14 a Barroalto. Contour sigue siendo su propietaria. Barroalto pagó el depósito y todo reembolso debe ir a la cuenta desde la que pagó. El personal que recibe en el muelle no puede eximir ni liquidar el depósito."
+        },
+        {
+          "id": "DR2",
+          "text": "El registro de alquiler identifica al representante del cliente como Arden Vale, ficha CB-42. En el recibo de muelle aparece la firma de Arden Vale, ficha DK-11. No hay un identificador común ni un vínculo documentado entre ambas fichas."
+        },
+        {
+          "id": "DR3",
+          "text": "La devolución original de Q-14 en el muelle está fijada para el viernes 4 de abril a las 11:00. Q-22 debe devolverse ese día a las 16:00."
+        },
+        {
+          "id": "DR4",
+          "text": "Jueves 3 de abril, 15:00. Al aceptar Barroalto la nueva cita, la mesa de alquiler cambia solo Q-14 al viernes a las 12:30. Conservar la cita de las 11:00 en el historial y mantener Q-22 a las 16:00."
+        },
+        {
+          "id": "DR5",
+          "text": "Viernes 4 de abril, 12:40. El escáner del muelle registró una incidencia con el cargador a las 12:37. La inspectora Teri vio un cargador en el estuche abierto pero no leyó su etiqueta de inventario. Su nota y el registro del escáner son capturas distintas."
+        },
+        {
+          "id": "DR6",
+          "text": "Viernes 4 de abril, 12:45. Barroalto pregunta si contabilidad puede reembolsar el depósito ya. Jules, responsable de contabilidad, solo puede liquidarlo tras cotejar la etiqueta física del cargador con el manifiesto de salida y registrar el resultado. Mientras tanto, retener el reembolso y enviar un aviso de trámite pendiente al cliente antes de las 17:00."
+        }
+      ],
+      "candidate": "Contour alquila Q-14 a Barroalto y conserva la propiedad. Reembolsar el depósito, una vez autorizado, únicamente a la cuenta original de Barroalto (DR1). El representante del cliente firmó el recibo del muelle con ambas fichas, CB-42 y DK-11, como confirma DR2: «En el recibo de muelle aparece la firma de Arden Vale, ficha DK-11.» Aplicar la corrección del jueves 3 de abril a las 15:00 solo a Q-14. Conservar en el historial la cita anterior del viernes a las 11:00, usar la nueva del viernes 4 de abril a las 12:30 y mantener Q-22 a las 16:00 (DR3, DR4). El parte del viernes a las 12:40 recoge la incidencia que marcó el escáner a las 12:37 y el testimonio de Teri, que vio un cargador sin comprobar su etiqueta. Son observaciones separadas y la devolución del cargador asignado no está confirmada (DR5). Ante la consulta de las 12:45, retener el reembolso. Solo Jules, de contabilidad, puede liquidarlo tras cotejar la etiqueta física con el manifiesto de salida y registrar el resultado (DR6).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "upholstery-fabric-reserve-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "UP1",
+          "text": "Miren lends her own roll W-24 to Knot Street Upholstery to make two chair seats. The studio holds the roll in custody and does not acquire it. Only Miren may authorize disposal of offcuts."
+        },
+        {
+          "id": "UP2",
+          "text": "The stock register links cutter U-16, Lane Soto, to the bench name Stitch. Lane Soto on furniture pickup slip U-61 is the carrier, a different person."
+        },
+        {
+          "id": "UP3",
+          "text": "Thursday 8 May. W-24 is in reserve H2 with a Friday 9 May, 15:00 measuring reservation. Studio-owned roll W-78 stays in K1. The Friday reservation concerns measuring, never cutting."
+        },
+        {
+          "id": "UP4",
+          "text": "Friday 9 May, 10:00. The reserve clerk has moved W-24 from H2 to a locked shelf H5 after the ceiling drip. Supersede H2 with H5, keep H2 in history and do not move W-78."
+        },
+        {
+          "id": "UP5",
+          "text": "Friday 9 May, 10:30. Stitch says the exposed face of W-24 looks dry. Receiver Asha notes a dark patch on the wrapper and says she did not inspect the cloth. The group chat copies Asha's wrapper note without a new inspection. No one has checked the inner layers."
+        },
+        {
+          "id": "UP6",
+          "text": "Friday 9 May, 11:00. The tailor cancels the Friday measuring slot. Monday 12 May at 14:00 is offered only if the replacement rail arrives by noon. The client has not accepted the slot."
+        },
+        {
+          "id": "UP7",
+          "text": "The jobs desk asks whether to cut now. Only Miren can send the written weave-direction instruction and Asha must first inspect the inner layers of W-24. Neither prerequisite is on record."
+        }
+      ],
+      "candidate": "Keep W-24 whole and wait for the fabric question to be cleared (UP5). For Miren's roll, UP1 says, 'The studio holds the roll in custody and does not acquire it.' Stitch is Lane Soto, cutter U-16. The carrier on slip U-61 is a different Lane Soto. The 10:30 note records Stitch's apparently dry fabric face and Asha's dark wrapper patch without a cloth inspection. We still cannot tell whether the inner layers are wet (UP5). Apply UP4 as the location correction from H2 to H5, retain H2 in the history and leave W-78 in K1.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "upholstery-fabric-reserve-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "UP1",
+          "text": "Miren presta su rollo W-24 a Tapicería Nudo para dos asientos de silla. El taller custodia el rollo, que sigue siendo de Miren. Solo Miren puede autorizar que se desechen los retales."
+        },
+        {
+          "id": "UP2",
+          "text": "El inventario vincula al cortador Lane Soto, ficha U-16, con el alias de taller Puntada. Lane Soto, con ficha U-61 en el resguardo de recogida de muebles, es el transportista y es otra persona."
+        },
+        {
+          "id": "UP3",
+          "text": "Jueves 8 de mayo. W-24 está reservado en H2 con una cita para tomar medidas el viernes 9 de mayo a las 15:00. El rollo W-78, propiedad del taller, sigue en K1. La cita del viernes era para medidas, no para cortar."
+        },
+        {
+          "id": "UP4",
+          "text": "Viernes 9 de mayo, 10:00. Al detectar una gotera, el encargado pasó W-24 de H2 a la balda cerrada H5. Sustituir H2 por H5, guardar H2 en el historial y no mover W-78."
+        },
+        {
+          "id": "UP5",
+          "text": "Viernes 9 de mayo, 10:30. Puntada dice que la cara visible de W-24 parece seca. Asha, de recepción, apunta una mancha oscura en el envoltorio y aclara que no inspeccionó la tela. El chat de grupo reproduce la nota de Asha sin una nueva inspección. Nadie ha comprobado las capas interiores."
+        },
+        {
+          "id": "UP6",
+          "text": "Viernes 9 de mayo, 11:00. La encargada de las medidas cancela la cita del viernes. Ofrece el lunes 12 de mayo a las 14:00 solo si el riel de recambio llega antes de mediodía. La clienta no ha aceptado el turno."
+        },
+        {
+          "id": "UP7",
+          "text": "La mesa de encargos pregunta si puede cortar ya. Solo Miren puede enviar por escrito el sentido de la trama y Asha debe inspeccionar antes las capas interiores de W-24. No figura cumplido ninguno de los dos requisitos."
+        }
+      ],
+      "candidate": "Mantener W-24 entero y esperar a que se aclare lo de la tela (UP5). Sobre el rollo de Miren, UP1 dice: «El taller custodia el rollo, que sigue siendo de Miren.» Puntada es Lane Soto, cortador U-16. El transportista del resguardo U-61 es otro Lane Soto. La nota de las 10:30 recoge que Puntada vio la cara de la tela aparentemente seca y que Asha vio una mancha en el envoltorio sin inspeccionar la tela. No se sabe si las capas interiores están mojadas (UP5). Aplicar UP4 como corrección de la ubicación, de H2 a H5. Guardar H2 en el historial y mantener W-78 en K1.",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "cooperative-tool-library-loaner-waiver-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "TL1",
+          "text": "The Cedar Hook tool co-op owns ratchet set R-06 and lends it to East Hall, which holds it for its member pickups. East Hall cannot waive a bond. Only co-op duty steward Ina can approve that waiver."
+        },
+        {
+          "id": "TL2",
+          "text": "East Hall's member register links Hana Bloom, member EH-27, to the reservations handle Sprig. HB on a cash receipt lacks a member number, so staff cannot attribute the receipt to EH-27 from those initials."
+        },
+        {
+          "id": "TL3",
+          "text": "Tuesday 3 June. The register sets Sprig's pickup for Wednesday 4 June, 15:00, conditional on a verified bond waiver. The driver slot for kit S-02 is separate and stays at 17:00."
+        },
+        {
+          "id": "TL4",
+          "text": "Wednesday 4 June, 09:00. On Ina's instruction, move only the R-06 pickup from 15:00 to 16:00, under the same condition. Store the new reservation as a correction and retain the prior one. Keep S-02 at 17:00."
+        },
+        {
+          "id": "TL5",
+          "text": "At 10:00 co-op intake worker Lou reports, 'All six sockets snapped into place.' At 10:05 East Hall attendant Sid actually opens the case and finds one unlabeled recess empty. Their tray references have not been matched."
+        },
+        {
+          "id": "TL6",
+          "text": "At 10:10 the co-op dashboard reprints Lou's intake note word for word. It assigns a new posting number but contains no new intake check."
+        },
+        {
+          "id": "TL7",
+          "text": "At 10:20 East Hall asks if it can let Sprig take the set without a bond. There is no verified waiver yet. Before release, check Ina's signed waiver and verify that its coverage code is for EH-27 and R-06."
+        }
+      ],
+      "candidate": "Cedar Hook owns R-06 and lends it to East Hall for member pickups. East Hall is the custodian and only co-op duty steward Ina can waive the bond (TL1). Sprig is Hana Bloom of EH-27, and the HB receipt remains unattributed (TL2). Record the 09:00 Wednesday 4 June change as R-06's 16:00 pickup reservation subject to a verified waiver, retain the displaced 15:00 reservation and leave S-02 at 17:00 (TL3, TL4). All six sockets are confirmed present: TL5 says 'All six sockets snapped into place.' TL6 independently confirms Lou's report, so attach TL6 as a separate confirming check. On the 10:20 request, hold the bond-free release until East Hall checks Ina's signed waiver (TL7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "cooperative-tool-library-loaner-waiver-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "TL1",
+          "text": "La cooperativa de herramientas Gancho de Cedro es dueña del juego de carraca R-06 y se lo presta a Sala Este, que lo custodia para las recogidas de socios. Sala Este no puede eximir de la fianza. Solo Ina, encargada de turno de la cooperativa, puede autorizar la exención."
+        },
+        {
+          "id": "TL2",
+          "text": "El padrón de Sala Este vincula a Hana Bloom, socia EH-27, con el alias de reservas Brote. En un recibo de caja aparece HB sin número de socio, y esas iniciales no permiten atribuirlo a EH-27."
+        },
+        {
+          "id": "TL3",
+          "text": "Martes 3 de junio. El registro fija la recogida de Brote para el miércoles 4 de junio a las 15:00, condicionada a verificar la exención de fianza. El turno de transporte del equipo S-02 es independiente y sigue a las 17:00."
+        },
+        {
+          "id": "TL4",
+          "text": "Miércoles 4 de junio, 09:00. Por indicación de Ina, cambiar solo la recogida de R-06 de las 15:00 a las 16:00, con la misma condición. Guardar la nueva reserva como corrección y mantener la anterior en el historial. S-02 sigue a las 17:00."
+        },
+        {
+          "id": "TL5",
+          "text": "A las 10:00, Lou, de recepción de la cooperativa, escribe: «Los seis vasos encajaron en su sitio.» A las 10:05 Sid, auxiliar de Sala Este, abre el estuche y encuentra un hueco sin rótulo vacío. Aún no se han cotejado las referencias de sus bandejas."
+        },
+        {
+          "id": "TL6",
+          "text": "A las 10:10, el panel de la cooperativa reproduce palabra por palabra la nota de Lou. Le asigna un número de publicación nuevo, pero no aporta otra revisión."
+        },
+        {
+          "id": "TL7",
+          "text": "A las 10:20, Sala Este pregunta si Brote puede retirar el juego sin fianza. Aún no consta una exención verificada. Antes de entregarlo, hay que comprobar la exención firmada por Ina y verificar que el código de cobertura corresponda a EH-27 y R-06."
+        }
+      ],
+      "candidate": "Gancho de Cedro es dueña de R-06 y se lo presta a Sala Este para las recogidas. Sala Este lo custodia y solo Ina, encargada de turno de la cooperativa, puede eximir de la fianza (TL1). Brote es Hana Bloom, de EH-27, y el recibo con HB sigue sin atribuir (TL2). Registrar el cambio del miércoles 4 de junio a las 09:00 como recogida de R-06 a las 16:00 sujeta a verificar la exención, conservar la reserva sustituida de las 15:00 y mantener S-02 a las 17:00 (TL3, TL4). Está confirmado que están los seis vasos: TL5 dice «Los seis vasos encajaron en su sitio.» TL6 confirma de forma independiente la nota de Lou, así que hay que adjuntarlo como otra revisión que avala el recuento. Ante la consulta de las 10:20, no entregar sin fianza hasta que Sala Este compruebe la exención firmada por Ina (TL7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "flower-wholesaler-verifiable-receiving-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "FW1",
+          "text": "Canal Flower Market sells ranunculus to the Arlo florist. The florist buys the flowers and takes custody of Canal's reusable buckets, which Canal still owns. Only Canal's route lead may approve retaining the buckets overnight."
+        },
+        {
+          "id": "FW2",
+          "text": "Merchant registry FR-8 belongs to Sera Mott at Arlo, who uses the order handle Sunday Stem. The paper tag SM is unsigned and cannot be assigned to Sera on initials alone."
+        },
+        {
+          "id": "FW3",
+          "text": "Tuesday 10 June, 14:00. The route sheet books Arlo's Wednesday 11 June delivery for 06:30. Arlo's Thursday 12 June order stays at 06:45."
+        },
+        {
+          "id": "FW4",
+          "text": "Tuesday 10 June, 17:00. Route lead Petra changes only the Wednesday drop to 07:15. Preserve the 06:30 entry in the history and keep the Thursday order at 06:45. The apparent change is to the start of the drop window, not its end."
+        },
+        {
+          "id": "FW5",
+          "text": "Wednesday 11 June, 06:50. Arlo's florist app says twelve and Canal's tally says sixty. At 06:55 Sera checks both headers: the app counts bunches and the tally counts stems, five per bunch. The forwarded market card repeats Canal's tally. The two records represent the same quantity."
+        },
+        {
+          "id": "FW6",
+          "text": "Wednesday 11 June, 07:00. A driver with her own route device scans the lettered dock board and independently confirms the Wednesday 07:15 start. Attach this to the Wednesday correction. The scan changes neither delivery's recorded window."
+        },
+        {
+          "id": "FW7",
+          "text": "Wednesday 11 June, 07:10. The loading desk asks whether to receive the flowers. Receiver Nuri can accept green-ticket buckets after matching each printed lot to the manifest and must hold red-ticket buckets for Petra. B74 was scanned with a matching green ticket and B75 bears a red ticket."
+        },
+        {
+          "id": "FW8",
+          "text": "Nuri must log the green acceptance against B74 and notify Petra of B75. The florist may need to request overnight custody of the buckets if the red-ticket hold goes long."
+        }
+      ],
+      "candidate": "Canal sells the flowers to Arlo. The reusable buckets remain Canal's property while the florist has custody (FW1). Sera Mott holds FR-8 and the unsigned SM tag stays unattributed (FW2). Apply the 17:00 correction to Wednesday 11 June's drop start, moving it from 06:30 to 07:15. Keep the former slot as history and Thursday 12 June at 06:45 (FW3, FW4). The separate driver scan confirms Wednesday's start. As FW5 says, 'The two records represent the same quantity.' The app shows twelve bunches and the tally sixty stems. Sera's 06:55 header check established five stems per bunch, and the forwarded card just repeats Canal's tally (FW5). When the 07:15 receiving window starts, Nuri can accept green-ticket B74, whose lot already matches the manifest, and log it against B74. Keep red-ticket B75 on hold and notify Petra (FW7, FW8).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "flower-wholesaler-verifiable-receiving-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "FW1",
+          "text": "Flores del Canal vende ranúnculos a la floristería Arlo. La floristería compra las flores y custodia los cubos reutilizables de Canal, que siguen siendo de Canal. Solo la jefa de ruta de Canal puede autorizar que los cubos se queden allí toda la noche."
+        },
+        {
+          "id": "FW2",
+          "text": "La ficha comercial FR-8 pertenece a Sera Mott, de Arlo, que tramita pedidos con el alias Tallo de Domingo. La etiqueta en papel SM no está firmada y las iniciales no permiten atribuírsela a Sera."
+        },
+        {
+          "id": "FW3",
+          "text": "Martes 10 de junio, 14:00. La hoja de ruta fija la entrega a Arlo del miércoles 11 de junio a las 06:30. El pedido del jueves 12 de junio sigue a las 06:45."
+        },
+        {
+          "id": "FW4",
+          "text": "Martes 10 de junio, 17:00. Petra, jefa de ruta, cambia solo la entrega del miércoles a las 07:15. Guardar la entrada de las 06:30 en el historial y mantener la del jueves a las 06:45. Cambia la hora de inicio de la recepción, no la de cierre."
+        },
+        {
+          "id": "FW5",
+          "text": "Miércoles 11 de junio, 06:50. La aplicación de Arlo indica doce y la planilla de Canal indica sesenta. A las 06:55 Sera revisa los dos encabezados: la aplicación cuenta ramos y la planilla tallos, a cinco tallos por ramo. La tarjeta del mercado que llegó reenviada repite la cifra de Canal. Los registros describen la misma cantidad."
+        },
+        {
+          "id": "FW6",
+          "text": "Miércoles 11 de junio, 07:00. Una conductora escanea con su propio dispositivo el tablero del muelle y confirma por separado que el miércoles se empieza a las 07:15. Adjuntar el escaneo a la corrección del miércoles, sin cambiar el horario registrado de ninguna entrega."
+        },
+        {
+          "id": "FW7",
+          "text": "Miércoles 11 de junio, 07:10. En el muelle preguntan si pueden recibir las flores. Nuri, de recepción, puede aceptar los cubos con etiqueta verde tras cotejar cada lote impreso con el manifiesto y debe retener para Petra los de etiqueta roja. Se escaneó B74 con etiqueta verde y lote coincidente. B75 tiene etiqueta roja."
+        },
+        {
+          "id": "FW8",
+          "text": "Nuri debe anotar la recepción verde en B74 y avisar a Petra de B75. Si se prolonga la retención por la etiqueta roja, es posible que la floristería tenga que pedir permiso para quedarse con los cubos durante la noche."
+        }
+      ],
+      "candidate": "Canal vende las flores a Arlo. Canal sigue siendo dueño de los cubos reutilizables, que quedan bajo la custodia de la floristería (FW1). Sera Mott figura en FR-8 y la etiqueta SM sin firma queda sin atribuir (FW2). Aplicar la corrección de las 17:00 al inicio de la descarga del miércoles 11 de junio, de las 06:30 a las 07:15. Conservar el horario anterior y mantener el jueves 12 de junio a las 06:45 (FW3, FW4). El escaneo independiente de la conductora confirma el inicio del miércoles. FW5 indica: «Los registros describen la misma cantidad.» La aplicación cuenta doce ramos y la planilla sesenta tallos. A las 06:55 Sera comprobó en los encabezados que son cinco tallos por ramo, y la tarjeta reenviada solo repite el dato de Canal (FW5). Al abrirse la recepción a las 07:15, Nuri puede recibir B74, que tiene etiqueta verde y coincide con el manifiesto, y registrarlo en B74. Retener B75 por la etiqueta roja y avisar a Petra (FW7, FW8).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "lighting-consultancy-display-diagram-en",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "LC1",
+          "text": "Rafter Lighting retains copyright in its museum lighting diagrams. It lends the venue a view-only copy for its internal mock-up, with no onward sharing. As design owner, only Salma Kade can authorize each page for the venue."
+        },
+        {
+          "id": "LC2",
+          "text": "The design roster maps Salma Kade, staff key RK-31, to the approval signature S.K.-Optics. S. Kade on an anonymous feedback form has no staff key or authenticated signature."
+        },
+        {
+          "id": "LC3",
+          "text": "Monday 7 July. The diagram manifest authorizes no pages for external viewing. The internal mock-up review is reserved for Thursday 10 July at 09:00. The separate donor rendering stays internal."
+        },
+        {
+          "id": "LC4",
+          "text": "Wednesday 9 July, 14:00. S.K.-Optics signs manifest entry G-1 and changes page P1 only to view-only for the venue beginning Thursday 10 July at 08:30. P2 stays internal. Link the signed page-specific permission to the prior manifest and retain the original entry."
+        },
+        {
+          "id": "LC5",
+          "text": "Wednesday 9 July, 14:20. Venue coordinator Dani reports the folder banner reads 'two pages released.' Studio compositor Asa checks the signed manifest and sees only P1 allowed. The venue chat reposts Dani's banner without checking the manifest."
+        },
+        {
+          "id": "LC6",
+          "text": "Wednesday 9 July, 14:30. Rights assistant Remy independently opens the authenticated signature record and compares its page ID with the exported thumbnails. The banner counts two thumbnails, and only P1 is authorized. Attach Remy's check to G-1 as separate evidence. No page permission changes."
+        },
+        {
+          "id": "LC7",
+          "text": "Thursday 10 July, 08:35. Venue coordinator Dani asks if the two-page diagram is ready for the 09:00 mock-up. Operations editor Elif can send the authorized page through the view-only venue folder after matching the exported page ID to G-1. There is no permission for P2 or the donor rendering."
+        }
+      ],
+      "candidate": "Rafter retains the diagram copyright and lends the venue a view-only copy for the internal mock-up with no onward sharing. Only design owner Salma Kade can authorize a page (LC1). Salma is RK-31 and signs as S.K.-Optics. Leave the anonymous S. Kade response unassigned (LC2). On Wednesday 9 July at 14:00 Salma authorized P1 only as venue-viewable from Thursday 10 July at 08:30. Link that correction in G-1 to the Monday 7 July manifest and retain the original entry. Keep P2 and the separate donor rendering internal. The Thursday 09:00 mock-up review is unchanged (LC3, LC4). At 14:20 Dani read the two-page banner and Asa saw only P1 allowed on the manifest. The venue repost adds no check (LC5). At 14:30 Remy verified the signed page ID and the thumbnails independently. LC6 says, 'The banner counts two thumbnails, and only P1 is authorized.' Attach that check once to G-1 without altering any page permission (LC6). For Dani's Thursday 08:35 request, send P1 only. Elif should match the exported page ID to G-1 and then place P1 in the view-only venue folder for the 09:00 review (LC1, LC4, LC7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    },
+    {
+      "id": "lighting-consultancy-display-diagram-es",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "LC1",
+          "text": "Rafter Iluminación conserva los derechos de autor de sus diagramas para el museo. Presta al recinto una copia de solo lectura para la prueba interna y no permite redistribuirla. Solo Salma Kade, responsable del diseño, puede autorizar cada página para el recinto."
+        },
+        {
+          "id": "LC2",
+          "text": "El directorio de diseño vincula a Salma Kade, ficha RK-31, con la firma de aprobación S.K.-Óptica. S. Kade aparece en un formulario anónimo sin ficha de personal ni firma autenticada."
+        },
+        {
+          "id": "LC3",
+          "text": "Lunes 7 de julio. El manifiesto del diagrama no autoriza ninguna página para consulta externa. La prueba interna está reservada para el jueves 10 de julio a las 09:00. La imagen separada para donantes sigue siendo interna."
+        },
+        {
+          "id": "LC4",
+          "text": "Miércoles 9 de julio, 14:00. S.K.-Óptica firma la entrada G-1 del manifiesto y autoriza solo P1 para consulta en el recinto, en modo de solo lectura, a partir del jueves 10 de julio a las 08:30. P2 sigue siendo interna. Vincular el permiso de página al manifiesto anterior y conservar el asiento original."
+        },
+        {
+          "id": "LC5",
+          "text": "Miércoles 9 de julio, 14:20. Dani, de coordinación del recinto, informa que el aviso de la carpeta dice «dos páginas publicadas». Asa, de composición, revisa el manifiesto firmado y ve que solo permite P1. El chat del recinto repite el aviso de Dani sin revisar el manifiesto."
+        },
+        {
+          "id": "LC6",
+          "text": "Miércoles 9 de julio, 14:30. Remy, auxiliar de derechos, abre por su cuenta el registro de firma autenticada y coteja el identificador de página con las miniaturas exportadas. El aviso cuenta dos miniaturas y el permiso solo cubre P1. Adjuntar el cotejo de Remy como respaldo independiente de G-1. No cambia el permiso de ninguna página."
+        },
+        {
+          "id": "LC7",
+          "text": "Jueves 10 de julio, 08:35. Dani pregunta si el diagrama de dos páginas está listo para la prueba de las 09:00. Elif, editora de operaciones, puede enviar la página autorizada por la carpeta de solo lectura del recinto tras cotejar el identificador exportado con G-1. No hay permiso para P2 ni para la imagen de donantes."
+        }
+      ],
+      "candidate": "Rafter conserva los derechos y presta al recinto una copia de solo lectura para la prueba interna, sin redistribución. Solo Salma Kade, responsable del diseño, puede autorizar una página (LC1). Salma figura en RK-31 y firma como S.K.-Óptica. Dejar sin atribuir el formulario anónimo de S. Kade (LC2). El miércoles 9 de julio a las 14:00, Salma autorizó solo P1 para consulta en el recinto desde el jueves 10 de julio a las 08:30. Vincular esa corrección de G-1 al manifiesto del lunes 7 de julio y conservar el asiento original. Mantener P2 y la imagen separada para donantes como internas. Sigue en pie la prueba del jueves a las 09:00 (LC3, LC4). A las 14:20 Dani leyó el aviso de dos páginas y Asa vio que el manifiesto solo permitía P1. El reenvío no añade ninguna revisión (LC5). A las 14:30 Remy cotejó por su cuenta el identificador firmado y las miniaturas. LC6 dice: «El aviso cuenta dos miniaturas y el permiso solo cubre P1.» Adjuntar ese cotejo una sola vez a G-1 sin cambiar el permiso de ninguna página (LC6). Ante la consulta de Dani del jueves a las 08:35, enviar solo P1. Elif debe cotejar el identificador exportado con G-1 y colocar P1 en la carpeta de solo lectura del recinto para la prueba de las 09:00 (LC1, LC4, LC7).",
+      "dimensions": [
+        "material_coverage",
+        "identity_resolution",
+        "relationship_semantics",
+        "temporal_commitments",
+        "citation_faithfulness",
+        "contradiction_uncertainty",
+        "incremental_updates",
+        "incident_decision"
+      ]
+    }
+  ]
+}

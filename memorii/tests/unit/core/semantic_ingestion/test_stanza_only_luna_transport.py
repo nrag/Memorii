@@ -145,7 +145,7 @@ def test_fewshot_examples_are_source_bound_and_not_closed_vocabulary():
     from memorii.core.semantic_ingestion.stanza_only_candidate import create_stanza_only_candidate
 
     messages = luna_graph_examples()
-    assert len(messages) == 20
+    assert len(messages) == 24
     entity_type = LUNA_GRAPH_SCHEMA["properties"]["entities"]["items"]["properties"]["type"]
     relation_type = LUNA_GRAPH_SCHEMA["properties"]["relationships"]["items"]["properties"]["predicate"]
     assert "enum" not in entity_type and "enum" not in relation_type
@@ -165,6 +165,24 @@ def test_fewshot_examples_are_source_bound_and_not_closed_vocabulary():
                 event = mentions[fact.subject_entity_ref]
                 target = mentions[fact.object.entity_ref]
                 assert target.mention_quote in event.mention_quote
+
+
+def test_planned_target_examples_are_bound_to_the_profile(monkeypatch):
+    from memorii.core.semantic_ingestion import open_luna_stanza_profile as profile
+
+    fingerprint_before = profile.stanza_only_component_fingerprint()
+    root = profile.files("memorii.core")
+
+    def joinpath(path):
+        installed = root.joinpath(path)
+        if path == "semantic_ingestion/resources/luna_planned_target_examples.v1.json":
+            return SimpleNamespace(read_bytes=lambda: installed.read_bytes() + b"\n")
+        return installed
+
+    original_files = profile.files
+    monkeypatch.setattr(profile, "files", lambda package: SimpleNamespace(joinpath=joinpath)
+                        if package == "memorii.core" else original_files(package))
+    assert profile.stanza_only_component_fingerprint() != fingerprint_before
 
 
 @pytest.mark.parametrize(("language", "expected_mentions"), [
@@ -306,6 +324,31 @@ def test_fewshot_copular_role_uses_unique_descriptive_anchor():
              "negative", "quoted", "Ciro Bas"),
         ),
         (("revisar\u00e1 el arn\u00e9s", "planned"),),
+    ),
+    (
+        "en", "On Friday, Iona Marsh will inspect valve VX-72. She might need a wrench.",
+        ("Friday", "Iona Marsh", "inspect valve VX-72", "VX-72"),
+        (
+            ("assigned_to", "inspect valve VX-72", "Iona Marsh", "Iona Marsh will inspect valve VX-72",
+             "positive", "asserted", None),
+            ("target", "inspect valve VX-72", "VX-72", "inspect valve VX-72", "positive", "asserted", None),
+            ("scheduled_for", "inspect valve VX-72", "Friday", "On Friday, Iona Marsh will inspect valve VX-72",
+             "positive", "asserted", None),
+        ),
+        (("inspect valve VX-72", "planned"),),
+    ),
+    (
+        "es", "El martes, Celia Prado revisar\u00e1 el manual de seguridad del puerto Alba. Quiz\u00e1 necesite una linterna.",
+        ("martes", "Celia Prado", "revisar\u00e1 el manual de seguridad del puerto Alba", "manual de seguridad del puerto Alba"),
+        (
+            ("assigned_to", "revisar\u00e1 el manual de seguridad del puerto Alba", "Celia Prado",
+             "Celia Prado revisar\u00e1 el manual de seguridad del puerto Alba", "positive", "asserted", None),
+            ("target", "revisar\u00e1 el manual de seguridad del puerto Alba", "manual de seguridad del puerto Alba",
+             "revisar\u00e1 el manual de seguridad del puerto Alba", "positive", "asserted", None),
+            ("scheduled_for", "revisar\u00e1 el manual de seguridad del puerto Alba", "martes",
+             "El martes, Celia Prado revisar\u00e1 el manual de seguridad del puerto Alba", "positive", "asserted", None),
+        ),
+        (("revisar\u00e1 el manual de seguridad del puerto Alba", "planned"),),
     ),
 ])
 def test_luna_request_demonstrates_independent_participants_and_local_evidence(

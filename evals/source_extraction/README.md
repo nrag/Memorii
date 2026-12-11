@@ -89,8 +89,26 @@ of exact occurrences in the note.
 
 The [Luna system prompt](../../memorii/memorii/prompts/luna_graph_extraction/v1.yaml)
 contains the goal, persona and graph vocabulary, evidence rules, and short
-positive and negative examples. The runner sends the [full JSON demonstrations](../../memorii/memorii/core/semantic_ingestion/resources/luna_open_examples.v1.json)
+positive and negative examples. The current production request sends the
+[base demonstrations](../../memorii/memorii/core/semantic_ingestion/resources/luna_open_examples.v1.json)
+and the [planned-event target examples](../../memorii/memorii/core/semantic_ingestion/resources/luna_planned_target_examples.v1.json)
 as separate user and assistant turns between the system prompt and the note.
+The new pair shows a separately identifiable object linked from its planned
+event with `target`, alongside the assignment and schedule.
+
+Preview the four planned-target smoke notes and their expected object links
+without a key or Docker:
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --planned-target-smoke --show-cases
+```
+
+Remove `--show-cases` to run the current installed Luna class directly in
+Docker. The script uses `OPENAI_API_KEY` from the current shell or prompts
+for it without echoing. It makes one call per note, prints each bound target
+and exact graph verdict, and saves the normal `direct-live.json` report. Its
+exit status is nonzero if the full graph misses on any smoke note. The four
+cases are a focused check separate from the validation and sealed test sets.
 
 Set `MEMORII_EXTRACTION_DATASET=challenge-v1` to select the 16-note challenge.
 Set `MEMORII_EXTRACTION_LIMIT=2` to try one English and one Spanish note first.
@@ -689,6 +707,33 @@ citation together. The date-only arm remains in the report as a control.
 Use `--past-occurrence` to add the opt-in completed-event citation and date
 repair alongside those arms. It keeps the separately grounded performer
 and compares every arm with the same saved standing proposals.
+Use `--standing-temporal-comparison` with a saved v2 validation directory
+to compare calendar-article handling against the standing temporal baseline.
+Add `--performer-citation` to include a fronted-date citation repair both
+on its own and alongside calendar-article handling. This replay keeps
+the performer relationship and completed action intact.
+
+### Compare uncertain-event training examples
+
+```sh
+python3 evals/source_extraction/run_relationship_validation.py --uncertain-event-validation
+```
+
+The standing control and the training-example candidate use the same 16
+fresh EN/ES notes, committed `standing-temporal-v2` replay and strict
+scorer. The candidate adds confirmed-versus-uncertain action contrasts.
+Expect up to 32 Luna calls. The launcher prints the results directory and
+keeps the API key out of the offline replay. It writes `direct-uncertain-events.json`
+and `direct-uncertain-events-stanza.json` along with the two arm reports.
+
+`run_schedule_confirmation_ab.py` replays the same saved Luna comparison
+with the versioned calendar-type label correction. It also compares committed
+Stanza v2 with an opt-in schedule citation guard. Pass the saved experiment
+directory with `--uncertain-comparison`, a saved standing v2 validation directory
+with `--standing-regression`, local `--stanza-config` and `--stanza-assets`, and a
+new report path with `--output`. The strict scorer and raw proposals are the
+same throughout. The label-only replay verifies identical bound graphs, and
+the citation comparison records per-note changes and regressions offline.
 
 ### Compare the LLM-IE whole-document review
 
@@ -827,3 +872,226 @@ The live mode makes provider calls. Its report records lower and upper bounds
 for actual attempts from the scoped journal and reports unknown counts when
 that read is unavailable. It does not promote an unverified candidate to a
 committed graph fact.
+
+## Run the belief extractor world evaluations
+
+The [world catalog](belief_worlds/README.md) contains three development
+businesses with English and Spanish histories, isolated replay branches, and
+separately loaded graph and decision expectations. From the repository root,
+use a Python environment with Memorii installed or point it at the local source.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_evals.py all \
+  --output /tmp/memorii-worlds-controlled.json
+```
+
+`all` runs cold replay, the follow-on episodes and matched history controls,
+and the same incident question against reference, learned, and ablated evidence.
+Select `validate`, `replay`, `incremental`, or `decision` to run just that
+part. Repeat `--world` or `--language` to select individual realizations.
+The default controlled transport exercises the real extraction class and an
+in-memory replay consumer with zero paid calls. Decision results grade a
+deterministic structured answer and its evidence.
+
+The local Docker launcher uses the existing Stanza image and enrolled assets.
+It installs the current source in the container and verifies the installation.
+
+```sh
+evals/source_extraction/run_belief_world_evals.sh fallback /tmp/memorii-worlds
+```
+
+Use `live` in place of `fallback` to run Luna. Export `OPENAI_API_KEY`
+privately before running, or enter it at the hidden terminal prompt. Set
+`MEMORII_EXTRACTION_MODEL` to select a model. The launcher accepts the same
+runner options after the output directory. The report counts attempted live
+calls separately from simulated failures before native Stanza.
+
+The report separates exact admitted facts, qualified proposals, expected
+withholding, and intended world facts which the trial policy cannot admit.
+Treat these development runs as diagnostic evidence. They exercise the direct
+class and a fixture graph in memory.
+
+## Run the OpenRouter judge jury
+
+The [jury design](../../docs/design/belief_world_jury.md) specifies eight
+semantic dimensions. The default numeric profile uses Claude Haiku 4.5,
+Gemini 3.1 Flash Lite, and Mistral Small 4. OpenRouter grades already-saved
+world output. The exact world scorer continues to report its own checks.
+
+To score all eight dimensions on a saved world report from `all` mode,
+run the following. The table has one row per world and language, one
+column per dimension, and the three individual scores in each cell.
+The JSON also includes dimension averages, exact quotes and coverage.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py score \
+  --input /tmp/memorii-worlds-live/live.json \
+  --backend openrouter --max-calls 144 --output /tmp/world-jury-scores.json
+```
+
+Use `train --grading numeric` for a numeric run on training cases or
+`score --grading verdict` to replay the categorical scoring path.
+The verdict profile uses Mistral Small 4 in its third seat.
+
+By default, numeric training uses 16 single-dimension cases, one EN/ES
+pair per dimension, and 18 joint scenario families with one case per language.
+It reports 52 rows and plans 912 judge requests for one arm, or 1,824 for an A/B.
+The two fixtures have their own reference labels. The table has one row per test
+and a dash in dimensions the case does not exercise. The JSON also
+reports average quality and `5 − mean absolute grading error` overall
+and by fixture. Each fixture must independently clear the gate.
+The training gate requires agreement of at least 4.5 per dimension,
+model, and language, all planned grades present, and zero critical
+grading errors. It writes the report even when the gate fails.
+The case text and the judge requests do not include the reference labels.
+
+For only the 16 single-dimension cases, pass
+`--training evals/source_extraction/belief_worlds/jury_training_core.json`.
+For the joint training scenarios only, pass
+`--scenarios evals/source_extraction/belief_worlds/jury_joint_training.json`
+and
+`--numeric-reference evals/source_extraction/belief_worlds/jury_joint_training_labels.json`
+in numeric training mode. The table has 36 rows, each scored across all
+eight dimensions. The test fixture holds 18 distinct bilingual scenario
+families for the explicit test mode after the prompts are frozen.
+
+### Grade the jury cases by hand
+
+Build a standalone page from the checkout root and open it in a browser.
+Use a separate file for the held-out review.
+
+```sh
+python3 evals/source_extraction/build_belief_world_grading.py --grade-expanded-vineyard \
+  --output /tmp/memorii-jury-grading/training.html
+python3 evals/source_extraction/build_belief_world_grading.py \
+  --split test --output /tmp/memorii-jury-grading/held-out.html
+```
+
+Each page includes its split's cases, source records, candidate answers,
+and 0–5 rubric anchors. Existing reference grades stay hidden. A grade
+counts as complete once it has a score and rationale. Use **Cite source**
+to attach a message or a selected verbatim excerpt, and **Needs
+adjudication** for an uncertain grade. Drafts save in the browser when
+storage is available. **Export review** backs up complete and partial
+work as a fixture-bound JSON file. Use **Import review** to resume on
+the same fixture version. Held-out review exports belong with the
+held-out review. The page never calls a provider or updates reference files.
+
+The expanded English Vineyard training review uses the longer history
+and a candidate written for that history. The world profile is author
+background. Grade against the conversation. The **Author review** link
+opens the separately maintained expected graph.
+
+Expanded Vineyard starts with a blank grade. Browser drafts and imports
+from the original training page carry forward grades for the other
+51 cases. Exports identify the expanded case revision. The original
+jury input and label files remain the inputs to the automated runner.
+
+To compare the retained citation and badge prompts on the joint
+training scenarios:
+
+```sh
+bundle=evals/source_extraction/belief_worlds
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py train \
+  --grading numeric --variant both --baseline-style tailored --backend openrouter --max-calls 1728 \
+  --baseline-prompts "$bundle/jury_prompts_numeric_mistral.json" \
+  --prompts "$bundle/jury_prompts_numeric_citations_and_badges.json" \
+  --scenarios "$bundle/jury_joint_training.json" \
+  --numeric-reference "$bundle/jury_joint_training_labels.json" \
+  --language en --language es \
+  --output /tmp/world-jury-joint-citations-badges-ab.json
+```
+
+To isolate DeepSeek's completion limit on the single-dimension cases:
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py train \
+  --grading numeric --deepseek-cap-ab --backend openrouter --max-calls 32 \
+  --output /tmp/world-jury-deepseek-cap-ab.json
+```
+
+The two arms each send the same 16 DeepSeek requests with a different
+output token limit using the frozen DeepSeek prompt pack. The report
+captures normalized finish reasons.
+This focused comparison does not qualify the entire jury for validation.
+
+From the repository root with Memorii's Python environment active, compare the
+general and model-specific verdict prompts on the separate training cases:
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py train \
+  --variant both --backend openrouter --max-calls 96 --output /tmp/world-jury-training.json
+```
+
+The launcher reads `OPENROUTER_API_KEY` from the invoking shell or prompts
+for it without echo. A full comparison plans 96 requests. Repeat
+`--dimension` or `--language` for a smaller comparison. Leave off
+`--backend openrouter` to preview the sizes and counts with zero requests.
+The training report shows valid votes and exact label agreement for
+both variants by dimension, model and language.
+
+The candidate grounded in the first live training run has its own prompt
+pack and 48 fresh bilingual training cases. Compare it with the exact
+general prompt from the first run using the same new cases for both arms.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py train \
+  --variant both --backend openrouter --max-calls 288 \
+  --baseline-prompts evals/source_extraction/belief_worlds/jury_prompts.json \
+  --prompts evals/source_extraction/belief_worlds/jury_prompts_candidate_grounding.json \
+  --training evals/source_extraction/belief_worlds/jury_training_candidate_grounding.json \
+  --output /tmp/world-jury-grounding-ab.json
+```
+
+The report records both prompt pack digests. This comparison measures the
+eight runnable dimensions on training data. Its cases and examples are
+separate from the held-out calibration set.
+
+The focused follow-up compares against the previous tailored prompts.
+It reruns 30 of the same English and Spanish training cases across the
+five dimensions with repeated or newly observed verdict errors.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py train \
+  --variant both --baseline-style tailored --backend openrouter --max-calls 180 \
+  --baseline-prompts evals/source_extraction/belief_worlds/jury_prompts_candidate_grounding.json \
+  --prompts evals/source_extraction/belief_worlds/jury_prompts_decision_boundaries.json \
+  --training evals/source_extraction/belief_worlds/jury_training_candidate_grounding.json \
+  --dimension material_coverage --dimension identity_resolution \
+  --dimension relationship_semantics --dimension contradiction_uncertainty \
+  --dimension incremental_updates --output /tmp/world-jury-boundaries-ab.json
+```
+
+The report labels the previous tailored arm `baseline` and the new arm
+`tailored`. Requests for the same model and case run next to each other,
+with the first arm alternating. Rate-limited replies remain unavailable.
+
+The identity, relationship and citation follow-up uses the last tailored
+pack as its frozen baseline. It evaluates 24 English and Spanish training
+cases across the four affected dimensions.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py train \
+  --variant both --baseline-style tailored --backend openrouter --max-calls 144 \
+  --baseline-prompts evals/source_extraction/belief_worlds/jury_prompts_decision_boundaries.json \
+  --prompts evals/source_extraction/belief_worlds/jury_prompts_identity_and_citations.json \
+  --training evals/source_extraction/belief_worlds/jury_training_candidate_grounding.json \
+  --language en --language es --dimension identity_resolution \
+  --dimension relationship_semantics --dimension contradiction_uncertainty \
+  --dimension incremental_updates --output /tmp/world-jury-identity-citations-ab.json
+```
+
+A vote rejected by evidence binding keeps its `unbound_vote_evidence`
+status. Its `evidence_errors` list identifies the validation issue, such
+as an unknown source ID, duplicate citation, or nonliteral quote.
+
+Freeze any prompt edits before using the separate calibration cases. The
+shipped cases have provisional labels. An independently reviewed label file
+can be supplied with `--calibration`.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py calibrate \
+  --backend openrouter --max-calls 144 --output /tmp/world-jury-calibration.json
+```
+
+The three current worlds are development data.

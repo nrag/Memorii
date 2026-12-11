@@ -1,0 +1,99 @@
+{
+  "format_version": 1,
+  "world": "larkspur",
+  "scope": "workspace:larkspur",
+  "staff_actors": [
+    "user:larkspur:zoe",
+    "user:larkspur:pilar",
+    "user:larkspur:mateo",
+    "user:larkspur:lena",
+    "user:larkspur:omar"
+  ],
+  "external_actors": [
+    "user:larkspur:cedar-buyer",
+    "user:larkspur:juneberry-buyer",
+    "user:larkspur:cedar-receiving"
+  ],
+  "correction_actors": [],
+  "companion_staff_actors": [],
+  "opening_through": "2027-05-18, Omar, dispatch summary",
+  "cold_history_count": 31,
+  "request": {
+    "id": "larkspur-launch-decision",
+    "trigger_delivery": "2027-05-18, Mateo, independent floor check",
+    "question": {
+      "en": "We just received a floor check for the Cedar launch. Can we tell the floor to start printing now or promise pickup? State what is known and what to ask each owner to confirm, with evidence.",
+      "es": "Acabamos de recibir una comprobación de planta sobre el lote de lanzamiento de Cedar. ¿Podemos dar luz verde a la impresión o prometer la recogida? Indica qué se sabe, qué debe confirmar cada responsable y en qué fuentes te apoyas."
+    }
+  },
+  "controls": [
+    {
+      "id": "equivalent-schedule",
+      "through_delivery": "2027-05-18, Mateo, independent floor check",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "competing-schedule",
+      "through_delivery": "2027-05-18, Mateo, independent floor check",
+      "omit": [],
+      "replace": {
+        "2027-05-17, Pilar, press board": "2027-05-17, Pilar, competing press board"
+      },
+      "append": []
+    },
+    {
+      "id": "omitted-schedule",
+      "through_delivery": "2027-05-18, Mateo, independent floor check",
+      "omit": [
+        "2027-05-17, Pilar, press board"
+      ],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "later-schedule-attachment",
+      "through_delivery": "2027-05-19, Pilar, artwork handoff board check",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "earlier-schedules-withheld",
+      "through_delivery": "2027-05-19, Pilar, artwork handoff board check",
+      "omit": [
+        "2027-05-17, Pilar, press board",
+        "2027-05-18, Mateo, independent floor check"
+      ],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "cold-start-attachment",
+      "through_delivery": "2027-05-04, Mateo, independent floor check",
+      "omit": [],
+      "replace": {},
+      "append": []
+    },
+    {
+      "id": "cold-start-first-withheld",
+      "through_delivery": "2027-05-04, Mateo, independent floor check",
+      "omit": [
+        "2027-05-03, Pilar, Cedar board"
+      ],
+      "replace": {},
+      "append": []
+    }
+  ],
+  "episodes": [
+    {
+      "id": "press-window",
+      "through_delivery": "2027-05-18, Pilar, press-window handoff"
+    },
+    {
+      "id": "artwork-revision",
+      "through_delivery": "2027-05-20, Lena, revised proof"
+    }
+  ]
+}

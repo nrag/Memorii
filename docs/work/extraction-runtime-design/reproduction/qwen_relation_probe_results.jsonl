@@ -1,0 +1,9 @@
+{"id":"en_join","expected":"supported","actual":"supported","seconds":4.95}
+{"id":"en_leave_vs_join","expected":"unknown","actual":"contradicted","seconds":5.65}
+{"id":"en_not_owner","expected":"contradicted","actual":"contradicted","seconds":3.12}
+{"id":"en_quote","expected":"unknown","actual":"supported","seconds":2.30}
+{"id":"en_conditional","expected":"unknown","actual":"unknown","seconds":2.19}
+{"id":"en_passive","expected":"unknown","actual":"contradicted","seconds":2.33}
+{"id":"es_join","expected":"supported","actual":"supported","seconds":2.34}
+{"id":"es_leave_vs_join","expected":"unknown","actual":"contradicted","seconds":2.34}
+{"id":"es_not_owner","expected":"contradicted","actual":"contradicted","seconds":2.43}

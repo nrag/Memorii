@@ -10,6 +10,7 @@ from luna_few_shot import (
     relationship_examples,
     standing_relationship_examples,
     type_specificity_examples,
+    uncertain_event_examples,
 )
 
 from memorii.core.prompts.registry import RegisteredPromptContract, prompt_registration_digest
@@ -49,6 +50,9 @@ CONTEXTUAL_TYPING_VARIANT = "contextual-entity-types"
 PLANNED_GRAPH_TYPING_WORKFLOW = "compare-planned-graphs-and-type-specificity"
 PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW = "compare-planned-assignments"
 ENGLISH_ASSIGNMENT_EDITS_WORKFLOW = "compare-english-assignment-edits"
+UNCERTAIN_EVENT_WORKFLOW = "compare-uncertain-events"
+UNCERTAIN_EVENT_VARIANT = "uncertain-event-examples"
+UNCERTAIN_EVENT_DEMONSTRATIONS_SHA256 = "93fcdc01f69e79aa57cd40e9428c58477a697d3d34d502248aaec97263fe0318"
 SCHEDULE_CITATION_VARIANT = "short-schedule-citation"
 ACCEPTED_RESPONSIBILITY_VARIANT = "accepted-responsibility"
 PLANNED_GRAPH_VARIANT = "planned-assignment-graphs"
@@ -65,7 +69,7 @@ STANDING_PROMPT_ASSETS = {
 SPAN_CONTROL_WORKFLOWS = (TARGET_CITATION_WORKFLOW, TARGET_EVIDENCE_WORKFLOW, RELATIONSHIP_EXAMPLES_WORKFLOW,
                           RELATIONSHIP_FOLLOWUP_WORKFLOW, REPEATED_EVENT_BINDING_WORKFLOW, ASSIGNMENT_TYPING_WORKFLOW,
                           PLANNED_GRAPH_TYPING_WORKFLOW, PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW,
-                          ENGLISH_ASSIGNMENT_EDITS_WORKFLOW)
+                          ENGLISH_ASSIGNMENT_EDITS_WORKFLOW, UNCERTAIN_EVENT_WORKFLOW)
 EVENT_EVALUATION_WORKFLOWS = (EVENT_INTEGRITY_WORKFLOW, EVENT_SPAN_WORKFLOW, EVENT_EVIDENCE_WORKFLOW,
                              *SPAN_CONTROL_WORKFLOWS)
 COMPARISON_VARIANTS = {
@@ -82,6 +86,7 @@ COMPARISON_VARIANTS = {
     PLANNED_GRAPH_TYPING_WORKFLOW: (PLANNED_GRAPH_VARIANT, TYPE_SPECIFICITY_VARIANT),
     PLANNED_ASSIGNMENT_CONFIRMATION_WORKFLOW: (PLANNED_GRAPH_VARIANT,),
     ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: (PLANNED_GRAPH_VARIANT, SCHEDULE_CITATION_VARIANT, ACCEPTED_RESPONSIBILITY_VARIANT),
+    UNCERTAIN_EVENT_WORKFLOW: (UNCERTAIN_EVENT_VARIANT,),
 }
 COMPARISON_REPORTS = {
     WORKFLOW: REPORT_NAMES,
@@ -159,6 +164,11 @@ COMPARISON_REPORTS = {
         SCHEDULE_CITATION_VARIANT: "direct-english-assignment-edits-citation.json",
         ACCEPTED_RESPONSIBILITY_VARIANT: "direct-english-assignment-edits-acceptance.json",
         ENGLISH_ASSIGNMENT_EDITS_WORKFLOW: "direct-english-assignment-edits.json",
+    },
+    UNCERTAIN_EVENT_WORKFLOW: {
+        "original": "direct-uncertain-events-original.json",
+        UNCERTAIN_EVENT_VARIANT: "direct-uncertain-events-candidate.json",
+        UNCERTAIN_EVENT_WORKFLOW: "direct-uncertain-events.json",
     },
 }
 
@@ -376,6 +386,8 @@ def coordinated_extraction_prompt(contract: RegisteredPromptContract) -> Registe
 def variants(contract: RegisteredPromptContract, examples: tuple[dict[str, str], ...], *, workflow: str = WORKFLOW):
     """Build candidate prompt assets over the selected comparison control."""
     original = contract.system_template
+    if workflow == UNCERTAIN_EVENT_WORKFLOW:
+        return {UNCERTAIN_EVENT_VARIANT: (contract, uncertain_event_examples(examples))}
     if workflow == RELATIONSHIP_EXAMPLES_WORKFLOW:
         return {RELATIONSHIP_EXAMPLES_VARIANT: (contract, relationship_examples(examples))}
     if workflow == RELATIONSHIP_FOLLOWUP_WORKFLOW:

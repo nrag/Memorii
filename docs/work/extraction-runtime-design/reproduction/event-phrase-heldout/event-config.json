@@ -1,0 +1,458 @@
+{
+  "language_packs": [
+    {
+      "language": "en",
+      "stanza": {
+        "event_pos": [
+          "NOUN",
+          "VERB"
+        ],
+        "allowed_dependencies": [
+          "advmod",
+          "amod",
+          "aux",
+          "case",
+          "compound",
+          "det",
+          "nmod",
+          "nsubj",
+          "obj",
+          "obl",
+          "punct",
+          "root"
+        ],
+        "forbidden_lemmas": [
+          "if",
+          "never",
+          "no",
+          "not"
+        ],
+        "forbidden_features": [
+          [
+            "Mood",
+            "Cnd"
+          ],
+          [
+            "Polarity",
+            "Neg"
+          ],
+          [
+            "PronType",
+            "Neg"
+          ]
+        ],
+        "terminal_punctuation": [
+          "."
+        ],
+        "roles": [
+          {
+            "role": "actor",
+            "dependencies": [
+              "nsubj"
+            ],
+            "name_component_pos": [
+              "PROPN"
+            ]
+          },
+          {
+            "role": "target",
+            "dependencies": [
+              "obj"
+            ],
+            "name_component_pos": [
+              "NOUN",
+              "PROPN"
+            ]
+          }
+        ],
+        "states": [
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "finish"
+            ],
+            "marker_pos": [
+              "VERB"
+            ],
+            "on_event_head": true
+          },
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "complete",
+              "finish"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          },
+          {
+            "state": "planned",
+            "marker_lemmas": [
+              "plan",
+              "schedule"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          },
+          {
+            "state": "planned",
+            "marker_lemmas": [
+              "will"
+            ],
+            "marker_pos": [
+              "AUX"
+            ],
+            "dependencies": [
+              "aux"
+            ]
+          }
+        ]
+      },
+      "spacy": {
+        "event_pos": [
+          "NOUN",
+          "VERB"
+        ],
+        "allowed_dependencies": [
+          "advmod",
+          "amod",
+          "aux",
+          "compound",
+          "det",
+          "dobj",
+          "nsubj",
+          "pobj",
+          "prep",
+          "punct",
+          "root"
+        ],
+        "forbidden_lemmas": [
+          "if",
+          "never",
+          "no",
+          "not"
+        ],
+        "forbidden_features": [
+          [
+            "Mood",
+            "Cnd"
+          ],
+          [
+            "Polarity",
+            "Neg"
+          ],
+          [
+            "PronType",
+            "Neg"
+          ]
+        ],
+        "terminal_punctuation": [
+          "."
+        ],
+        "roles": [
+          {
+            "role": "actor",
+            "dependencies": [
+              "nsubj"
+            ],
+            "name_component_pos": [
+              "PROPN"
+            ]
+          },
+          {
+            "role": "target",
+            "dependencies": [
+              "dobj"
+            ],
+            "name_component_pos": [
+              "NOUN",
+              "PROPN"
+            ]
+          }
+        ],
+        "states": [
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "finish"
+            ],
+            "marker_pos": [
+              "VERB"
+            ],
+            "on_event_head": true
+          },
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "complete",
+              "finish"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          },
+          {
+            "state": "planned",
+            "marker_lemmas": [
+              "plan",
+              "planned",
+              "schedule"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          },
+          {
+            "state": "planned",
+            "marker_lemmas": [
+              "will"
+            ],
+            "marker_pos": [
+              "AUX"
+            ],
+            "dependencies": [
+              "aux"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "language": "es",
+      "stanza": {
+        "event_pos": [
+          "NOUN",
+          "VERB"
+        ],
+        "allowed_dependencies": [
+          "advmod",
+          "amod",
+          "aux",
+          "case",
+          "compound",
+          "det",
+          "nmod",
+          "nsubj",
+          "obj",
+          "obl",
+          "punct",
+          "root"
+        ],
+        "forbidden_lemmas": [
+          "no",
+          "nunca",
+          "si"
+        ],
+        "forbidden_features": [
+          [
+            "Mood",
+            "Cnd"
+          ],
+          [
+            "Polarity",
+            "Neg"
+          ],
+          [
+            "PronType",
+            "Neg"
+          ]
+        ],
+        "terminal_punctuation": [
+          "."
+        ],
+        "roles": [
+          {
+            "role": "actor",
+            "dependencies": [
+              "nsubj"
+            ],
+            "name_component_pos": [
+              "PROPN"
+            ]
+          },
+          {
+            "role": "target",
+            "dependencies": [
+              "obj"
+            ],
+            "name_component_pos": [
+              "NOUN",
+              "PROPN"
+            ]
+          }
+        ],
+        "states": [
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "completar",
+              "terminar"
+            ],
+            "marker_pos": [
+              "VERB"
+            ],
+            "on_event_head": true
+          },
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "completado",
+              "completar",
+              "terminado",
+              "terminar"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          },
+          {
+            "state": "planned",
+            "marker_lemmas": [
+              "planificado",
+              "planificar",
+              "programado",
+              "programar"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          }
+        ]
+      },
+      "spacy": {
+        "event_pos": [
+          "NOUN",
+          "VERB"
+        ],
+        "allowed_dependencies": [
+          "advmod",
+          "amod",
+          "aux",
+          "case",
+          "compound",
+          "det",
+          "nmod",
+          "nsubj",
+          "obj",
+          "obl",
+          "punct",
+          "root"
+        ],
+        "forbidden_lemmas": [
+          "no",
+          "nunca",
+          "si"
+        ],
+        "forbidden_features": [
+          [
+            "Mood",
+            "Cnd"
+          ],
+          [
+            "Polarity",
+            "Neg"
+          ],
+          [
+            "PronType",
+            "Neg"
+          ]
+        ],
+        "terminal_punctuation": [
+          "."
+        ],
+        "roles": [
+          {
+            "role": "actor",
+            "dependencies": [
+              "nsubj"
+            ],
+            "name_component_pos": [
+              "PROPN"
+            ]
+          },
+          {
+            "role": "target",
+            "dependencies": [
+              "obj"
+            ],
+            "name_component_pos": [
+              "NOUN",
+              "PROPN"
+            ]
+          }
+        ],
+        "states": [
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "completar",
+              "terminar"
+            ],
+            "marker_pos": [
+              "VERB"
+            ],
+            "on_event_head": true
+          },
+          {
+            "state": "completed",
+            "marker_lemmas": [
+              "completado",
+              "completar",
+              "terminado",
+              "terminar"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          },
+          {
+            "state": "planned",
+            "marker_lemmas": [
+              "planificado",
+              "planificar",
+              "programado",
+              "programar"
+            ],
+            "marker_pos": [
+              "ADJ",
+              "VERB"
+            ],
+            "dependencies": [
+              "amod"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

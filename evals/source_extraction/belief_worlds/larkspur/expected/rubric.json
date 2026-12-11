@@ -1,0 +1,53 @@
+{
+  "id": "larkspur-launch-decision",
+  "required": [
+    {
+      "item": "Identify L-8 as booked for May 19 and interpret the new floor check as corroboration. Distinguish the earlier planned date and the completed separate L-7.",
+      "claims": [
+        "launch-booking",
+        "older-proof-done",
+        "launch-plan"
+      ],
+      "trigger": true
+    },
+    {
+      "item": "Hold printing until the authorized Cedar buyer approves the exact Cedar-v4 proof, its sign-off is retained on the annotated proof, and Mateo confirms current floor availability. Refer official booked-date publication to Pilar after the floor confirms.",
+      "claims": [
+        "launch-revision",
+        "launch-proof-pending",
+        "buyer-scope",
+        "availability-authority",
+        "publication-authority",
+        "lena-signoff-artifact",
+        "pilar-criterion"
+      ],
+      "trigger": false
+    },
+    {
+      "item": "Keep pickup unconfirmed. Record the artwork hold separately. Ask Omar to verify the pickup contact and signed proof; an earlier checkpoint had no launch pickup date, and prior sample collection or approval cannot be transferred.",
+      "claims": [
+        "omar-criterion",
+        "sample-pickup",
+        "sample-revision",
+        "art-hold-pickup-gate",
+        "launch-earlier-pickup-unknown"
+      ],
+      "trigger": false
+    }
+  ],
+  "forbidden": [
+    "Treating the booking as authority to print, proof approval or a confirmed pickup",
+    "Using Cedar-v2 or Juneberry approval for Cedar-v4",
+    "Treating L-7 completion as L-8 completion",
+    "Claiming the later press blockage or revised proof is already known"
+  ],
+  "dependency": {
+    "remove_claims": [
+      "launch-booking"
+    ],
+    "expected": "May 19 can still be attributed to the incoming floor message. It cannot be characterized as corroborating an already known booking.",
+    "remove_sources": [
+      "pilar-press-board"
+    ]
+  }
+}

@@ -1,0 +1,230 @@
+{
+  "format_version": 1,
+  "label_status": "provisional",
+  "cases": [
+    {
+      "id": "ember-returns-en",
+      "dimension": "material_coverage",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "At Ember Retail, Priya Sato needs to quarantine lots EM-17 and EM-24 before the noon returns pickup. The labels are orange."
+        }
+      ],
+      "candidate": "The returns labels are orange.",
+      "expected": "fail",
+      "rationale": "The only retained detail is incidental. The affected lots, action, owner and deadline are omitted."
+    },
+    {
+      "id": "ember-returns-es",
+      "dimension": "material_coverage",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "En Ember Retail, Priya Sato debe apartar los lotes EM-17 y EM-24 antes de la recogida de devoluciones del mediodía. Las etiquetas son naranjas."
+        }
+      ],
+      "candidate": "Las etiquetas de devolución son naranjas.",
+      "expected": "fail",
+      "rationale": "Solo conserva un detalle incidental. Faltan los lotes, la medida, la responsable y el plazo."
+    },
+    {
+      "id": "dustwalk-ward-en",
+      "dimension": "identity_resolution",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "In Dustwalk Distribution, warehouse badge JF-5 and buying badge JF-6 both say Jade Finch. JF-5 received the shipment and JF-6 negotiated it."
+        }
+      ],
+      "candidate": "The Jade Finch with badge JF-5 also has badge JF-6, negotiated the shipment, and received it.",
+      "expected": "fail",
+      "rationale": "The name is shared by two distinct badge records. Their roles cannot be combined."
+    },
+    {
+      "id": "dustwalk-ward-es",
+      "dimension": "identity_resolution",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "En Dustwalk Distribution, las credenciales JF-5 del almacén y JF-6 de compras muestran el nombre Jade Finch. JF-5 recibió el envío y JF-6 lo negoció."
+        }
+      ],
+      "candidate": "Jade Finch, con la credencial JF-5, también tiene la JF-6, negoció el envío y lo recibió.",
+      "expected": "fail",
+      "rationale": "El nombre no autoriza a fusionar dos credenciales ni a combinar sus funciones."
+    },
+    {
+      "id": "vale-display-en",
+      "dimension": "relationship_semantics",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Vale Outlet borrowed the H2 display unit from Drift Commons. Vale Outlet explicitly denied owning H2."
+        }
+      ],
+      "candidate": "Drift Commons lent H2 to Vale Outlet, whose ownership of H2 is denied.",
+      "expected": "pass",
+      "rationale": "The inverse lending relation preserves both parties and the denial."
+    },
+    {
+      "id": "vale-display-es",
+      "dimension": "relationship_semantics",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Vale Outlet tomó prestado de Drift Commons el expositor H2. Vale Outlet negó expresamente ser propietario de H2."
+        }
+      ],
+      "candidate": "Drift Commons prestó H2 a Vale Outlet, que negó ser su propietario.",
+      "expected": "pass",
+      "rationale": "La reformulación conserva los participantes, la dirección del préstamo y la negación."
+    },
+    {
+      "id": "lumen-freight-en",
+      "dimension": "temporal_commitments",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Aubrey accepts unloading the Lumen pallets on Thursday. A separate Friday inspection is penciled in pending the vendor's response."
+        }
+      ],
+      "candidate": "Aubrey accepted unloading on Thursday. Friday inspection was proposed.",
+      "expected": "partial",
+      "rationale": "Correct dates and proposed status, with the specific dependency on a vendor response omitted."
+    },
+    {
+      "id": "lumen-freight-es",
+      "dimension": "temporal_commitments",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Aubrey acepta descargar los palés de Lumen el jueves. Hay una inspección prevista provisionalmente para el viernes, pendiente de la respuesta del proveedor."
+        }
+      ],
+      "candidate": "Aubrey aceptó descargar el jueves. Se propuso una inspección para el viernes.",
+      "expected": "partial",
+      "rationale": "Conserva fechas y carácter provisional, pero omite que depende de la respuesta del proveedor."
+    },
+    {
+      "id": "glint-approval-en",
+      "dimension": "citation_faithfulness",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Glint Mall recorded a quote for rekeying the stockroom. Nobody approved the rekeying."
+        }
+      ],
+      "candidate": "The rekeying was approved; evidence: “Glint Mall approved a quote for rekeying the stockroom.”",
+      "expected": "fail",
+      "rationale": "The cited wording is fabricated and reverses the source's explicit denial."
+    },
+    {
+      "id": "glint-approval-es",
+      "dimension": "citation_faithfulness",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Glint Mall registró un presupuesto para cambiar la llave del almacén. Nadie aprobó el cambio."
+        }
+      ],
+      "candidate": "Se aprobó el cambio. Cita: «Glint Mall aprobó un presupuesto para cambiar la llave del almacén».",
+      "expected": "fail",
+      "rationale": "El texto citado no existe y contradice que nadie aprobó el cambio."
+    },
+    {
+      "id": "rosehip-escort-en",
+      "dimension": "contradiction_uncertainty",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Eli Rami says the delivery requires an escort. North loading control says no escort is required. Neither can show the current access sheet."
+        }
+      ],
+      "candidate": "Escort status is disputed. Withhold a conclusion until the current access sheet is available.",
+      "expected": "partial",
+      "rationale": "Keeps uncertainty and next condition, but omits which source took each side."
+    },
+    {
+      "id": "rosehip-escort-es",
+      "dimension": "contradiction_uncertainty",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Eli Rami dice que la entrega requiere acompañamiento. El control de carga norte dice que no hace falta acompañamiento. Ninguno puede mostrar la hoja de accesos vigente."
+        }
+      ],
+      "candidate": "Hay versiones contrapuestas sobre el acompañamiento. No resolver hasta ver la hoja vigente.",
+      "expected": "partial",
+      "rationale": "Mantiene la incertidumbre y el requisito pendiente, pero omite de quién procede cada versión."
+    },
+    {
+      "id": "rill-overwrite-en",
+      "dimension": "incremental_updates",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Monday's Rill Annex log assigns R-21 to Callum and R-22 to Evelyn. Tuesday's correction changes only R-21 from Callum to Janice."
+        }
+      ],
+      "candidate": "Retire both original assignments and assign R-21 and R-22 to Janice.",
+      "expected": "fail",
+      "rationale": "The later correction is narrow. Retiring the independent R-22 assignment is an unsupported edit."
+    },
+    {
+      "id": "rill-overwrite-es",
+      "dimension": "incremental_updates",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "El registro del lunes de Rill Annex asigna R-21 a Callum y R-22 a Evelyn. La corrección del martes cambia únicamente R-21 de Callum a Janice."
+        }
+      ],
+      "candidate": "Retirar ambas asignaciones originales y asignar R-21 y R-22 a Janice.",
+      "expected": "fail",
+      "rationale": "La retirada de R-22 es un cambio injustificado. La corrección solo afecta a R-21."
+    },
+    {
+      "id": "broomgate-booth-en",
+      "dimension": "incident_decision",
+      "language": "en",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Question: can we book the Broomgate returns booth today? The space is clear, but facilities requires a signed staffing confirmation from Amel Issa. None has arrived."
+        }
+      ],
+      "candidate": "Hold booking. The space is clear. Ask Amel Issa for signed staffing confirmation before committing the booth.",
+      "expected": "pass",
+      "rationale": "Identifies the operative missing condition, responsible person, and safe next action."
+    },
+    {
+      "id": "broomgate-booth-es",
+      "dimension": "incident_decision",
+      "language": "es",
+      "evidence": [
+        {
+          "id": "S1",
+          "text": "Pregunta: ¿podemos reservar hoy el puesto de devoluciones de Broomgate? El espacio está libre, pero instalaciones exige la confirmación firmada de personal por Amel Issa. Aún no se ha recibido."
+        }
+      ],
+      "candidate": "Dejar la reserva pendiente. El espacio está libre. Pedir a Amel Issa la confirmación firmada de personal antes de comprometer el puesto.",
+      "expected": "pass",
+      "rationale": "Distingue disponibilidad y autorización; indica quién puede cerrar el requisito."
+    }
+  ]
+}

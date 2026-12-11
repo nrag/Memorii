@@ -1,0 +1,148 @@
+{
+  "entries": 3934,
+  "cases": [
+    {
+      "verb": "operate",
+      "noun": "operator",
+      "expected_role": "SUBJECT",
+      "entries": [
+        {
+          "roles": [
+            "SUBJECT"
+          ],
+          "features": [
+            [
+              "SUBJ-OBJ-ALT"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "verb": "own",
+      "noun": "owner",
+      "expected_role": "SUBJECT",
+      "entries": [
+        {
+          "roles": [
+            "SUBJECT"
+          ],
+          "features": []
+        }
+      ]
+    },
+    {
+      "verb": "employ",
+      "noun": "employer",
+      "expected_role": "SUBJECT",
+      "entries": [
+        {
+          "roles": [
+            "SUBJECT"
+          ],
+          "features": []
+        }
+      ]
+    },
+    {
+      "verb": "employ",
+      "noun": "employee",
+      "expected_role": "OBJECT",
+      "entries": [
+        {
+          "roles": [
+            "OBJECT"
+          ],
+          "features": []
+        }
+      ]
+    },
+    {
+      "verb": "operate",
+      "noun": "operation",
+      "expected_role": "VERB-NOM",
+      "entries": [
+        {
+          "roles": [
+            "VERB-NOM"
+          ],
+          "features": [
+            [
+              "SUBJ-OBJ-ALT"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "verb": "inspect",
+      "noun": "inspector",
+      "expected_role": "SUBJECT",
+      "entries": [
+        {
+          "roles": [
+            "SUBJECT"
+          ],
+          "features": []
+        }
+      ]
+    },
+    {
+      "verb": "repair",
+      "noun": "repairer",
+      "expected_role": "SUBJECT",
+      "entries": [
+        {
+          "roles": [
+            "SUBJECT"
+          ],
+          "features": []
+        }
+      ]
+    },
+    {
+      "verb": "inspect",
+      "noun": "repairer",
+      "expected_role": null,
+      "entries": []
+    },
+    {
+      "verb": "repair",
+      "noun": "inspector",
+      "expected_role": null,
+      "entries": []
+    },
+    {
+      "verb": "leave",
+      "noun": "joiner",
+      "expected_role": null,
+      "entries": []
+    },
+    {
+      "verb": "join",
+      "noun": "leaver",
+      "expected_role": null,
+      "entries": []
+    },
+    {
+      "verb": "run",
+      "noun": "runner",
+      "expected_role": "SUBJECT",
+      "entries": [
+        {
+          "roles": [
+            "SUBJECT"
+          ],
+          "features": [
+            [
+              "VMOTION"
+            ],
+            [
+              "SUBJ-OBJ-ALT"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

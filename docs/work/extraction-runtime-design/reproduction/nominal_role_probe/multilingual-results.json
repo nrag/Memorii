@@ -1,0 +1,561 @@
+{
+  "rows": [
+    {
+      "language": "en",
+      "verb": "operate",
+      "noun": "operator",
+      "verb_sense_count": 7,
+      "noun_sense_count": 5,
+      "links": [
+        {
+          "verb_synset": "01224744",
+          "noun_synset": "10378412",
+          "english_verb": "operate",
+          "english_noun": "operator",
+          "noun_lexfile": "18",
+          "verb_gloss": "handle and cause to function; \"do not operate machinery after imbibing alcohol\"; \"control the lever\"",
+          "noun_gloss": "an agent that operates some apparatus or machine; \"the operator of the switchboard\""
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "10378780",
+          "english_verb": "operate",
+          "english_noun": "operator",
+          "noun_lexfile": "18",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "someone who owns or operates a business; \"who is the operator of this franchise?\""
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "verb": "own",
+      "noun": "owner",
+      "verb_sense_count": 1,
+      "noun_sense_count": 2,
+      "links": [
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10388924",
+          "english_verb": "own",
+          "english_noun": "owner",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "(law) someone who owns (is legal possessor of) a business; \"he is the owner of a chain of restaurants\""
+        },
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10389398",
+          "english_verb": "own",
+          "english_noun": "owner",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "a person who owns something; \"they are searching for the owner of the car\"; \"who is the owner of that friendly smile?\""
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "verb": "operate",
+      "noun": "operation",
+      "verb_sense_count": 7,
+      "noun_sense_count": 11,
+      "links": [
+        {
+          "verb_synset": "00083809",
+          "noun_synset": "00671351",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform surgery on; \"The doctors operated on the patient but failed to save his life\"",
+          "noun_gloss": "a medical procedure involving an incision with instruments; performed to repair damage or arrest disease in a living body; \"they will schedule the operation as soon as an operating room is available\"; \"he died while undergoing surgery\""
+        },
+        {
+          "verb_synset": "00341285",
+          "noun_synset": "05701363",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "09",
+          "verb_gloss": "happen; \"What is going on in the minds of the people?\"",
+          "noun_gloss": "(psychology) the performance of some composite cognitive activity; an operation that affects mental contents; \"the process of thinking\"; \"the cognitive operation of remembering\""
+        },
+        {
+          "verb_synset": "01109863",
+          "noun_synset": "00955060",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform a movement in military or naval tactics in order to secure an advantage in attack or defense",
+          "noun_gloss": "activity by a military or naval force (as a maneuver or campaign); \"it was a joint operation of the navy and air force\""
+        },
+        {
+          "verb_synset": "01224744",
+          "noun_synset": "00409211",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "handle and cause to function; \"do not operate machinery after imbibing alcohol\"; \"control the lever\"",
+          "noun_gloss": "the activity of operating something (a machine or business etc.); \"her smooth operation of the vehicle gave us a surprisingly comfortable ride\""
+        },
+        {
+          "verb_synset": "01510827",
+          "noun_synset": "14008806",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "26",
+          "verb_gloss": "keep engaged; \"engaged the gears\"",
+          "noun_gloss": "the state of being in effect or being operative; \"that rule is no longer in operation\""
+        },
+        {
+          "verb_synset": "01510827",
+          "noun_synset": "00409211",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "keep engaged; \"engaged the gears\"",
+          "noun_gloss": "the activity of operating something (a machine or business etc.); \"her smooth operation of the vehicle gave us a surprisingly comfortable ride\""
+        },
+        {
+          "verb_synset": "01525666",
+          "noun_synset": "13525549",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "22",
+          "verb_gloss": "perform as expected when applied; \"The washing machine won't go unless it's plugged in\"; \"Does this old car still run well?\"; \"This old radio doesn't work anymore\"",
+          "noun_gloss": "process or manner of functioning or operating; \"the power of its engine determines its operation\"; \"the plane's operation in high winds\"; \"they compared the cooking performance of each oven\"; \"the jet's performance conformed to high standards\""
+        },
+        {
+          "verb_synset": "01525666",
+          "noun_synset": "00577068",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform as expected when applied; \"The washing machine won't go unless it's plugged in\"; \"Does this old car still run well?\"; \"This old radio doesn't work anymore\"",
+          "noun_gloss": "a process or series of acts especially of a practical or mechanical nature involved in a particular form of work; \"the operations in building a house\"; \"certain machine tool operations\""
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "00409211",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "the activity of operating something (a machine or business etc.); \"her smooth operation of the vehicle gave us a surprisingly comfortable ride\""
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "01095966",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "a business especially one run on a large scale; \"a large-scale farming operation\"; \"a multinational operation\"; \"they paid taxes on every stage of the operation\"; \"they had to consolidate their operations\""
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "verb": "employ",
+      "noun": "employee",
+      "verb_sense_count": 2,
+      "noun_sense_count": 1,
+      "links": [
+        {
+          "verb_synset": "02409412",
+          "noun_synset": "10053808",
+          "english_verb": "employ",
+          "english_noun": "employee",
+          "noun_lexfile": "18",
+          "verb_gloss": "engage or hire for work; \"They hired two new secretaries in the department\"; \"How many people has she employed?\"",
+          "noun_gloss": "a worker who is hired to perform a job"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "verb": "employ",
+      "noun": "employer",
+      "verb_sense_count": 2,
+      "noun_sense_count": 1,
+      "links": [
+        {
+          "verb_synset": "02409412",
+          "noun_synset": "10054657",
+          "english_verb": "employ",
+          "english_noun": "employer",
+          "noun_lexfile": "18",
+          "verb_gloss": "engage or hire for work; \"They hired two new secretaries in the department\"; \"How many people has she employed?\"",
+          "noun_gloss": "a person or firm that employs workers"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "verb": "inspect",
+      "noun": "repairer",
+      "verb_sense_count": 3,
+      "noun_sense_count": 1,
+      "links": []
+    },
+    {
+      "language": "en",
+      "verb": "repair",
+      "noun": "inspector",
+      "verb_sense_count": 5,
+      "noun_sense_count": 2,
+      "links": []
+    },
+    {
+      "language": "en",
+      "verb": "leave",
+      "noun": "joiner",
+      "verb_sense_count": 14,
+      "noun_sense_count": 2,
+      "links": []
+    },
+    {
+      "language": "es",
+      "verb": "operar",
+      "noun": "operador",
+      "verb_sense_count": 4,
+      "noun_sense_count": 2,
+      "links": [
+        {
+          "verb_synset": "01224744",
+          "noun_synset": "10378412",
+          "english_verb": "operate",
+          "english_noun": "operator",
+          "noun_lexfile": "18",
+          "verb_gloss": "handle and cause to function; \"do not operate machinery after imbibing alcohol\"; \"control the lever\"",
+          "noun_gloss": "an agent that operates some apparatus or machine; \"the operator of the switchboard\""
+        }
+      ]
+    },
+    {
+      "language": "es",
+      "verb": "poseer",
+      "noun": "propietario",
+      "verb_sense_count": 4,
+      "noun_sense_count": 3,
+      "links": [
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10389398",
+          "english_verb": "possess",
+          "english_noun": "possessor",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "a person who owns something; \"they are searching for the owner of the car\"; \"who is the owner of that friendly smile?\""
+        },
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10388924",
+          "english_verb": "own",
+          "english_noun": "owner",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "(law) someone who owns (is legal possessor of) a business; \"he is the owner of a chain of restaurants\""
+        },
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10389398",
+          "english_verb": "own",
+          "english_noun": "owner",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "a person who owns something; \"they are searching for the owner of the car\"; \"who is the owner of that friendly smile?\""
+        }
+      ]
+    },
+    {
+      "language": "es",
+      "verb": "operar",
+      "noun": "operación",
+      "verb_sense_count": 4,
+      "noun_sense_count": 7,
+      "links": [
+        {
+          "verb_synset": "00083809",
+          "noun_synset": "00671351",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform surgery on; \"The doctors operated on the patient but failed to save his life\"",
+          "noun_gloss": "a medical procedure involving an incision with instruments; performed to repair damage or arrest disease in a living body; \"they will schedule the operation as soon as an operating room is available\"; \"he died while undergoing surgery\""
+        },
+        {
+          "verb_synset": "01525666",
+          "noun_synset": "00577068",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform as expected when applied; \"The washing machine won't go unless it's plugged in\"; \"Does this old car still run well?\"; \"This old radio doesn't work anymore\"",
+          "noun_gloss": "a process or series of acts especially of a practical or mechanical nature involved in a particular form of work; \"the operations in building a house\"; \"certain machine tool operations\""
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "01095966",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "a business especially one run on a large scale; \"a large-scale farming operation\"; \"a multinational operation\"; \"they paid taxes on every stage of the operation\"; \"they had to consolidate their operations\""
+        }
+      ]
+    },
+    {
+      "language": "es",
+      "verb": "emplear",
+      "noun": "empleado",
+      "verb_sense_count": 3,
+      "noun_sense_count": 2,
+      "links": [
+        {
+          "verb_synset": "02409412",
+          "noun_synset": "10053808",
+          "english_verb": "employ",
+          "english_noun": "employee",
+          "noun_lexfile": "18",
+          "verb_gloss": "engage or hire for work; \"They hired two new secretaries in the department\"; \"How many people has she employed?\"",
+          "noun_gloss": "a worker who is hired to perform a job"
+        }
+      ]
+    },
+    {
+      "language": "es",
+      "verb": "inspeccionar",
+      "noun": "reparador",
+      "verb_sense_count": 3,
+      "noun_sense_count": 0,
+      "links": []
+    },
+    {
+      "language": "es",
+      "verb": "salir",
+      "noun": "integrante",
+      "verb_sense_count": 24,
+      "noun_sense_count": 0,
+      "links": []
+    },
+    {
+      "language": "fr",
+      "verb": "opérer",
+      "noun": "opérateur",
+      "verb_sense_count": 12,
+      "noun_sense_count": 6,
+      "links": [
+        {
+          "verb_synset": "01224744",
+          "noun_synset": "10378412",
+          "english_verb": "operate",
+          "english_noun": "operator",
+          "noun_lexfile": "18",
+          "verb_gloss": "handle and cause to function; \"do not operate machinery after imbibing alcohol\"; \"control the lever\"",
+          "noun_gloss": "an agent that operates some apparatus or machine; \"the operator of the switchboard\""
+        },
+        {
+          "verb_synset": "02244956",
+          "noun_synset": "10720453",
+          "english_verb": "deal",
+          "english_noun": "dealer",
+          "noun_lexfile": "18",
+          "verb_gloss": "do business; offer for sale as for one's livelihood; \"She deals in gold\"; \"The brothers sell shoes\"",
+          "noun_gloss": "someone who purchases and maintains an inventory of goods to be sold"
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "10378780",
+          "english_verb": "operate",
+          "english_noun": "operator",
+          "noun_lexfile": "18",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "someone who owns or operates a business; \"who is the operator of this franchise?\""
+        }
+      ]
+    },
+    {
+      "language": "fr",
+      "verb": "posséder",
+      "noun": "propriétaire",
+      "verb_sense_count": 5,
+      "noun_sense_count": 3,
+      "links": [
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10389398",
+          "english_verb": "possess",
+          "english_noun": "possessor",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "a person who owns something; \"they are searching for the owner of the car\"; \"who is the owner of that friendly smile?\""
+        },
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10388924",
+          "english_verb": "own",
+          "english_noun": "owner",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "(law) someone who owns (is legal possessor of) a business; \"he is the owner of a chain of restaurants\""
+        },
+        {
+          "verb_synset": "02204692",
+          "noun_synset": "10389398",
+          "english_verb": "own",
+          "english_noun": "owner",
+          "noun_lexfile": "18",
+          "verb_gloss": "have ownership or possession of; \"He owns three houses in Florida\"; \"How many cars does she have?\"",
+          "noun_gloss": "a person who owns something; \"they are searching for the owner of the car\"; \"who is the owner of that friendly smile?\""
+        }
+      ]
+    },
+    {
+      "language": "fr",
+      "verb": "opérer",
+      "noun": "opération",
+      "verb_sense_count": 12,
+      "noun_sense_count": 14,
+      "links": [
+        {
+          "verb_synset": "00083809",
+          "noun_synset": "00671351",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform surgery on; \"The doctors operated on the patient but failed to save his life\"",
+          "noun_gloss": "a medical procedure involving an incision with instruments; performed to repair damage or arrest disease in a living body; \"they will schedule the operation as soon as an operating room is available\"; \"he died while undergoing surgery\""
+        },
+        {
+          "verb_synset": "00341285",
+          "noun_synset": "05701363",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "09",
+          "verb_gloss": "happen; \"What is going on in the minds of the people?\"",
+          "noun_gloss": "(psychology) the performance of some composite cognitive activity; an operation that affects mental contents; \"the process of thinking\"; \"the cognitive operation of remembering\""
+        },
+        {
+          "verb_synset": "01109863",
+          "noun_synset": "00955060",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "perform a movement in military or naval tactics in order to secure an advantage in attack or defense",
+          "noun_gloss": "activity by a military or naval force (as a maneuver or campaign); \"it was a joint operation of the navy and air force\""
+        },
+        {
+          "verb_synset": "01224744",
+          "noun_synset": "00409211",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "handle and cause to function; \"do not operate machinery after imbibing alcohol\"; \"control the lever\"",
+          "noun_gloss": "the activity of operating something (a machine or business etc.); \"her smooth operation of the vehicle gave us a surprisingly comfortable ride\""
+        },
+        {
+          "verb_synset": "01510827",
+          "noun_synset": "14008806",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "26",
+          "verb_gloss": "keep engaged; \"engaged the gears\"",
+          "noun_gloss": "the state of being in effect or being operative; \"that rule is no longer in operation\""
+        },
+        {
+          "verb_synset": "01510827",
+          "noun_synset": "00409211",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "keep engaged; \"engaged the gears\"",
+          "noun_gloss": "the activity of operating something (a machine or business etc.); \"her smooth operation of the vehicle gave us a surprisingly comfortable ride\""
+        },
+        {
+          "verb_synset": "02244956",
+          "noun_synset": "01106808",
+          "english_verb": "deal",
+          "english_noun": "dealings",
+          "noun_lexfile": "04",
+          "verb_gloss": "do business; offer for sale as for one's livelihood; \"She deals in gold\"; \"The brothers sell shoes\"",
+          "noun_gloss": "the act of transacting within or between groups (as carrying on commercial activities); \"no transactions are possible without him\"; \"he has always been honest is his dealings with me\""
+        },
+        {
+          "verb_synset": "02244956",
+          "noun_synset": "01106808",
+          "english_verb": "deal",
+          "english_noun": "dealing",
+          "noun_lexfile": "04",
+          "verb_gloss": "do business; offer for sale as for one's livelihood; \"She deals in gold\"; \"The brothers sell shoes\"",
+          "noun_gloss": "the act of transacting within or between groups (as carrying on commercial activities); \"no transactions are possible without him\"; \"he has always been honest is his dealings with me\""
+        },
+        {
+          "verb_synset": "02245765",
+          "noun_synset": "01106808",
+          "english_verb": "transact",
+          "english_noun": "transaction",
+          "noun_lexfile": "04",
+          "verb_gloss": "conduct business; \"transact with foreign governments\"",
+          "noun_gloss": "the act of transacting within or between groups (as carrying on commercial activities); \"no transactions are possible without him\"; \"he has always been honest is his dealings with me\""
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "00409211",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "the activity of operating something (a machine or business etc.); \"her smooth operation of the vehicle gave us a surprisingly comfortable ride\""
+        },
+        {
+          "verb_synset": "02443849",
+          "noun_synset": "01095966",
+          "english_verb": "operate",
+          "english_noun": "operation",
+          "noun_lexfile": "04",
+          "verb_gloss": "direct or control; projects, businesses, etc.; \"She is running a relief operation in the Sudan\"",
+          "noun_gloss": "a business especially one run on a large scale; \"a large-scale farming operation\"; \"a multinational operation\"; \"they paid taxes on every stage of the operation\"; \"they had to consolidate their operations\""
+        }
+      ]
+    },
+    {
+      "language": "fr",
+      "verb": "employer",
+      "noun": "employé",
+      "verb_sense_count": 8,
+      "noun_sense_count": 1,
+      "links": [
+        {
+          "verb_synset": "02409412",
+          "noun_synset": "10053808",
+          "english_verb": "employ",
+          "english_noun": "employee",
+          "noun_lexfile": "18",
+          "verb_gloss": "engage or hire for work; \"They hired two new secretaries in the department\"; \"How many people has she employed?\"",
+          "noun_gloss": "a worker who is hired to perform a job"
+        }
+      ]
+    },
+    {
+      "language": "fr",
+      "verb": "inspecter",
+      "noun": "réparateur",
+      "verb_sense_count": 4,
+      "noun_sense_count": 1,
+      "links": []
+    },
+    {
+      "language": "fr",
+      "verb": "quitter",
+      "noun": "membre",
+      "verb_sense_count": 13,
+      "noun_sense_count": 8,
+      "links": []
+    }
+  ],
+  "limitations": [
+    "noun.person denotes a person concept, not necessarily the source verb's agent",
+    "derivational links do not identify argument order or select a word sense",
+    "cross-language links bridge synsets and can join different lexical senses",
+    "missing translations are unknown, not negatives"
+  ]
+}

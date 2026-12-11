@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>North Spur World Review</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #1d2c26;
+  --muted: #4f6257;
+  --paper: #fff;
+  --ground: #f2f4ed;
+  --rule: #d6ded3;
+  --accent: #215c47;
+  --shade: #e7f0e6;
+  color: var(--ink);
+  font: 16px/1.55 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); }
+h1, h2, h3, p { margin: 0; }
+a { color: var(--accent); }
+a:focus-visible, article:focus { outline: 2px solid var(--accent); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.shell { width: min(1100px, 100% - 2.5rem); margin-inline: auto; }
+.masthead { background: #193a30; color: #f5f8ef; padding: 1rem 0 1.6rem; }
+.masthead a { color: #dceee1; font-size: .9rem; }
+.masthead .shell { display: grid; gap: .45rem; }
+h1 { font: 500 clamp(2.5rem, 6vw, 4.5rem)/1.06 Georgia, serif; margin-top: .25rem; }
+.masthead p { color: #dce8db; }
+.view-nav { border-bottom: 1px solid var(--rule); background: var(--paper); }
+.view-nav .shell { display: flex; flex-wrap: wrap; gap: .4rem .95rem; }
+.view-nav a { display: inline-block; padding: .75rem .35rem .65rem; border-bottom: 3px solid transparent; font-weight: 640; text-decoration: none; }
+.view-nav a[aria-current="page"] { border-color: var(--accent); }
+main { padding: 1.25rem 0 3rem; }
+.view { display: grid; gap: 1rem; }
+.lead { font-size: clamp(1.04rem, 2vw, 1.2rem); max-width: 72ch; }
+.note { color: var(--muted); font-size: .9rem; }
+.panel { padding: 1.15rem 1.3rem; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; display: grid; gap: .65rem; }
+h2 { font: 530 1.66rem/1.2 Georgia, serif; }
+h3 { font-size: 1rem; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1.25rem; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: .7rem; }
+.inset { background: #f6f8f2; border: 1px solid var(--rule); border-radius: 7px; padding: .7rem .85rem; display: grid; gap: .27rem; }
+.inset p { font-size: .91rem; }
+.excerpt { font-size: 1.14rem; border-left: 4px solid var(--accent); background: var(--shade); padding: .75rem .9rem; }
+table { border-collapse: collapse; font-size: .9rem; width: 100%; }
+caption { text-align: left; font-size: 1rem; font-weight: 680; margin-bottom: .3rem; }
+th, td { padding: .28rem .2rem; border-bottom: 1px solid var(--rule); text-align: left; font-weight: normal; vertical-align: top; }
+td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tfoot td { font-weight: 700; }
+.chapters { display: grid; gap: .8rem; }
+.chapter { display: grid; gap: .6rem; }
+.message { scroll-margin-top: 1.25rem; display: grid; gap: .22rem; border-left: 3px solid #a9c5af; padding: .65rem .85rem; background: #f6f8f3; border-radius: 0 8px 8px 0; }
+.message:target { background: var(--shade); }
+.message-meta, .evidence a { color: var(--muted); font-size: .8rem; }
+.message p { white-space: pre-wrap; }
+.evidence { display: flex; flex-wrap: wrap; gap: .2rem .8rem; padding: .2rem 0 0; }
+.graph-control { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .8rem; }
+.graph-control label { font-weight: 650; }
+.graph-control select { min-width: min(17rem, 100%); }
+.graph-control select, .entity-ref { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: .32rem .55rem; }
+.entity-ref { color: var(--accent); cursor: pointer; display: inline-block; font-size: .9rem; font-weight: 650; background: var(--shade); text-align: left; }
+.entity-ref:hover { border-color: var(--accent); }
+.edge { display: flex; flex-wrap: wrap; align-items: baseline; gap: .28rem .48rem; }
+.edge .arrow { color: var(--muted); }
+.graph-entry { border-top: 1px solid var(--rule); padding: .64rem 0 .1rem; display: grid; gap: .25rem; }
+.graph-title { font-weight: 680; }
+.graph-context { font-size: .85rem; color: var(--muted); }
+.graph-entry details { font-size: .9rem; }
+.graph-entry summary { color: var(--accent); cursor: pointer; }
+.exact-cite { border-left: 2px solid #a9c5af; margin-top: .45rem; padding: .25rem .65rem; }
+.exact-cite blockquote { margin: .16rem 0 0; white-space: pre-wrap; }
+mark { background: #f7e8a6; color: var(--ink); }
+ul { margin: .1rem 0 .1rem; padding-left: 1.4rem; }
+li + li { margin-top: .45rem; }
+@media (max-width: 630px) {
+  .shell { width: calc(100% - 1.25rem); }
+  .grid { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .panel { padding: .8rem; }
+  .view-nav .shell { gap: .25rem .6rem; }
+}
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div class="shell">
+    <a id="back">← Current grading case</a>
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+  </div>
+</header>
+<nav class="view-nav" aria-label="Review sections">
+  <div class="shell">
+    <a href="#world" data-view="world">World model</a>
+    <a href="#situation" data-view="situation">Situation</a>
+    <a href="#conversation" data-view="conversation">Conversation</a>
+    <a href="#memory" data-view="memory">Expected graph</a>
+  </div>
+</nav>
+<main class="shell">
+  <div id="world" class="view"></div>
+  <div id="situation" class="view" hidden></div>
+  <div id="conversation" class="view" hidden></div>
+  <div id="memory" class="view" hidden></div>
+</main>
+<script id="review-data" type="application/json">__REVIEW_DATA__</script>
+<script>
+"use strict";
+const byId = (id) => document.getElementById(id);
+const world = JSON.parse(byId("review-data").textContent);
+const currency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
+const timestamp = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles",
+});
+const messages = new Map(world.chapters.flatMap((chapter) => chapter.messages.map((item) => [item.id, item])));
+const graph = world.expected_graph;
+const entities = new Map(graph.nodes.map((entity) => [entity.id, entity]));
+const exactEvidence = new Map(Object.entries(graph.evidence));
+
+function node(tag, text = "", className = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+function panel(title, ...parts) {
+  const element = node("section", "", "panel");
+  element.append(node("h2", title), ...parts);
+  return element;
+}
+function cards(entries) {
+  const group = node("div", "", "cards");
+  for (const [title, ...details] of entries) {
+    const card = node("div", "", "inset");
+    card.append(node("h3", title), ...details.map((detail) => node("p", detail)));
+    group.append(card);
+  }
+  return group;
+}
+function sourceLink(id, label) {
+  const link = node("a", label);
+  link.href = "#message-" + id;
+  return link;
+}
+function graphValue(value) {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) return timestamp.format(new Date(value)) + " Pacific";
+  return String(value);
+}
+function graphEvidence(ids) {
+  const details = node("details");
+  details.append(node("summary", "Exact evidence (" + ids.length + ")"));
+  for (const id of ids) {
+    const citation = exactEvidence.get(id);
+    const source = messages.get(citation.source);
+    const block = node("div", "", "exact-cite");
+    const link = node("a", timestamp.format(new Date(source.at)) + " · " + source.speaker);
+    link.href = "#citation-" + id;
+    block.append(link);
+    if (citation.field === "speaker") block.append(node("span", " · Sender attribution", "graph-context"));
+    block.append(node("blockquote", citation.quote));
+    details.append(block);
+  }
+  return details;
+}
+function financeTable(title, lines) {
+  const table = node("table");
+  const rows = node("tbody");
+  for (const line of lines) {
+    const row = node("tr");
+    const label = node("th", line.label);
+    label.scope = "row";
+    row.append(label, node("td", currency.format(line.amount_usd)));
+    rows.append(row);
+  }
+  const total = node("tfoot");
+  const row = node("tr");
+  row.append(node("td", "Total"), node("td", currency.format(lines.reduce((sum, line) => sum + line.amount_usd, 0))));
+  total.append(row);
+  table.append(node("caption", title), rows, total);
+  return table;
+}
+
+byId("title").textContent = world.title;
+byId("subtitle").textContent = world.subtitle + " · Fictional training-world draft";
+byId("back").href = world.grading_page;
+const balances = node("div", "", "grid");
+balances.append(financeTable("Assets", world.balance_sheet.assets),
+  financeTable("Liabilities and equity", world.balance_sheet.liabilities_and_equity));
+const privateDetail = node("details");
+privateDetail.append(node("summary", "Spoiler for authors · underlying cause of the oily patch"), node("p", world.author_truth));
+byId("world").append(
+  node("p", world.lead, "lead"),
+  node("p", "This page is author background for review. The Conversation tab is the proposed evidence Memorii would receive.", "note"),
+  panel("Business and locations", cards(world.business.map((item) => [item.label, item.value]))),
+  panel("Balance sheet", node("p", "As of " + world.balance_sheet.as_of, "note"), balances,
+    node("p", world.balance_sheet.scope, "note")),
+  panel("Customers and delivery volume", node("p", world.customers.overview),
+    cards(world.customers.largest.map((item) => [item.name, item.revenue_share + " of FY2024 revenue", item.profile]))),
+  panel("Suppliers and inventory", node("p", world.suppliers.overview), node("p", world.suppliers.terms),
+    cards(world.suppliers.vendors.map((item) => [item.name, item.profile]))),
+  panel("People in this case", cards(world.people.map((item) => [item.name, item.role, item.working_style]))),
+  panel("Story truth withheld from replay", privateDetail),
+);
+
+byId("situation").append(
+  panel("The dispatch decision", node("p", world.incident.question, "excerpt"), node("p", world.incident.summary),
+    node("p", "Evidence cut: " + world.incident.cut, "note"),
+    cards(world.incident.events.map((item) => [item.label, item.value]))),
+  sourceLinkLast(),
+  panel("Follow-on scenarios for review", cards(world.follow_ons.map((item) => [item.title, item.description]))),
+);
+
+function sourceLinkLast() {
+  const last = Array.from(messages.values()).at(-1);
+  return sourceLink(last.id, "Read Rosa's request in the conversation →");
+}
+
+byId("conversation").append(node("p", messages.size + " source records in delivery order. Times are Pacific.", "note"));
+for (const chapter of world.chapters) {
+  const thread = node("div", "", "chapter");
+  for (const entry of chapter.messages) {
+    const article = node("article", "", "message");
+    article.id = "message-" + entry.id;
+    article.tabIndex = -1;
+    const stamp = timestamp.format(new Date(entry.at));
+    article.append(node("p", stamp + " · " + entry.channel, "message-meta"), node("h3", entry.speaker));
+    const upstream = entry.forwarded_from || entry.reply_to;
+    if (upstream) {
+      const meta = node("p", entry.forwarded_from ? "Forwarded from " : "Reply to ", "message-meta");
+      meta.append(sourceLink(upstream, messages.get(upstream).speaker));
+      article.append(meta);
+    }
+    article.append(node("p", entry.text, "message-text"));
+    thread.append(article);
+  }
+  byId("conversation").append(panel(chapter.title, thread));
+}
+
+const graphScope = node("select");
+graphScope.id = "graph-scope";
+for (const [value, name] of [
+  ["incident", "E-41 incident and adjacent bookings"], ["all", "All entities"],
+  ...graph.nodes.map((entity) => [entity.id, entity.name + " · " + entity.kind]),
+]) {
+  const option = node("option", name);
+  option.value = value;
+  graphScope.append(option);
+}
+const selector = node("div", "", "graph-control");
+const selectorLabel = node("label", "Show");
+selectorLabel.htmlFor = graphScope.id;
+selector.append(selectorLabel, graphScope);
+const cutLinks = node("div", "", "evidence");
+cutLinks.append(sourceLink(graph.cut.after_source, "Last included message"),
+  sourceLink(graph.cut.before_source, "Rosa's question immediately after the cut"));
+const graphResults = node("section", "", "view");
+
+function entityRef(id) {
+  const button = node("button", entities.get(id).name, "entity-ref");
+  button.type = "button";
+  button.addEventListener("click", () => {
+    graphScope.value = id;
+    renderGraph();
+    graphScope.focus();
+  });
+  return button;
+}
+function graphEntry(title, body, context, evidence) {
+  const card = node("article", "", "graph-entry");
+  card.append(title);
+  if (context) card.append(node("p", context, "graph-context"));
+  if (body) card.append(node("p", body));
+  card.append(graphEvidence(evidence));
+  return card;
+}
+function renderGraph() {
+  const scope = graphScope.value;
+  const selected = new Set(scope === "incident" ? graph.incident_nodes : [scope]);
+  const includes = (id) => scope === "all" || selected.has(id);
+  const relations = graph.relationships.filter((record) => includes(record.from) || includes(record.to));
+  const facts = graph.facts.filter((record) => includes(record.subject));
+  const beliefs = graph.beliefs.filter((record) => includes(record.subject));
+  const unknowns = graph.unknowns.filter((record) => includes(record.subject));
+  const nodes = graph.nodes.filter((record) => includes(record.id));
+  const relationCards = relations.map((record) => {
+    const edge = node("div", "", "edge");
+    edge.append(entityRef(record.from), node("span", record.predicate),
+      node("span", "→", "arrow"), entityRef(record.to));
+    return graphEntry(edge, "", record.view, record.evidence);
+  });
+  const titleFor = (record, label) => {
+    const title = node("div", "", "edge");
+    title.append(entityRef(record.subject), node("span", label, "graph-title"));
+    return title;
+  };
+  const sections = [
+    ["Directed relationships", relationCards],
+    ["Facts and recorded status", facts.map((record) =>
+      graphEntry(titleFor(record, record.predicate), graphValue(record.value), record.view, record.evidence))],
+    ["Beliefs and observations", beliefs.map((record) =>
+      graphEntry(titleFor(record, record.proposition), record.reason, record.status, record.evidence))],
+    ["Still unknown", unknowns.map((record) =>
+      graphEntry(titleFor(record, record.question), record.boundary, "", record.evidence))],
+    ["Entities and identity evidence", nodes.map((record) =>
+      graphEntry(entityRef(record.id), "", record.kind, record.evidence))],
+  ];
+  graphResults.replaceChildren(...sections.filter(([, rows]) => rows.length).map(([title, rows]) => panel(title, ...rows)));
+}
+graphScope.value = "incident";
+graphScope.addEventListener("change", renderGraph);
+renderGraph();
+byId("memory").append(
+  panel("Source-backed graph at the incident",
+    node("p", "August 13, 2025 at 9:00 a.m. Pacific, immediately before Rosa asks the dispatch question."),
+    node("p", graph.cut.scope + " " + graph.cut.question_effect, "note"),
+    node("p", graph.nodes.length + " entities · " + graph.relationships.length + " relationships · " + graph.facts.length +
+      " facts · " + graph.beliefs.length + " belief and observation records", "note"),
+    cutLinks, selector),
+  graphResults,
+);
+
+let highlighted = null;
+function navigate() {
+  const target = location.hash.slice(1);
+  const citation = target.startsWith("citation-") ? exactEvidence.get(target.slice("citation-".length)) : null;
+  const source = citation ? byId("message-" + citation.source) : target.startsWith("message-") ? byId(target) : null;
+  const views = ["world", "situation", "conversation", "memory"];
+  const current = source ? "conversation" : views.includes(target) ? target : "world";
+  for (const id of views) {
+    byId(id).hidden = id !== current;
+    const link = document.querySelector('[data-view="' + id + '"]');
+    if (id === current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (highlighted) highlighted.element.textContent = highlighted.raw;
+  highlighted = null;
+  if (source && citation) {
+    const field = citation.field || "text";
+    const element = source.querySelector(field === "speaker" ? "h3" : ".message-text");
+    const raw = messages.get(citation.source)[field];
+    const start = raw.indexOf(citation.quote);
+    const end = start + citation.quote.length;
+    element.replaceChildren(document.createTextNode(raw.slice(0, start)), node("mark", citation.quote),
+      document.createTextNode(raw.slice(end)));
+    highlighted = {element, raw};
+  }
+  if (source) requestAnimationFrame(() => {
+    source.focus({preventScroll: true});
+    source.scrollIntoView({block: "start"});
+  });
+  else window.scrollTo({top: 0});
+}
+window.addEventListener("hashchange", navigate);
+navigate();
+</script>
+</body>
+</html>

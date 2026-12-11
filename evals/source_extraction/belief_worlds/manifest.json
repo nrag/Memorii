@@ -1,0 +1,49 @@
+{
+  "format_version": 1,
+  "split": "development",
+  "languages": [
+    "en",
+    "es"
+  ],
+  "worlds": [
+    {
+      "id": "meridian",
+      "scope": "workspace:meridian",
+      "mainline_count": 46,
+      "runtime_sha256": {
+        "messages.en.jsonl": "87dc3fa600fb2fb6ae2cde2a26d18d31f3216ab30ddc2b0cb5cc4e32733c7296",
+        "messages.es.jsonl": "5c0db5e0de0009467dd1cbf9eee104382f837ad13982591d77e5de805b30b317",
+        "replay.json": "75ec775dfbf8abb693cd4388bafac2d24b6389cf1fb113ed7345c9155e4a69f0",
+        "variants.en.jsonl": "8adbfe995060e404e6da5d3586f73df3e42f47cfadf1c45b2e5635ca4a8a86f6",
+        "variants.es.jsonl": "156020839f9101401b20e2c17cd56eba64b90d864641a811ee3897046b9c436c"
+      }
+    },
+    {
+      "id": "larkspur",
+      "scope": "workspace:larkspur",
+      "mainline_count": 43,
+      "runtime_sha256": {
+        "messages.en.jsonl": "37dbf84fecc13a7129d8975d69f6fd9db6325f0394a766c7105b5403cbe1e445",
+        "messages.es.jsonl": "e2c2ef766d2abf96543d142c223c95b41474c8ea1a209494d04703eccf8a1752",
+        "replay.json": "e50c2212980412395eb1e5221a1b937ffbbe448891db6def48cfa32f4136131b",
+        "variants.en.jsonl": "2870879762b481a0a59fdbe27f2b4e0e4d5749dbf6742f1f12dfd659d178df62",
+        "variants.es.jsonl": "c3fd48343c467fe5603960915b2461bc7b293165c1272fcd92a76b612d1eaab7"
+      }
+    },
+    {
+      "id": "harborlight",
+      "scope": "workspace:harborlight",
+      "mainline_count": 42,
+      "companion_scope": "workspace:marshline",
+      "runtime_sha256": {
+        "companion.en.jsonl": "575b54d3a0ba84f38e561c25a7c3b0293b704d945927f7d9c33d0de1e0d8c6a9",
+        "companion.es.jsonl": "c1145acf7ff177d6243343c75e65c097e7c69c11c83c2bf0e1e2785cdcf1aa2f",
+        "messages.en.jsonl": "58b67e698ef0e9337c547b265c1e83e4c1b6b61f64212116d779ccb8d20f71b9",
+        "messages.es.jsonl": "72d7f441cb856ce9025ca7f011d1b8eb682cd57ed68157f15dc326e17d39fec8",
+        "replay.json": "99154855392618771e2ff51640a98d93691e856112646bc022cb925fac062ecf",
+        "variants.en.jsonl": "a334d4c503312c84f678c6793cb1cf6760e029c0a79b9fec835ee18ba497da4a",
+        "variants.es.jsonl": "c0e7cadc4a663a3cbad22ea1b10051ae1f2a4031d960324d24596331d01d1dfc"
+      }
+    }
+  ]
+}

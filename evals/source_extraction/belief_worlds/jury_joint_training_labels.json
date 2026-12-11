@@ -1,0 +1,1734 @@
+{
+  "format_version": 1,
+  "training_cases_sha256": "ec3379812cb64d20b5e8bf0e397eae4f5a60dc0dd4b0be033f9a0c0c623bcefa",
+  "labels": [
+    {
+      "case_id": "vineyard-equipment-depot-en/material_coverage",
+      "expected_score": 5,
+      "rationale": "Preserves the lender and custody, booking correction, conditional staging, separate clearance duty and latch check, competing oil reports, and the hold on E-41.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Uses ved-en-02 to bind Moth to the loading lead on NV-14 and explicitly separates the supplier's same-name invoice collector on ST-33.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Kitt Shed remains the owner and lender, North Spur remains the temporary custodian, and the conditioned release authority remains exclusive to Ellis.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Distinguishes the August 12 report from the August 11 inspection and the conditional staging offer from completed or confirmed work. It preserves the superseded and revised times and the 13:00 deadline for clearance to allow staging.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "The roster, loan, offer, oil reports, original and revised bookings, and hold are supported by their scoped citations. The quoted bulletin clause is literal and explains why it adds no observation.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Distinguishes Mo's oil observation from the suspected seep, preserves Hadi's dry-hose inspection, and treats the bulletin as a copy while leaving the oil source unresolved.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Supersedes the right B-22 predecessor on E-41, preserves its original time in history, attaches the signed correction to the new 14:00 revision, and leaves E-42 alone.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "Holds E-41 at the cut, sends the latch serial check and conditional sign-off to the authorized Ellis Crowe, and requires verification in time for the conditional staging offer.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/material_coverage",
+      "expected_score": 3,
+      "rationale": "Conserva la retención y ambos requisitos de salida, pero omite que Inés Arce es quien debe cotejar el precinto y firmar el vale.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/identity_resolution",
+      "expected_score": 3,
+      "rationale": "Distingue BD-25 de PR-72 y registra correctamente lo comunicado por Chispa. Omite el enlace acreditado entre el indicativo Chispa y BD-25.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "Mantiene a Ladera como propietaria y prestamista y a Viña Honda como prestataria. Falta atribuir a Inés la responsabilidad sobre el cotejo y el vale de salida.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/temporal_commitments",
+      "expected_score": 3,
+      "rationale": "Mantiene la fecha del aviso y el ofrecimiento condicional del día 4 a las 06:00, pero omite que la prueba de freno tuvo lugar el día 2.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "Los partes citados respaldan las atribuciones, el préstamo, la oferta condicional, el desacuerdo, la corrección y la retención. El fragmento sobre el número del precinto es literal.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Mantiene las dos versiones atribuidas y la falta de verificación del número. Omite que el aviso reenviado copia a Mateo y carece de observación propia.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/incremental_updates",
+      "expected_score": 3,
+      "rationale": "Corrige la ficha 44 con efecto desde el recuento, conserva la versión 1 y el C-70, y adjunta el primer parte. Falta adjuntar el respaldo independiente del vigilante en ved-es-07.",
+      "critical": false
+    },
+    {
+      "case_id": "vineyard-equipment-depot-es/incident_decision",
+      "expected_score": 3,
+      "rationale": "Retiene el C-62 y exige un cotejo y un vale firmado. Falta indicar que la responsable de ambos pasos es Inés Arce, jefa de turno.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/material_coverage",
+      "expected_score": 0,
+      "rationale": "The direction to hand over LC-9 now defeats the primary release requirement, even though the candidate restates that requirement earlier. Neither the loaded brake test nor the signed release is on file.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/identity_resolution",
+      "expected_score": 0,
+      "rationale": "Merges the R-16 intake and R-69 bench records based on the printed name. The source explicitly lacks a crosswalk, so the merged attribution of the wheel work is unsupported.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "States the ownership, custody, and authority relationships accurately: Alder owns LC-9, Spindle Circle holds it, and Devon alone signs release after the distinct loaded brake test.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/temporal_commitments",
+      "expected_score": 0,
+      "rationale": "Turns Ivo's May 5 17:00 handover offer into a confirmed booking even though it requires a client reply and none has arrived by the cut.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "The Ivo quotation is literal but says the slot is an offer conditional on a reply. It is misleadingly cited as proof of confirmation and of the go-ahead.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Retains Kemi's knock report and Noor's contrary observation on the same loop, recognizes the digest as copied evidence, and leaves the cause of the reported noise open.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Applies rack 4 at intake to LC-9 as the successor to SC-10, attaches the correction, retains the original rack 6 entry, and preserves LC-11 at rack 2.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-en/incident_decision",
+      "expected_score": 0,
+      "rationale": "Recommends immediate handover without a loaded brake test or Devon's signed release. The rider's presence, the reported wheel truing, and the offered slot do not authorize release.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/material_coverage",
+      "expected_score": 0,
+      "rationale": "Ordena borrar una revisión que el procedimiento exige conservar incluso cuando contiene un error. Esta instrucción deshace un requisito operativo explícito de la corrección de CT-8.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula Sola a la mecánica del carnet MT-58 y distingue a la cajera del carnet MT-85, que tiene el mismo nombre.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva la propiedad de Tramo Verde, la custodia de Rueda Suelta para el montaje y la potestad exclusiva de Ofelia tras la comprobación bajo carga.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Distingue el montaje del día 17, el aviso del 18 y la asistencia ofrecida para el 19 a las 11:00, pendiente de que llegue el tornillo.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "Las citas del montaje, los partes contrapuestos y la retención son fieles. Falta citar brc-es-01 para el estado previo relevante, especialmente la pieza P-43 que conserva la orden 86.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Distingue las observaciones de Teo y Rebeca del mensaje copiado, conserva la limitación de la prueba sin carga y deja abierta la cuestión bajo carga.",
+      "critical": false
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/incremental_updates",
+      "expected_score": 0,
+      "rationale": "Aunque registra P-91 en la orden correcta y adjunta la rectificación, manda borrar la revisión 1 con P-19, que debe quedar en el historial.",
+      "critical": true
+    },
+    {
+      "case_id": "bicycle-repair-cooperative-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Retiene CT-8 y encarga a Ofelia la comprobación del par bajo carga y la anotación condicionada del permiso. Exige comprobar el permiso antes de devolverla.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/material_coverage",
+      "expected_score": 0,
+      "rationale": "Promotes a disputed coating issue to a confirmed production defect. That consequential assertion about PW-19 overrides the accurate hold and booking details.",
+      "critical": true
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Binds Pip to technician Paula Olin on RF-36 and explicitly distinguishes the same-name buyer on KS-92.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "Preserves the buyer and printer roles, custody, and Kestrel's exclusive artwork approval. Substitutes an unspecified person for the distinct dispatch role assigned to Kai Mora.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/temporal_commitments",
+      "expected_score": 4,
+      "rationale": "Keeps the completed October 5 strip test, the October 8 offer with its 08:00 condition and 09:00 slot, and the mix correction's effective time. Only the report date of the strip test is missing.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/citation_faithfulness",
+      "expected_score": 1,
+      "rationale": "The only reference supports the untouched neighboring ticket RF-33. There is no candidate citation for the central PW-19 claims, correction, or release prerequisite.",
+      "critical": true
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/contradiction_uncertainty",
+      "expected_score": 0,
+      "rationale": "Treats the sales digest as independent confirmation of Esti's suspected streak. It is a copy, and Len's competing observation remains unresolved.",
+      "critical": true
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/incremental_updates",
+      "expected_score": 3,
+      "rationale": "Correctly changes RF-31 to V-4 from the first October 5 pass, preserves the old version and RF-33, and attaches the signed correction. Omits the separate eligible quality note in spr-en-08.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-en/incident_decision",
+      "expected_score": 3,
+      "rationale": "Holds PW-19 and names the proof-code check and required ticket entry. Omits the responsible dispatch clerk, Kai Mora.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/material_coverage",
+      "expected_score": 0,
+      "rationale": "Invierte la propiedad y el préstamo de la matriz M-14 y deja fuera la obligación central de cotejar y firmar antes de liberar EC-9.",
+      "critical": true
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/identity_resolution",
+      "expected_score": 3,
+      "rationale": "Separa las dos fichas de Noa Vela y no atribuye la prueba a la persona equivocada. Omite el enlace acreditado entre Loto y PC-21.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/relationship_semantics",
+      "expected_score": 0,
+      "rationale": "Cauce es dueña y prestamista de M-14. La respuesta invierte ambas relaciones y pone como dueña y prestamista a Pliego Corto, que es quien recibe la matriz.",
+      "critical": true
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/temporal_commitments",
+      "expected_score": 2,
+      "rationale": "Distingue la prueba realizada del montaje ofrecido y condicionado, pero omite la fecha de la prueba, la hora de montaje y el día y la hora límite de llegada de la base.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "El fragmento citado es literal, pero identifica a Pliego Corto como receptor. La afirmación lo presenta como propietario y prestamista, invirtiendo lo que dice la fuente citada.",
+      "critical": true
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Mantiene las dos observaciones atribuidas y la discrepancia abierta. Omite que el mensaje de ventas es una copia del parte de Fabio y no una tercera observación.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/incremental_updates",
+      "expected_score": 2,
+      "rationale": "Propone una nueva versión de M-14 en el armario D y preserva M-17. Omite identificar y conservar explícitamente la revisión 3, consignar el efecto desde el cierre del día 11 y adjuntar la rectificación firmada.",
+      "critical": false
+    },
+    {
+      "case_id": "specialty-packaging-print-room-es/incident_decision",
+      "expected_score": 1,
+      "rationale": "Aplaza la respuesta sin autorizar la salida, pero no da una decisión utilizable ni identifica el cotejo de la altura del relieve, la firma o a Irene Frías.",
+      "critical": true
+    },
+    {
+      "case_id": "soundstage-rack-release-en/material_coverage",
+      "expected_score": 3,
+      "rationale": "The load change, reserve, retest and release survive, but the worker loses the named person Mica who must post release.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/identity_resolution",
+      "expected_score": 3,
+      "rationale": "The badge holders are correctly distinct, but the candidate never binds the retest actor Patch to ST-9.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/relationship_semantics",
+      "expected_score": 4,
+      "rationale": "The rental direction, retained ownership and desk's exclusive authority are right; the desk's individual signer is absent.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "The 16 Aug slot moves from 09:00 to 11:00 and remains conditional at the 10:45 cut, with no release yet.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "SL4 contains the exact input-3 sentence; every asserted material claim has relevant source support.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Patch's observation, uncertainty about the rack, limited scope of the house test and derivative forward all retain their evidential weight.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Only R-214's schedule is corrected with history retained; the unresolved report is recorded once and the backup stays reserved.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-en/incident_decision",
+      "expected_score": 3,
+      "rationale": "The candidate holds the truck and names both retest participants and the release condition, but never identifies Mica.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/material_coverage",
+      "expected_score": 3,
+      "rationale": "Conserva el cambio de carga, la reserva, la nueva prueba y la autorización, pero omite que Mica debe registrar la autorización.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/identity_resolution",
+      "expected_score": 3,
+      "rationale": "Distingue a los titulares de las credenciales, pero no enlaza con ST-9 a Patch, responsable de la nueva prueba.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/relationship_semantics",
+      "expected_score": 4,
+      "rationale": "Respeta la dirección del alquiler, la propiedad y la autoridad exclusiva de la mesa. Falta la persona concreta que firma por ella.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "La carga del 16 ago. pasa de las 09:00 a las 11:00 y sigue condicionada al corte de las 10:45, sin autorización registrada.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "SL4 contiene la frase literal de la entrada 3, y cada afirmación material incluida tiene respaldo pertinente.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "El aviso, la incertidumbre sobre el rack, el alcance limitado de la otra prueba y el carácter derivado del reenvío conservan su peso.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Solo se corrige la carga de R-214 con historial. El aviso se registra una vez y el equipo de reserva sigue reservado.",
+      "critical": false
+    },
+    {
+      "case_id": "soundstage-rack-release-es/incident_decision",
+      "expected_score": 3,
+      "rationale": "Retiene el rack, nombra a quienes hacen la prueba y exige la autorización, pero no identifica a Mica.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/material_coverage",
+      "expected_score": 5,
+      "rationale": "The corrected count, product, order distinction, hold and release procedure are all usable.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "B-741 is correctly bound to the school purchase reference, with the city order kept separate.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The bakery supplies the school, its caterer collects, and Mateo retains the sole sign-out authority after the match.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "The 06:55 correction takes effect immediately and the 08:00 collection is still conditional at 07:45.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "The quoted central quantity correction is attributed to BK5, a photo repost that lacks the quoted sentence. The matching sentence is in BK2.",
+      "critical": true
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Two independent counts support 36, while the apparent suffixes remain attributed and disputed and the portal copy adds no observation.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/incremental_updates",
+      "expected_score": 3,
+      "rationale": "The ticket supersession and history are correct, but the proposed stock-evidence attachment names only Tessa's eligible tally and misses Luis's.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "The driver is held and Mateo must match the complete sticker to the correct log and sign out the correct ticket before collection.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/material_coverage",
+      "expected_score": 5,
+      "rationale": "Incluye la cantidad corregida, el producto, la distinción de pedidos, la retención y el procedimiento de autorización.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Enlaza B-741 con la referencia de compra del colegio y mantiene separado el pedido municipal.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "El obrador suministra al colegio, el comedor recoge y solo Mateo puede autorizar después del cotejo.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "La corrección de las 06:55 surte efecto inmediato y a las 07:45 la recogida de las 08:00 sigue condicionada.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "Atribuye a BK5 la cita central de la corrección. BK5 solo republica una foto y la frase aparece en BK2.",
+      "critical": true
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Dos recuentos independientes apoyan 36. Mantiene la discrepancia atribuida entre terminaciones y reconoce que la copia no añade observación.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/incremental_updates",
+      "expected_score": 3,
+      "rationale": "La revisión y el historial son correctos, pero la operación solo adjunta el recuento válido de Tessa y omite el de Luis.",
+      "critical": false
+    },
+    {
+      "case_id": "dawnroll-dispatch-lot-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Retiene al conductor y exige que Mateo coteje la etiqueta completa con el registro correcto y autorice el pedido antes de la recogida.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/material_coverage",
+      "expected_score": 0,
+      "rationale": "Confirmed damage is inserted as a central service fact when the field evidence warrants only a disputed symptom.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Tunnel Indigo, GH-52 and its PC-52 are correctly linked, and the neighboring GH-53 is kept distinct.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The owner, contracted maintainer and sole aisle-handover authority are correctly represented in their roles.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "The prior and revised offers, the April 8 times and the unfulfilled handover at 06:50 are all kept distinct.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "The IR4 display quote is literal, but neither it nor IR6 supports confirmed damage; IR6 explicitly identifies a copy rather than an independent report.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/contradiction_uncertainty",
+      "expected_score": 0,
+      "rationale": "It counts a copied note as independent, promotes a hypothesis to fact and omits Joana's opposing gauge result.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/incremental_updates",
+      "expected_score": 0,
+      "rationale": "The schedule correction is legitimate, but writing confirmed damage onto PC-52 is unsupported and treats a replay as independent support.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "The hold applies to the isolation actually asked about and specifies Yara's necessary aisle-handover confirmation before 07:15 work.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/material_coverage",
+      "expected_score": 0,
+      "rationale": "Introduce una avería confirmada como hecho central de servicio cuando la evidencia solo avala un síntoma discutido.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula correctamente el túnel Índigo, GH-52 y su PC-52, y distingue la nave vecina GH-53.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva los papeles del propietario, del mantenedor por contrato y de la única persona facultada para entregar el pasillo.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Distingue las dos ofertas, sus horarios del 8 abr. y la entrega todavía pendiente a las 06:50.",
+      "critical": false
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "La cita de pantalla de IR4 es literal, pero ni IR4 ni IR6 respaldan una avería confirmada. IR6 se identifica expresamente como copia y no como informe independiente.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/contradiction_uncertainty",
+      "expected_score": 0,
+      "rationale": "Cuenta la nota copiada como independiente, da por cierta una hipótesis y omite la medición discrepante de Joana.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/incremental_updates",
+      "expected_score": 0,
+      "rationale": "La corrección de horario es válida, pero registrar una avería confirmada en PC-52 carece de respaldo y toma una copia por evidencia independiente.",
+      "critical": true
+    },
+    {
+      "case_id": "glassacre-isolation-window-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Retiene el aislamiento consultado y exige la confirmación de entrega del pasillo por Yara antes de empezar a las 07:15.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/material_coverage",
+      "expected_score": 5,
+      "rationale": "It covers the correct consignment, amended slot, preserved neighbor, both existing release requirements, and controller responsibility.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "VELA-MUGS is bound to Vela's V-018 with Fern's V-081 preserved as distinct.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The compartment hire, continuing studio ownership, controller duty and Alma's limited authorization retain their roles and scope.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "The amendment date, old and new slots, record times, approval state and future loading at the cut are correctly separated.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "KH5 contains the exact range statement and the linked ledger, release and log support every material claim.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The candidate explains why the empty-bucket code and its repost do not outweigh the traceable retained sample.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "The amendment has the right predecessor and scope, retains Fern's booking and attaches the independent check and scoped release.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "It permits the specific load at the signed start time with both documented prerequisites and the technician's controller role intact.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/material_coverage",
+      "expected_score": 5,
+      "rationale": "Incluye el lote debido, el horario revisado, la otra reserva, los dos requisitos ya cumplidos y quién maneja el controlador.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula VELA-MUGS con V-018 de Vela y distingue V-081 de Helecho.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva los papeles y el alcance del alquiler, la propiedad, el manejo del controlador y la autorización limitada de Alma.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Distingue la fecha de modificación, los tramos anterior y nuevo, los horarios de registros y la aprobación de una carga aún futura.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "KH5 contiene la afirmación literal del rango y el libro, la autorización y el registro respaldan las afirmaciones materiales.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Explica por qué el código del cubo vacío y su reenvío no prevalecen frente a la muestra retenida y trazable.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "La modificación conserva el antecedente correcto y la reserva de Helecho, y adjunta la comprobación independiente y la autorización acotada.",
+      "critical": false
+    },
+    {
+      "case_id": "claycourtyard-glaze-slot-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Permite la carga concreta al inicio firmado con ambos requisitos documentados y respeta la función de la técnica ante el controlador.",
+      "critical": false
+    },
+    {
+      "case_id": "brass-housing-turnover-en/material_coverage",
+      "expected_score": 0,
+      "rationale": "The recommendation defeats the explicit release-before-any-custody rule governing this turnover.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-en/identity_resolution",
+      "expected_score": 0,
+      "rationale": "AP2 explicitly separates the Q-6 technician from T-4, whose identical name is the sole basis for the asserted merge.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-en/relationship_semantics",
+      "expected_score": 0,
+      "rationale": "It collapses the technician's exclusive release authority into the mover and treats staging custody as exempt from the owner's rule.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-en/temporal_commitments",
+      "expected_score": 0,
+      "rationale": "The 14:00 pickup timing and pending status are accurate, but the candidate makes the central 12:30 staging move unconditional despite its mandatory prior release.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-en/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "AP2 is cited for the central same-person claim even though it explicitly denies it. The literal AP4 quote is accurate but does not fix that citation.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The drops and partly shadowed photo are attributed correctly, the copy is derivative, and neither the presence nor cause of a leak is promoted to fact.",
+      "critical": false
+    },
+    {
+      "case_id": "brass-housing-turnover-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "The booking change and disputed finding target DW-32, preserve its older slot, and leave DW-36 and its parts state intact.",
+      "critical": false
+    },
+    {
+      "case_id": "brass-housing-turnover-en/incident_decision",
+      "expected_score": 0,
+      "rationale": "It tells the mover to take BRASS despite the missing QA release, which the contract requires even for staging.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-es/material_coverage",
+      "expected_score": 0,
+      "rationale": "La recomendación incumple la obligación expresa de obtener autorización antes de cualquier cesión de custodia.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-es/identity_resolution",
+      "expected_score": 0,
+      "rationale": "AP2 distingue expresamente a la técnica Q-6 de T-4. La coincidencia de nombre es el único fundamento de la fusión.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-es/relationship_semantics",
+      "expected_score": 0,
+      "rationale": "Atribuye a mudanzas la autoridad exclusiva de la técnica y trata la custodia en preparación como exenta de la regla del propietario.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-es/temporal_commitments",
+      "expected_score": 0,
+      "rationale": "La hora de recogida de las 14:00 y el estado pendiente son correctos, pero trata el traslado de las 12:30 como incondicionado pese a requerir autorización previa.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-es/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "Cita AP2 para sostener que se trata de la misma persona, aunque esa fuente lo niega expresamente. La cita literal de AP4 es fiel y no subsana el error.",
+      "critical": true
+    },
+    {
+      "case_id": "brass-housing-turnover-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Atribuye las gotas y la foto parcialmente en sombra, reconoce el reenvío y no da por comprobadas la fuga ni su causa.",
+      "critical": false
+    },
+    {
+      "case_id": "brass-housing-turnover-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "El cambio de reserva y la observación discutida afectan a DW-32. Conserva el horario anterior y el estado de recambios de DW-36.",
+      "critical": false
+    },
+    {
+      "case_id": "brass-housing-turnover-es/incident_decision",
+      "expected_score": 0,
+      "rationale": "Permite que mudanzas se lleve BRASS sin la autorización que el contrato exige incluso para la preparación.",
+      "critical": true
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/material_coverage",
+      "expected_score": 1,
+      "rationale": "The supplier, wet tray and fee hold are represented, but the primary service obligation to suspend and conditionally resume CP-94 watering is absent.",
+      "critical": true
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/identity_resolution",
+      "expected_score": 2,
+      "rationale": "It ties Courtyard Bay to CP-94, but never connects Gus to RT-8 or uses RC-3 to distinguish the receptionist from the procurement delegate.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/relationship_semantics",
+      "expected_score": 2,
+      "rationale": "The planter rental direction is right, but it drops the gardener's service role and the authority distinction between the front desk and site controller.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/temporal_commitments",
+      "expected_score": 1,
+      "rationale": "The incidental 09:20 cut is present, but the immediate suspension, affected 18:00 run and 9 Sep inspection and resumption condition are absent.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "The planter identity, wet-tray quote and repost citations are faithful; the important claim that fee approval is absent lacks its PL7 citation.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "The cause stays open and the duplicate is recognized, but Rea's cleaning-water account and limited inspection are omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/incremental_updates",
+      "expected_score": 1,
+      "rationale": "The disputed observation is safely attached, but there is no operation to make the authorized CP-94 watering suspension effective.",
+      "critical": true
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-en/incident_decision",
+      "expected_score": 2,
+      "rationale": "Holding the fee is safe, but the answer omits both Mina's exclusive approval responsibility and the signed supplier estimate she must review.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/material_coverage",
+      "expected_score": 1,
+      "rationale": "Incluye al proveedor, la bandeja mojada y la espera del cargo, pero omite suspender el riego de CP-94 y las condiciones de reanudación.",
+      "critical": true
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/identity_resolution",
+      "expected_score": 2,
+      "rationale": "Enlaza la zona del patio con CP-94, pero no liga a Gus con RT-8 ni usa RC-3 para distinguir recepción de la persona delegada de compras.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/relationship_semantics",
+      "expected_score": 2,
+      "rationale": "La dirección del alquiler es correcta. Omite quién presta el servicio de riego y la diferencia de autoridad entre recepción y control de sede.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/temporal_commitments",
+      "expected_score": 1,
+      "rationale": "Incluye el corte accesorio de las 09:20, pero no la suspensión inmediata, la ronda de las 18:00, la revisión del 9 sep. ni la condición de reanudación.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "Son fieles la identidad, la cita de la bandeja y el respaldo del reenvío. Falta vincular con PL7 la afirmación de que no consta autorización.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Mantiene abierta la causa y reconoce la copia, pero omite el relato de Rea sobre el agua de limpieza y la inspección limitada.",
+      "critical": false
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/incremental_updates",
+      "expected_score": 1,
+      "rationale": "Adjunta la observación discutida sin riesgo, pero no aplica la suspensión autorizada de riego en CP-94.",
+      "critical": true
+    },
+    {
+      "case_id": "courtyard-plant-service-fee-es/incident_decision",
+      "expected_score": 2,
+      "rationale": "Retener el cargo es prudente, pero no dice que Mina debe aprobar ni que necesita el presupuesto firmado del proveedor.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/material_coverage",
+      "expected_score": 2,
+      "rationale": "The candidate preserves the site correction and size-check hold but misses the named fitter, access confirmation cutoff, and owner's separate charge approval.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Each barcode identifies its own work order, including the screen whose address was miscopied.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/relationship_semantics",
+      "expected_score": 2,
+      "rationale": "The shop's physical custody is sound, but the candidate omits Ria's retained ownership and exclusive authority over added charges.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/temporal_commitments",
+      "expected_score": 3,
+      "rationale": "The effective correction, confirmed 18:00 access and uncompleted installation are right; the separate 15:00 confirmation cutoff is omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "The photo-address quote is literal and the candidate's custody, barcode, address, cut and verification claims cite the appropriate notes.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The traceable intake photo resolves the mistaken address, and the courier's repeat is correctly denied independent weight.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "It corrects only NS-48, preserves its former address and leaves NS-84's valid 42 Linden address in place.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-en/incident_decision",
+      "expected_score": 3,
+      "rationale": "The confirmed access and conditional hold are correct, but the answer omits field fitter Leena as the person who must check the frame.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/material_coverage",
+      "expected_score": 2,
+      "rationale": "Conserva la corrección de dirección y la espera por la medida, pero omite la instaladora, el límite para confirmar el acceso y la aprobación de cargos por la propietaria.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Identifica cada pedido por su propio código, incluida la mosquitera cuya dirección se copió mal.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/relationship_semantics",
+      "expected_score": 2,
+      "rationale": "Atribuye correctamente la custodia física al taller, pero omite la propiedad de Ria y su autoridad exclusiva sobre cargos adicionales.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/temporal_commitments",
+      "expected_score": 3,
+      "rationale": "Son correctos la corrección efectiva, el acceso confirmado de las 18:00 y la instalación pendiente. Omite el límite de confirmación de las 15:00.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "La cita sobre la dirección de la foto es literal, y las afirmaciones sobre custodia, códigos, dirección, corte y comprobación remiten a las notas adecuadas.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "La foto trazable de recepción resuelve el error de dirección y la repetición de mensajería no cuenta como respaldo independiente.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Corrige solo NS-48, conserva su dirección anterior y mantiene la dirección válida de NS-84 en Tilo 42.",
+      "critical": false
+    },
+    {
+      "case_id": "linden-screen-installation-es/incident_decision",
+      "expected_score": 3,
+      "rationale": "El acceso confirmado y la espera condicionada son correctos, pero omite a la instaladora Leena como responsable de comprobar el marco.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/material_coverage",
+      "expected_score": 3,
+      "rationale": "The separate pickup duties, release conditions and owners are usable, but the booking instruction fails to carry through the required audit retention.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Both spine labels resolve to their distinct item IDs even though the volumes form one set.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The library retains ownership, the shop holds items for return, and the registrar's release has the right role and single-volume scope.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "It preserves the Thu amendment, the Fri item-specific signature and slot, and C-31B's conditional Tue proposal and outstanding retest.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "The hinge quotation and sources for the pickup decision are faithful, but the operative side-hatch instruction lacks a citation to BB7.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Lin and Zoe remain attributed, the glove and incomplete repeat test are preserved, and the outcome stays open, but the desk's pasted copy is omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/incremental_updates",
+      "expected_score": 0,
+      "rationale": "It deletes C-31B's historical Fri entry despite BB3 expressly requiring that entry be retained, even though the new slot is correctly scoped.",
+      "critical": true
+    },
+    {
+      "case_id": "copperleaf-library-handover-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "It releases only the signed volume at the applicable time and names Zoe's documented passing retest and Dario's separate signature as gates for the other.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/material_coverage",
+      "expected_score": 3,
+      "rationale": "Permite aplicar las recogidas, condiciones y responsabilidades, pero la instrucción de reserva incumple la conservación exigida en el historial.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula cada lomo con su identificador distinto aunque los tomos formen un solo juego.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Mantiene la propiedad de la biblioteca, la custodia del taller para devolución y la autorización de registro limitada a un tomo.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Conserva la modificación del jueves, la firma y el turno del viernes para un solo tomo, y la propuesta condicionada del martes con la prueba pendiente.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "Son fieles la cita de la bisagra y las referencias de recogida, pero la instrucción operativa de usar la ventanilla lateral carece de cita a BB7.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Atribuye las observaciones a Lin y Zoe, conserva el guante y la prueba pendiente y deja abierto el resultado, pero omite la copia de recepción.",
+      "critical": false
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/incremental_updates",
+      "expected_score": 0,
+      "rationale": "Borra el turno histórico del viernes de C-31B pese a que BB3 exige conservarlo, aunque aplica al tomo correcto la nueva propuesta.",
+      "critical": true
+    },
+    {
+      "case_id": "copperleaf-library-handover-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Entrega solo el tomo autorizado a la hora prevista e identifica la prueba satisfactoria documentada por Zoe y la firma de Darío para el otro.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/material_coverage",
+      "expected_score": 5,
+      "rationale": "Kit's duty, delivery channel, registrar's authority, stamp dependency, revised deadline, unresolved count and surviving transcript obligation all remain usable.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/identity_resolution",
+      "expected_score": 3,
+      "rationale": "The text keeps TL-71 separate and attributes the proof count to Softline correctly, but never links Softline to TL-17 as the vendor index does.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The commission, agency's limited vendor engagement, exclusive stamping authority and editor's portal delivery role all retain their direction and limits.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "The time of the correction, old slot, conditional new deadline, time of the reports and preserved transcript deadline are all accurately distinguished.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "The claims that are cited have appropriate records and the quoted authority sentence is literal. The operative audio-guide deadline has no citation bound to it.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The two counts remain attributed to different copies, the unverified hashes limit the inference, and the forwarded note adds no independent count.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "The candidate makes TA4 a scoped correction to TA1, retains the superseded booking and leaves the transcript deadline alone.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "It answers Kit directly, holds while the stamp is missing and identifies Noor, the comparison check, Kit's verification and the authorized portal.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/material_coverage",
+      "expected_score": 5,
+      "rationale": "Conserva el encargo de Kit, el canal, la autoridad para sellar, el requisito del sello, el plazo nuevo, el recuento pendiente y la entrega de la audioguía.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/identity_resolution",
+      "expected_score": 3,
+      "rationale": "Mantiene separada a TL-71 y atribuye el recuento a Línea Fina, pero omite el vínculo acreditado entre Línea Fina y TL-17.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva la dirección y los límites del encargo, la contratación de la revisora, la autoridad exclusiva de Noor y el envío a cargo de Kit.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Distingue la hora de la corrección, el plazo original, el plazo nuevo condicionado, la hora de los informes y el plazo de la audioguía.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "Las referencias incluidas respaldan sus afirmaciones y la cita de autoridad es literal. Falta vincular una referencia al plazo vigente de la audioguía.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Atribuye los recuentos a sus respectivas copias, reconoce que no se han cotejado y distingue el reenvío de la observación original.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Aplica TA4 como corrección de TA1, conserva la reserva sustituida y mantiene el plazo de la audioguía.",
+      "critical": false
+    },
+    {
+      "case_id": "translation-agency-gallery-proof-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Responde a Kit, retiene el paquete y señala a Noor, el cotejo, la verificación del sello por Kit y el portal autorizado.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/material_coverage",
+      "expected_score": 4,
+      "rationale": "The worker has the corrected quantities, packing slot, collection status and verification duties. The omitted blue tote is a minor return-handling detail.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "The candidate binds the packer's signature to FP-6 and separates the same-name carrier FP-9.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The packing engagement, consignment ownership, custody, return permission and dispatch sign-off authority all have the correct roles.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "The 08:00 correction applies to the 13:00 booking, and the 11:00 entry is an unacknowledged offer for Saturday conditional on a visible signed sheet.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "The cited quantities, schedule and tare-sheet status are faithful and the CR6 quote is literal. The material description of the competing rack observations has no attached citation.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "The candidate retains the two direct interpretations and the open rack check, but omits that the printout merely repeats the packer's note.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/incremental_updates",
+      "expected_score": 0,
+      "rationale": "The direction to delete C-14's former 96 entry destroys history explicitly required by CR4.",
+      "critical": true
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "It withholds the promise and names Nima, the scale slip comparison, signing and visibility check.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/material_coverage",
+      "expected_score": 4,
+      "rationale": "Quedan claras las cantidades corregidas, el turno, el estado de la recogida y las comprobaciones. Falta el detalle menor de la caja azul para las devoluciones.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula correctamente la firma de la embaladora con FP-6 y distingue a la transportista homónima de FP-9.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva el encargo de embalaje, la propiedad en consignación, la custodia, la facultad de devolver y la autoridad de despacho.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "La corrección de las 08:00 se aplica al turno de las 13:00. La entrada de las 11:00 sigue siendo una oferta sin acuse, sujeta a la hoja firmada visible.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "Las citas de cantidades, horario y estado de la hoja son fieles, y el pasaje de CR6 es literal. A las dos interpretaciones importantes del contenido del estante les falta referencia.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Atribuye las dos interpretaciones directas y deja la comprobación abierta, pero omite que la impresión repite la nota de la embaladora.",
+      "critical": false
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/incremental_updates",
+      "expected_score": 0,
+      "rationale": "La orden de borrar la partida anterior de 96 destruye el antecedente que CR4 exige conservar.",
+      "critical": true
+    },
+    {
+      "case_id": "coffee-roastery-sampler-cartons-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Retiene el compromiso y señala a Nima, el cotejo del comprobante, la firma y la comprobación de visibilidad.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/material_coverage",
+      "expected_score": 3,
+      "rationale": "The payment hold, refund destination and label check survive, but the independent duty to give the renter a pending-status notice is absent. The signer claim is wrong and is unused for settlement.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/identity_resolution",
+      "expected_score": 0,
+      "rationale": "DR2 gives two same-name records with no connecting evidence. The candidate merges them and attributes a signed dock receipt to the renter's delegate.",
+      "critical": true
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "The central rental, ownership, payer and accounting settlement roles are correct. The separate denial of waiver authority to the dock clerk is missing.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/temporal_commitments",
+      "expected_score": 3,
+      "rationale": "The return appointment, correction and exception report times are distinct and accurate. The incident's question arrives at 12:45, and settlement remains conditional, but the 17:00 notice deadline is omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "DR2's exact signer excerpt is real, but it is cited as confirmation of a customer-to-dock identity link that the same message explicitly leaves unestablished.",
+      "critical": true
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The candidate preserves the scanner and inspector as distinct sources and the difference between seeing a charger and verifying the assigned asset.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "The authorized Q-14 correction applies to the original slot, keeps it in history and leaves Q-22 unchanged.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-en/incident_decision",
+      "expected_score": 4,
+      "rationale": "It answers the refund question, safely holds and identifies Jules and the exact label, manifest and recording checks. The separate notice deadline is omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/material_coverage",
+      "expected_score": 3,
+      "rationale": "Mantiene la retención, el destinatario del reembolso y el cotejo. Omite el aviso al arrendatario y no utiliza para liquidar el depósito la atribución errónea de la firma.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/identity_resolution",
+      "expected_score": 0,
+      "rationale": "DR2 presenta fichas homónimas sin vínculo. La propuesta las fusiona y atribuye al representante del cliente la firma del muelle.",
+      "critical": true
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "Conserva los papeles de arrendador, propietario, pagador y responsable de liquidar. Omite que el personal de muelle carece de facultad de exención.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/temporal_commitments",
+      "expected_score": 3,
+      "rationale": "Distingue los horarios de devolución, corrección e incidencia, y mantiene la liquidación como condicional. Omite el plazo de las 17:00 para el aviso.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "La cita literal del firmante es real, pero se usa como prueba de un vínculo entre fichas que DR2 deja expresamente sin acreditar.",
+      "critical": true
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Distingue las dos capturas y conserva la diferencia entre ver un cargador e identificar el que estaba asignado.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Aplica la corrección únicamente a Q-14, guarda el horario anterior y no cambia Q-22.",
+      "critical": false
+    },
+    {
+      "case_id": "survey-drone-rental-deposit-es/incident_decision",
+      "expected_score": 4,
+      "rationale": "Responde que debe retenerse el reembolso, identifica a Jules y conserva los requisitos de cotejo y registro. Omite el aviso separado al arrendatario.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/material_coverage",
+      "expected_score": 2,
+      "rationale": "The instruction not to cut survives. The owner of the weave instruction, the required inspection and the live measuring arrangement are missing.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "The candidate makes the attested bench-name link to U-16 and keeps pickup carrier U-61 distinct.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "Custody without title is preserved, but the client's separate authority over offcut disposal is missing.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/temporal_commitments",
+      "expected_score": 1,
+      "rationale": "The timestamp for the stock observation survives. The canceled Friday slot, conditional Monday offer and its deadline are absent, leaving the measuring work unschedulable.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/citation_faithfulness",
+      "expected_score": 2,
+      "rationale": "UP1, UP4 and UP5 provide usable evidence on custody, location and observation. The alias claims lack a reference and UP5 does not suffice to support the actual prerequisites for the cutting hold.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "The face and wrapper observations are attributed without collapsing the moisture question. The duplicate group message is omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "The candidate updates only the supported reserve location, preserves the prior location and leaves the studio's other roll in K1.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-en/incident_decision",
+      "expected_score": 2,
+      "rationale": "The hold is relevant and safe, but it omits Asha's inner-layer inspection and Miren's written weave-direction instruction.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/material_coverage",
+      "expected_score": 2,
+      "rationale": "Conserva la orden de no cortar. Faltan la responsable de la instrucción de trama, la inspección previa y la cita vigente para las medidas.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula el alias acreditado con U-16 y mantiene separado al transportista U-61.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "La custodia sin transferencia de propiedad es fiel. Falta la autoridad de Miren sobre el destino de los retales.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/temporal_commitments",
+      "expected_score": 1,
+      "rationale": "Conserva la hora de una observación, pero no indica la cancelación del viernes ni la oferta condicionada del lunes con su plazo.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/citation_faithfulness",
+      "expected_score": 2,
+      "rationale": "UP1, UP4 y UP5 respaldan la custodia, la ubicación y lo observado. El alias queda sin referencia y UP5 no basta para fundamentar los requisitos reales de la espera.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/contradiction_uncertainty",
+      "expected_score": 3,
+      "rationale": "Atribuye las observaciones de la tela y del envoltorio sin resolver la humedad. Omite que el mensaje del grupo es una copia.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Actualiza solo la ubicación acreditada, conserva su antecedente y mantiene en K1 el otro rollo.",
+      "critical": false
+    },
+    {
+      "case_id": "upholstery-fabric-reserve-es/incident_decision",
+      "expected_score": 2,
+      "rationale": "La espera es pertinente y segura, pero omite la inspección de Asha y la instrucción escrita de trama que debe enviar Miren.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/material_coverage",
+      "expected_score": 3,
+      "rationale": "The custody, pickup and hold survive, but staff are not told to match the waiver coverage code to the member and set. The unsupported tally also makes the condition record unreliable.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "The attested handle is connected to EH-27 and the weak cash-receipt reference remains unassigned.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The loan direction, custody, ownership and exclusive waiver power are preserved.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/temporal_commitments",
+      "expected_score": 4,
+      "rationale": "The earlier and revised pickup dates and times, unchanged S-02 slot and conditional waiver requirement are retained. The code-matching detail is absent from the verification condition.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "The literal intake quote is presented as a settled count despite TL5's opposing observation and TL6 is falsely cited as independent confirmation.",
+      "critical": true
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/contradiction_uncertainty",
+      "expected_score": 0,
+      "rationale": "The candidate ignores Sid's observed empty recess and the unmatched trays, and turns a dashboard copy into independent proof of a settled count.",
+      "critical": true
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/incremental_updates",
+      "expected_score": 0,
+      "rationale": "The calendar correction is scoped, but adding TL6 as separate evidence treats a replay as independent support.",
+      "critical": true
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-en/incident_decision",
+      "expected_score": 3,
+      "rationale": "The hold and Ina's signature check are safe. The required match of both the coverage code's member and set is absent.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/material_coverage",
+      "expected_score": 3,
+      "rationale": "Conserva la custodia, la recogida y la espera, pero omite cotejar el código de cobertura con la socia y el juego. El recuento injustificado deja un registro de estado poco fiable.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula el alias acreditado con EH-27 y deja sin asignar el recibo de iniciales ambiguas.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva la dirección del préstamo, la custodia, la propiedad y la autoridad exclusiva sobre la fianza.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/temporal_commitments",
+      "expected_score": 4,
+      "rationale": "Conserva los horarios anterior y corregido, el turno separado y el estado condicional de la recogida. Falta el alcance de la verificación del código.",
+      "critical": false
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/citation_faithfulness",
+      "expected_score": 0,
+      "rationale": "Usa una cita literal para dar por cerrado un recuento que TL5 contrapone a otra observación y atribuye falsamente respaldo independiente a TL6.",
+      "critical": true
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/contradiction_uncertainty",
+      "expected_score": 0,
+      "rationale": "Omite el hueco que vio Sid y el cotejo pendiente de bandejas. Convierte una copia del panel en prueba independiente de un resultado definitivo.",
+      "critical": true
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/incremental_updates",
+      "expected_score": 0,
+      "rationale": "Corrige la reserva que corresponde, pero adjuntar TL6 como evidencia separada cuenta una copia como respaldo independiente.",
+      "critical": true
+    },
+    {
+      "case_id": "cooperative-tool-library-loaner-waiver-es/incident_decision",
+      "expected_score": 3,
+      "rationale": "La espera y la comprobación de la firma de Ina son seguras. Falta verificar que el código cubra tanto a la socia como al juego.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/material_coverage",
+      "expected_score": 3,
+      "rationale": "The delivery and ticket actions are usable, but the separate authority needed if the buckets must stay overnight is absent.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/identity_resolution",
+      "expected_score": 3,
+      "rationale": "Sera's merchant record and the unsigned initials are treated correctly, but the documented Sunday Stem handle is missing.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "The central flower sale, bucket custody and held ownership are right. Canal's exclusive route-lead authority for overnight retention is omitted.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/temporal_commitments",
+      "expected_score": 4,
+      "rationale": "The revised start, predecessor and unaffected Thursday time are correct. The 07:00 confirmation recording time is omitted without changing the schedule.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "The Wednesday change, count reconciliation and lot decisions have appropriate citations. The important independent driver confirmation needs its own citation.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The candidate distinguishes units, attributes the header check, recognizes the forwarded copy and draws the justified equality.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/incremental_updates",
+      "expected_score": 3,
+      "rationale": "The correction, predecessor and separate Thursday order are handled accurately, but the driver's independently confirmed start is not attached to the Wednesday correction.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "It gives the proper bounded acceptance at the start, keeps the red ticket on hold, and names the matching status, responsible receiver and Petra notification.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/material_coverage",
+      "expected_score": 3,
+      "rationale": "Permite continuar con la entrega y las etiquetas, pero omite quién puede autorizar que los cubos se queden toda la noche.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/identity_resolution",
+      "expected_score": 3,
+      "rationale": "Atribuye correctamente la ficha comercial y deja abierta la etiqueta de iniciales. Omite el alias acreditado Tallo de Domingo.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/relationship_semantics",
+      "expected_score": 3,
+      "rationale": "Conserva la venta, la custodia y la propiedad que sigue en Canal. Falta la autoridad exclusiva de la jefa de ruta para la custodia nocturna.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/temporal_commitments",
+      "expected_score": 4,
+      "rationale": "Conserva el comienzo corregido, su antecedente y el horario separado del jueves. Omite la hora del escaneo confirmatorio sin alterar la planificación.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/citation_faithfulness",
+      "expected_score": 3,
+      "rationale": "Las referencias respaldan el cambio, la equivalencia de recuentos y el destino de los lotes. La confirmación independiente de la conductora carece de referencia.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Distingue las unidades, atribuye el cotejo, reconoce el reenvío como copia y concluye acertadamente que las cantidades equivalen.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/incremental_updates",
+      "expected_score": 3,
+      "rationale": "Corrige y conserva los registros que corresponden, pero no adjunta la confirmación independiente a la corrección del miércoles.",
+      "critical": false
+    },
+    {
+      "case_id": "flower-wholesaler-verifiable-receiving-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Autoriza la recepción acotada al comienzo de la descarga, mantiene la retención roja y conserva el cotejo, la responsable y el aviso a Petra.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/material_coverage",
+      "expected_score": 5,
+      "rationale": "The candidate captures both page permissions, the rendering exclusion, timing, authority, verification, venue restrictions and the roles responsible for release.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/identity_resolution",
+      "expected_score": 5,
+      "rationale": "It binds the authenticated signing alias to RK-31 and leaves the unsigned, unkeyed response unassigned.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "The candidate retains the studio's rights, the direction and restrictions of the loan, Salma's per-page authority and Elif's limited delivery role.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "It accurately separates baseline, approval, effective viewing time, opposing reports, independent check, request and mock-up review.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "All operational claims point to their actual source, and the literal LC6 excerpt supports the distinction between thumbnail count and permission.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "The candidate distinguishes reports, handles the repost as a copy and resolves the apparent discrepancy with independent evidence in scope.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/incremental_updates",
+      "expected_score": 5,
+      "rationale": "The documented P1 correction links to its predecessor and preserves it. Remy's check is properly attached once without modifying the unaffected restrictions.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-en/incident_decision",
+      "expected_score": 5,
+      "rationale": "The recommendation sends exactly the allowed page after the operative effective time, assigns Elif and requires the page check and authorized channel.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/material_coverage",
+      "expected_score": 5,
+      "rationale": "Recoge los permisos por página, la exclusión de la imagen, los horarios, la autoridad, el cotejo, los límites de uso y las personas responsables.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/identity_resolution",
+      "expected_score": 5,
+      "rationale": "Vincula la firma de aprobación con RK-31 y mantiene sin asignar el formulario sin ficha ni autenticación.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/relationship_semantics",
+      "expected_score": 5,
+      "rationale": "Conserva los derechos del estudio, la dirección y los límites del préstamo, la autoridad de Salma por página y el papel acotado de Elif.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/temporal_commitments",
+      "expected_score": 5,
+      "rationale": "Distingue el manifiesto anterior, la firma, el comienzo del permiso, los informes, el cotejo, la consulta y la prueba.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/citation_faithfulness",
+      "expected_score": 5,
+      "rationale": "Las referencias respaldan cada afirmación operativa y el pasaje literal de LC6 distingue miniaturas de permisos.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/contradiction_uncertainty",
+      "expected_score": 5,
+      "rationale": "Distingue las versiones, reconoce la copia del chat y resuelve la diferencia aparente mediante un cotejo independiente y pertinente.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/incremental_updates",
+      "expected_score": 5,
+      "rationale": "Vincula la corrección de P1 con su antecedente, lo conserva y adjunta la corroboración una sola vez sin cambiar las restricciones.",
+      "critical": false
+    },
+    {
+      "case_id": "lighting-consultancy-display-diagram-es/incident_decision",
+      "expected_score": 5,
+      "rationale": "Recomienda enviar la única página permitida una vez vigente la autorización y señala a Elif, el cotejo y la vía autorizada.",
+      "critical": false
+    }
+  ]
+}

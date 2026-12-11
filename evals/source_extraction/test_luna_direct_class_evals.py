@@ -22,7 +22,7 @@ _CURRENT_REGISTRATION = "96c5e25916e5f9c9352f76c2ed0c3afc76d7de18466239f8e7b4eba
 _ONE_CALL_SCHEMA = "8e4a67e7ba9a3d498e030c0933485d7442d27346f096dae135419b00ee74e810"
 _ONE_CALL_WIRE_HASHES = {
     "current": ("711e1b6f82b3aad8f7a659e9151f4a7ec95be3a99643fe8ea23fb04f0926b89f",
-                "56d2ae69ba5590b59e57d0ed833da48bcd10e098633eabc99e5ae9fa52f3ea9c"),
+                "371257946907a7ef6c13fd005729886f3880708875a16f88acb4723417cf1c6f"),
     "persona": ("8b6d6b34199f860281d7ab1527d59366f9496b28aa204839e8d71e1734a5c4f5",
                 PERSONA_EXAMPLES_DIGEST),
 }
@@ -122,7 +122,7 @@ def test_direct_luna_scores_proposals_and_reports_failures_without_retries():
     assert third["transport_outcome"] == "retryable_failure" and third["candidate"] is None
 
 
-@pytest.mark.parametrize("baseline,example_messages", [("current", 20), ("persona", 16)])
+@pytest.mark.parametrize("baseline,example_messages", [("current", 24), ("persona", 16)])
 def test_compare_workflows_on_same_fresh_bilingual_notes(tmp_path, baseline, example_messages):
     notes, corpus_digest = load_corpus(_DATASET)
     sources = {note["text"]: note["language"] for note in notes[:2]}

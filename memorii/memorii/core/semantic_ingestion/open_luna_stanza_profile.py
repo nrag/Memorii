@@ -93,6 +93,8 @@ class OpenGraphStanzaPack(BaseModel):
 
 def stanza_only_component_fingerprint() -> str:
     """Bind the selected candidate route to its installed implementation."""
+    from memorii.core.semantic_ingestion.stanza_luna_fewshot import LUNA_GRAPH_EXAMPLE_ASSETS
+
     root = files("memorii.core")
     paths = (
         "memory_evolution/atomic_store.py",
@@ -125,8 +127,9 @@ def stanza_only_component_fingerprint() -> str:
     components = {
         path: sha256(root.joinpath(path).read_bytes()).hexdigest() for path in paths
     }
-    examples = root.joinpath("semantic_ingestion/resources/luna_open_examples.v1.json").read_bytes()
-    components["semantic_ingestion/resources/luna_open_examples.v1.json"] = sha256(examples).hexdigest()
+    for asset, _ in LUNA_GRAPH_EXAMPLE_ASSETS:
+        path = f"semantic_ingestion/{asset}"
+        components[path] = sha256(root.joinpath(path).read_bytes()).hexdigest()
     lexemes = root.joinpath("semantic_ingestion/resources/stanza_candidate_lexemes.v1.json").read_bytes()
     components["semantic_ingestion/resources/stanza_candidate_lexemes.v1.json"] = sha256(lexemes).hexdigest()
     graph_lexicon = root.joinpath("semantic_ingestion/resources/stanza_graph_lexicon.v1.json").read_bytes()

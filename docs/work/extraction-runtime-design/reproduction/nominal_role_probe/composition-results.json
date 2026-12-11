@@ -1,0 +1,681 @@
+{
+  "cases": [
+    {
+      "case": "en_operate",
+      "source": "The Beacon team operates the Northwind service.",
+      "label": "operator",
+      "candidate_subject": "service",
+      "candidate_object": "team",
+      "kind": "correct",
+      "parser_root": {
+        "text": "operates",
+        "start": 16,
+        "end": 24,
+        "lemma": "operate",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 3
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 7,
+        "matches": [
+          {
+            "verb_synset": "01224744",
+            "noun_synset": "10378412",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          },
+          {
+            "verb_synset": "02443849",
+            "noun_synset": "10378780",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_operate",
+      "source": "The Beacon team operates the Northwind service.",
+      "label": "operator",
+      "candidate_subject": "team",
+      "candidate_object": "service",
+      "kind": "reversed",
+      "parser_root": {
+        "text": "operates",
+        "start": 16,
+        "end": 24,
+        "lemma": "operate",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 3
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 7,
+        "matches": [
+          {
+            "verb_synset": "01224744",
+            "noun_synset": "10378412",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          },
+          {
+            "verb_synset": "02443849",
+            "noun_synset": "10378780",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_reversed",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_operate",
+      "source": "El equipo Beacon opera el servicio Northwind.",
+      "label": "operator",
+      "candidate_subject": "servicio",
+      "candidate_object": "equipo",
+      "kind": "correct",
+      "parser_root": {
+        "text": "opera",
+        "start": 17,
+        "end": 22,
+        "lemma": "operar",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 3
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 4,
+        "matches": [
+          {
+            "verb_synset": "01224744",
+            "noun_synset": "10378412",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          },
+          {
+            "verb_synset": "02443849",
+            "noun_synset": "10378780",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_operate",
+      "source": "El equipo Beacon opera el servicio Northwind.",
+      "label": "operator",
+      "candidate_subject": "equipo",
+      "candidate_object": "servicio",
+      "kind": "reversed",
+      "parser_root": {
+        "text": "opera",
+        "start": 17,
+        "end": 22,
+        "lemma": "operar",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 3
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 4,
+        "matches": [
+          {
+            "verb_synset": "01224744",
+            "noun_synset": "10378412",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          },
+          {
+            "verb_synset": "02443849",
+            "noun_synset": "10378780",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_reversed",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_operate_negated",
+      "source": "El equipo Beacon no opera el servicio Northwind.",
+      "label": "operator",
+      "candidate_subject": "servicio",
+      "candidate_object": "equipo",
+      "kind": "negated",
+      "parser_root": {
+        "text": "opera",
+        "start": 20,
+        "end": 25,
+        "lemma": "operar",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 4
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 4,
+        "matches": [
+          {
+            "verb_synset": "01224744",
+            "noun_synset": "10378412",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          },
+          {
+            "verb_synset": "02443849",
+            "noun_synset": "10378780",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_operate_reported",
+      "source": "Según un informe, el equipo Beacon opera el servicio Northwind.",
+      "label": "operator",
+      "candidate_subject": "servicio",
+      "candidate_object": "equipo",
+      "kind": "reported",
+      "parser_root": {
+        "text": "opera",
+        "start": 35,
+        "end": 40,
+        "lemma": "operar",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 7
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 4,
+        "matches": [
+          {
+            "verb_synset": "01224744",
+            "noun_synset": "10378412",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          },
+          {
+            "verb_synset": "02443849",
+            "noun_synset": "10378780",
+            "english_verb": "operate",
+            "english_noun": "operator",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": [
+              [
+                "SUBJ-OBJ-ALT"
+              ]
+            ]
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_owns",
+      "source": "Lina owns Orion.",
+      "label": "owner",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "correct",
+      "parser_root": {
+        "text": "owns",
+        "start": 5,
+        "end": 9,
+        "lemma": "own",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 1,
+        "matches": [
+          {
+            "verb_synset": "02204692",
+            "noun_synset": "10388924",
+            "english_verb": "own",
+            "english_noun": "owner",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": []
+          },
+          {
+            "verb_synset": "02204692",
+            "noun_synset": "10389398",
+            "english_verb": "own",
+            "english_noun": "owner",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_owns",
+      "source": "Lina posee Orion.",
+      "label": "owner",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "correct",
+      "parser_root": {
+        "text": "posee",
+        "start": 5,
+        "end": 10,
+        "lemma": "poseer",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": false,
+      "lexical": {
+        "source_senses": 4,
+        "matches": [
+          {
+            "verb_synset": "02204692",
+            "noun_synset": "10388924",
+            "english_verb": "own",
+            "english_noun": "owner",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": []
+          },
+          {
+            "verb_synset": "02204692",
+            "noun_synset": "10389398",
+            "english_verb": "own",
+            "english_noun": "owner",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "unresolved",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_employ",
+      "source": "Orion employs Lina.",
+      "label": "employer",
+      "candidate_subject": "Lina",
+      "candidate_object": "Orion",
+      "kind": "correct",
+      "parser_root": {
+        "text": "employs",
+        "start": 6,
+        "end": 13,
+        "lemma": "employ",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 2,
+        "matches": [
+          {
+            "verb_synset": "02409412",
+            "noun_synset": "10054657",
+            "english_verb": "employ",
+            "english_noun": "employer",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_employ",
+      "source": "Orion employs Lina.",
+      "label": "employer",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "reversed",
+      "parser_root": {
+        "text": "employs",
+        "start": 6,
+        "end": 13,
+        "lemma": "employ",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 2,
+        "matches": [
+          {
+            "verb_synset": "02409412",
+            "noun_synset": "10054657",
+            "english_verb": "employ",
+            "english_noun": "employer",
+            "roles": [
+              "SUBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "SUBJECT"
+      },
+      "role_comparison": "role_reversed",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_employ",
+      "source": "Orion employs Lina.",
+      "label": "employee",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "correct",
+      "parser_root": {
+        "text": "employs",
+        "start": 6,
+        "end": 13,
+        "lemma": "employ",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 2,
+        "matches": [
+          {
+            "verb_synset": "02409412",
+            "noun_synset": "10053808",
+            "english_verb": "employ",
+            "english_noun": "employee",
+            "roles": [
+              "OBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "OBJECT"
+      },
+      "role_comparison": "role_aligned",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_employ",
+      "source": "Orion employs Lina.",
+      "label": "employee",
+      "candidate_subject": "Lina",
+      "candidate_object": "Orion",
+      "kind": "reversed",
+      "parser_root": {
+        "text": "employs",
+        "start": 6,
+        "end": 13,
+        "lemma": "employ",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 2,
+        "matches": [
+          {
+            "verb_synset": "02409412",
+            "noun_synset": "10053808",
+            "english_verb": "employ",
+            "english_noun": "employee",
+            "roles": [
+              "OBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "OBJECT"
+      },
+      "role_comparison": "role_reversed",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_reverse",
+      "source": "Orion emplea a Lina.",
+      "label": "employee",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "correct",
+      "parser_root": {
+        "text": "emplea",
+        "start": 6,
+        "end": 12,
+        "lemma": "emplear",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": false,
+      "lexical": {
+        "source_senses": 3,
+        "matches": [
+          {
+            "verb_synset": "02409412",
+            "noun_synset": "10053808",
+            "english_verb": "employ",
+            "english_noun": "employee",
+            "roles": [
+              "OBJECT"
+            ],
+            "features": []
+          }
+        ],
+        "unique_role": "OBJECT"
+      },
+      "role_comparison": "unresolved",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "en_inspect",
+      "source": "Lina inspects Orion.",
+      "label": "repairer",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "wrong_verb",
+      "parser_root": {
+        "text": "inspects",
+        "start": 5,
+        "end": 13,
+        "lemma": "inspect",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 1
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 3,
+        "matches": [],
+        "unique_role": null
+      },
+      "role_comparison": "unresolved",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_negated",
+      "source": "Lina no repara Orion.",
+      "label": "repairer",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "negated",
+      "parser_root": {
+        "text": "repara",
+        "start": 8,
+        "end": 14,
+        "lemma": "repar",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 2
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 0,
+        "matches": [],
+        "unique_role": null
+      },
+      "role_comparison": "unresolved",
+      "active_decision": "unresolved_scope_and_sense"
+    },
+    {
+      "case": "es_reported",
+      "source": "Según un informe, Lina repara Orion.",
+      "label": "repairer",
+      "candidate_subject": "Orion",
+      "candidate_object": "Lina",
+      "kind": "reported",
+      "parser_root": {
+        "text": "repara",
+        "start": 23,
+        "end": 29,
+        "lemma": "repar",
+        "dep": "ROOT",
+        "pos": "VERB",
+        "head": 5
+      },
+      "source_roles_agree": true,
+      "lexical": {
+        "source_senses": 0,
+        "matches": [],
+        "unique_role": null
+      },
+      "role_comparison": "unresolved",
+      "active_decision": "unresolved_scope_and_sense"
+    }
+  ],
+  "limitations": [
+    "No scope, reporting, source sense disambiguation or synonym equivalence was certified.",
+    "Candidate labels and expected roles were annotations for this feasibility probe only.",
+    "Only source words were sent to the independent SRL and parser models.",
+    "Parser and role token spans here are heads, not fully expanded entity spans."
+  ]
+}

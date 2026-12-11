@@ -1,0 +1,588 @@
+{
+  "level": "class",
+  "profile": "open graph V2",
+  "mode": "fallback",
+  "corpus_sha256": "9abf55eaa01bfe1700a5cbb9611ba5a3089bbb24ad45aa78aad93566e37f7f92",
+  "research_ner_label_map_sha256": null,
+  "research_ner_label_map_scope": null,
+  "source_mention_selection_digest": "a5d608795d39e47b2ebbabc217bb3bc9d6eb4c0335ce306702aa7ecf05461bfb",
+  "nominal_selection_digest": "3cc3e717cd781c2d71102e8e358efde3ece2603277a4da8be196891f7b1952c1",
+  "event_state_selection_digest": null,
+  "event_state_config_sha256": null,
+  "source_syntax_config_sha256": null,
+  "source_clause_config_sha256": "28fd237c26f4f15f109c9f082467eb9d394ff1540b3c07cf3d77c0e56af227b0",
+  "source_literal_date_selection_digest": "88b6fcc83dde56dca1576e033dda2b8beaa13cf4e2f23c038d32edda9269b5c1",
+  "source_literal_date_config_sha256": "ef931102313f2cd745cf7e6e8c9bac51d70ddad153c6f186acf8ddd000de17cf",
+  "source_nominal_date_selection_digest": null,
+  "source_nominal_date_config_sha256": null,
+  "event_facts_selected": false,
+  "open_profile_config_sha256": "baed7d97dabf7f7ba7139f1da6ccdbc4baddd76dad30f6f99a38832d232beca5",
+  "sentence_policy_sha256": "197e5bd76a0164a6cdeac7cc386b6f654399f6a457aa99f4fbfdc58bbe230849",
+  "open_selection_digest": "0b53091c6cb053e2a326eec64d0e92d576934b25e449f83129110d781d481b15",
+  "complete": true,
+  "selected_cases_completed": true,
+  "writer_attached": false,
+  "language_source": "source text, independent of dataset labels",
+  "scope": "Direct production extraction classes and independent qualification; no graph writes.",
+  "live_provider_calls": 0,
+  "summary": {
+    "all": {
+      "notes": 3,
+      "expected_edges": 5,
+      "proposed_edges": 4,
+      "unscored_literal_edges": 0,
+      "unscored_operations": 0,
+      "operation_correctness": "not_evaluated",
+      "unscored_temporal_entities": 0,
+      "expected_entities": 9,
+      "proposed_entities": 9,
+      "entity_type_metrics_scope": "unverified_proposal_suggestions",
+      "matched_entities": 4,
+      "entity_precision": 0.4444444444444444,
+      "entity_precision_conservative": 0.4444444444444444,
+      "entity_count_uncertain": false,
+      "entity_recall": 0.4444444444444444,
+      "edge_metrics_scope": "normalized_proposals_not_committed_readback",
+      "provider_attempts": 0,
+      "provider_attempts_lower_bound": 0,
+      "provider_attempts_upper_bound": 0,
+      "directed_edges_matched": 0,
+      "directed_precision": 0.0,
+      "directed_precision_conservative": 0.0,
+      "directed_precision_scope": "relationship edges only; unscored operations are reported separately",
+      "directed_recall": 0.0,
+      "directed_recall_is_lower_bound": false,
+      "exact_citations_matched": 0,
+      "exact_citation_precision": 0.0,
+      "exact_citation_recall": 0.0,
+      "exact_citation_recall_is_lower_bound": false,
+      "endpoint_containment_matches": 4,
+      "independent_exact_citation_matches": 4,
+      "outcomes": {
+        "stanza": 3
+      },
+      "expected_event_states": 0,
+      "proposed_event_states": 0,
+      "matched_event_states": 0,
+      "event_state_precision": null,
+      "event_state_recall": null,
+      "event_state_matches_scope_unverified": false,
+      "expected_source_mention_spans": 9,
+      "validated_source_mention_spans": 9,
+      "matched_source_mention_spans": 6,
+      "source_mention_span_precision": 0.6666666666666666,
+      "source_mention_span_recall": 0.6666666666666666,
+      "source_mention_type_status": "unverified_suggestions",
+      "typed_edges_matched": 0,
+      "typed_edge_metrics_scope": "proposal_edges_and_proposal_type_suggestions",
+      "typed_edge_type_evidence": "unverified_proposal_suggestions",
+      "typed_edge_precision": 0.0,
+      "typed_edge_recall": 0.0,
+      "typed_edge_recall_is_lower_bound": false,
+      "typed_citations_matched": 0,
+      "typed_citation_precision": 0.0,
+      "typed_citation_recall": 0.0,
+      "typed_citation_recall_is_lower_bound": false
+    },
+    "by_language": {
+      "en": {
+        "notes": 3,
+        "expected_edges": 5,
+        "proposed_edges": 4,
+        "unscored_literal_edges": 0,
+        "unscored_operations": 0,
+        "operation_correctness": "not_evaluated",
+        "unscored_temporal_entities": 0,
+        "expected_entities": 9,
+        "proposed_entities": 9,
+        "entity_type_metrics_scope": "unverified_proposal_suggestions",
+        "matched_entities": 4,
+        "entity_precision": 0.4444444444444444,
+        "entity_precision_conservative": 0.4444444444444444,
+        "entity_count_uncertain": false,
+        "entity_recall": 0.4444444444444444,
+        "edge_metrics_scope": "normalized_proposals_not_committed_readback",
+        "provider_attempts": 0,
+        "provider_attempts_lower_bound": 0,
+        "provider_attempts_upper_bound": 0,
+        "directed_edges_matched": 0,
+        "directed_precision": 0.0,
+        "directed_precision_conservative": 0.0,
+        "directed_precision_scope": "relationship edges only; unscored operations are reported separately",
+        "directed_recall": 0.0,
+        "directed_recall_is_lower_bound": false,
+        "exact_citations_matched": 0,
+        "exact_citation_precision": 0.0,
+        "exact_citation_recall": 0.0,
+        "exact_citation_recall_is_lower_bound": false,
+        "endpoint_containment_matches": 4,
+        "independent_exact_citation_matches": 4,
+        "outcomes": {
+          "stanza": 3
+        },
+        "expected_event_states": 0,
+        "proposed_event_states": 0,
+        "matched_event_states": 0,
+        "event_state_precision": null,
+        "event_state_recall": null,
+        "event_state_matches_scope_unverified": false,
+        "expected_source_mention_spans": 9,
+        "validated_source_mention_spans": 9,
+        "matched_source_mention_spans": 6,
+        "source_mention_span_precision": 0.6666666666666666,
+        "source_mention_span_recall": 0.6666666666666666,
+        "source_mention_type_status": "unverified_suggestions",
+        "typed_edges_matched": 0,
+        "typed_edge_metrics_scope": "proposal_edges_and_proposal_type_suggestions",
+        "typed_edge_type_evidence": "unverified_proposal_suggestions",
+        "typed_edge_precision": 0.0,
+        "typed_edge_recall": 0.0,
+        "typed_edge_recall_is_lower_bound": false,
+        "typed_citations_matched": 0,
+        "typed_citation_precision": 0.0,
+        "typed_citation_recall": 0.0,
+        "typed_citation_recall_is_lower_bound": false
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "coord-positive-a",
+      "language": "en",
+      "origin": "stanza",
+      "source_language_decisions": [
+        {
+          "start": 0,
+          "end": 80,
+          "status": "selected",
+          "language": "en",
+          "source_digest": "75c9d7f34739788644894212fe029a302c0a4393d50452f6a7c5275afb787efc",
+          "model_fingerprint": "d70b60eff63066126e90b3bf7015c817200ac7fc2c5e0fc1b7a1ebadd8607bc5"
+        }
+      ],
+      "provider_attempts": 0,
+      "provider_diagnostics": [
+        {
+          "stage": "stanza_source",
+          "reason": "missing_direct_object",
+          "anchor_start": 41,
+          "anchor_end": 48
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "missing_direct_object",
+          "anchor_start": 70,
+          "anchor_end": 79
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "scope_requires_independent_qualification",
+          "anchor_start": 41,
+          "anchor_end": 48
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "scope_requires_independent_qualification",
+          "anchor_start": 70,
+          "anchor_end": 79
+        }
+      ],
+      "expected_edges": 2,
+      "expected_entities": 3,
+      "matched_entities": 2,
+      "validated_source_mentions": [
+        {
+          "quote": "the Harbor Archive",
+          "start": 4,
+          "end": 22,
+          "proposed_types": [
+            "ORG"
+          ],
+          "type_status": "unverified"
+        },
+        {
+          "quote": "Mina Cole",
+          "start": 24,
+          "end": 33,
+          "proposed_types": [
+            "PERSON"
+          ],
+          "type_status": "unverified"
+        },
+        {
+          "quote": "Leon Park",
+          "start": 53,
+          "end": 62,
+          "proposed_types": [
+            "PERSON"
+          ],
+          "type_status": "unverified"
+        }
+      ],
+      "expected_source_mention_spans": 3,
+      "matched_source_mention_spans": 2,
+      "expected_event_states": 0,
+      "matched_event_states": 0,
+      "proposed_event_states": [],
+      "matched_directed_edges": 0,
+      "matched_exact_citations": 0,
+      "matched_typed_edges": 0,
+      "matched_typed_citations": 0,
+      "endpoint_containment_matches": 2,
+      "independent_exact_citation_matches": 2,
+      "proposed_edges": [
+        {
+          "predicate": "archivist",
+          "subject": {
+            "text": "the Harbor Archive",
+            "start": 4,
+            "end": 22
+          },
+          "object": {
+            "text": "Leon Park",
+            "start": 53,
+            "end": 62
+          },
+          "citation": {
+            "text": "For the Harbor Archive, Mina Cole is the curator and Leon Park is the archivist",
+            "start": 0,
+            "end": 79
+          },
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to": null
+        },
+        {
+          "predicate": "curator",
+          "subject": {
+            "text": "the Harbor Archive",
+            "start": 4,
+            "end": 22
+          },
+          "object": {
+            "text": "Mina Cole",
+            "start": 24,
+            "end": 33
+          },
+          "citation": {
+            "text": "For the Harbor Archive, Mina Cole is the curator",
+            "start": 0,
+            "end": 48
+          },
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to": null
+        }
+      ],
+      "proposed_entities": [
+        {
+          "type": "org",
+          "mention": {
+            "text": "the Harbor Archive",
+            "start": 4,
+            "end": 22
+          }
+        },
+        {
+          "type": "person",
+          "mention": {
+            "text": "Mina Cole",
+            "start": 24,
+            "end": 33
+          }
+        },
+        {
+          "type": "person",
+          "mention": {
+            "text": "Leon Park",
+            "start": 53,
+            "end": 62
+          }
+        }
+      ],
+      "entity_type_evidence": "unverified_proposal_suggestions",
+      "unscored_literal_edges": [],
+      "unscored_operations": [],
+      "new_committed_claims": 0,
+      "elapsed_seconds": 6.056181461026426
+    },
+    {
+      "id": "coord-positive-b",
+      "language": "en",
+      "origin": "stanza",
+      "source_language_decisions": [
+        {
+          "start": 0,
+          "end": 82,
+          "status": "selected",
+          "language": "en",
+          "source_digest": "e9970d3e9ff3aaf5f08ec0930e7a4577a8c808b2566bc7a3bb629532fe72eb7e",
+          "model_fingerprint": "d70b60eff63066126e90b3bf7015c817200ac7fc2c5e0fc1b7a1ebadd8607bc5"
+        }
+      ],
+      "provider_attempts": 0,
+      "provider_diagnostics": [
+        {
+          "stage": "stanza_source",
+          "reason": "missing_direct_object",
+          "anchor_start": 44,
+          "anchor_end": 51
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "missing_direct_object",
+          "anchor_start": 72,
+          "anchor_end": 81
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "scope_requires_independent_qualification",
+          "anchor_start": 44,
+          "anchor_end": 51
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "scope_requires_independent_qualification",
+          "anchor_start": 72,
+          "anchor_end": 81
+        }
+      ],
+      "expected_edges": 2,
+      "expected_entities": 3,
+      "matched_entities": 2,
+      "validated_source_mentions": [
+        {
+          "quote": "the Marble Observatory",
+          "start": 4,
+          "end": 26,
+          "proposed_types": [
+            "FAC",
+            "WORK_OF_ART"
+          ],
+          "type_status": "unverified"
+        },
+        {
+          "quote": "Nia Hart",
+          "start": 28,
+          "end": 36,
+          "proposed_types": [
+            "PERSON"
+          ],
+          "type_status": "unverified"
+        },
+        {
+          "quote": "Omar Lin",
+          "start": 56,
+          "end": 64,
+          "proposed_types": [
+            "PERSON"
+          ],
+          "type_status": "unverified"
+        }
+      ],
+      "expected_source_mention_spans": 3,
+      "matched_source_mention_spans": 2,
+      "expected_event_states": 0,
+      "matched_event_states": 0,
+      "proposed_event_states": [],
+      "matched_directed_edges": 0,
+      "matched_exact_citations": 0,
+      "matched_typed_edges": 0,
+      "matched_typed_citations": 0,
+      "endpoint_containment_matches": 2,
+      "independent_exact_citation_matches": 2,
+      "proposed_edges": [
+        {
+          "predicate": "registrar",
+          "subject": {
+            "text": "the Marble Observatory",
+            "start": 4,
+            "end": 26
+          },
+          "object": {
+            "text": "Omar Lin",
+            "start": 56,
+            "end": 64
+          },
+          "citation": {
+            "text": "For the Marble Observatory, Nia Hart is the steward and Omar Lin is the registrar",
+            "start": 0,
+            "end": 81
+          },
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to": null
+        },
+        {
+          "predicate": "steward",
+          "subject": {
+            "text": "the Marble Observatory",
+            "start": 4,
+            "end": 26
+          },
+          "object": {
+            "text": "Nia Hart",
+            "start": 28,
+            "end": 36
+          },
+          "citation": {
+            "text": "For the Marble Observatory, Nia Hart is the steward",
+            "start": 0,
+            "end": 51
+          },
+          "polarity": "positive",
+          "commitment": "asserted",
+          "attributed_to": null
+        }
+      ],
+      "proposed_entities": [
+        {
+          "type": "fac",
+          "mention": {
+            "text": "the Marble Observatory",
+            "start": 4,
+            "end": 26
+          }
+        },
+        {
+          "type": "person",
+          "mention": {
+            "text": "Nia Hart",
+            "start": 28,
+            "end": 36
+          }
+        },
+        {
+          "type": "person",
+          "mention": {
+            "text": "Omar Lin",
+            "start": 56,
+            "end": 64
+          }
+        }
+      ],
+      "entity_type_evidence": "unverified_proposal_suggestions",
+      "unscored_literal_edges": [],
+      "unscored_operations": [],
+      "new_committed_claims": 0,
+      "elapsed_seconds": 4.029895209998358
+    },
+    {
+      "id": "coord-negative-sibling",
+      "language": "en",
+      "origin": "stanza",
+      "source_language_decisions": [
+        {
+          "start": 0,
+          "end": 84,
+          "status": "selected",
+          "language": "en",
+          "source_digest": "1bdbb44616de1a87062f2d0ce2093bab90f9be9549556c91012d8dd20f4512ba",
+          "model_fingerprint": "d70b60eff63066126e90b3bf7015c817200ac7fc2c5e0fc1b7a1ebadd8607bc5"
+        }
+      ],
+      "provider_attempts": 0,
+      "provider_diagnostics": [
+        {
+          "stage": "stanza_source",
+          "reason": "missing_direct_object",
+          "anchor_start": 45,
+          "anchor_end": 52
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "missing_direct_object",
+          "anchor_start": 74,
+          "anchor_end": 83
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "scope_requires_independent_qualification",
+          "anchor_start": 45,
+          "anchor_end": 52
+        },
+        {
+          "stage": "stanza_source",
+          "reason": "scope_requires_independent_qualification",
+          "anchor_start": 74,
+          "anchor_end": 83
+        }
+      ],
+      "expected_edges": 1,
+      "expected_entities": 3,
+      "matched_entities": 0,
+      "validated_source_mentions": [
+        {
+          "quote": "the Harbor Archive",
+          "start": 4,
+          "end": 22,
+          "proposed_types": [
+            "ORG"
+          ],
+          "type_status": "unverified"
+        },
+        {
+          "quote": "Mina Cole",
+          "start": 24,
+          "end": 33,
+          "proposed_types": [
+            "PERSON"
+          ],
+          "type_status": "unverified"
+        },
+        {
+          "quote": "Leon Park",
+          "start": 57,
+          "end": 66,
+          "proposed_types": [
+            "PERSON"
+          ],
+          "type_status": "unverified"
+        }
+      ],
+      "expected_source_mention_spans": 3,
+      "matched_source_mention_spans": 2,
+      "expected_event_states": 0,
+      "matched_event_states": 0,
+      "proposed_event_states": [],
+      "matched_directed_edges": 0,
+      "matched_exact_citations": 0,
+      "matched_typed_edges": 0,
+      "matched_typed_citations": 0,
+      "endpoint_containment_matches": 0,
+      "independent_exact_citation_matches": 0,
+      "proposed_edges": [],
+      "proposed_entities": [
+        {
+          "type": "unknown",
+          "mention": {
+            "text": "the Harbor Archive",
+            "start": 4,
+            "end": 22
+          }
+        },
+        {
+          "type": "unknown",
+          "mention": {
+            "text": "Mina Cole",
+            "start": 24,
+            "end": 33
+          }
+        },
+        {
+          "type": "unknown",
+          "mention": {
+            "text": "Leon Park",
+            "start": 57,
+            "end": 66
+          }
+        }
+      ],
+      "entity_type_evidence": "unverified_proposal_suggestions",
+      "unscored_literal_edges": [],
+      "unscored_operations": [],
+      "new_committed_claims": 0,
+      "elapsed_seconds": 6.403142419003416
+    }
+  ]
+}

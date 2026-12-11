@@ -1,0 +1,48 @@
+"""Single-attempt OpenRouter transport for synthetic world judge requests."""
+
+from __future__ import annotations
+
+import http.client
+import json
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from .jury import Reply, Seat
+
+_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+_MAX_REPLY_BYTES = 256 * 1024
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class OpenRouter:
+    def __init__(self, api_key: str, *, timeout: float = 60, opener=None) -> None:
+        self._api_key = api_key
+        self._timeout = timeout
+        self._opener = opener if opener is not None else build_opener(_NoRedirect())
+
+    def __call__(self, seat: Seat) -> Reply:
+        request = Request(_ENDPOINT, data=seat.request_bytes, headers={
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }, method="POST")
+        try:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                raw = response.read(_MAX_REPLY_BYTES + 1)
+        except HTTPError as error:
+            error.close()
+            return Reply(None, f"http_{error.code}")
+        except (URLError, TimeoutError, OSError, http.client.HTTPException):
+            return Reply(None, "transport_error")
+        if len(raw) > _MAX_REPLY_BYTES:
+            return Reply(None, "oversized_reply")
+        try:
+            body = json.loads(raw)
+        except (UnicodeError, ValueError):
+            return Reply(None, "invalid_response_body")
+        if not isinstance(body, dict) or "error" in body:
+            return Reply(None, "provider_error")
+        return Reply(body)

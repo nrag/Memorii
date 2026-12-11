@@ -11,11 +11,13 @@ esac
 workflow="${4:-${MEMORII_EXTRACTION_WORKFLOW:-one-call}}"
 case "$level:$workflow" in
   direct:replay-standing-baseline) ;;
+  direct:compare-uncertain-events|direct:replay-uncertain-events) ;;
   *:one-call|direct:standing-one-call|direct:two-step|direct:compare|direct:compare-hybrid|direct:compare-prompt-order|direct:compare-entity-typing|direct:compare-few-shot|direct:compare-prompt-quality|direct:compare-relationship-closure|direct:compare-coordinated-extraction|direct:compare-event-integrity|direct:compare-event-spans|direct:compare-event-evidence|direct:compare-target-citations|direct:compare-target-evidence|direct:compare-relationship-examples|direct:compare-event-anchors-and-standing|direct:compare-repeated-event-binding|direct:compare-assignment-and-typing|direct:compare-planned-graphs-and-type-specificity|direct:compare-planned-assignments|direct:compare-english-assignment-edits|direct:replay-standing|direct:replay-hybrid|direct:replay-prompt-quality|direct:replay-relationship-closure|direct:replay-coordinated-extraction|direct:replay-event-integrity|direct:replay-event-spans|direct:replay-event-evidence|direct:replay-target-citations|direct:replay-target-evidence|direct:replay-relationship-examples|direct:replay-event-anchors-and-standing|direct:replay-repeated-event-binding|direct:replay-assignment-and-typing|direct:replay-planned-graphs-and-type-specificity|direct:replay-planned-assignments|direct:replay-english-assignment-edits|direct:compare-mentions|direct:compare-assertions) ;;
   *) echo "Unknown workflow: $workflow" >&2; exit 2 ;;
 esac
 case "$mode:$workflow" in
   replay:replay-standing-baseline) ;;
+  replay:replay-uncertain-events) ;;
   replay:replay-standing|replay:replay-hybrid|replay:replay-prompt-quality|replay:replay-relationship-closure|replay:replay-coordinated-extraction|replay:replay-event-integrity|replay:replay-event-spans|replay:replay-event-evidence|replay:replay-target-citations|replay:replay-target-evidence|replay:replay-relationship-examples|replay:replay-event-anchors-and-standing|replay:replay-repeated-event-binding|replay:replay-assignment-and-typing|replay:replay-planned-graphs-and-type-specificity|replay:replay-planned-assignments|replay:replay-english-assignment-edits) ;;
   replay:*) echo "Use a supported replay workflow with direct replay" >&2; exit 2 ;;
   *:replay-*) echo "$workflow requires direct replay" >&2; exit 2 ;;
@@ -88,11 +90,21 @@ case "${MEMORII_EXTRACTION_DATASET:-original}" in
       echo "Standing Stanza validation requires a direct workflow" >&2; exit 2
     fi
     eval_corpus="/labels/$MEMORII_EXTRACTION_DATASET/labels.jsonl" ;;
+  uncertain-event-validation-v1)
+    if [ "$level" != direct ]; then
+      echo "Uncertain-event validation requires direct evaluation" >&2; exit 2
+    fi
+    eval_corpus=/labels/uncertain-event-validation-v1/labels.jsonl ;;
   planned-assignment-validation-v1)
     if [ "$level" != direct ]; then
       echo "Planned-assignment validation requires a direct workflow" >&2; exit 2
     fi
     eval_corpus=/labels/planned-assignment-validation-v1/labels.jsonl ;;
+  planned-target-smoke-v1)
+    if [ "$level:$mode:$workflow:$baseline" != direct:live:one-call:current ]; then
+      echo "Planned-target smoke requires the current direct one-call Luna class" >&2; exit 2
+    fi
+    eval_corpus=/labels/planned-target-smoke-v1/labels.jsonl ;;
   stage-isolation-v1)
     if [ "$level" != direct ]; then
       echo "stage-isolation-v1 requires direct live" >&2; exit 2
@@ -101,6 +113,9 @@ case "${MEMORII_EXTRACTION_DATASET:-original}" in
   *) echo "Unknown MEMORII_EXTRACTION_DATASET" >&2; exit 2 ;;
 esac
 case "$workflow:${MEMORII_EXTRACTION_DATASET:-original}" in
+  compare-uncertain-events:uncertain-event-validation-v1|replay-uncertain-events:uncertain-event-validation-v1) ;;
+  compare-uncertain-events:*|replay-uncertain-events:*|*:uncertain-event-validation-v1)
+    echo "The uncertain-event comparison requires its dedicated direct workflow and frozen validation corpus" >&2; exit 2 ;;
   standing-one-call:standing-stanza-validation-v[12]|replay-standing-baseline:standing-stanza-validation-v[12]) ;;
   replay-standing-baseline:*|*:standing-stanza-validation-v[12])
     echo "The standing Stanza baseline requires its dedicated direct validation workflow and corpus" >&2; exit 2 ;;
@@ -154,6 +169,8 @@ case "$level:$mode:$workflow" in
     set -- direct-english-assignment-edits-original.json direct-english-assignment-edits-planned.json \
       direct-english-assignment-edits-citation.json direct-english-assignment-edits-acceptance.json \
       direct-english-assignment-edits.json ;;
+  direct:live:compare-uncertain-events)
+    set -- direct-uncertain-events-original.json direct-uncertain-events-candidate.json direct-uncertain-events.json ;;
   direct:live:compare-prompt-quality)
     set -- direct-prompt-quality-original.json direct-prompt-quality-typing.json direct-prompt-quality-relationships.json direct-prompt-quality.json ;;
   direct:live:compare-relationship-closure|direct:live:compare-coordinated-extraction|direct:live:compare-event-integrity|direct:live:compare-event-spans|direct:live:compare-event-evidence|direct:live:compare-target-citations|direct:live:compare-target-evidence|direct:live:compare-relationship-examples|direct:live:compare-repeated-event-binding|direct:live:compare-planned-assignments)
@@ -168,6 +185,12 @@ case "$level:$mode:$workflow" in
       replay-standing-baseline) citation_replay_output=direct-standing-stanza-baseline.json ;;
       replay-standing) citation_replay_output=direct-standing-stanza-punctuation.json ;;
     esac
+    set -- "$citation_replay_output" ;;
+  direct:replay:replay-uncertain-events)
+    if [ ! -f "$results_dir/direct-uncertain-events.json" ]; then
+      echo "Run compare-uncertain-events in this results directory first." >&2; exit 2
+    fi
+    citation_replay_output=direct-uncertain-events-stanza.json
     set -- "$citation_replay_output" ;;
   direct:replay:replay-prompt-quality|direct:replay:replay-relationship-closure|direct:replay:replay-coordinated-extraction|direct:replay:replay-event-integrity|direct:replay:replay-event-spans|direct:replay:replay-event-evidence|direct:replay:replay-target-citations|direct:replay:replay-target-evidence|direct:replay:replay-relationship-examples|direct:replay:replay-event-anchors-and-standing|direct:replay:replay-repeated-event-binding|direct:replay:replay-assignment-and-typing|direct:replay:replay-planned-graphs-and-type-specificity|direct:replay:replay-planned-assignments|direct:replay:replay-english-assignment-edits)
     comparison=${workflow#replay-}
@@ -266,6 +289,11 @@ docker run --rm "$@" --cpus 2 --memory 6g \
             --report /out/direct-standing.json --corpus "$MEMORII_EVAL_CORPUS" \
             --stanza-config /config.json --stanza-assets /assets \
             --output "/out/$MEMORII_CITATION_REPLAY_OUTPUT" "$@" ;;
+        replay-uncertain-events)
+          exec python -u /repo/evals/source_extraction/luna_stanza_citation_replay.py \
+            --comparison-dir /out --comparison-workflow compare-uncertain-events \
+            --corpus "$MEMORII_EVAL_CORPUS" --stanza-config /config.json \
+            --stanza-assets /assets --output "/out/$MEMORII_CITATION_REPLAY_OUTPUT" ;;
         replay-prompt-quality|replay-relationship-closure|replay-coordinated-extraction|replay-event-integrity|replay-event-spans|replay-event-evidence|replay-target-citations|replay-target-evidence|replay-relationship-examples|replay-event-anchors-and-standing|replay-repeated-event-binding|replay-assignment-and-typing|replay-planned-graphs-and-type-specificity|replay-planned-assignments|replay-english-assignment-edits)
           comparison=${MEMORII_EVAL_DIRECT_WORKFLOW#replay-}
           set --

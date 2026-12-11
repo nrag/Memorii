@@ -1,0 +1,4 @@
+{"id": "heldout-en-future", "text": "Ravi will repair the device.", "phrase": "repair the device", "state": "planned", "marker": "will", "roles": [["actor", "Ravi"], ["target", "device"]]}
+{"id": "heldout-es-future", "text": "Nora reparará el motor.", "phrase": "reparará el motor", "state": "planned", "marker": "reparará", "roles": [["actor", "Nora"], ["target", "motor"]]}
+{"id": "heldout-en-past-unknown", "text": "Mila painted the wall.", "phrase": "painted the wall", "state": null, "marker": null, "roles": [["actor", "Mila"], ["target", "wall"]]}
+{"id": "heldout-en-negation", "text": "Ravi will not repair the device.", "phrase": null, "state": null, "marker": null, "roles": []}

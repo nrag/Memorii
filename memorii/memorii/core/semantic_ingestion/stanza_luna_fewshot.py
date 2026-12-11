@@ -26,16 +26,22 @@ def render_luna_graph_prompt(source_text: str) -> RenderedPrompt:
 _REGISTERED = luna_graph_contract()
 LUNA_GRAPH_PROMPT = _REGISTERED.system_template
 LUNA_GRAPH_SCHEMA = _REGISTERED.output_schema
+LUNA_GRAPH_EXAMPLE_ASSETS = (
+    ("resources/luna_open_examples.v1.json", 10),
+    ("resources/luna_planned_target_examples.v1.json", 2),
+)
+
 
 def luna_graph_examples() -> tuple[dict[str, str], ...]:
-    """Load ten independently authored graph extraction examples."""
-    raw = files("memorii.core.semantic_ingestion").joinpath("resources/luna_open_examples.v1.json").read_text("utf-8")
-    values = json.loads(raw)
-    if not isinstance(values, list) or len(values) != 10:
-        raise ValueError("Luna demonstration inventory is invalid")
+    """Load the versioned graph extraction examples in request order."""
+    root = files("memorii.core.semantic_ingestion")
     messages = []
-    for item in values:
-        graph = {**item["graph"], "action_states": [], "corrections": [], "retractions": []}
-        messages.extend(({"role": "user", "content": item["source"]},
-                         {"role": "assistant", "content": json.dumps(graph, ensure_ascii=False, separators=(",", ":"))}))
+    for path, count in LUNA_GRAPH_EXAMPLE_ASSETS:
+        values = json.loads(root.joinpath(path).read_text("utf-8"))
+        if not isinstance(values, list) or len(values) != count:
+            raise ValueError(f"Luna demonstration inventory is invalid: {path}")
+        for item in values:
+            graph = {**item["graph"], "action_states": [], "corrections": [], "retractions": []}
+            messages.extend(({"role": "user", "content": item["source"]},
+                             {"role": "assistant", "content": json.dumps(graph, ensure_ascii=False, separators=(",", ":"))}))
     return tuple(messages)

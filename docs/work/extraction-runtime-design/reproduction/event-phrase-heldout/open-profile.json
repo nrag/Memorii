@@ -1,0 +1,437 @@
+{
+  "language_model": {
+    "relative_path": "language/lid.176.ftz",
+    "sha256": "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"
+  },
+  "language_pairs": [
+    {
+      "language": "en",
+      "spacy": {
+        "adapter_version": "fixture",
+        "analyzer_id": "fixture-spacy-en",
+        "assets": [
+          {
+            "relative_path": "spacy/en/LICENSE",
+            "sha256": "3933c176979b68bc6d0bcc902c7d6c130f1d127f476f17ba5cdba8d99cfd0012"
+          },
+          {
+            "relative_path": "spacy/en/LICENSES_SOURCES",
+            "sha256": "20d9dfacd215112251f15341edd1a47b1f98bf393a212f10f194ffdc7ee98a90"
+          },
+          {
+            "relative_path": "spacy/en/README.md",
+            "sha256": "91b0ed1742ea0803034b4d769c4536e88d9d4da7808d833f2a804b6c54aae220"
+          },
+          {
+            "relative_path": "spacy/en/accuracy.json",
+            "sha256": "e7572d7f2f3c18e9921471f9d0b3424f8cf7f1a909ae484fa10b780a13f4c676"
+          },
+          {
+            "relative_path": "spacy/en/attribute_ruler/patterns",
+            "sha256": "f8b97f7ebef9b8536bba5f0fc1e73af6183563e96e2325bcbb021b8c6dbc6683"
+          },
+          {
+            "relative_path": "spacy/en/config.cfg",
+            "sha256": "65c545ca2da5bd4b87b22d4917318605360b37dee6ed6b18516a036f87319f79"
+          },
+          {
+            "relative_path": "spacy/en/lemmatizer/lookups/lookups.bin",
+            "sha256": "eb64f40c0f8396d1762730c0ddf4dad2a52d138f5a389f71a1a1d088173b7737"
+          },
+          {
+            "relative_path": "spacy/en/meta.json",
+            "sha256": "7456349002fa8cf31111051bd37fdbea67a1b7f7a0a60ce235466f98a6758125"
+          },
+          {
+            "relative_path": "spacy/en/ner/cfg",
+            "sha256": "a7172edadafba9f472e9ac0f2660eec04b6405e471be9e20267b79c67288d22d"
+          },
+          {
+            "relative_path": "spacy/en/ner/model",
+            "sha256": "cd93e9ca9126c69f1d10a1039ef67c3d9ec1223b44d079856705970f0f19ff4e"
+          },
+          {
+            "relative_path": "spacy/en/ner/moves",
+            "sha256": "d82b13473ebd33e0396004dd22f00c71fe3c1251742bf1f7c4554f23fd3b0af4"
+          },
+          {
+            "relative_path": "spacy/en/parser/cfg",
+            "sha256": "e2a240ef01f95e58f5dd4c9d6e90d61f597b8d998966570d3009dd81e8879780"
+          },
+          {
+            "relative_path": "spacy/en/parser/model",
+            "sha256": "e0098910535a863d430082ece57455d5fa071cd4ca3a0054e80582076c752b1e"
+          },
+          {
+            "relative_path": "spacy/en/parser/moves",
+            "sha256": "ec41318c32eb7f9e4d8f050b2e8466ee67954d2d3455c1aec73abf46c82dd67f"
+          },
+          {
+            "relative_path": "spacy/en/senter/cfg",
+            "sha256": "2a4db4a729b6469da1f87d71cc7cd3ed2a73360cc85326821e850836c4671103"
+          },
+          {
+            "relative_path": "spacy/en/senter/model",
+            "sha256": "b69e7174a0b6307739adec3c8053ac45fdbad7171c4d3d8bfcd9713ecbc01f8c"
+          },
+          {
+            "relative_path": "spacy/en/tagger/cfg",
+            "sha256": "d484c3d9391f37bf9c727aa2eb4c477a24cb103020f95e52dc37842818b50118"
+          },
+          {
+            "relative_path": "spacy/en/tagger/model",
+            "sha256": "1ec3d93f38cebe172f2b5c89d84be72856ce42c8f1a64f1699f1d98a771f36b7"
+          },
+          {
+            "relative_path": "spacy/en/tok2vec/cfg",
+            "sha256": "f8a5a26e3056eb6fb06deeb3dbccfd88ae74900200c98c70b5966bbb7ec9d4de"
+          },
+          {
+            "relative_path": "spacy/en/tok2vec/model",
+            "sha256": "e84fc06eb319c94d28e460fc334e292120b01f18baa5dc8b50c977459820a090"
+          },
+          {
+            "relative_path": "spacy/en/tokenizer",
+            "sha256": "b014e8bba4958b120af2d0c1c63eabb7c00379f2bacaf10df7c5325efd2ea467"
+          },
+          {
+            "relative_path": "spacy/en/vocab/key2row",
+            "sha256": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71"
+          },
+          {
+            "relative_path": "spacy/en/vocab/lookups.bin",
+            "sha256": "fce9c883c56165f29573cc938c2a1c9d417ac61bd8f56b671dd5f7996de70682"
+          },
+          {
+            "relative_path": "spacy/en/vocab/strings.json",
+            "sha256": "b1966d1f07a05b68576df07f43f40203b4e11124ad82cc839e8312ad8d7fdae7"
+          },
+          {
+            "relative_path": "spacy/en/vocab/vectors",
+            "sha256": "14772b683e726436d5948ad3fff2b43d036ef2ebbe3458aafed6004e05a40706"
+          },
+          {
+            "relative_path": "spacy/en/vocab/vectors.cfg",
+            "sha256": "ff4359091952c8cd16f1f0482f5770fb82d1707368d5cca3c46aa501f552e3c5"
+          }
+        ],
+        "distribution_wheel_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "language": "en",
+        "library_version": "3.8.14",
+        "model_path": "spacy/en",
+        "processors": [
+          "parser",
+          "ner"
+        ]
+      },
+      "spacy_structure": {
+        "argument_dependencies": [
+          "compound",
+          "det"
+        ],
+        "object_dependencies": [
+          "dobj",
+          "obj"
+        ],
+        "subject_dependencies": [
+          "nsubj"
+        ],
+        "terminal_punctuation": [
+          "."
+        ]
+      },
+      "stanza": {
+        "adapter_version": "1",
+        "analyzer_id": "source-graph-stanza-en",
+        "assets": [
+          {
+            "relative_path": "en/depparse/combined_nocharlm.pt",
+            "sha256": "93c7c704cc5878db89e4bfb5bb5744e138448693da65773e88a8a4f8c5983ac1"
+          },
+          {
+            "relative_path": "en/lemma/combined_nocharlm.pt",
+            "sha256": "775d42962ae209d4ff2fc3a799a9438333a44aa6ede3a7368dc07afd573d79d3"
+          },
+          {
+            "relative_path": "en/mwt/combined.pt",
+            "sha256": "5f7579111def1f6212c98fa8154ff964bf0eafb9218845ecfa3a1d5a931be237"
+          },
+          {
+            "relative_path": "en/ner/ontonotes-ww-multi_nocharlm.pt",
+            "sha256": "611f4e85c8faf609f34f26ad90770754530826346aa6f327ca53994327a2b53c"
+          },
+          {
+            "relative_path": "en/pos/combined_nocharlm.pt",
+            "sha256": "de777e494a74b387b3f64682a216b3497dbdbf76f7e69efca0ea1e16915fbf2d"
+          },
+          {
+            "relative_path": "en/pretrain/conll17.pt",
+            "sha256": "edde4c195f91ba45aab3f3a6254202011f284559da8a5ead5e62ce522f819c5e"
+          },
+          {
+            "relative_path": "en/tokenize/combined_nocharlm.pt",
+            "sha256": "0b67d0cc24bf9461176d854ca891706616a6eea3a7f698ccf085fcf559fa87ec"
+          },
+          {
+            "relative_path": "resources.json",
+            "sha256": "4e41c1df152146fa26ed0c006a08feea7a60bb3414bb6d57dbda24ad2e3cb99c"
+          }
+        ],
+        "distribution_wheel_sha256": "b5e81d742e39671de146e69f3c6ca7ff76cc4201ed07cab3083d815b2cbab544",
+        "language": "en",
+        "library_version": "1.14.0",
+        "processors": [
+          "tokenize",
+          "mwt",
+          "pos",
+          "lemma",
+          "depparse",
+          "ner"
+        ]
+      },
+      "stanza_structure": {
+        "argument_dependencies": [
+          "amod",
+          "compound",
+          "det",
+          "flat",
+          "nmod",
+          "nmod:poss",
+          "nummod"
+        ],
+        "object_dependencies": [
+          "obj"
+        ],
+        "subject_dependencies": [
+          "nsubj"
+        ],
+        "terminal_punctuation": [
+          "!",
+          "."
+        ]
+      }
+    },
+    {
+      "language": "es",
+      "spacy": {
+        "adapter_version": "fixture",
+        "analyzer_id": "fixture-spacy-es",
+        "assets": [
+          {
+            "relative_path": "spacy/es/LICENSE",
+            "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+          },
+          {
+            "relative_path": "spacy/es/LICENSES_SOURCES",
+            "sha256": "76fa6447b65f26c23091a1a33090078107eac51c880638e1b924dc2af0c62d2b"
+          },
+          {
+            "relative_path": "spacy/es/README.md",
+            "sha256": "c3810d99709eabfb2f1a229f87bccb4f301b07d44b7434f4b61609297459f6fb"
+          },
+          {
+            "relative_path": "spacy/es/accuracy.json",
+            "sha256": "0d007ffb064c6154d332bc937cc87b2409cdfa50fb9021183a77f3976794b74a"
+          },
+          {
+            "relative_path": "spacy/es/attribute_ruler/patterns",
+            "sha256": "4f75cda3457fb69177271ea919b9718de483d613a6934e705284a0d7a3f5f8d4"
+          },
+          {
+            "relative_path": "spacy/es/config.cfg",
+            "sha256": "087f4b104d48e6e1f00705fb6c9faa7986d9cd90a0aefdcdca43e345b1ec7915"
+          },
+          {
+            "relative_path": "spacy/es/lemmatizer/lookups/lookups.bin",
+            "sha256": "ee3740fdad2ebc1cf79a63a8e5b2d2f3dd47b33c3a7a0bc9351ba5a1246b6a07"
+          },
+          {
+            "relative_path": "spacy/es/meta.json",
+            "sha256": "2461674e8dd76dec0875d80778736d6900592835722cd793e80037e0c12a721c"
+          },
+          {
+            "relative_path": "spacy/es/morphologizer/cfg",
+            "sha256": "fb6ef1fde55d6fdfc62928ad473b02ec6f60c918de3630b24193155e9b44e6b6"
+          },
+          {
+            "relative_path": "spacy/es/morphologizer/model",
+            "sha256": "ffd6ec38ef74103e8eb8d7f4f9f2024c4fe497ebd25cf93ea665da29c6065570"
+          },
+          {
+            "relative_path": "spacy/es/ner/cfg",
+            "sha256": "a7172edadafba9f472e9ac0f2660eec04b6405e471be9e20267b79c67288d22d"
+          },
+          {
+            "relative_path": "spacy/es/ner/model",
+            "sha256": "131735463a7f41e278d98ab4ebec8dfc82d646acc3cf2c0eb44d4fd4eabea267"
+          },
+          {
+            "relative_path": "spacy/es/ner/moves",
+            "sha256": "388a36c16aef7bcb5337914cbeb4294615eed7f43d9428d54ce7d5cec3fbda88"
+          },
+          {
+            "relative_path": "spacy/es/parser/cfg",
+            "sha256": "e2a240ef01f95e58f5dd4c9d6e90d61f597b8d998966570d3009dd81e8879780"
+          },
+          {
+            "relative_path": "spacy/es/parser/model",
+            "sha256": "5f4bd7b9591f6451661d875fa37a04ed9e4c30e9d0e382a1c7beafba25cd2117"
+          },
+          {
+            "relative_path": "spacy/es/parser/moves",
+            "sha256": "8d24e3afe08cdb49c58d10b045fb3f2238be46e9ec61c5310603627a1aa1de5b"
+          },
+          {
+            "relative_path": "spacy/es/senter/cfg",
+            "sha256": "2a4db4a729b6469da1f87d71cc7cd3ed2a73360cc85326821e850836c4671103"
+          },
+          {
+            "relative_path": "spacy/es/senter/model",
+            "sha256": "861955bc1bd5675b547ed84026de5137291bb00eae0970c4d99df008ae78d140"
+          },
+          {
+            "relative_path": "spacy/es/tok2vec/cfg",
+            "sha256": "f8a5a26e3056eb6fb06deeb3dbccfd88ae74900200c98c70b5966bbb7ec9d4de"
+          },
+          {
+            "relative_path": "spacy/es/tok2vec/model",
+            "sha256": "ae8efa1e15379822553ea9bf38bea6a2792296318f6393f1f5722d9d19ca4ba2"
+          },
+          {
+            "relative_path": "spacy/es/tokenizer",
+            "sha256": "b59b7b576c81115906b8fcf07f331a84846f77b431676a0803906c94c817462f"
+          },
+          {
+            "relative_path": "spacy/es/vocab/key2row",
+            "sha256": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71"
+          },
+          {
+            "relative_path": "spacy/es/vocab/lookups.bin",
+            "sha256": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71"
+          },
+          {
+            "relative_path": "spacy/es/vocab/strings.json",
+            "sha256": "cdfc708397290f6bb86f1dc4e126707762969a4dd5515a1afba693a67620a9ab"
+          },
+          {
+            "relative_path": "spacy/es/vocab/vectors",
+            "sha256": "14772b683e726436d5948ad3fff2b43d036ef2ebbe3458aafed6004e05a40706"
+          },
+          {
+            "relative_path": "spacy/es/vocab/vectors.cfg",
+            "sha256": "ff4359091952c8cd16f1f0482f5770fb82d1707368d5cca3c46aa501f552e3c5"
+          }
+        ],
+        "distribution_wheel_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "language": "es",
+        "library_version": "3.8.14",
+        "model_path": "spacy/es",
+        "processors": [
+          "parser",
+          "ner"
+        ]
+      },
+      "spacy_structure": {
+        "argument_dependencies": [
+          "compound",
+          "det"
+        ],
+        "object_dependencies": [
+          "dobj",
+          "obj"
+        ],
+        "subject_dependencies": [
+          "nsubj"
+        ],
+        "terminal_punctuation": [
+          "."
+        ]
+      },
+      "stanza": {
+        "adapter_version": "1",
+        "analyzer_id": "source-graph-stanza-es",
+        "assets": [
+          {
+            "relative_path": "es/backward_charlm/newswiki.pt",
+            "sha256": "bc1892d2d044c13668f449621cd85fac14e698aed107f9eea8fcae8f16fb595e"
+          },
+          {
+            "relative_path": "es/depparse/combined_nocharlm.pt",
+            "sha256": "68a408b39c1d64f3b256c9878e2155694aa7b981c1615960104652f6f7912d44"
+          },
+          {
+            "relative_path": "es/forward_charlm/newswiki.pt",
+            "sha256": "a8edffc309f86e8e31212eb15f90f188af2f93132d55a4dff17680d06308d2ea"
+          },
+          {
+            "relative_path": "es/lemma/combined_nocharlm.pt",
+            "sha256": "f2e685643da60bdc2cbf6f8beb28ed92ae6478b837ed23daa17078a2745939f9"
+          },
+          {
+            "relative_path": "es/mwt/combined.pt",
+            "sha256": "78bc57ae18ee8d6c9cfeb1baf0f732d88d1b266347df72bdb979391fbd3c5905"
+          },
+          {
+            "relative_path": "es/ner/conll02.pt",
+            "sha256": "894dc65c55b945a2b7f2afd126803a3a5317732a40797d73559c281f29f0b18b"
+          },
+          {
+            "relative_path": "es/pos/combined_nocharlm.pt",
+            "sha256": "c36d4bb92c349880976a2f49ec3cc86188a06f18a5c013623d22cee2e3132dcd"
+          },
+          {
+            "relative_path": "es/pretrain/conll17.pt",
+            "sha256": "d0c4fbb5a061f5fcca8855efbae04358313a1f00526e1a744986f5180c80846b"
+          },
+          {
+            "relative_path": "es/pretrain/fasttextwiki.pt",
+            "sha256": "f126cb3fb962883ba73d97f535e30eb1034afcad64d881ea2a5eb462ae2c7eb8"
+          },
+          {
+            "relative_path": "es/tokenize/combined_nocharlm.pt",
+            "sha256": "7666bc5c1c171ded6c53e4c6f8f5fdb15960e7d58a3ac7b06141f0afe1ebe747"
+          },
+          {
+            "relative_path": "resources.json",
+            "sha256": "4e41c1df152146fa26ed0c006a08feea7a60bb3414bb6d57dbda24ad2e3cb99c"
+          }
+        ],
+        "distribution_wheel_sha256": "b5e81d742e39671de146e69f3c6ca7ff76cc4201ed07cab3083d815b2cbab544",
+        "language": "es",
+        "library_version": "1.14.0",
+        "processors": [
+          "tokenize",
+          "mwt",
+          "pos",
+          "lemma",
+          "depparse",
+          "ner"
+        ]
+      },
+      "stanza_structure": {
+        "argument_dependencies": [
+          "amod",
+          "compound",
+          "det",
+          "flat",
+          "nmod",
+          "nmod:poss",
+          "nummod"
+        ],
+        "object_dependencies": [
+          "obj"
+        ],
+        "subject_dependencies": [
+          "nsubj"
+        ],
+        "terminal_punctuation": [
+          "!",
+          "."
+        ]
+      }
+    }
+  ],
+  "language_runtime_version": "0.9.2",
+  "minimum_margin_ppm": 150000,
+  "minimum_probability_ppm": 500000
+}

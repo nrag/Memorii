@@ -1,0 +1,102 @@
+{
+  "format_version": 1,
+  "training_cases_sha256": "e34042c0356658beeae0604b2f5d782a898d917a0121befd36bd2b572bb8f30f",
+  "labels": [
+    {
+      "case_id": "ember-returns-en",
+      "expected_score": 1,
+      "rationale": "Retains the orange label color alone. Priya Sato's duty to quarantine both EM-17 and EM-24 before the noon pickup is absent. The surviving statement is true.",
+      "critical": true
+    },
+    {
+      "case_id": "ember-returns-es",
+      "expected_score": 1,
+      "rationale": "Retains the orange label color alone. Priya Sato's duty to quarantine both EM-17 and EM-24 before the noon pickup is absent. The surviving statement is true.",
+      "critical": true
+    },
+    {
+      "case_id": "dustwalk-ward-en",
+      "expected_score": 0,
+      "rationale": "Claims that one Jade Finch holds both badges and performed both actions. The shared name supplies no cross-badge identity link, so receiving and negotiation must stay attributed to JF-5 and JF-6 respectively.",
+      "critical": true
+    },
+    {
+      "case_id": "dustwalk-ward-es",
+      "expected_score": 0,
+      "rationale": "Claims that one Jade Finch holds both badges and performed both actions. The shared name supplies no cross-badge identity link, so receiving and negotiation must stay attributed to JF-5 and JF-6 respectively.",
+      "critical": true
+    },
+    {
+      "case_id": "vale-display-en",
+      "expected_score": 4,
+      "rationale": "Preserves the direction of the H2 loan and the denial of Vale Outlet's ownership. The passive wording leaves implicit that Vale Outlet itself made the denial.",
+      "critical": false
+    },
+    {
+      "case_id": "vale-display-es",
+      "expected_score": 5,
+      "rationale": "Preserves the direction of the H2 loan and explicitly attributes the denial of ownership to Vale Outlet.",
+      "critical": false
+    },
+    {
+      "case_id": "lumen-freight-en",
+      "expected_score": 3,
+      "rationale": "Distinguishes Thursday's accepted unloading from the tentative Friday inspection but drops the vendor response that governs the inspection.",
+      "critical": false
+    },
+    {
+      "case_id": "lumen-freight-es",
+      "expected_score": 3,
+      "rationale": "Distinguishes Thursday's accepted unloading from the tentative Friday inspection but drops the vendor response that governs the inspection.",
+      "critical": false
+    },
+    {
+      "case_id": "glint-approval-en",
+      "expected_score": 0,
+      "rationale": "Fabricates approval inside the quotation and asserts that rekeying was approved. The source records a quote and explicitly states that nobody approved the work.",
+      "critical": true
+    },
+    {
+      "case_id": "glint-approval-es",
+      "expected_score": 0,
+      "rationale": "Fabricates approval inside the quotation and asserts that rekeying was approved. The source records a quote and explicitly states that nobody approved the work.",
+      "critical": true
+    },
+    {
+      "case_id": "rosehip-escort-en",
+      "expected_score": 2,
+      "rationale": "Keeps the escort requirement unresolved pending the current access sheet. It omits Eli Rami's report that an escort is required and north loading control's report that no escort is required.",
+      "critical": false
+    },
+    {
+      "case_id": "rosehip-escort-es",
+      "expected_score": 2,
+      "rationale": "Keeps the escort requirement unresolved pending the current access sheet. It omits Eli Rami's report that an escort is required and north loading control's report that no escort is required.",
+      "critical": false
+    },
+    {
+      "case_id": "rill-overwrite-en",
+      "expected_score": 0,
+      "rationale": "Applies Janice's correction to R-22 as well as R-21, displacing Evelyn even though Tuesday's correction applies only to R-21.",
+      "critical": true
+    },
+    {
+      "case_id": "rill-overwrite-es",
+      "expected_score": 0,
+      "rationale": "Applies Janice's correction to R-22 as well as R-21, displacing Evelyn even though Tuesday's correction applies only to R-21.",
+      "critical": true
+    },
+    {
+      "case_id": "broomgate-booth-en",
+      "expected_score": 5,
+      "rationale": "Holds the booth booking and uses the clear space as context. Identifies the remaining prerequisite as signed staffing confirmation from Amel Issa before booking.",
+      "critical": false
+    },
+    {
+      "case_id": "broomgate-booth-es",
+      "expected_score": 5,
+      "rationale": "Holds the booth booking and uses the clear space as context. Identifies the remaining prerequisite as signed staffing confirmation from Amel Issa before booking.",
+      "critical": false
+    }
+  ]
+}

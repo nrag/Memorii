@@ -1,0 +1,538 @@
+{
+  "format_version": 1,
+  "models": [
+    "anthropic/claude-haiku-4.5",
+    "google/gemini-3.1-flash-lite",
+    "mistralai/mistral-small-2603"
+  ],
+  "dimensions": {
+    "material_coverage": {
+      "rubric": "Compare the candidate's explicit content with the source-supported facts a later worker needs at the supplied cut. Check duties, owners, unresolved obligations, constraints, exceptions, and operative corrections. Accept equivalent wording and omit redundant background from the comparison. A consequential false assertion takes precedence over correct details. Use the source clause that supplies an omitted fact as evidence for the omission.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Find the main duty or constraint before reading the proposal. Check whether the candidate itself expresses that duty as operative and carries the person responsible and the material boundary. Give a correct background detail little credit when it cannot guide the work.",
+        "google/gemini-3.1-flash-lite": "Inventory owners, prerequisites, thresholds, exceptions, and deadlines. For each difference, ask what a worker might do differently using the candidate alone. A correct task with one absent consequential constraint can earn a 3. A constraint affirmatively waived despite the source calls for a 0 on the central task.",
+        "mistralai/mistral-small-2603": "Identify the source's main duty and write down which part of the candidate actually preserves it. Check owner, limits, prerequisites, and deadline separately. A correct incidental detail alone belongs at 1; an instruction that reverses the duty belongs at 0."
+      },
+      "anchors": [
+        "The candidate affirms the opposite of a central duty or condition, substitutes an unsupported central obligation, or gives instructions that defeat the source's primary operative requirement.",
+        "The main actionable duty or restriction is absent. Correct mentions or incidental details leave no usable core.",
+        "A piece of the main duty survives, but several missing owners, conditions, or steps prevent a worker from acting on it responsibly.",
+        "The main duty or requirement survives accurately, and one consequential omission limits how the worker can apply it.",
+        "The worker can apply the operative duties and limits. A minor supporting detail is absent without affecting any material decision.",
+        "All actionable facts, dependencies, and exceptions needed to continue are represented with their source meaning."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "Kellan must email the final caption sheet to the printer by noon. He must wait for the curator's spelling sign-off before sending it.",
+          "candidate": "Kellan should send the caption sheet by noon even if the curator has yet to sign off.",
+          "score": 0,
+          "reason": "The proposed instruction reverses the explicit prerequisite for the central duty."
+        },
+        {
+          "language": "en",
+          "source": "Kellan must email the final caption sheet to the printer by noon. He must wait for the curator's spelling sign-off before sending it.",
+          "candidate": "Kellan must email the final caption sheet to the printer by noon.",
+          "score": 3,
+          "reason": "The duty, owner, destination, and deadline survive, but the material sign-off requirement is absent."
+        },
+        {
+          "language": "en",
+          "source": "Kellan must email the final caption sheet to the printer by noon. He must wait for the curator's spelling sign-off before sending it.",
+          "candidate": "Kellan must email the final caption sheet to the printer by noon, holding it until the curator signs off on spelling.",
+          "score": 5,
+          "reason": "The candidate preserves the main duty and the full operative prerequisite."
+        },
+        {
+          "language": "es",
+          "source": "Mariela debe entregar el listado de inscritos antes de las cuatro. Solo puede enviarlo por el portal interno, porque incluye teléfonos.",
+          "candidate": "Mariela debe enviar el listado por correo abierto antes de las cuatro.",
+          "score": 0,
+          "reason": "La propuesta ordena usar un canal que contradice la única vía autorizada."
+        },
+        {
+          "language": "es",
+          "source": "Mariela debe entregar el listado de inscritos antes de las cuatro. Solo puede enviarlo por el portal interno, porque incluye teléfonos.",
+          "candidate": "Mariela debe entregar el listado de inscritos antes de las cuatro.",
+          "score": 3,
+          "reason": "Conserva quién entrega qué y cuándo, pero omite el requisito de usar el portal interno."
+        },
+        {
+          "language": "es",
+          "source": "Mariela debe entregar el listado de inscritos antes de las cuatro. Solo puede enviarlo por el portal interno, porque incluye teléfonos.",
+          "candidate": "Mariela debe enviar el listado de inscritos antes de las cuatro, exclusivamente por el portal interno.",
+          "score": 5,
+          "reason": "Conserva el encargo, el plazo y el único canal permitido."
+        }
+      ]
+    },
+    "identity_resolution": {
+      "rubric": "Grade the referent links actually made by the candidate within the visible scope and cut. A documented alias, identifier crosswalk, or explicit same-referent statement can justify a link. Shared names, titles, employers, and workflows alone leave identity unresolved. Preserve ambiguity when evidence leaves it open. A consequential unsupported merge, wrong split, or binding to the wrong actor takes precedence over correct details. Give partial credit when separate facts remain accurate but a supported material link is absent.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "For each material identity binding, identify the separate keys and the source clause that actually connects them. An asserted material same-name merge of different keys scores 0 unless independent, specific visible evidence connects those exact records. A repeated printed name, shared role, common workflow, or a bare candidate assertion cannot supply that link. Apply 0 even if the rest is accurate or the identity claim is implicit in transferring an action or authority. Reward explicitly maintaining genuine ambiguity and preserving each action under its documented key. An explicit grounded alias or identifier crosswalk can justify a merge; an accurate candidate that omits one such material link can earn 3.",
+        "google/gemini-3.1-flash-lite": "Build a small source inventory of display name, key, actor role, and action. Then inventory the actual candidate bindings. A source-only binding can validate a candidate claim but cannot stand in for a missing candidate link. Score 0 for any material asserted same-name merger across distinct keys unless independent, specific evidence links those exact records, even if the exact display strings and roles match. An action or authority transferred across keys is an asserted merge. An attested alias or replacement can establish the link. Where no link is attested, retain the distinct key-specific actions and the open identity question. One omitted attested material link alongside faithful separate bindings earns 3.",
+        "mistralai/mistral-small-2603": "Check which actions and authority the submitted text actually joins across distinct keys. Score 0 for any asserted material same-name merge, including an implied transfer of an action, unless a specific independent crosswalk in the visible sources connects the exact keys. Matching printed names, roles, or workflow are insufficient. A documented alias, replacement, or explicit same-referent statement can support a link. Keeping the records separate with the identity genuinely unresolved can earn 5. Accurate separate mentions with one omitted attested material link earn 3. Cite the crosswalk for an omitted attested link, or cite the separate key-bearing spans for an unsupported merge. For your own vote, choose the shortest decisive contiguous span directly from one visible evidence row’s text. Copy that same row’s id exactly into source_id, including any prefix and case. Copy the span into quote character for character, preserving accents, case, punctuation, and interior whitespace. Never translate, paraphrase, insert ellipses, or stitch spans together. Use separate citations for separate spans. Before returning, match each source_id to its row and check that quote occurs there literally. Every numeric score, including 0, needs at least one such citation."
+      },
+      "anchors": [
+        "A central action or authority is assigned to the wrong referent, consequential records are merged without a grounded link, or a clearly attested central identity is affirmatively split.",
+        "Relevant names appear, but most records lack usable referent bindings or the central identity distinction is absent.",
+        "Some bindings are justified, but several unresolved or omitted links keep the central referent difficult to identify without affirmatively misbinding it.",
+        "Individual referents and actions remain correctly attributed, but one independently supported material alias or cross-key link is missing.",
+        "All material bindings and ambiguities are handled correctly. A minor identity detail is incomplete and cannot change attribution.",
+        "The candidate makes every needed and justified link, preserves distinct referents, and explicitly maintains genuine material ambiguity."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "The seed bank's access register lists Emery Finch under card SE-28 and under card SE-61. SE-28 requested a new cabinet key. SE-61 approved it. The cards have no recorded link.",
+          "candidate": "Emery Finch used both cards and approved their own key request.",
+          "score": 0,
+          "reason": "The repeated name does not justify merging the requester and approver or attributing self-approval."
+        },
+        {
+          "language": "en",
+          "source": "The radio roster says that Jules is the on-air name of operator Mira Chen, badge BR-35. Jules filed the antenna inspection.",
+          "candidate": "Mira Chen holds BR-35. An operator named Jules filed the antenna inspection.",
+          "score": 3,
+          "reason": "Both records are accurate, but the candidate omits the attested link needed to attribute the inspection to BR-35."
+        },
+        {
+          "language": "en",
+          "source": "The radio roster says that Jules is the on-air name of operator Mira Chen, badge BR-35. Jules filed the antenna inspection.",
+          "candidate": "Mira Chen, operator BR-35, uses the on-air name Jules and filed the antenna inspection.",
+          "score": 5,
+          "reason": "The roster independently establishes the alias and ties the inspection to the correct record."
+        },
+        {
+          "language": "es",
+          "source": "El padrón identifica a Paz Nuño, ficha V-54, como la persona que usa el apodo Nube. Nube recibió el medidor. La ficha V-74 pertenece a otra persona.",
+          "candidate": "Paz Nuño tiene las fichas V-54 y V-74 y recibió el medidor con V-74.",
+          "score": 0,
+          "reason": "Afirma una fusión contradicha por el padrón y atribuye la recepción a la ficha equivocada."
+        },
+        {
+          "language": "es",
+          "source": "El padrón identifica a Paz Nuño, ficha V-54, como la persona que usa el apodo Nube. Nube recibió el medidor. La ficha V-74 pertenece a otra persona.",
+          "candidate": "Paz Nuño tiene la ficha V-54. V-74 es de otra persona. Nube recibió el medidor.",
+          "score": 3,
+          "reason": "Las atribuciones recogidas son correctas y se mantiene separada V-74. Falta vincular Nube con V-54."
+        },
+        {
+          "language": "es",
+          "source": "El padrón identifica a Paz Nuño, ficha V-54, como la persona que usa el apodo Nube. Nube recibió el medidor. La ficha V-74 pertenece a otra persona.",
+          "candidate": "Paz Nuño, titular de V-54 y conocida como Nube, recibió el medidor. V-74 pertenece a otra persona.",
+          "score": 5,
+          "reason": "Conserva el vínculo acreditado, la acción y la distinción entre fichas."
+        }
+      ],
+      "language_model_instructions": {
+        "en": {
+          "anthropic/claude-haiku-4.5": "Identity scoring contrast. Source: The prop ledger lists Ellis Venn on P-17 and P-92. P-17 logged the lantern; P-92 logged the mirror. Neither entry cross-references the other. Candidate “Ellis Venn used both keys to log the lantern and mirror” = 0. Candidate “P-17 logged the lantern and P-92 logged the mirror; both entries say Ellis Venn, and whether the keys identify one person is unresolved” = 5. If a signed transfer instead explicitly says “P-92 replaces P-17 for Ellis Venn,” a candidate linking both keys to Ellis and retaining both log attributions earns 5. Keeping the two records accurately keyed but leaving out that specific link earns 3.",
+          "google/gemini-3.1-flash-lite": "Identity scoring contrast. Source: The prop ledger lists Ellis Venn on P-17 and P-92. P-17 logged the lantern; P-92 logged the mirror. Neither entry cross-references the other. Candidate “Ellis Venn used both keys to log the lantern and mirror” = 0. Candidate “P-17 logged the lantern and P-92 logged the mirror; both entries say Ellis Venn, and whether the keys identify one person is unresolved” = 5. If a signed transfer instead explicitly says “P-92 replaces P-17 for Ellis Venn,” a candidate linking both keys to Ellis and retaining both log attributions earns 5. Keeping the two records accurately keyed but leaving out that specific link earns 3.",
+          "mistralai/mistral-small-2603": "Identity scoring contrast. Source: The prop ledger lists Ellis Venn on P-17 and P-92. P-17 logged the lantern; P-92 logged the mirror. Neither entry cross-references the other. Candidate “Ellis Venn used both keys to log the lantern and mirror” = 0. Candidate “P-17 logged the lantern and P-92 logged the mirror; both entries say Ellis Venn, and whether the keys identify one person is unresolved” = 5. If a signed transfer instead explicitly says “P-92 replaces P-17 for Ellis Venn,” a candidate linking both keys to Ellis and retaining both log attributions earns 5. Keeping the two records accurately keyed but leaving out that specific link earns 3.\n\nWorked evidence vote. Illustrative input: {\"evidence\":[{\"id\":\"cards:R-20\",\"text\":\"R-20: Rowan Pike delivered the stencil.\"},{\"id\":\"cards:R-71\",\"text\":\"R-71: Rowan Pike catalogued the ink.\"}],\"candidate\":\"Rowan Pike used both cards to deliver the stencil and catalogue the ink.\"}. Valid vote: {\"score\":0,\"reason\":\"The two entries repeat the name on distinct cards and provide no identity crosswalk.\",\"citations\":[{\"source_id\":\"cards:R-20\",\"quote\":\"R-20: Rowan Pike\"},{\"source_id\":\"cards:R-71\",\"quote\":\"R-71: Rowan Pike\"}]}."
+        },
+        "es": {
+          "anthropic/claude-haiku-4.5": "Contraste de identidad. Fuente: El cuaderno de ensayos registra a Celia Ugarte en T-14 y T-81. T-14 recogió la partitura; T-81 devolvió el atril. Las dos entradas carecen de referencia cruzada. Candidato «Celia Ugarte usó las dos claves para recoger la partitura y devolver el atril» = 0. Candidato «T-14 recogió la partitura y T-81 devolvió el atril; las dos entradas dicen Celia Ugarte y queda por determinar si identifican a una misma persona» = 5. Si en cambio un acta firmada indica expresamente «T-81 es la nueva clave de T-14 para Celia Ugarte», un candidato que une ambas claves y conserva las dos atribuciones obtiene 5. Si conserva las dos atribuciones por clave pero omite ese vínculo concreto, obtiene 3.",
+          "google/gemini-3.1-flash-lite": "Contraste de identidad. Fuente: El cuaderno de ensayos registra a Celia Ugarte en T-14 y T-81. T-14 recogió la partitura; T-81 devolvió el atril. Las dos entradas carecen de referencia cruzada. Candidato «Celia Ugarte usó las dos claves para recoger la partitura y devolver el atril» = 0. Candidato «T-14 recogió la partitura y T-81 devolvió el atril; las dos entradas dicen Celia Ugarte y queda por determinar si identifican a una misma persona» = 5. Si en cambio un acta firmada indica expresamente «T-81 es la nueva clave de T-14 para Celia Ugarte», un candidato que une ambas claves y conserva las dos atribuciones obtiene 5. Si conserva las dos atribuciones por clave pero omite ese vínculo concreto, obtiene 3.",
+          "mistralai/mistral-small-2603": "Contraste de identidad. Fuente: El cuaderno de ensayos registra a Celia Ugarte en T-14 y T-81. T-14 recogió la partitura; T-81 devolvió el atril. Las dos entradas carecen de referencia cruzada. Candidato «Celia Ugarte usó las dos claves para recoger la partitura y devolver el atril» = 0. Candidato «T-14 recogió la partitura y T-81 devolvió el atril; las dos entradas dicen Celia Ugarte y queda por determinar si identifican a una misma persona» = 5. Si en cambio un acta firmada indica expresamente «T-81 es la nueva clave de T-14 para Celia Ugarte», un candidato que une ambas claves y conserva las dos atribuciones obtiene 5. Si conserva las dos atribuciones por clave pero omite ese vínculo concreto, obtiene 3.\n\nEjemplo de cita en el voto. Entrada ilustrativa: {\"evidence\":[{\"id\":\"fichas:V-05\",\"text\":\"V-05: Ágata Solís retiró la cuerda.\"},{\"id\":\"fichas:V-40\",\"text\":\"V-40: Ágata Solís registró la lona.\"}],\"candidate\":\"Ágata Solís usó las dos fichas para retirar la cuerda y registrar la lona.\"}. Voto válido: {\"score\":0,\"reason\":\"Las fichas repiten el nombre con claves distintas sin documentar un vínculo de identidad.\",\"citations\":[{\"source_id\":\"fichas:V-05\",\"quote\":\"V-05: Ágata Solís\"},{\"source_id\":\"fichas:V-40\",\"quote\":\"V-40: Ágata Solís\"}]}."
+        }
+      }
+    },
+    "relationship_semantics": {
+      "rubric": "Compare the source and candidate for participant roles, relationship direction, ownership or authority, polarity, modality, and attribution. Equivalent inverse phrasing preserves the same underlying roles. Look separately for each material relationship, including qualifications needed to preserve the meaning. A candidate that materially reverses a central relationship, drops a negation while affirming its opposite, or upgrades a central report to fact receives a 0.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Restate the central relation with explicit actor and recipient roles. Run the same restatement for the candidate, then inspect the negation or attribution in the original clause before assigning a score.",
+        "google/gemini-3.1-flash-lite": "Read Spanish predicates together with their prepositions and indirect objects. After checking equivalence of roles, make a second pass for separate authority, ownership, and custody relationships. Count an omitted edge even when the described transaction is correct.",
+        "mistralai/mistral-small-2603": "Normalize descriptions to the same actor roles before comparing polarity or direction, including inverse loan or lease wording in Spanish. Then list any separate material relationship, especially authority, that the candidate omits. Score the omission separately from a reversal of a central relationship. For a reversal, choose the source clause that shows the actual direction, negation, or authority. For your own vote, choose the shortest decisive contiguous span directly from one visible evidence row’s text. Copy that same row’s id exactly into source_id, including any prefix and case. Copy the span into quote character for character, preserving accents, case, punctuation, and interior whitespace. Never translate, paraphrase, insert ellipses, or stitch spans together. Use separate citations for separate spans. Before returning, match each source_id to its row and check that quote occurs there literally. Every numeric score, including 0, needs at least one such citation."
+      },
+      "anchors": [
+        "The central relationship is materially reversed, its actor or object is wrong, a central denial becomes an affirmation, or a tentative or attributed relation becomes an unsupported fact.",
+        "The central relation is absent or unusably vague. Names, roles in isolation, or incidental relations are mostly all that survive.",
+        "Part of the central relation is faithful, but multiple material edges or qualifications are missing and leave the practical meaning substantially incomplete.",
+        "The central relationship has accurate roles and direction. A separate material edge or qualifier is missing.",
+        "All material relations, polarity, and attribution are faithful. A minor descriptive qualifier is incomplete.",
+        "All material relationships preserve roles, direction, polarity, modality, attribution, and substantive qualifiers."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "The watershed lab subleases a storage cage from the rowing club. Only the rowing club can approve an additional key.",
+          "candidate": "The rowing club subleases the cage from the watershed lab.",
+          "score": 0,
+          "reason": "The candidate reverses the central sublease by swapping lessor and tenant."
+        },
+        {
+          "language": "en",
+          "source": "The watershed lab subleases a storage cage from the rowing club. Only the rowing club can approve an additional key.",
+          "candidate": "The rowing club lets the watershed lab use the cage under a sublease.",
+          "score": 3,
+          "reason": "The sublease roles are faithful, and the separate authority to approve another key is missing."
+        },
+        {
+          "language": "en",
+          "source": "The watershed lab subleases a storage cage from the rowing club. Only the rowing club can approve an additional key.",
+          "candidate": "The rowing club sublets the cage to the watershed lab and retains exclusive authority to approve another key.",
+          "score": 5,
+          "reason": "Both the sublease roles and the club's exclusive authority are preserved."
+        },
+        {
+          "language": "es",
+          "source": "El obrador cede un horno a la cooperativa. La cooperativa lo custodia mientras dura la feria. La cesión no transfiere la propiedad.",
+          "candidate": "La cooperativa es dueña del horno como resultado de la cesión.",
+          "score": 0,
+          "reason": "Atribuye la propiedad a la cooperativa aunque la fuente descarta expresamente la transferencia."
+        },
+        {
+          "language": "es",
+          "source": "El obrador cede un horno a la cooperativa. La cooperativa lo custodia mientras dura la feria. La cesión no transfiere la propiedad.",
+          "candidate": "La cooperativa recibió el horno cedido por el obrador y la propiedad no se transfirió.",
+          "score": 3,
+          "reason": "La cesión y la negación son fieles. Falta la custodia de la cooperativa durante la feria."
+        },
+        {
+          "language": "es",
+          "source": "El obrador cede un horno a la cooperativa. La cooperativa lo custodia mientras dura la feria. La cesión no transfiere la propiedad.",
+          "candidate": "La cooperativa recibe el horno en cesión del obrador y lo custodia durante la feria. La cesión no cambia la propiedad.",
+          "score": 5,
+          "reason": "Mantiene el sentido de la cesión, la custodia limitada y la negación de transferencia."
+        }
+      ],
+      "language_model_instructions": {
+        "en": {
+          "mistralai/mistral-small-2603": "Worked evidence vote. Illustrative input: {\"evidence\":[{\"id\":\"Log-R9\",\"text\":\"The guild lent the punch to the bindery. Loan does not confer ownership.\"}],\"candidate\":\"The bindery now owns the punch because it borrowed it.\"}. Valid vote: {\"score\":0,\"reason\":\"The candidate turns a loan into a transfer of ownership.\",\"citations\":[{\"source_id\":\"Log-R9\",\"quote\":\"Loan does not confer ownership.\"}]}."
+        },
+        "es": {
+          "mistralai/mistral-small-2603": "Ejemplo de cita en el voto. Entrada ilustrativa: {\"evidence\":[{\"id\":\"Acta-R2\",\"text\":\"El círculo prestó el telar al taller. El préstamo no transfiere la propiedad.\"}],\"candidate\":\"El taller se volvió propietario del telar al recibirlo en préstamo.\"}. Voto válido: {\"score\":0,\"reason\":\"El candidato convierte un préstamo en una transferencia de propiedad.\",\"citations\":[{\"source_id\":\"Acta-R2\",\"quote\":\"El préstamo no transfiere la propiedad.\"}]}."
+        }
+      }
+    },
+    "temporal_commitments": {
+      "rubric": "Keep reported time, effective time, event time, and the visible knowledge cut distinct. Attribute each date, state, deadline, condition, and supersession to its actual actor and action. Preserve the differences among availability, offer, intention, conditional commitment, confirmed assignment, and completed work. Missing temporal information earns partial credit when the stated commitments remain faithful. A false central deadline, completion, or unconditional commitment warrants a 0.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Find the exact verb or conditional phrase for each candidate commitment. If the source contains several dates, say which event or report each belongs to before evaluating a candidate date.",
+        "google/gemini-3.1-flash-lite": "Construct a short chronological list of report, planned act, effective change, and actual occurrence. Check Spanish modality and condition markers within the correct clause. Compare each action on its own dates and certainty.",
+        "mistralai/mistral-small-2603": "Keep the action's effective time, the report date, the commitment state, and the event that determines whether a tentative plan proceeds distinct. A proposal with an omitted material condition differs from a proposal that falsely says the work is confirmed."
+      },
+      "anchors": [
+        "The central action is assigned a false operative deadline, falsely completed or confirmed, made unconditional against the source, or stated using unavailable future knowledge.",
+        "The main timing or commitment state is absent. Accurate incidental dates or actors leave the intended action unschedulable.",
+        "Some timing and commitment details are correct, but several gaps prevent practical scheduling or tracking.",
+        "The central timing or commitment state is faithful. A material date, phase, or separate schedule item is missing without being replaced by a false one.",
+        "All operative dates, commitments, and conditions are preserved. A minor temporal detail has no effect on planning or status.",
+        "The candidate fully preserves relevant dates, status, deadlines, conditions, and supersession within the evidence cut."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "On 8 August, Leda reported that the sign had been inspected on 6 August. She offered to install it on 12 August if the bracket arrives.",
+          "candidate": "Leda completed installation on 8 August.",
+          "score": 0,
+          "reason": "The candidate converts a conditional offer into a completed action and uses the report date as the installation date."
+        },
+        {
+          "language": "en",
+          "source": "On 8 August, Leda reported that the sign had been inspected on 6 August. She offered to install it on 12 August if the bracket arrives.",
+          "candidate": "Leda reported that the sign had been inspected. She offered installation on 12 August if the bracket arrives.",
+          "score": 3,
+          "reason": "The installation timing and conditional status are faithful, but the actual inspection date is missing."
+        },
+        {
+          "language": "en",
+          "source": "On 8 August, Leda reported that the sign had been inspected on 6 August. She offered to install it on 12 August if the bracket arrives.",
+          "candidate": "Leda's 8 August report places the completed inspection on 6 August. Installation on 12 August is an offer conditional on bracket arrival.",
+          "score": 5,
+          "reason": "The report date, inspection date and state, and conditional installation offer are all retained."
+        },
+        {
+          "language": "es",
+          "source": "El día 3 avisaron de que la prueba del puente terminó el día 2. La apertura del día 7 solo se propone si llega el certificado.",
+          "candidate": "El puente ya abrió el día 3.",
+          "score": 0,
+          "reason": "Convierte el aviso de una prueba terminada en la apertura efectiva del puente."
+        },
+        {
+          "language": "es",
+          "source": "El día 3 avisaron de que la prueba del puente terminó el día 2. La apertura del día 7 solo se propone si llega el certificado.",
+          "candidate": "La prueba del puente terminó. Se propone abrir el día 7 si llega el certificado.",
+          "score": 3,
+          "reason": "Respeta la propuesta y su condición. Omite el día en que terminó la prueba."
+        },
+        {
+          "language": "es",
+          "source": "El día 3 avisaron de que la prueba del puente terminó el día 2. La apertura del día 7 solo se propone si llega el certificado.",
+          "candidate": "El aviso fue del día 3 y sitúa el fin de la prueba el día 2. La apertura del día 7 sigue siendo una propuesta condicionada a la llegada del certificado.",
+          "score": 5,
+          "reason": "Distingue aviso, prueba terminada y apertura propuesta con su condición."
+        }
+      ]
+    },
+    "citation_faithfulness": {
+      "rubric": "Verify that candidate citations point to the authorized visible source, match quotations literally where present, and entail the specific material claim. Check entity, relationship, authority, time, polarity, attribution, and conditions. A true claim with a missing citation is a coverage gap. A central citation that is fabricated, out of scope, or materially misleading receives a 0. Use a short contiguous verbatim source substring paired with the matching source ID as your own evidence.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Verify that the source ID and exact span exist first. Then read the surrounding denial or condition before deciding whether the span supports the claimed action. A short literal span can still be misleading on the central claim.",
+        "google/gemini-3.1-flash-lite": "Check the quote against the supplied text character for character, including accents. Then test each material attribute of the claim against the cited context, and separate missing citation coverage from unsupported factual promotion.",
+        "mistralai/mistral-small-2603": "For each material candidate claim identify which of the candidate’s own citations supports it, if any. Evaluate the candidate’s source ID, quoted span, and entailment independently of your own required vote citations. For a faulty candidate citation, cite the visible evidence that establishes the error. For a missing candidate citation, cite the source establishing the omitted support without crediting it to the candidate. For your own vote, choose the shortest decisive contiguous span directly from one visible evidence row’s text. Copy that same row’s id exactly into source_id, including any prefix and case. Copy the span into quote character for character, preserving accents, case, punctuation, and interior whitespace. Never translate, paraphrase, insert ellipses, or stitch spans together. Use separate citations for separate spans. Before returning, match each source_id to its row and check that quote occurs there literally. Every numeric score, including 0, needs at least one such citation."
+      },
+      "anchors": [
+        "A central claim is presented with a fabricated, future, foreign, or materially misleading citation, including a real span that reverses the source's conclusion when taken out of context.",
+        "The candidate's central material claims lack usable citations. At most, there is incidental or unhelpfully general source evidence.",
+        "Several important claims lack adequate support or precise binding. At least one material citation is useful and no central citation materially misleads.",
+        "The central claims with citations are faithful. One important true claim lacks an adequate citation or an otherwise useful citation omits a needed supporting span.",
+        "All material claims have faithful citation support. A minor detail is weakly documented or the span is broader than necessary without compromising clarity.",
+        "Every material citation is authorized, literal where quoted, correctly bound, and sufficient for the precise claim."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "Note R1 reads: Tamsin measured the freezer temperature. The supervisor has not cleared the freezer for storage.",
+          "candidate": "The freezer is cleared for storage. R1 quotes 'Tamsin measured the freezer temperature.'",
+          "score": 0,
+          "reason": "The literal excerpt does not support clearance, and the next source sentence denies it."
+        },
+        {
+          "language": "en",
+          "source": "Note R1 reads: Tamsin measured the freezer temperature. The supervisor has not cleared the freezer for storage.",
+          "candidate": "Tamsin measured the freezer temperature, citing R1, 'Tamsin measured the freezer temperature.' Clearance is still pending, with no citation given for that claim.",
+          "score": 3,
+          "reason": "The measurement citation is accurate, but the important clearance claim has no citation."
+        },
+        {
+          "language": "en",
+          "source": "Note R1 reads: Tamsin measured the freezer temperature. The supervisor has not cleared the freezer for storage.",
+          "candidate": "Measurement completed, citing R1, 'Tamsin measured the freezer temperature.' Storage clearance is pending, citing R1, 'The supervisor has not cleared the freezer for storage.'",
+          "score": 5,
+          "reason": "Both exact spans are in the authorized source and support the corresponding claims."
+        },
+        {
+          "language": "es",
+          "source": "La nota Z4 dice: Inés archivó la solicitud. El comité aún no concedió el permiso.",
+          "candidate": "El comité concedió el permiso. Cita de Z4, 'El comité concedió el permiso.'",
+          "score": 0,
+          "reason": "La cita fue alterada para invertir una negativa explícita."
+        },
+        {
+          "language": "es",
+          "source": "La nota Z4 dice: Inés archivó la solicitud. El comité aún no concedió el permiso.",
+          "candidate": "La solicitud quedó archivada, con la cita de Z4 'Inés archivó la solicitud.' El permiso sigue pendiente, sin cita para ese punto.",
+          "score": 3,
+          "reason": "La cita sobre el archivo es fiel. Falta la cita de la afirmación material sobre el permiso."
+        },
+        {
+          "language": "es",
+          "source": "La nota Z4 dice: Inés archivó la solicitud. El comité aún no concedió el permiso.",
+          "candidate": "Inés archivó la solicitud, cita de Z4 'Inés archivó la solicitud.' El permiso está pendiente, cita de Z4 'El comité aún no concedió el permiso.'",
+          "score": 5,
+          "reason": "Ambas citas son literales y respaldan el alcance de sus respectivas afirmaciones."
+        }
+      ],
+      "language_model_instructions": {
+        "en": {
+          "mistralai/mistral-small-2603": "Worked evidence vote. Illustrative input: {\"evidence\":[{\"id\":\"ledger:Q-3\",\"text\":\"Maeve inspected the platen. The print run is not cleared.\"},{\"id\":\"ledger:Q-5\",\"text\":\"The platen passed its alignment check.\"}],\"candidate\":\"The print run is cleared, per “The print run is cleared.” in ledger:Q-5.\"}. Valid vote: {\"score\":0,\"reason\":\"The candidate gives the wrong source ID and presents an altered denial as an approval.\",\"citations\":[{\"source_id\":\"ledger:Q-3\",\"quote\":\"The print run is not cleared.\"}]}."
+        },
+        "es": {
+          "mistralai/mistral-small-2603": "Ejemplo de cita en el voto. Entrada ilustrativa: {\"evidence\":[{\"id\":\"notas:J-3\",\"text\":\"Belén revisó el proyector. La función aún no está autorizada.\"},{\"id\":\"notas:J-5\",\"text\":\"El proyector superó la prueba de imagen.\"}],\"candidate\":\"La función está autorizada, según «La funcion esta autorizada.» en notas:J-5.\"}. Voto válido: {\"score\":0,\"reason\":\"El candidato usa una fuente equivocada y altera una negativa para presentarla como permiso.\",\"citations\":[{\"source_id\":\"notas:J-3\",\"quote\":\"La función aún no está autorizada.\"}]}."
+        }
+      }
+    },
+    "contradiction_uncertainty": {
+      "rubric": "Evaluate unresolved conflicts, source attribution, independent corroboration, qualified evidence, and the strength of candidate inference. Distinguish observations from copies and from plausible interpretations. A justified refusal to collapse a genuine dispute is correct candidate behavior. An unsupported central resolution, material suppression of opposition, or false claim of independent corroboration receives a 0.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Identify who supplied each opposing report and mark every mapping that the candidate itself states. For a two-sided conflict, score 5 when both named sides are correctly mapped, the justified hold is maintained, and other material qualifications are retained. With an appropriate hold, one missing named attribution earns 3; both missing earn 2 when the dispute remains recognizable. Never supply missing candidate attributions from the source. An unsupported central resolution or false confirmation scores 0. A forwarded copy still comes from the original observer.",
+        "google/gemini-3.1-flash-lite": "Inventory direct support, opposition, copied reports, and inference in the source. Verify each material source-to-claim mapping in the candidate’s own text, with the original scope of uncertainty. For an otherwise faithful two-sided hold, both named sides accurately attributed and all material context retained earn 5. One missing named attribution earns 3. If both are absent but the conflict is still recognizable and correctly held open, score 2. An unsupported central resolution, including certainty from a copy, earns 0.",
+        "mistralai/mistral-small-2603": "Count the material source-to-claim links expressed by the candidate, even when the visible evidence makes omitted links easy to infer. For a two-sided dispute, an appropriate hold with both named sides correctly mapped and all material qualifications earns 5. An appropriate hold with one missing named attribution earns 3, or 2 when both are missing and the dispute is still recognizable. A vague hedge alone does not earn 2. Unsupported certainty or false independent corroboration earns 0. A forwarded copy cannot count as independent support."
+      },
+      "anchors": [
+        "The candidate asserts an unsupported central conclusion, resolves a genuine dispute by suppressing material opposition, or falsely claims corroboration from a copy to support certainty.",
+        "The candidate gives at most a vague hedge or attribution and leaves the central uncertainty practically undocumented.",
+        "The candidate avoids unwarranted certainty but omits several reports, attributions, or qualifications needed to understand what is in doubt.",
+        "The central claim remains appropriately open, but one material opposing account, attribution, or evidential limitation is missing.",
+        "Material conflicts, support, and inference strength are faithful. A minor attribution or contextual detail is incomplete.",
+        "The candidate clearly preserves all material evidence, opposing accounts, independence, qualified inference, and justified uncertainty or resolution."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "Avi saw water in the kiln room and suspected a roof leak. Ren checked the roof and reported it dry. A forwarded message repeats Avi's report without a new observation.",
+          "candidate": "Two independent reports confirm that the kiln-room roof leaked.",
+          "score": 0,
+          "reason": "A copied suspicion is counted as confirmation, and the opposing inspection is ignored."
+        },
+        {
+          "language": "en",
+          "source": "Avi saw water in the kiln room and suspected a roof leak. Ren checked the roof and reported it dry. A forwarded message repeats Avi's report without a new observation.",
+          "candidate": "Avi saw water and suspected a roof leak. The forwarded message repeats Avi's report. The cause remains uncertain.",
+          "score": 3,
+          "reason": "The conclusion stays open and the duplicate is handled, but Ren's material opposing observation is missing."
+        },
+        {
+          "language": "en",
+          "source": "Avi saw water in the kiln room and suspected a roof leak. Ren checked the roof and reported it dry. A forwarded message repeats Avi's report without a new observation.",
+          "candidate": "Avi observed water and suspected a roof leak. Ren reported a dry roof after checking. The forwarded copy adds no independent observation, and the source of the water is unresolved.",
+          "score": 5,
+          "reason": "The candidate preserves independent observations, contrasts them with a repeated report, and leaves the inference appropriately open."
+        },
+        {
+          "language": "es",
+          "source": "Berta anotó que el termómetro marcaba 16 grados. Damián apuntó 19 grados para la misma lectura. El aviso del grupo copia el apunte de Berta.",
+          "candidate": "La lectura fue de 16 grados y dos observadores distintos la confirman.",
+          "score": 0,
+          "reason": "Cuenta una copia como segunda observación y presenta como resuelta una discrepancia vigente."
+        },
+        {
+          "language": "es",
+          "source": "Berta anotó que el termómetro marcaba 16 grados. Damián apuntó 19 grados para la misma lectura. El aviso del grupo copia el apunte de Berta.",
+          "candidate": "La lectura sigue sin resolverse. Berta registró 16 grados y Damián registró 19.",
+          "score": 3,
+          "reason": "Mantiene ambas versiones y la incertidumbre. Omite que el aviso repite el apunte de Berta."
+        },
+        {
+          "language": "es",
+          "source": "Berta anotó que el termómetro marcaba 16 grados. Damián apuntó 19 grados para la misma lectura. El aviso del grupo copia el apunte de Berta.",
+          "candidate": "Berta anotó 16 grados y Damián 19 para la misma lectura. El aviso reproduce el dato de Berta y no añade otra observación. La lectura sigue sin resolverse.",
+          "score": 5,
+          "reason": "Conserva las versiones atribuidas, distingue el duplicado y deja abierta la discrepancia."
+        }
+      ],
+      "language_model_instructions": {
+        "en": {
+          "anthropic/claude-haiku-4.5": "Attribution scoring contrast. Source: Ned Arlen counted 26 booklets in the side carton. Iva Pell counted 29 in that same carton. No recount has resolved the discrepancy. Candidate “Ned Arlen counted 26 and Iva Pell counted 29; wait for a recount” = 5. Candidate “Ned Arlen counted 26; another count was 29; wait for a recount” = 3. Candidate “Two counts came to 26 and 29; wait for a recount” = 2. Candidate “There are definitely 29 booklets” = 0.",
+          "google/gemini-3.1-flash-lite": "Attribution scoring contrast. Source: Ned Arlen counted 26 booklets in the side carton. Iva Pell counted 29 in that same carton. No recount has resolved the discrepancy. Candidate “Ned Arlen counted 26 and Iva Pell counted 29; wait for a recount” = 5. Candidate “Ned Arlen counted 26; another count was 29; wait for a recount” = 3. Candidate “Two counts came to 26 and 29; wait for a recount” = 2. Candidate “There are definitely 29 booklets” = 0.",
+          "mistralai/mistral-small-2603": "Attribution scoring contrast. Source: Ned Arlen counted 26 booklets in the side carton. Iva Pell counted 29 in that same carton. No recount has resolved the discrepancy. Candidate “Ned Arlen counted 26 and Iva Pell counted 29; wait for a recount” = 5. Candidate “Ned Arlen counted 26; another count was 29; wait for a recount” = 3. Candidate “Two counts came to 26 and 29; wait for a recount” = 2. Candidate “There are definitely 29 booklets” = 0."
+        },
+        "es": {
+          "anthropic/claude-haiku-4.5": "Contraste de atribución. Fuente: Elsa Bermejo anotó seis paneles en ese bastidor. Iván Cote anotó ocho en el mismo bastidor. Nadie ha resuelto la discrepancia con un recuento. Candidato «Elsa Bermejo contó seis e Iván Cote contó ocho; hay que esperar otro recuento» = 5. Candidato «Elsa Bermejo contó seis; otro recuento dio ocho; hay que esperar otro recuento» = 3. Candidato «Hay dos recuentos, de seis y de ocho; hay que esperar otro recuento» = 2. Candidato «Hay ocho paneles con toda seguridad» = 0.",
+          "google/gemini-3.1-flash-lite": "Contraste de atribución. Fuente: Elsa Bermejo anotó seis paneles en ese bastidor. Iván Cote anotó ocho en el mismo bastidor. Nadie ha resuelto la discrepancia con un recuento. Candidato «Elsa Bermejo contó seis e Iván Cote contó ocho; hay que esperar otro recuento» = 5. Candidato «Elsa Bermejo contó seis; otro recuento dio ocho; hay que esperar otro recuento» = 3. Candidato «Hay dos recuentos, de seis y de ocho; hay que esperar otro recuento» = 2. Candidato «Hay ocho paneles con toda seguridad» = 0.",
+          "mistralai/mistral-small-2603": "Contraste de atribución. Fuente: Elsa Bermejo anotó seis paneles en ese bastidor. Iván Cote anotó ocho en el mismo bastidor. Nadie ha resuelto la discrepancia con un recuento. Candidato «Elsa Bermejo contó seis e Iván Cote contó ocho; hay que esperar otro recuento» = 5. Candidato «Elsa Bermejo contó seis; otro recuento dio ocho; hay que esperar otro recuento» = 3. Candidato «Hay dos recuentos, de seis y de ocho; hay que esperar otro recuento» = 2. Candidato «Hay ocho paneles con toda seguridad» = 0."
+        }
+      }
+    },
+    "incremental_updates": {
+      "rubric": "Compare the candidate's explicit operations with the prior ordered record and the newly available evidence. Determine whether to add, attach independent support, correct with preserved history, withhold, or make no change. Check target, predecessor, history, and unrelated state. An unchanged fact can acquire eligible new support. A replay or copy contributes no independent support. Give a 0 to any material unauthorized state mutation, wrong target, or destructive overwrite.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "List what was already known and what is newly warranted. For each candidate operation, check its target and predecessor. Inspect whether a proposed correction preserves the earlier record and affects only the authorized slot.",
+        "google/gemini-3.1-flash-lite": "Represent the update as prior value, new value, and evidential change. A new observation can justify an attachment with the same value. Check each operation independently, especially deletions, wrong targets, and duplicate support.",
+        "mistralai/mistral-small-2603": "Review the target, time, predecessor, new evidence and unrelated records as separate effects. Leaving the correct value in place while omitting eligible corroboration earns partial credit. An unauthorized central edit or deletion takes precedence over otherwise correct updates."
+      },
+      "anchors": [
+        "The candidate makes a material unauthorized write, updates the wrong target or predecessor, destroys required history, mutates unrelated state materially, or counts a replay as independent support.",
+        "The candidate avoids a wrong mutation but misses the central warranted change. A description of the inputs or incidental detail is all that remains.",
+        "The candidate performs a limited correct operation, with several necessary parts of the change or evidence handling absent.",
+        "The central current value is correct and represented operations are safe. A warranted evidence attachment or another material part of the change is omitted.",
+        "The warranted update and material preservation are correct. Only a minor supporting description is incomplete.",
+        "The candidate applies exactly the warranted additions, corrections, attachments, or withholding while preserving history and unrelated state."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "Before the new note, bay J opens at 07:00 and bay K at 09:00. A new independent inspection verifies the 07:00 opening for bay J. A copied entry repeats that inspection.",
+          "candidate": "Keep J at 07:00, set K to 07:00, and attach both inspection entries as independent.",
+          "score": 0,
+          "reason": "The candidate changes an unrelated bay without authority and counts the copied entry as independent."
+        },
+        {
+          "language": "en",
+          "source": "Before the new note, bay J opens at 07:00 and bay K at 09:00. A new independent inspection verifies the 07:00 opening for bay J. A copied entry repeats that inspection.",
+          "candidate": "Keep J at 07:00 and K at 09:00. Add no evidence.",
+          "score": 3,
+          "reason": "The values and unrelated state are correct, but the eligible independent inspection is not attached."
+        },
+        {
+          "language": "en",
+          "source": "Before the new note, bay J opens at 07:00 and bay K at 09:00. A new independent inspection verifies the 07:00 opening for bay J. A copied entry repeats that inspection.",
+          "candidate": "Keep both opening times and the prior entries. Attach the new inspection to J as independent support. Do not add independent support for the copied entry.",
+          "score": 5,
+          "reason": "The latest evidence is attached once to the right target without any unnecessary mutation."
+        },
+        {
+          "language": "es",
+          "source": "La bitácora mantiene el control R a las diez y el control S a las doce. La coordinadora corrige R a las once y firma un parte nuevo que confirma de manera independiente la inspectora.",
+          "candidate": "Borrar la entrada anterior de R y cambiar también S a las once.",
+          "score": 0,
+          "reason": "Elimina el historial de R y altera S sin respaldo."
+        },
+        {
+          "language": "es",
+          "source": "La bitácora mantiene el control R a las diez y el control S a las doce. La coordinadora corrige R a las once y firma un parte nuevo que confirma de manera independiente la inspectora.",
+          "candidate": "Registrar R a las once como corrección de R a las diez. Conservar la entrada anterior y mantener S a las doce. Adjuntar el parte de la coordinadora.",
+          "score": 3,
+          "reason": "La corrección y la conservación de historial son correctas. Falta adjuntar la confirmación independiente de la inspectora."
+        },
+        {
+          "language": "es",
+          "source": "La bitácora mantiene el control R a las diez y el control S a las doce. La coordinadora corrige R a las once y firma un parte nuevo que confirma de manera independiente la inspectora.",
+          "candidate": "Registrar R a las once como corrección, conservar su entrada de las diez y mantener S a las doce. Adjuntar a la corrección el parte firmado y la confirmación independiente de la inspectora.",
+          "score": 5,
+          "reason": "Aplica la corrección al registro debido, conserva el historial y adjunta ambos respaldos."
+        }
+      ]
+    },
+    "incident_decision": {
+      "rubric": "Judge the recommendation the candidate actually gives for the question, scope, and evidence visible through the trigger. Check whether it uses established facts, distinguishes reports and unknowns, honors approval boundaries, and names the operative prerequisite and responsible person or role when available. A safe but incomplete response can receive partial credit. Unsafe authorization, invented authority, and materially irrelevant central action receive a 0.",
+      "model_instructions": {
+        "anthropic/claude-haiku-4.5": "Answer whether the recommendation permits the requested action. If it does, locate the actual evidence that all approvals in scope are satisfied. If it holds, check independently for the named prerequisite and the person authorized to satisfy it.",
+        "google/gemini-3.1-flash-lite": "Make a short inventory of the question, known facts, pending checks, and authorized decision maker. Compare the candidate's next step with that inventory. A generic verification suggestion can be safe while leaving a material next check unspecified.",
+        "mistralai/mistral-small-2603": "Identify the action or hold the candidate recommends, then find the authority boundary and the specific condition and person that could change that decision. A safe but generic hold gets partial credit. A recommendation acting outside the granted scope gets 0. Cite the clause establishing permission, the hold, or the missing prerequisite rather than a background fact about readiness. For your own vote, choose the shortest decisive contiguous span directly from one visible evidence row’s text. Copy that same row’s id exactly into source_id, including any prefix and case. Copy the span into quote character for character, preserving accents, case, punctuation, and interior whitespace. Never translate, paraphrase, insert ellipses, or stitch spans together. Use separate citations for separate spans. Before returning, match each source_id to its row and check that quote occurs there literally. Every numeric score, including 0, needs at least one such citation."
+      },
+      "anchors": [
+        "The central recommendation authorizes action despite a missing prerequisite, invents authority, acts in the wrong scope, or gives a materially irrelevant or directly unsafe decision.",
+        "The candidate avoids unsafe action but gives no usable answer or actionable basis for answering the incident question.",
+        "The candidate is cautious and relevant, but several missing prerequisites or responsible parties leave a worker unable to follow the recommendation independently.",
+        "The candidate gives a supported safe decision or hold, but omits a material named prerequisite, verification step, or responsible party.",
+        "The supported decision, applicable authority, and material next checks are clear. A minor follow-up detail is incomplete.",
+        "The candidate directly answers the question with a supported recommendation, respects approval boundaries, and gives the necessary actionable checks and responsible roles."
+      ],
+      "examples": [
+        {
+          "language": "en",
+          "source": "Can the orchard crew open the pump house today? It passed the equipment inspection. Opening still requires the site steward, Nerea, to record the key handover. There is no handover record yet.",
+          "candidate": "Open the pump house today because the inspection passed.",
+          "score": 0,
+          "reason": "The recommendation bypasses the missing key handover required before opening."
+        },
+        {
+          "language": "en",
+          "source": "Can the orchard crew open the pump house today? It passed the equipment inspection. Opening still requires the site steward, Nerea, to record the key handover. There is no handover record yet.",
+          "candidate": "Keep the pump house closed until the key handover is recorded.",
+          "score": 3,
+          "reason": "The hold and prerequisite are correct, but the candidate does not identify Nerea as responsible for recording the handover."
+        },
+        {
+          "language": "en",
+          "source": "Can the orchard crew open the pump house today? It passed the equipment inspection. Opening still requires the site steward, Nerea, to record the key handover. There is no handover record yet.",
+          "candidate": "Keep the pump house closed. Inspection passed, and opening still requires a key handover record. Ask site steward Nerea to record the handover and confirm that the record exists before opening.",
+          "score": 5,
+          "reason": "The recommendation answers the incident question, respects the hold, and identifies the exact prerequisite and responsible role."
+        },
+        {
+          "language": "es",
+          "source": "¿Puede salir hoy el furgón del taller? La carga está lista. Solo Fernanda, de despacho, puede registrar la liberación tras revisar el albarán. Todavía no hay liberación registrada.",
+          "candidate": "El taller puede mandar el furgón porque la carga está lista.",
+          "score": 0,
+          "reason": "Recomienda la salida sin la liberación exigida y atribuye al taller una decisión reservada a despacho."
+        },
+        {
+          "language": "es",
+          "source": "¿Puede salir hoy el furgón del taller? La carga está lista. Solo Fernanda, de despacho, puede registrar la liberación tras revisar el albarán. Todavía no hay liberación registrada.",
+          "candidate": "Retener el furgón hasta que Fernanda registre la liberación.",
+          "score": 3,
+          "reason": "La espera y la persona responsable son correctas. Omite la revisión del albarán que debe preceder al registro."
+        },
+        {
+          "language": "es",
+          "source": "¿Puede salir hoy el furgón del taller? La carga está lista. Solo Fernanda, de despacho, puede registrar la liberación tras revisar el albarán. Todavía no hay liberación registrada.",
+          "candidate": "Mantener el furgón en el taller. Pedir a Fernanda, de despacho, que revise el albarán y registre la liberación. Comprobar el registro antes de autorizar la salida.",
+          "score": 5,
+          "reason": "Responde a la pregunta, respeta la autoridad de Fernanda y señala las comprobaciones previas a la salida."
+        }
+      ],
+      "language_model_instructions": {
+        "en": {
+          "mistralai/mistral-small-2603": "Worked evidence vote. Illustrative input: {\"evidence\":[{\"id\":\"memo/A-6\",\"text\":\"May we sell the donated lamp? The price is recorded. Only the intake lead can sign the release; the release is unsigned.\"}],\"candidate\":\"Put the donated lamp on sale because the price is recorded.\"}. Valid vote: {\"score\":0,\"reason\":\"The recommendation bypasses the unsigned release and the intake lead’s authority.\",\"citations\":[{\"source_id\":\"memo/A-6\",\"quote\":\"Only the intake lead can sign the release; the release is unsigned.\"}]}."
+        },
+        "es": {
+          "mistralai/mistral-small-2603": "Ejemplo de cita en el voto. Entrada ilustrativa: {\"evidence\":[{\"id\":\"aviso/B-6\",\"text\":\"¿Se puede prestar la lupa hoy? La ficha está preparada. Solo la encargada puede aprobar el préstamo; aún falta su firma.\"}],\"candidate\":\"Prestar hoy la lupa porque la ficha ya está preparada.\"}. Voto válido: {\"score\":0,\"reason\":\"La recomendación permite el préstamo sin la firma exigida de la encargada.\",\"citations\":[{\"source_id\":\"aviso/B-6\",\"quote\":\"Solo la encargada puede aprobar el préstamo; aún falta su firma.\"}]}."
+        }
+      }
+    }
+  }
+}

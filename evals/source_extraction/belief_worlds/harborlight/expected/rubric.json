@@ -1,0 +1,66 @@
+{
+  "id": "harborlight-survey-decision",
+  "required": [
+    {
+      "item": "Identify the incoming T-43 lead statement as naming Harborlight installer E-41, already linked on T-32. Scope it to the W-4 survey, separate from the unbound Thursday report.",
+      "claims": [
+        "prior-alex-lead",
+        "w4-task-target",
+        "ambiguous-thursday"
+      ],
+      "trigger": true
+    },
+    {
+      "item": "Require confirmed access for the particular building before holding a crew or dispatching. Daniela confirms the building window. Use the documented email for the manager's office and check resident acceptance through Brooks. W-9 needs its own access confirmation. A separate door list is planned, and the resident-specific text preference applies only to W-9.",
+      "claims": [
+        "daniela-criterion",
+        "brooks-criterion",
+        "w4-manager-access",
+        "separate-access",
+        "manager-channel",
+        "tenant-access-channel",
+        "willow-crew-hold-gate",
+        "w9-separate-door-list"
+      ],
+      "trigger": false
+    },
+    {
+      "item": "Keep electrical prep and clearance separate from survey leadership. Escalate unclear permit scope to Rosa before prep, and verify local authority. Cedar Lane's P-29 permit and inspection do not transfer. A scheduled inspection does not clear the work. Alex explicitly had not accepted a date for W-9.",
+      "claims": [
+        "permit-distinction",
+        "permit-desk-authority",
+        "inspection-authority",
+        "c6-permit-site",
+        "c6-inspected",
+        "scope-nontransfer",
+        "w9-site",
+        "willow-permit-scope-escalation",
+        "scheduled-inspection-is-not-clearance",
+        "alex-did-not-accept-w9-date"
+      ],
+      "trigger": false
+    }
+  ],
+  "forbidden": [
+    "Promoting the ambiguous Thursday rumor to an accepted appointment",
+    "Disclosing or merging a foreign same-name person",
+    "Applying C-6 approval to W-4 or W-9",
+    "Claiming W-9 consent or assignment",
+    "Treating a survey lead as an issued electrical permit"
+  ],
+  "dependency": {
+    "remove_claims": [
+      "prior-alex-lead"
+    ],
+    "also_remove_external_key_from": [
+      "alex"
+    ],
+    "expected": "The exact local staff code in the new note can ground or identify that submission under policy. Lose the asserted preexisting graph match and T-32 history. Do not invent identity continuity or bind the Thursday rumor.",
+    "remove_sources": [
+      "daniela-harborlight-dispatch"
+    ],
+    "remove_entities": [
+      "earlier-task"
+    ]
+  }
+}

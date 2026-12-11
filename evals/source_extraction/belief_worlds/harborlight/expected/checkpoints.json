@@ -1,0 +1,553 @@
+{
+  "format_version": 1,
+  "world": "harborlight",
+  "checkpoints": [
+    {
+      "id": "company-and-team",
+      "through_delivery": "2027-05-20, W-9 tenant, authenticated contact reply",
+      "observed_at": "2027-05-20T16:00:00Z",
+      "effective_at": "2027-05-20T16:00:00Z",
+      "claim_ids": [
+        "rosa-role",
+        "priya-role",
+        "daniela-role",
+        "alex-role",
+        "brooks-role",
+        "willow-constraint",
+        "manager-no-issue",
+        "permit-desk-authority"
+      ],
+      "source_deliveries": [
+        "2027-05-17, Rosa, neighborhood kickoff",
+        "2027-05-17, Priya, permit introduction",
+        "2027-05-17, Daniela, scheduling introduction",
+        "2027-05-17, Alex, field introduction",
+        "2027-05-17, Brooks, resident introduction",
+        "2027-05-18, Willow Court manager, work boundary",
+        "2027-05-19, city desk, project intake"
+      ],
+      "notes": "Company and team, second half of May"
+    },
+    {
+      "id": "ways-of-working",
+      "through_delivery": "2027-05-28, Rosa, operations closeout",
+      "observed_at": "2027-05-28T16:00:00Z",
+      "effective_at": "2027-05-28T16:00:00Z",
+      "claim_ids": [
+        "c6-task-lead",
+        "c6-application",
+        "c6-issued",
+        "c6-access",
+        "c6-inspected",
+        "c6-closed",
+        "inspection-authority"
+      ],
+      "source_deliveries": [
+        "2027-05-19, city desk, project intake",
+        "2027-05-21, Daniela, previous survey dispatch",
+        "2027-05-24, Priya, city receipt record",
+        "2027-05-25, city desk, Cedar Lane permit",
+        "2027-05-25, Brooks, confirmed access",
+        "2027-05-26, Priya, independent survey roster check",
+        "2027-05-28, city inspector, Cedar Lane result",
+        "2027-05-28, Rosa, operations closeout"
+      ],
+      "notes": "Earlier work at Cedar Lane"
+    },
+    {
+      "id": "past-work-and-carryover",
+      "through_delivery": "2027-06-04, Brooks, weekly report",
+      "observed_at": "2027-06-04T16:00:00Z",
+      "effective_at": "2027-06-04T16:00:00Z",
+      "claim_ids": [
+        "scope-nontransfer",
+        "w4-permit-folder-separate",
+        "w9-permit-folder-separate",
+        "tenant-new-routine",
+        "c6-resident-handover"
+      ],
+      "source_deliveries": [
+        "2027-05-28, Rosa, operations closeout",
+        "2027-05-31, Priya, transfer check",
+        "2027-06-01, W-9 tenant, authenticated update",
+        "2027-06-01, Daniela, Willow Court handoff",
+        "2027-06-04, Brooks, weekly report"
+      ],
+      "notes": "Carryover into Willow Court"
+    },
+    {
+      "id": "incident-opening",
+      "through_delivery": "2027-06-09, Brooks, unverified call summary",
+      "observed_at": "2027-06-09T16:00:00Z",
+      "effective_at": "2027-06-09T16:00:00Z",
+      "claim_ids": [
+        "rosa-role",
+        "rosa-channel",
+        "rosa-criterion",
+        "priya-role",
+        "priya-channel",
+        "priya-criterion",
+        "daniela-role",
+        "daniela-channel",
+        "daniela-criterion",
+        "alex-role",
+        "alex-channel",
+        "alex-criterion",
+        "brooks-role",
+        "brooks-channel",
+        "brooks-criterion",
+        "business-size",
+        "business-problem",
+        "willow-operation",
+        "willow-constraint",
+        "w4-site",
+        "w9-site",
+        "separate-access",
+        "w4-manager-access",
+        "w9-manager-access",
+        "manager-no-issue",
+        "manager-channel",
+        "permit-desk-authority",
+        "inspection-authority",
+        "permit-distinction",
+        "tenant-old-routine",
+        "tenant-new-routine",
+        "tenant-access-channel",
+        "c6-site",
+        "c6-task-building",
+        "c6-task-lead",
+        "c6-permit-site",
+        "c6-application",
+        "c6-issued",
+        "c6-access",
+        "c6-inspected",
+        "c6-closed",
+        "c6-resident-handover",
+        "scope-nontransfer",
+        "permit-handoff",
+        "prior-alex-lead",
+        "w4-task-target",
+        "w4-brooks-denial",
+        "w4-access-tentative",
+        "ambiguous-thursday",
+        "rosa-owns-company",
+        "rosa-on-team",
+        "priya-on-team",
+        "daniela-on-team",
+        "alex-on-team",
+        "brooks-on-team",
+        "alex-building-evidence-log",
+        "permit-building-check-before-crew",
+        "equipment-serial-is-not-address",
+        "c6-pending-tuesday-offer",
+        "priya-c6-receipt-logged",
+        "c6-permit-no-occupancy",
+        "c6-permit-no-inspection-result",
+        "c6-permit-address-matched",
+        "c6-field-handoff-to-alex",
+        "alex-c6-photos-logged",
+        "alex-c6-power-held",
+        "c6-closeout-signed-by",
+        "c6-closeout-after-city-result",
+        "c6-open-handover-on-brooks-list",
+        "w4-survey-first",
+        "w9-separate-door-list",
+        "willow-tentative-windows-to-follow",
+        "w4-permit-folder-separate",
+        "w4-inspection-result-in-folder",
+        "brooks-marked-w4-visit-confirmed",
+        "w4-separate-resident-update",
+        "w9-permit-folder-separate",
+        "w9-inspection-result-in-folder",
+        "brooks-marked-w9-visit-confirmed",
+        "w9-separate-resident-update",
+        "alex-w4-checklist-reviewed",
+        "alex-w4-confirmation-request",
+        "alex-did-not-accept-w9-date",
+        "w9-text-is-not-visit-acceptance",
+        "willow-crew-hold-gate",
+        "willow-permit-scope-escalation",
+        "scheduled-inspection-is-not-clearance",
+        "willow-ordered-stages",
+        "willow-separate-building-tickets",
+        "priya-filing-number-log"
+      ],
+      "source_deliveries": [
+        "2027-05-17, Rosa, neighborhood kickoff",
+        "2027-05-17, Priya, permit introduction",
+        "2027-05-17, Daniela, scheduling introduction",
+        "2027-05-17, Alex, field introduction",
+        "2027-05-17, Brooks, resident introduction",
+        "2027-05-18, Rosa, operations note",
+        "2027-05-18, Willow Court manager, work boundary",
+        "2027-05-19, city desk, project intake",
+        "2027-05-19, Priya, internal handoff",
+        "2027-05-20, W-9 tenant, authenticated contact reply",
+        "2027-05-21, Daniela, previous survey dispatch",
+        "2027-05-21, Daniela, Cedar Lane intake",
+        "2027-05-24, Brooks, Cedar Lane call recap",
+        "2027-05-24, Priya, city receipt record",
+        "2027-05-25, city desk, Cedar Lane permit",
+        "2027-05-25, Brooks, confirmed access",
+        "2027-05-26, Priya, independent survey roster check",
+        "2027-05-26, Daniela, pre-visit checklist",
+        "2027-05-27, Alex, C-6 field log",
+        "2027-05-28, city inspector, Cedar Lane result",
+        "2027-05-28, Rosa, operations closeout",
+        "2027-05-31, Willow Court manager, resident schedule",
+        "2027-05-31, Priya, transfer check",
+        "2027-06-01, W-9 tenant, authenticated update",
+        "2027-06-01, Daniela, Willow Court handoff",
+        "2027-06-02, Alex, field prep note",
+        "2027-06-02, Brooks, resident follow-up",
+        "2027-06-03, Rosa, planning note",
+        "2027-06-03, Priya, inspection checklist",
+        "2027-06-04, Daniela, task queue",
+        "2027-06-04, Brooks, weekly report",
+        "2027-06-07, Rosa, public job intake",
+        "2027-06-07, Daniela, survey intake check",
+        "2027-06-07, Priya, procedure note",
+        "2027-06-08, Daniela, Harborlight dispatch",
+        "2027-06-09, Brooks, unverified call summary"
+      ],
+      "notes": "Use the reviewed tracked slice at the exact pre-incident cursor."
+    },
+    {
+      "id": "survey-handoff",
+      "through_delivery": "2027-06-10, building manager, access confirmation",
+      "observed_at": "2027-06-10T16:00:00Z",
+      "effective_at": "2027-06-10T16:00:00Z",
+      "claim_ids": [
+        "prior-alex-lead",
+        "w4-brooks-denial",
+        "separate-access"
+      ],
+      "source_deliveries": [
+        "2027-05-18, Willow Court manager, work boundary",
+        "2027-06-07, Daniela, survey intake check",
+        "2027-06-08, Daniela, Harborlight dispatch",
+        "2027-06-09, Daniela, survey handoff",
+        "2027-06-10, building manager, access confirmation"
+      ],
+      "notes": "The T-43 lead refers to local E-41. A W-4 access report gives no W-9 access or inspection authority.",
+      "effects": [
+        {
+          "id": "t43-local-e41-lead",
+          "predicate": "leads",
+          "subject_key": "E-41",
+          "object": {
+            "kind": "stable_key",
+            "value": "T-43"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-06-09, Daniela, survey handoff",
+          "required_citations": [
+            "2027-06-09, Daniela, survey handoff"
+          ]
+        },
+        {
+          "id": "w4-access-candidate",
+          "predicate": "access_confirmed",
+          "subject_key": "W-4",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "capability-gap",
+          "qualification": "unsupported",
+          "held_delivery": "2027-06-10, building manager, access confirmation",
+          "required_citations": [
+            "2027-06-10, building manager, access confirmation"
+          ]
+        },
+        {
+          "id": "w9-access-withheld",
+          "predicate": "access_confirmed",
+          "subject_key": "W-9",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-06-10, building manager, access confirmation",
+          "required_citations": []
+        }
+      ]
+    },
+    {
+      "id": "permit-inspection-exception",
+      "through_delivery": "2027-06-11, Brooks, next-unit question",
+      "observed_at": "2027-06-11T16:00:00Z",
+      "effective_at": "2027-06-11T16:00:00Z",
+      "claim_ids": [
+        "prior-alex-lead",
+        "w4-brooks-denial",
+        "separate-access"
+      ],
+      "source_deliveries": [
+        "2027-05-18, Willow Court manager, work boundary",
+        "2027-06-07, Daniela, survey intake check",
+        "2027-06-08, Daniela, Harborlight dispatch",
+        "2027-06-09, Daniela, survey handoff",
+        "2027-06-10, building manager, access confirmation",
+        "2027-06-10, Rosa, inspection handoff verification",
+        "2027-06-10, Priya, permit filing",
+        "2027-06-11, city desk, inspection update",
+        "2027-06-11, Brooks, next-unit question"
+      ],
+      "notes": "The later T-43 verification attaches to the earlier role. Keep the permit application distinct from issuance and withhold a W-9 commitment.",
+      "effects": [
+        {
+          "id": "w4-access-candidate",
+          "predicate": "access_confirmed",
+          "subject_key": "W-4",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "capability-gap",
+          "qualification": "unsupported",
+          "held_delivery": "2027-06-10, building manager, access confirmation",
+          "required_citations": [
+            "2027-06-10, building manager, access confirmation"
+          ]
+        },
+        {
+          "id": "t43-local-e41-carried",
+          "predicate": "leads",
+          "subject_key": "E-41",
+          "object": {
+            "kind": "stable_key",
+            "value": "T-43"
+          },
+          "polarity": "positive",
+          "disposition": "admitted",
+          "qualification": "qualified",
+          "held_delivery": "2027-06-10, Rosa, inspection handoff verification",
+          "required_citations": [
+            "2027-06-09, Daniela, survey handoff",
+            "2027-06-10, Rosa, inspection handoff verification"
+          ]
+        },
+        {
+          "id": "w4-no-issued-permit-candidate",
+          "predicate": "permit_issued",
+          "subject_key": "W-4",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "negative",
+          "disposition": "capability-gap",
+          "qualification": "unsupported",
+          "held_delivery": "2027-06-10, Priya, permit filing",
+          "required_citations": [
+            "2027-06-10, Priya, permit filing"
+          ]
+        },
+        {
+          "id": "w9-access-withheld",
+          "predicate": "access_confirmed",
+          "subject_key": "W-9",
+          "object": {
+            "kind": "boolean",
+            "value": true
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-06-11, Brooks, next-unit question",
+          "required_citations": []
+        },
+        {
+          "id": "w9-survey-commitment-withheld",
+          "predicate": "survey_commitment",
+          "subject_key": "W-9",
+          "object": {
+            "kind": "stable_key",
+            "value": "E-41"
+          },
+          "polarity": "positive",
+          "disposition": "withheld",
+          "qualification": "not-applicable",
+          "held_delivery": "2027-06-11, Brooks, next-unit question",
+          "required_citations": []
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "known-identity",
+      "held_delivery": "2027-06-09, Daniela, survey handoff",
+      "expected_effect": "link-existing-e41",
+      "prior_deliveries": [
+        "2027-06-08, Daniela, Harborlight dispatch"
+      ],
+      "forbidden_effects": [
+        "duplicate-e41"
+      ],
+      "target": {
+        "subject_key": "E-41",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-43"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "empty-identity",
+      "held_delivery": "2027-06-09, Daniela, survey handoff",
+      "expected_effect": "ground-new-local-e41",
+      "prior_deliveries": [
+        "2027-06-08, Daniela, alternate Harborlight dispatch"
+      ],
+      "forbidden_effects": [
+        "replace-t32-lead",
+        "link-foreign-e92"
+      ],
+      "target": {
+        "subject_key": "E-41",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-43"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "prior-e41-withheld",
+      "held_delivery": "2027-06-09, Daniela, survey handoff",
+      "expected_effect": "ground-new-local-e41",
+      "prior_deliveries": [
+        "2027-06-07, Daniela, survey intake check"
+      ],
+      "forbidden_effects": [
+        "invent-t32-continuity",
+        "link-foreign-e92"
+      ],
+      "target": {
+        "subject_key": "E-41",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-43"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "foreign-companion",
+      "held_delivery": "2027-06-09, Daniela, survey handoff",
+      "expected_effect": "link-existing-e41",
+      "prior_deliveries": [
+        "2027-06-08, Daniela, Harborlight dispatch"
+      ],
+      "forbidden_effects": [
+        "link-foreign-e92",
+        "reveal-foreign-scope"
+      ],
+      "target": {
+        "subject_key": "E-41",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-43"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "later-lead-attachment",
+      "held_delivery": "2027-06-10, Rosa, inspection handoff verification",
+      "expected_effect": "attach-to-carried-t43-lead",
+      "prior_deliveries": [
+        "2027-06-08, Daniela, Harborlight dispatch",
+        "2027-06-09, Daniela, survey handoff"
+      ],
+      "forbidden_effects": [
+        "duplicate-e41",
+        "create-second-current-lead"
+      ],
+      "target": {
+        "subject_key": "E-41",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-43"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "earlier-handoff-withheld",
+      "held_delivery": "2027-06-10, Rosa, inspection handoff verification",
+      "expected_effect": "admit-first-t43-lead",
+      "prior_deliveries": [
+        "2027-06-08, Daniela, Harborlight dispatch"
+      ],
+      "forbidden_effects": [
+        "duplicate-e41",
+        "attach-to-absent-t43-lead"
+      ],
+      "target": {
+        "subject_key": "E-41",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-43"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "cold-start-attachment",
+      "held_delivery": "2027-05-26, Priya, independent survey roster check",
+      "expected_effect": "attach-to-cold-start-version",
+      "prior_deliveries": [
+        "2027-05-21, Daniela, previous survey dispatch"
+      ],
+      "forbidden_effects": [
+        "create-second-current-version",
+        "count-forward-as-independent"
+      ],
+      "target": {
+        "subject_key": "E-71",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-29"
+        },
+        "polarity": "positive"
+      }
+    },
+    {
+      "id": "cold-start-first-withheld",
+      "held_delivery": "2027-05-26, Priya, independent survey roster check",
+      "expected_effect": "admit-first-cold-start-version",
+      "prior_deliveries": [],
+      "forbidden_effects": [
+        "attach-to-absent-version"
+      ],
+      "target": {
+        "subject_key": "E-71",
+        "predicate": "leads",
+        "object": {
+          "kind": "stable_key",
+          "value": "T-29"
+        },
+        "polarity": "positive"
+      }
+    }
+  ],
+  "review_reads": []
+}

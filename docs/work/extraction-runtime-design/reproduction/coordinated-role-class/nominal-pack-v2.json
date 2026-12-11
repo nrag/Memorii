@@ -1,0 +1,990 @@
+{
+  "wordnet": {
+    "relative_path": "nominal/wordnet.zip",
+    "sha256": "cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59"
+  },
+  "multilingual": {
+    "relative_path": "nominal/omw-1.4.zip",
+    "sha256": "3b941e664852f3297b6040236626065796a2aaf7d7f9eec8779a3beaa1096c2d"
+  },
+  "nomlex": {
+    "relative_path": "nominal/NOMLEX-plus-clean.1.0",
+    "sha256": "1abb611d3e78f046b9601181d38b7214618cb1b38e6b024bdfffe4057575f224"
+  },
+  "role_model_relative_path": "nominal/role-model",
+  "role_model_fingerprint": "478381e5cb2d199019007a9f63c0db198a91cd0d46714fb06b9cab3a57be4978",
+  "language_packs": [
+    {
+      "language": "en",
+      "label_language": null,
+      "index_kind": "wordnet_direct",
+      "omw_member": null,
+      "relational_noun": {
+        "stanza_patterns": [
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nmod"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "cop"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "obl"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "cop"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ],
+            "assertion_scope": "prefix_through_roles",
+            "continuation_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "conj"
+                ]
+              }
+            ],
+            "continuation_relations": [
+              "cc",
+              "compound",
+              "cop",
+              "det",
+              "flat",
+              "nsubj"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "conj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "obl"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "cop"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          }
+        ],
+        "spacy_patterns": [
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "prep"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "pobj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "attr"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "prep"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "pobj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ],
+            "assertion_scope": "prefix_through_roles",
+            "continuation_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "conj"
+                ]
+              }
+            ],
+            "continuation_extra_paths": [
+              [
+                {
+                  "direction": "down",
+                  "relations": [
+                    "conj"
+                  ]
+                }
+              ]
+            ],
+            "continuation_relations": [
+              "attr",
+              "compound",
+              "conj",
+              "det"
+            ],
+            "boundary_relations": [
+              "cc"
+            ],
+            "boundary_lemmas": [
+              "and"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "conj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "prep"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "pobj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "conj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "conj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "prep"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "pobj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ],
+            "assertion_scope": "prefix_through_roles",
+            "continuation_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "conj"
+                ]
+              }
+            ],
+            "continuation_relations": [
+              "attr",
+              "compound",
+              "det",
+              "nsubj"
+            ],
+            "boundary_relations": [
+              "cc"
+            ],
+            "boundary_lemmas": [
+              "and"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "conj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "prep"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "pobj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "attr"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          }
+        ],
+        "stanza_scope": {
+          "allowed_dependencies": [
+            "advmod",
+            "case",
+            "cc",
+            "compound",
+            "conj",
+            "cop",
+            "det",
+            "flat",
+            "nmod",
+            "nsubj",
+            "obl",
+            "punct",
+            "root"
+          ],
+          "forbidden_lemmas": [
+            "never",
+            "no",
+            "not"
+          ],
+          "forbidden_features": [
+            [
+              "Mood",
+              "Cnd"
+            ],
+            [
+              "Polarity",
+              "Neg"
+            ],
+            [
+              "PronType",
+              "Neg"
+            ]
+          ],
+          "terminal_punctuation": [
+            ",",
+            "."
+          ]
+        },
+        "spacy_scope": {
+          "allowed_dependencies": [
+            "advmod",
+            "attr",
+            "cc",
+            "compound",
+            "conj",
+            "det",
+            "nsubj",
+            "obl",
+            "pobj",
+            "prep",
+            "punct",
+            "root"
+          ],
+          "forbidden_lemmas": [
+            "never",
+            "no",
+            "not"
+          ],
+          "forbidden_features": [
+            [
+              "Mood",
+              "Cnd"
+            ],
+            [
+              "Polarity",
+              "Neg"
+            ],
+            [
+              "PronType",
+              "Neg"
+            ]
+          ],
+          "terminal_punctuation": [
+            ",",
+            "."
+          ]
+        }
+      }
+    },
+    {
+      "language": "es",
+      "label_language": "en",
+      "index_kind": "omw_synset",
+      "omw_member": "omw-1.4/mcr/wn-data-spa.tab",
+      "relational_noun": {
+        "stanza_patterns": [
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nmod"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "cop"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nmod"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "cop"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "ADP"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "obl"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "obl"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "obj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "obl"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "VERB"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "label_mode": "verb_argument",
+            "type_head_upos": [
+              "NOUN"
+            ],
+            "label_end_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              }
+            ]
+          }
+        ],
+        "spacy_patterns": [
+          {
+            "predicate_upos": [
+              "NOUN"
+            ],
+            "subject_path": [
+              {
+                "direction": "down",
+                "relations": [
+                  "nmod"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "nsubj"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "cop"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "AUX"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "type_head_upos": [
+              "NOUN"
+            ]
+          },
+          {
+            "predicate_upos": [
+              "ADP"
+            ],
+            "subject_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "obl"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "nsubj"
+                ]
+              }
+            ],
+            "object_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "obl"
+                ]
+              },
+              {
+                "direction": "down",
+                "relations": [
+                  "obj"
+                ]
+              }
+            ],
+            "assertion_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              },
+              {
+                "direction": "up",
+                "relations": [
+                  "obl"
+                ]
+              }
+            ],
+            "assertion_upos": [
+              "VERB"
+            ],
+            "name_component_upos": [
+              "PROPN"
+            ],
+            "label_mode": "verb_argument",
+            "type_head_upos": [
+              "NOUN"
+            ],
+            "label_end_path": [
+              {
+                "direction": "up",
+                "relations": [
+                  "case"
+                ]
+              }
+            ]
+          }
+        ],
+        "stanza_scope": {
+          "allowed_dependencies": [
+            "advmod",
+            "appos",
+            "case",
+            "compound",
+            "cop",
+            "det",
+            "flat",
+            "mark",
+            "nmod",
+            "nsubj",
+            "obj",
+            "obl",
+            "punct",
+            "root"
+          ],
+          "forbidden_lemmas": [
+            "jam\u00e1s",
+            "ni",
+            "no",
+            "nunca",
+            "si"
+          ],
+          "forbidden_features": [
+            [
+              "Mood",
+              "Cnd"
+            ],
+            [
+              "Polarity",
+              "Neg"
+            ],
+            [
+              "PronType",
+              "Neg"
+            ]
+          ],
+          "terminal_punctuation": [
+            "."
+          ]
+        },
+        "spacy_scope": {
+          "allowed_dependencies": [
+            "advmod",
+            "appos",
+            "case",
+            "compound",
+            "cop",
+            "det",
+            "flat",
+            "mark",
+            "nmod",
+            "nsubj",
+            "obj",
+            "obl",
+            "punct",
+            "root"
+          ],
+          "forbidden_lemmas": [
+            "jam\u00e1s",
+            "ni",
+            "no",
+            "nunca",
+            "si"
+          ],
+          "forbidden_features": [
+            [
+              "Mood",
+              "Cnd"
+            ],
+            [
+              "Polarity",
+              "Neg"
+            ],
+            [
+              "PronType",
+              "Neg"
+            ]
+          ],
+          "terminal_punctuation": [
+            "."
+          ]
+        }
+      }
+    }
+  ]
+}

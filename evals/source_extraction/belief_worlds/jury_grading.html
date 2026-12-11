@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Belief World Grading</title>
+<style>
+:root {
+  --bg: #f2f4ef;
+  --paper: #ffffff;
+  --ink: #172a25;
+  --muted: #53665e;
+  --line: #d5ded7;
+  --accent: #23644e;
+  --dark: #17382d;
+  --tint: #e6f1e9;
+  --caution: #8a4d17;
+  color: var(--ink);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+h1, h2, h3, p, ol { margin: 0; }
+h1, #case-title { font-family: Georgia, serif; font-weight: 500; line-height: 1.18; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.06rem; }
+h3 { font-size: .96rem; }
+button, select, input, textarea { color: inherit; font: inherit; }
+button, select {
+  background: var(--paper); border: 1px solid var(--line); border-radius: 8px;
+  min-height: 38px; padding: .45rem .65rem;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.top {
+  background: var(--dark); color: white; padding: .85rem max(1.3rem, (100vw - 1640px) / 2);
+  min-height: 66px; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: .75rem 1.5rem;
+}
+.top :focus-visible { outline-color: #9ee4c4; }
+.brand, .actions, .pager, .case-meta, .source-head { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.split {
+  border: 1px solid #9dbbb0; border-radius: 20px; font-size: .79rem; padding: .15rem .6rem;
+  color: #f1f9f4; white-space: nowrap;
+}
+.split.held { border-color: #e6c49d; color: #ffdfb9; }
+.top button { color: white; background: transparent; border-color: #7a9b8b; }
+.top .export { background: #ecf7ee; color: var(--dark); border-color: #ecf7ee; font-weight: 650; }
+.workspace {
+  display: grid; grid-template-columns: minmax(205px, .72fr) minmax(365px, 2.12fr) minmax(310px, 1.18fr);
+  align-items: start; gap: 1.2rem; max-width: 1680px; padding: 1.2rem; margin-inline: auto;
+}
+.sidebar, .card { background: var(--paper); border: 1px solid var(--line); border-radius: 13px; }
+.sidebar, .grader { position: sticky; top: 1rem; }
+.sidebar { overflow: hidden; }
+.sidebar-controls, .case-head, .panel, .answer, .grader { padding: 1rem 1.2rem; }
+.sidebar-controls { display: grid; gap: .62rem; }
+.progress-text, .muted, .case-meta, .case-sub, .source-id, #save-status { color: var(--muted); font-size: .84rem; }
+progress { width: 100%; height: 6px; accent-color: var(--accent); display: block; }
+.filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .4rem; }
+.filters select { width: 100%; font-size: .81rem; padding-inline: .35rem; }
+.filters #kind { grid-column: 1 / -1; }
+#search, textarea {
+  width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: white; padding: .5rem .63rem;
+}
+.case-list { max-height: calc(100vh - 295px); min-height: 8rem; overflow-y: auto; border-top: 1px solid var(--line); }
+.case-item {
+  width: 100%; display: block; background: white; border: 0; border-radius: 0; text-align: left;
+  padding: .62rem .95rem; border-bottom: 1px solid #eef1ed;
+}
+.case-item:hover { background: #f6f8f4; }
+.case-item:focus-visible { outline-offset: -3px; }
+.case-item[aria-current="true"] { background: var(--tint); box-shadow: inset 3px 0 var(--accent); }
+.case-name { font-weight: 620; font-size: .86rem; line-height: 1.25; display: block; }
+.case-sub { display: block; margin-top: .2rem; font-size: .75rem; }
+.flag, .critical-text { color: var(--caution); }
+.case-head h2 { font-size: clamp(1.8rem, 3vw, 2.65rem); margin: .4rem 0 .35rem; }
+.pager { justify-content: space-between; }
+.pager button { padding: .3rem .65rem; font-size: .81rem; }
+.case-meta { margin-top: .6rem; }
+#counterpart { background: transparent; border: 0; min-height: 0; padding: 0 .2rem; text-decoration: underline; color: var(--accent); }
+#world-draft { color: var(--accent); font-weight: 650; }
+.tabs { display: flex; gap: .3rem; border-bottom: 1px solid var(--line); padding-inline: 1.2rem; }
+.tabs button {
+  background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  font-size: .88rem; padding-inline: .5rem;
+}
+.tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 700; }
+.panel { display: grid; gap: .95rem; }
+.block-title { margin-bottom: .4rem; }
+.source, .candidate { white-space: pre-wrap; overflow-wrap: anywhere; }
+.situation { padding: .8rem .9rem; border-left: 3px solid var(--accent); background: #f0f6f0; }
+.situation .source { margin-top: .38rem; }
+.opening { border-top: 1px solid var(--line); padding: .48rem 0; }
+.opening .source { margin-top: .15rem; font-size: .89rem; }
+.opening-detail { border-top: 1px solid var(--line); padding-top: .48rem; }
+.world-profile { display: grid; gap: .45rem; }
+.world-profile details { border-top: 1px solid var(--line); padding: .4rem 0; }
+.profile-row { padding: .24rem 0; font-size: .87rem; }
+.source-head { justify-content: space-between; margin-bottom: .2rem; }
+.source-id { font-family: ui-monospace, monospace; font-size: .75rem; font-weight: 650; }
+.messages { list-style: none; padding: 0; display: grid; gap: .65rem; }
+.threaded { max-height: min(53vh, 37rem); overflow-y: auto; padding-right: .28rem; }
+.message-chapter { color: var(--accent); margin-top: .45rem; }
+.message-speaker { font-size: .93rem; margin-bottom: .25rem; }
+.reply { margin-bottom: .35rem; }
+.message { border: 1px solid var(--line); border-radius: 9px; padding: .65rem .8rem; scroll-margin-top: 1rem; }
+.message:focus { outline: 2px solid var(--accent); background: var(--tint); }
+.small-button { min-height: 28px; padding: .1rem .45rem; font-size: .76rem; }
+.answer { border-top: 1px solid var(--line); }
+.answer h2 { margin-bottom: .55rem; }
+.ref {
+  border: 0; min-height: 0; padding: .03rem .2rem; background: var(--tint); color: var(--accent);
+  font: .8em ui-monospace, monospace; text-decoration: underline; border-radius: 3px;
+}
+.grader { display: grid; gap: .7rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+.grade-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.scale-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+#dimension { width: 100%; font-weight: 620; }
+#rubric { font-size: .86rem; color: var(--muted); }
+.scale { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: .38rem; }
+.scale input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.scale label {
+  display: grid; place-items: center; min-height: 38px; cursor: pointer; font-weight: 700;
+  border: 1px solid var(--line); border-radius: 8px; background: #f7f9f5;
+}
+.scale input:checked + label { background: var(--accent); color: white; border-color: var(--accent); }
+.scale input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+#anchor { color: var(--accent); font-size: .83rem; }
+summary { cursor: pointer; color: var(--accent); font-weight: 625; font-size: .87rem; }
+.anchors { list-style: none; padding: .35rem 0 0; display: grid; gap: .35rem; }
+.anchors li { padding: .35rem .5rem; border-left: 2px solid var(--line); font-size: .82rem; }
+textarea { min-height: 5.5rem; resize: vertical; display: block; margin-top: .24rem; }
+textarea:focus, #search:focus { outline-offset: 0; }
+.note-label { font-size: .88rem; font-weight: 650; }
+.checks { display: grid; gap: .3rem; font-size: .84rem; }
+.checks label { display: flex; align-items: center; gap: .4rem; }
+.checks input { accent-color: var(--accent); }
+#attached { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+#attached button { color: var(--accent); font-family: ui-monospace, monospace; }
+.primary { background: var(--accent); color: white; font-weight: 650; border-color: var(--accent); }
+#save-status { min-height: 1.1rem; }
+.mobile-jump { display: none; }
+@media (max-width: 1120px) {
+  .workspace { grid-template-columns: 195px minmax(0, 1fr) 305px; gap: .65rem; padding: .65rem; }
+  .sidebar-controls, .case-head, .panel, .answer, .grader { padding-inline: .8rem; }
+}
+@media (max-width: 940px) {
+  .workspace { grid-template-columns: 195px minmax(0, 1fr); align-items: start; }
+  .grader { grid-column: 2; position: static; max-height: none; }
+  .mobile-jump { display: inline; color: var(--accent); }
+}
+@media (max-width: 620px) {
+  .top { padding: .75rem; }
+  .workspace { display: flex; flex-direction: column; padding: .65rem; }
+  .workspace > * { width: 100%; }
+  .sidebar { position: static; }
+  .case-list { max-height: 11rem; }
+  .filters { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .filters #kind { grid-column: auto; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><h1>Belief World Grading</h1><span id="split-name" class="split"></span></div>
+  <div class="actions">
+    <button id="import-button" type="button">Import review</button>
+    <input id="import-file" type="file" accept=".json,application/json" hidden>
+    <button id="export" class="export" type="button">Export review</button>
+  </div>
+</header>
+<div class="workspace">
+  <aside class="sidebar" aria-label="Case browser">
+    <div class="sidebar-controls">
+      <h2>Cases</h2>
+      <progress id="progress" aria-label="Grading progress"></progress>
+      <p id="progress-text" class="progress-text"></p>
+      <input id="search" type="search" placeholder="Find a case" aria-label="Find a case">
+      <div class="filters">
+        <select id="language" aria-label="Filter by language">
+          <option value="">All languages</option><option value="en">English</option><option value="es">Español</option>
+        </select>
+        <select id="status" aria-label="Filter by status">
+          <option value="">All statuses</option><option value="todo">To grade</option>
+          <option value="complete">Complete</option><option value="flagged">Needs review</option>
+        </select>
+        <select id="kind" aria-label="Filter by case type">
+          <option value="">All case types</option><option value="joint">Joint scenario</option>
+          <option value="single">Single dimension</option>
+        </select>
+      </div>
+    </div>
+    <nav id="case-list" class="case-list" aria-label="Cases"></nav>
+  </aside>
+  <main class="card">
+    <div class="case-head">
+      <div class="pager">
+        <button id="previous" type="button">&larr; Previous case</button>
+        <span id="position" class="muted"></span>
+        <button id="next" type="button">Next case &rarr;</button>
+      </div>
+      <h2 id="case-title" tabindex="-1"></h2>
+      <div class="case-meta">
+        <span id="case-meta"></span><button id="counterpart" type="button"></button>
+        <a id="world-draft" hidden>Review expanded world draft</a>
+        <a href="#grader" class="mobile-jump">Jump to grading</a>
+      </div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Case evidence view">
+      <button id="context-tab" type="button" aria-selected="true" role="tab" aria-controls="context">Situation &amp; world</button>
+      <button id="conversation-tab" type="button" aria-selected="false" role="tab" aria-controls="conversation">Conversation</button>
+    </div>
+    <div id="context" class="panel" role="tabpanel" aria-labelledby="context-tab"></div>
+    <div id="conversation" class="panel" role="tabpanel" aria-labelledby="conversation-tab" hidden></div>
+    <section class="answer" aria-labelledby="answer-title">
+      <h2 id="answer-title">Candidate answer</h2>
+      <div id="candidate" class="candidate"></div>
+    </section>
+  </main>
+  <section class="card grader" id="grader" aria-labelledby="grade-title">
+    <div class="grade-heading"><h2 id="grade-title">Your grade</h2><span id="case-progress" class="muted"></span></div>
+    <select id="dimension" aria-label="Dimension to grade"></select>
+    <p id="rubric"></p>
+    <div class="scale-heading"><span class="note-label">Score</span><button id="clear-score" class="small-button" type="button">Clear score</button></div>
+    <div id="scale" class="scale" role="radiogroup" aria-label="Grade from 0 to 5"></div>
+    <p id="anchor" hidden></p>
+    <details id="guide">
+      <summary>0–5 score guide</summary>
+      <ol id="anchors" class="anchors"></ol>
+    </details>
+    <label class="note-label">Reason for grade
+      <textarea id="reason" maxlength="4000" placeholder="Which part of the answer earned this grade?"></textarea>
+    </label>
+    <div id="attached" aria-label="Attached evidence"></div>
+    <div class="checks">
+      <label><input id="critical" type="checkbox"> <span id="critical-label">Critical error <span class="muted">(scores 0 or 1)</span></span></label>
+      <label><input id="adjudication" type="checkbox"> Needs adjudication</label>
+    </div>
+    <button id="next-incomplete" class="primary" type="button">Next ungraded</button>
+    <p id="save-status" role="status"></p>
+  </section>
+</div>
+<script id="review-data" type="application/json">__REVIEW_DATA__</script>
+<script>
+"use strict";
+const byId = (id) => document.getElementById(id);
+const data = JSON.parse(byId("review-data").textContent);
+const cases = data.cases;
+const splitName = data.split === "train" ? "Training" : "Held-out test";
+const languages = {en: "English", es: "Español"};
+const names = {
+  material_coverage: "Material coverage",
+  identity_resolution: "Identity resolution",
+  relationship_semantics: "Relationship semantics",
+  temporal_commitments: "Temporal commitments",
+  citation_faithfulness: "Citation faithfulness",
+  contradiction_uncertainty: "Contradiction and uncertainty",
+  incremental_updates: "Incremental updates",
+  incident_decision: "Incident decision quality",
+};
+const references = new Map(cases.flatMap((item) =>
+  Object.values(item.dimensions).map((id) => [id, item])
+));
+const storageKey = "memorii-jury-review:" + data.dataset_sha256;
+const messageTime = new Intl.DateTimeFormat("en-US", {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles",
+});
+const dollars = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", maximumFractionDigits: 0});
+const emptyGrade = () => ({score: null, rationale: "", critical: false, adjudication: false, evidence: []});
+let active = cases[0];
+let activeDimension = Object.keys(active.dimensions)[0];
+let tab = "context";
+let grades = new Map();
+let storageAvailable = true;
+
+function node(tag, text = "", className = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function action(label, callback, className = "") {
+  const button = node("button", label, className);
+  button.type = "button";
+  button.addEventListener("click", callback);
+  return button;
+}
+
+function family(item) {
+  return item.id.replace(/-(en|es)$/, "");
+}
+
+function title(item) {
+  const words = family(item).replaceAll("-", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function graded(entry) {
+  return entry && entry.score !== null && entry.rationale.trim() && !entry.adjudication;
+}
+
+function validGrade(entry) {
+  if (!entry || typeof entry !== "object") throw new Error("Invalid review grade.");
+  const item = references.get(entry.case_id);
+  const score = entry.score;
+  if (!item || !(score === null || (Number.isInteger(score) && score >= 0 && score <= 5)) ||
+      typeof entry.rationale !== "string" || entry.rationale.length > 4000 ||
+      typeof entry.critical !== "boolean" || (entry.critical && score !== 0 && score !== 1) ||
+      typeof entry.adjudication !== "boolean" || !Array.isArray(entry.evidence)) {
+    throw new Error("Invalid review grade.");
+  }
+  const evidence = entry.evidence.map(({source_id, quote}) => {
+    const source = item.evidence.find((record) => record.id === source_id);
+    if (!source || typeof quote !== "string" || !quote.trim() || !source.text.includes(quote)) {
+      throw new Error("An evidence quote does not match its source.");
+    }
+    return {source_id, quote};
+  });
+  return {score, rationale: entry.rationale, critical: entry.critical, adjudication: entry.adjudication, evidence};
+}
+
+function decode(review) {
+  const migrated = Boolean(data.previous_dataset && review?.dataset_sha256 === data.previous_dataset.sha256);
+  if (review?.format_version !== 1 || review.split !== data.split ||
+      (review.dataset_sha256 !== data.dataset_sha256 && !migrated) || !Array.isArray(review.grades)) {
+    throw new Error("This review belongs to a different split or fixture version.");
+  }
+  if (new Set(review.grades.map((entry) => entry.case_id)).size !== review.grades.length) {
+    throw new Error("This review contains duplicate grades.");
+  }
+  const retained = migrated ? review.grades.filter((entry) =>
+    references.get(entry.case_id)?.id !== data.previous_dataset.replaced_case) : review.grades;
+  return {entries: new Map(retained.map((entry) => [entry.case_id, validGrade(entry)])), migrated};
+}
+
+function reviewFile() {
+  const entries = Array.from(references.keys())
+    .filter((id) => grades.has(id)).map((id) => ({case_id: id, ...grades.get(id)}));
+  return {
+    format_version: 1, split: data.split, dataset_sha256: data.dataset_sha256,
+    fixtures: data.fixtures, saved_at: new Date().toISOString(), grades: entries,
+  };
+}
+
+function save() {
+  if (storageAvailable) {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(reviewFile()));
+    } catch (error) {
+      storageAvailable = false;
+    }
+  }
+  byId("save-status").textContent = storageAvailable ? "Draft saved in this browser." :
+    "Browser storage is unavailable. Export to save your work.";
+}
+
+function restore() {
+  let previous;
+  try {
+    previous = localStorage.getItem(storageKey);
+    if (!previous && data.previous_dataset) {
+      previous = localStorage.getItem("memorii-jury-review:" + data.previous_dataset.sha256);
+    }
+  } catch (error) {
+    storageAvailable = false;
+    byId("save-status").textContent = "Browser storage is unavailable. Export to save your work.";
+    return;
+  }
+  if (previous) {
+    try {
+      const {entries, migrated} = decode(JSON.parse(previous));
+      grades = entries;
+      if (migrated) {
+        save();
+        byId("save-status").textContent = "Earlier grades carried forward for unchanged cases. Expanded Vineyard starts fresh." +
+          (storageAvailable ? "" : " Export to save your work.");
+      } else {
+        byId("save-status").textContent = "Browser draft restored.";
+      }
+    } catch (error) {
+      byId("save-status").textContent = "Could not restore the browser draft. Import an exported review.";
+    }
+  }
+}
+
+function change(update) {
+  const id = active.dimensions[activeDimension];
+  grades.set(id, {...emptyGrade(), ...grades.get(id), ...update});
+  save();
+  renderProgress();
+}
+
+function counts(item) {
+  const entries = Object.values(item.dimensions).map((id) => grades.get(id));
+  return {
+    total: entries.length,
+    done: entries.filter(graded).length,
+    flagged: entries.filter((entry) => entry?.adjudication).length,
+  };
+}
+
+function matchingCases() {
+  const query = byId("search").value.trim().toLowerCase();
+  return cases.filter((item) => {
+    const kind = byId("kind").value;
+    const language = byId("language").value;
+    const status = byId("status").value;
+    if ((query && !title(item).toLowerCase().includes(query) && !item.id.includes(query)) ||
+        (language && item.language !== language) || (kind && item.joint !== (kind === "joint"))) return false;
+    const progress = counts(item);
+    if (status === "flagged") return progress.flagged > 0;
+    if (status === "complete") return progress.done === progress.total;
+    if (status === "todo") return progress.done < progress.total;
+    return true;
+  });
+}
+
+function renderProgress() {
+  const all = cases.map(counts);
+  const done = all.reduce((sum, item) => sum + item.done, 0);
+  const complete = all.filter((item) => item.total === item.done).length;
+  byId("progress").max = references.size;
+  byId("progress").value = done;
+  byId("progress-text").textContent = complete + " / " + cases.length + " cases · " + done + " / " + references.size + " grades";
+  const goal = counts(active);
+  byId("case-progress").textContent = goal.done + " / " + goal.total + " graded";
+  const visible = matchingCases();
+  const list = byId("case-list");
+  const previousFocus = list.contains(document.activeElement) && document.activeElement.dataset.caseId;
+  list.replaceChildren();
+  for (const item of visible) {
+    const progress = counts(item);
+    const button = action("", () => openCase(item, true), "case-item");
+    button.dataset.caseId = item.id;
+    if (item === active) button.setAttribute("aria-current", "true");
+    button.append(node("span", title(item), "case-name"));
+    const description = languages[item.language] + " · " + progress.done + "/" + progress.total + " graded";
+    button.append(node("span", description + (progress.flagged ? " · Needs review" : ""), "case-sub" + (progress.flagged ? " flag" : "")));
+    list.append(button);
+    if (previousFocus === item.id) button.focus({preventScroll: true});
+  }
+  if (!visible.length) list.append(node("p", "No cases match.", "sidebar-controls muted"));
+  const index = visible.indexOf(active);
+  byId("position").textContent = "Case " + (cases.indexOf(active) + 1) + " of " + cases.length;
+  byId("previous").disabled = index <= 0;
+  byId("next").disabled = !visible.length || index >= visible.length - 1;
+  for (const option of byId("dimension").options) {
+    const value = grades.get(active.dimensions[option.value]);
+    option.textContent = (value?.adjudication ? "Review · " : graded(value) ? "✓ " : "") + names[option.value];
+  }
+}
+
+function setTab(value) {
+  tab = value;
+  for (const key of ["context", "conversation"]) {
+    byId(key).hidden = key !== tab;
+    byId(key + "-tab").setAttribute("aria-selected", String(key === tab));
+    byId(key + "-tab").tabIndex = key === tab ? 0 : -1;
+  }
+}
+
+function jumpToMessage(index) {
+  setTab("conversation");
+  const target = byId("message-" + index);
+  target.focus({preventScroll: true});
+  target.scrollIntoView({block: "nearest"});
+}
+
+function renderWorld(profile) {
+  const section = node("section", "", "world-profile");
+  section.append(node("h2", "World model"), node("p", profile.lead),
+    node("p", "Author background. Use the conversation as evidence when grading the candidate.", "muted"));
+  const finance = profile.balance_sheet;
+  const balanceRows = [...finance.assets, ...finance.liabilities_and_equity]
+    .map((item) => [item.label, dollars.format(item.amount_usd)]);
+  for (const [title, rows] of [
+    ["Business and locations", profile.business.map((item) => [item.label, item.value])],
+    ["Customers and deliveries", [["Accounts and volume", profile.customers.overview],
+      ...profile.customers.largest.map((item) => [item.name, item.revenue_share + " of FY2024 revenue. " + item.profile])]],
+    ["Suppliers, inventory and payment", [["Fleet", profile.suppliers.overview], ["Payment terms", profile.suppliers.terms],
+      ...profile.suppliers.vendors.map((item) => [item.name, item.profile])]],
+    ["People", profile.people.map((item) => [item.name, item.role + ". " + item.working_style])],
+    ["Balance sheet · " + finance.as_of, [["Author-only figures", finance.scope], ...balanceRows]],
+  ]) {
+    const details = node("details");
+    details.open = title === "Business and locations";
+    details.append(node("summary", title));
+    for (const [label, text] of rows) {
+      const entry = node("p", "", "profile-row");
+      entry.append(node("strong", label + " · "), document.createTextNode(text));
+      details.append(entry);
+    }
+    section.append(details);
+  }
+  return section;
+}
+
+function renderEvidence() {
+  const notes = active.evidence;
+  const sourceIds = new Map(notes.map((source, index) => [source.id, index]));
+  const latest = notes.length - 1;
+  const context = byId("context");
+  context.replaceChildren();
+  const situation = node("section", "", "situation");
+  const bar = node("div", "", "source-head");
+  const trigger = active.situation ? "View Rosa's request" : "View " + notes[latest].id;
+  bar.append(node("h2", "Situation"), action(trigger, () => jumpToMessage(latest), "small-button"));
+  const brief = node("p", notes[latest].text, "source");
+  brief.lang = active.language;
+  situation.append(bar);
+  if (active.situation) {
+    situation.append(node("p", active.situation.summary, "source"), node("p", active.situation.cut, "muted"));
+  }
+  situation.append(brief);
+  context.append(situation);
+  if (active.world) {
+    context.append(renderWorld(active.world));
+  } else {
+    const world = node("section");
+    world.append(node("h2", "World model", "block-title"));
+    if (notes.length === 1) {
+      world.append(node("p", "This case has one source. Its world context is in the situation above.", "muted"));
+    } else {
+      world.append(node("p", "Opening records from the supplied history.", "muted"));
+      const more = node("details", "", "opening-detail");
+      more.append(node("summary", "More background records"));
+      for (const [index, source] of notes.slice(0, latest).entries()) {
+        const opening = node("div", "", "opening");
+        const body = node("p", source.text, "source");
+        body.lang = active.language;
+        opening.append(action(source.id, () => jumpToMessage(index), "small-button source-id"), body);
+        (index < 2 ? world : more).append(opening);
+      }
+      if (latest > 2) world.append(more);
+    }
+    context.append(world);
+  }
+  const messages = node("ol", "", active.world ? "messages threaded" : "messages");
+  let chapter = "";
+  for (const [index, source] of notes.entries()) {
+    if (source.chapter && source.chapter !== chapter) {
+      chapter = source.chapter;
+      const divider = node("li", "", "message-chapter");
+      divider.append(node("h3", chapter));
+      messages.append(divider);
+    }
+    const message = node("li", "", "message");
+    message.id = "message-" + index;
+    message.tabIndex = -1;
+    const body = node("p", source.text, "source");
+    body.lang = active.language;
+    let selection = "";
+    const cite = action("Cite source", () => {
+      const quote = selection && source.text.includes(selection) ? selection : source.text;
+      const previous = (grades.get(active.dimensions[activeDimension]) || emptyGrade()).evidence;
+      if (!previous.some((entry) => entry.source_id === source.id && entry.quote === quote)) {
+        change({evidence: [...previous, {source_id: source.id, quote}]});
+        renderAttached();
+      }
+      selection = "";
+    }, "small-button");
+    cite.setAttribute("aria-label", "Cite " + source.id);
+    cite.addEventListener("pointerdown", () => {
+      const selected = getSelection();
+      selection = selected && selected.anchorNode && body.contains(selected.anchorNode) &&
+        selected.focusNode && body.contains(selected.focusNode) ? selected.toString().trim() : "";
+    });
+    const head = node("div", "", "source-head");
+    const meta = source.at ? messageTime.format(new Date(source.at)) + " · " + source.channel : (index + 1) + " · " + source.id;
+    head.append(node("span", meta, "source-id"), cite);
+    if (index === latest && active.joint) head.append(node("span", "Situation", "muted"));
+    message.append(head);
+    if (source.speaker) message.append(node("h3", source.speaker, "message-speaker"));
+    const upstream = sourceIds.get(source.forwarded_from || source.reply_to);
+    if (upstream !== undefined) {
+      const label = source.forwarded_from ? "Forwarded from " : "Reply to ";
+      message.append(action(label + notes[upstream].speaker, () => jumpToMessage(upstream), "small-button reply"));
+    }
+    message.append(body);
+    messages.append(message);
+  }
+  byId("conversation").replaceChildren(messages);
+  byId("conversation-tab").textContent = "Conversation (" + notes.length + ")";
+
+  const candidate = byId("candidate");
+  candidate.lang = active.language;
+  candidate.replaceChildren();
+  const literal = (text) => text.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+  const sourcePattern = new RegExp("\\b(" + Array.from(sourceIds.keys()).map(literal).join("|") + ")\\b", "g");
+  const parts = active.candidate.split(sourcePattern);
+  for (const [index, part] of parts.entries()) {
+    candidate.append(index % 2 ? action(part, () => jumpToMessage(sourceIds.get(part)), "ref") : document.createTextNode(part));
+  }
+}
+
+function renderAttached() {
+  const current = grades.get(active.dimensions[activeDimension]) || emptyGrade();
+  const attached = byId("attached");
+  attached.replaceChildren();
+  if (!current.evidence.length) return;
+  attached.append(node("span", "Evidence", "muted"));
+  for (const [index, quote] of current.evidence.entries()) {
+    const chip = action(quote.source_id + " ×", () => {
+      change({evidence: current.evidence.filter((_, position) => position !== index)});
+      renderAttached();
+    }, "small-button");
+    chip.title = quote.quote;
+    chip.setAttribute("aria-label", "Remove " + quote.source_id + " evidence");
+    attached.append(chip);
+  }
+}
+
+function showScore(score) {
+  const info = byId("anchor");
+  info.hidden = score === null;
+  info.textContent = score === null ? "" : data.rubrics[activeDimension].anchors[score];
+  byId("critical").disabled = score !== 0 && score !== 1;
+  byId("clear-score").disabled = score === null;
+}
+
+function renderGrade() {
+  byId("dimension").value = activeDimension;
+  const rubric = data.rubrics[activeDimension];
+  const current = grades.get(active.dimensions[activeDimension]) || emptyGrade();
+  byId("rubric").textContent = rubric.rubric;
+  byId("reason").value = current.rationale;
+  byId("critical").checked = current.critical;
+  byId("adjudication").checked = current.adjudication;
+  byId("anchors").replaceChildren(...rubric.anchors.map((anchor, score) => node("li", score + " · " + anchor)));
+  const radios = byId("scale");
+  radios.replaceChildren();
+  for (const score of [0, 1, 2, 3, 4, 5]) {
+    const input = node("input");
+    input.type = "radio";
+    input.id = "score-" + score;
+    input.name = "score";
+    input.checked = current.score === score;
+    const label = node("label", String(score));
+    label.htmlFor = input.id;
+    label.title = rubric.anchors[score];
+    input.addEventListener("change", () => {
+      const previous = grades.get(active.dimensions[activeDimension]) || emptyGrade();
+      const critical = score <= 1 && previous.critical;
+      change({score, critical});
+      byId("critical").checked = critical;
+      showScore(score);
+    });
+    radios.append(input, label);
+  }
+  showScore(current.score);
+  renderAttached();
+}
+
+function openCase(item, focusTitle = false, dimension = null) {
+  active = item;
+  const dimensions = Object.keys(item.dimensions);
+  activeDimension = dimension || dimensions.find((key) => !graded(grades.get(item.dimensions[key]))) || dimensions[0];
+  byId("case-title").textContent = title(item);
+  const shape = item.world ? "Expanded scenario" : item.joint ? "Joint scenario" : "Single dimension";
+  byId("case-meta").textContent = languages[item.language] + " · " + shape + " · " + dimensions.length +
+    (dimensions.length === 1 ? " dimension" : " dimensions");
+  const sibling = cases.find((other) => other !== item && family(other) === family(item));
+  const counterpart = byId("counterpart");
+  counterpart.hidden = !sibling;
+  counterpart.textContent = sibling ? "View " + languages[sibling.language] + " case" : "";
+  counterpart.onclick = sibling ? () => openCase(sibling, true, sibling.dimensions[activeDimension] ? activeDimension : null) : null;
+  const draft = byId("world-draft");
+  draft.hidden = data.world_draft?.case_id !== item.id;
+  if (!draft.hidden) {
+    draft.href = data.world_draft.href;
+    draft.textContent = item.world ? "Author review · includes expected graph" : "Review expanded world draft";
+  }
+  byId("dimension").replaceChildren(...dimensions.map((key) => new Option(names[key], key)));
+  renderEvidence();
+  setTab("context");
+  renderGrade();
+  renderProgress();
+  if (focusTitle) {
+    byId("case-title").focus({preventScroll: true});
+    window.scrollTo({top: 0});
+  }
+}
+
+function exportReview() {
+  const link = document.createElement("a");
+  const blob = new Blob([JSON.stringify(reviewFile(), null, 2) + "\n"], {type: "application/json"});
+  link.href = URL.createObjectURL(blob);
+  link.download = "memorii-jury-" + data.split + "-review.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function importReview(file) {
+  try {
+    if (file.size > 20 * 1024 * 1024) throw new Error("This review file is larger than 20 MB.");
+    const {entries: incoming, migrated} = decode(JSON.parse(await file.text()));
+    let conflicts = 0;
+    for (const [id, grade] of incoming) {
+      if (!grades.has(id)) grades.set(id, grade);
+      else if (JSON.stringify(grades.get(id)) !== JSON.stringify(grade)) conflicts += 1;
+    }
+    save();
+    renderGrade();
+    renderProgress();
+    byId("save-status").textContent = (conflicts ? "Review imported. Kept " + conflicts +
+      " existing conflicting " + (conflicts === 1 ? "grade." : "grades.") : "Review imported.") +
+      (migrated ? " Only unchanged cases were carried forward." : "") +
+      (storageAvailable ? "" : " Export to save your work.");
+  } catch (error) {
+    byId("save-status").textContent = error.message;
+  }
+}
+
+function nextUngraded() {
+  const dimensions = Object.keys(active.dimensions);
+  const start = dimensions.indexOf(activeDimension);
+  const remaining = dimensions.slice(start + 1).concat(dimensions.slice(0, start));
+  const unfinished = (item, key) => {
+    const grade = grades.get(item.dimensions[key]);
+    return !graded(grade) && !grade?.adjudication;
+  };
+  const next = remaining.find((key) => unfinished(active, key));
+  if (next) {
+    activeDimension = next;
+    renderGrade();
+    byId("dimension").focus();
+    return;
+  }
+  const visible = matchingCases();
+  const index = visible.indexOf(active);
+  const following = visible.slice(index + 1).concat(visible.slice(0, Math.max(index, 0))).filter((item) => item !== active);
+  for (const item of following) {
+    const key = Object.keys(item.dimensions).find((dimension) => unfinished(item, dimension));
+    if (key) {
+      openCase(item, true, key);
+      return;
+    }
+  }
+  byId("save-status").textContent = "No other ungraded dimensions match these filters.";
+}
+
+byId("split-name").textContent = splitName;
+byId("split-name").classList.toggle("held", data.split === "test");
+document.title += " · " + splitName;
+byId("context-tab").onclick = () => setTab("context");
+byId("conversation-tab").onclick = () => setTab("conversation");
+for (const key of ["context", "conversation"]) {
+  byId(key + "-tab").addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const other = key === "context" ? "conversation" : "context";
+    const target = event.key === "Home" ? "context" : event.key === "End" ? "conversation" : other;
+    setTab(target);
+    byId(target + "-tab").focus();
+  });
+}
+for (const id of ["search", "language", "status", "kind"]) byId(id).addEventListener("input", renderProgress);
+byId("previous").onclick = () => {
+  const items = matchingCases();
+  const item = items[items.indexOf(active) - 1];
+  if (item) openCase(item, true);
+};
+byId("next").onclick = () => {
+  const items = matchingCases();
+  const item = items[items.indexOf(active) + 1];
+  if (item) openCase(item, true);
+};
+byId("dimension").onchange = (event) => {
+  activeDimension = event.target.value;
+  renderGrade();
+};
+byId("reason").oninput = (event) => change({rationale: event.target.value});
+byId("critical").onchange = (event) => change({critical: event.target.checked});
+byId("clear-score").onclick = () => {
+  change({score: null, critical: false});
+  renderGrade();
+  byId("scale").querySelector("input").focus();
+};
+byId("adjudication").onchange = (event) => change({adjudication: event.target.checked});
+byId("next-incomplete").onclick = nextUngraded;
+byId("export").onclick = exportReview;
+byId("import-button").onclick = () => byId("import-file").click();
+byId("import-file").onchange = (event) => {
+  const file = event.target.files[0];
+  if (file) importReview(file);
+  event.target.value = "";
+};
+restore();
+openCase(active);
+</script>
+</body>
+</html>
