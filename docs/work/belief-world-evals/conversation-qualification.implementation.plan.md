@@ -1,0 +1,86 @@
+# Implement conversation qualification for world replay
+
+- Work ID: implement-conversation-graph-qualification
+- Work type: implementation
+- Delivery fidelity: 1, direct-class Mac world prototype
+- Status: active
+- Coordinator: Codex
+- Created: 2026-12-10
+- Last updated: 2026-12-10
+- Parent WorkPlan: [Conversation qualification design](conversation-qualification.design.plan.md)
+- Related WorkPlans: [Opening fact diagnosis](conversation-qualification.debugging.plan.md)
+- Canonical inputs: [Approved conversation qualification design](../../design/conversation_graph_qualification.md), `755fbf9211a0042ddac5eea283a342555946d20e4c8214c81e92a1fb51f3c392`, unchanged Vineyard reference and original native reports.
+- Expected outputs: checkpointed stage scorer, scoped direct proof, threaded-claim controls, and native direct replay evidence.
+
+## Objective And Completion
+
+Make every Vineyard opening fact diagnosable by stage. Implement the
+approved single-message proofs before expanding to threaded claims.
+Require original references and provider reports, separate positive and
+negative English/Spanish contrast data, and both native direct arms
+before reporting completed replay. Runtime authority and storage remain
+outside the scorer milestone.
+
+## Current State And Recovery
+
+The previous worktree reported 3,464 tracked-file deletions, none in the
+index. Its HEAD remains `51d6daeb74817d3cb762fec2a2aca74368eb96ab`.
+The user confirmed the deletions were unintended. A new worktree was
+created at that exact commit. All 15 modified and 219 untracked,
+repository-owned non-ignored files were hashed and copied. The new
+checkpoint `2f4a6f62` preserves both reviewed docs and exploratory work.
+The manifest is `/private/tmp/memorii-vineyard-replay/worktree-recovery.json`.
+This checkpoint is preservation evidence, not a tested feature change.
+
+## Scope And Constraints
+
+Keep the damaged and main worktrees untouched. Local commits at meaningful
+checkpoints. No remote, release, storage, Hermes or additional-world work.
+Use unchanged fixtures and keep examination of expected state outside
+the extractor. Fresh live execution requires the owner's authenticated
+environment. Local inference can be tested without private credentials.
+
+## Requirements And Entry Points
+
+| Requirement | Boundary | Needed proof |
+| --- | --- | --- |
+| CQ-01 and CQ-05 | Saved JSON into offline opening fact scorer | All 38 rows per arm; binding/coverage/qualification/admission recorded independently; strict score mutations. |
+| CQ-01 to CQ-03 | `BeliefAwareEntityExtractor.extract_source` and scoped `resolve`/`assess` | Explicit supported attributes, exact integers with units and scoped denials under honest provider and local provenance. Correct, wrong and absent hints plus context, badge and namespace negatives. |
+| CQ-04 | Scoped direct-class reader and replay updater | Separate observing a revision from changing the active revision; carry-forward with same later message, stale previous revision and copied-origin cases. |
+| CQ-05 | Native direct runner for Vineyard | Same opening delivery cut and both branches in each arm. Report typed matches and unknowns, exact selected artifact and live attempt bounds. |
+
+## Milestones And Evidence Maturity
+
+The first milestone is standalone scoring. The existing native and live
+reports are observed baseline evidence. The code rescued in the recovery
+checkpoint remains exploratory. Follow-on verification must prove each
+proof authority and range independently before any native arm is labeled
+current. A new report cannot overwrite the baseline.
+
+## Identity And Impact
+
+The scorer is `belief_worlds.opening_fact_evidence`, an eval-only owner
+with behavioral status fields. Existing historical report identities
+and runtime code stay unchanged in this milestone. The `cq` requirement
+coordinates belong only in this WorkPlan. No new generated, persisted,
+workflow or release source is introduced.
+
+## Progress, Delegation And Decisions
+
+- Created and attached a clean recovery worktree and committed verified
+  source copies after comparing every file hash to the salvage source.
+- A separate writer owns the isolated scorer files. The coordinator
+  owns integration, running and checkpointing. A read-only core mapper
+  is checking the next milestone entrypoint and proof chain.
+
+## Verification And Limits
+
+Use the primary checkout's pinned local virtualenv from the clean
+recovery checkout. Run the new offline scorer and focused scorer unit
+tests. Preserve both original input reports, confirm SHA identity, and
+check the output has 38 attributable or explicitly unscored outcomes.
+No GitHub gates or live provider calls are needed for this milestone.
+
+## Next Action
+
+Install, verify and checkpoint the standalone opening-fact scorer.
