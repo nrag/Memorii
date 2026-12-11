@@ -167,7 +167,23 @@ of the other booking's independent time, broader reported beliefs, and
 fresh live qualification remain open. The current shell has no OpenAI API
 credential. Native and live evidence remain separate.
 
+## Native Booking Replay Evidence
+
+Runtime checkpoint `44acb057` produced identical B-22 effects under
+native Stanza and controlled transport. Its evaluator/extractor digest
+is `2319b1af036bb47db334c127897c69c45a7c6b4ade2e162189c3366613c09033`.
+Both arms processed the same 25-message prefix and two Vineyard branches.
+The append is revision 1 at 10:00. The later correction cites that exact
+predecessor, preserves its historical effective interval and source, and
+activates revision 2 at 14:00. No unrelated booking was corrected. The
+question left the graph unchanged and the signed branch admitted the two
+existing release facts. The Stanza arm ran 81 simulated provider dispatches
+and zero live provider calls. The full opening graph remains incomplete.
+Reports are `/private/tmp/memorii-vineyard-replay/stanza-booking-revision.json`
+and `/private/tmp/memorii-vineyard-replay/controlled-booking-revision.json`.
+
 ## Next Action
 
-Verify the committed Vineyard graph and both branches through native
-Stanza, then verify the same candidate through authenticated live Luna.
+Run only Vineyard's opening replay and both branches through authenticated
+Luna using `/private/tmp/memorii-vineyard-replay/run-live-booking-revision.sh`.
+Compare the report to the native evidence before closing this slice.
