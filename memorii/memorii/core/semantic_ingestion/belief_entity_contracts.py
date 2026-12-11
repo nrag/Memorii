@@ -149,6 +149,10 @@ class EffectiveInterval(_Contract):
                 and (self.end is None or other.start < self.end)
                 and (other.end is None or self.start < other.end))
 
+    def includes_timestamp(self, instant: datetime) -> bool:
+        return (isinstance(self.start, datetime) and self.start <= instant
+                and (self.end is None or isinstance(self.end, datetime) and instant < self.end))
+
 
 class EntityReference(_Contract):
     kind: Literal["canonical", "local"]
@@ -160,14 +164,32 @@ class CountedInteger(_Contract):
     unit: _Label
 
 
+class VersionedDatetime(_Contract):
+    revision: int = Field(ge=1, le=999_999_999)
+    value: datetime
+
+    @field_validator("value", mode="wrap")
+    @classmethod
+    def _typed_datetime(cls, value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> datetime:
+        if info.mode == "json" and isinstance(value, str):
+            return _SCALAR_DATE_ADAPTERS["datetime"].validate_json(json.dumps(value), strict=True)
+        return handler(value)
+
+    @model_validator(mode="after")
+    def _offset(self) -> Self:
+        if not _aware(self.value):
+            raise ValueError("a versioned time needs its offset")
+        return self
+
+
 class ScalarValue(_Contract):
-    kind: Literal["date", "datetime", "label", "integer"]
-    value: date | datetime | _Label | CountedInteger
+    kind: Literal["date", "datetime", "label", "integer", "versioned_datetime"]
+    value: date | datetime | _Label | CountedInteger | VersionedDatetime
 
     @field_validator("value", mode="wrap")
     @classmethod
     def _typed_scalar(cls, value: object, handler: ValidatorFunctionWrapHandler,
-                      info: ValidationInfo) -> date | datetime | str | CountedInteger:
+                      info: ValidationInfo) -> date | datetime | str | CountedInteger | VersionedDatetime:
         if (info.mode == "json" and isinstance(value, str)
                 and (adapter := _SCALAR_DATE_ADAPTERS.get(info.data.get("kind"))) is not None):
             return adapter.validate_json(json.dumps(value), strict=True)
@@ -178,7 +200,8 @@ class ScalarValue(_Contract):
         if (self.kind == "date" and type(self.value) is not date
                 or self.kind == "datetime" and (not isinstance(self.value, datetime) or not _aware(self.value))
                 or self.kind == "label" and not isinstance(self.value, str)
-                or self.kind == "integer" and not isinstance(self.value, CountedInteger)):
+                or self.kind == "integer" and not isinstance(self.value, CountedInteger)
+                or self.kind == "versioned_datetime" and not isinstance(self.value, VersionedDatetime)):
             raise ValueError("scalar kind must match its value")
         return self
 
@@ -548,12 +571,55 @@ class ConversationProofProfile(_Contract):
         return sha256(self.model_dump_json().encode("utf-8")).hexdigest()
 
 
+class VersionedSlotRule(_Contract):
+    """Declare exact, enrolled record roles for a subject-anchored time slot."""
+
+    language: _Label
+    source_class: _Label
+    pattern: _Label
+    predicate: _Label
+    slot: _Label
+    subject_type: _Label
+    subject_group: _Label
+    revision_group: _Label
+    date_group: _Label
+    value_group: _Label
+    previous_revision_group: _Label | None = None
+    previous_value_group: _Label | None = None
+    previous_date_group: _Label | None = None
+
+    @model_validator(mode="after")
+    def _fields(self) -> Self:
+        groups = (self.subject_group, self.revision_group, self.date_group, self.value_group,
+                  self.previous_revision_group, self.previous_value_group, self.previous_date_group)
+        _validate_groups(self.pattern, *groups)
+        spans = tuple(group for group in groups if group is not None)
+        if (len(set(spans)) != len(spans)
+                or (self.previous_revision_group is None) != (self.previous_value_group is None)
+                or self.previous_date_group is not None and self.previous_revision_group is None):
+            raise ValueError("a versioned slot needs distinct roles and a complete predecessor")
+        return self
+
+
 class QualificationPack(_Contract):
     facts: tuple[FactRule, ...] = ()
     actions: tuple[ActionRule, ...] = ()
     records: tuple[AttestedRecordRule, ...] = ()
     conversation: tuple[ConversationFactRule, ...] = ()
     conversation_proof: ConversationProofProfile | None = None
+    versioned_slots: tuple[VersionedSlotRule, ...] = ()
+
+    @model_validator(mode="after")
+    def _slot_ownership(self) -> Self:
+        slots: dict[str, str] = {}
+        predicates: dict[str, str] = {}
+        for rule in self.versioned_slots:
+            if (slots.setdefault(rule.slot, rule.predicate) != rule.predicate
+                    or predicates.setdefault(rule.predicate, rule.slot) != rule.slot):
+                raise ValueError("a versioned slot needs exactly one predicate")
+        if any(rule.slot in slots or rule.predicate in predicates for rule in self.facts):
+            raise ValueError("versioned slots cannot share another rule's slot or predicate")
+        return self
 
 
 class UnresolvedItem(_Contract):
@@ -620,6 +686,22 @@ class ConversationProof(_Contract):
     interval: EffectiveInterval
 
 
+class VersionedSlotProof(_Contract):
+    """Exact declaration and source spans to recheck before updating a slot."""
+
+    envelope_digest: _Digest
+    rule_digest: _Digest
+    selection_digest: _Digest
+    issuer_namespace: _Label
+    revision: SourceSpan
+    date: SourceSpan
+    value: SourceSpan
+    previous_revision: SourceSpan | None = None
+    previous_date: SourceSpan | None = None
+    previous_value: SourceSpan | None = None
+    predecessor: VersionedDatetime | None = None
+
+
 class SourceRelationship(_Contract):
     member_id: _Label
     span: SourceSpan
@@ -641,6 +723,7 @@ class SourceRelationship(_Contract):
     attributed_to_member_id: _Label | None = None
     occurrence: _Label | None = None
     conversation_proof: ConversationProof | None = None
+    versioned_slot_proof: VersionedSlotProof | None = None
 
 
 class SourceStage(_Contract):
@@ -742,6 +825,7 @@ class RelationshipProposal(_Contract):
     attributed_to: EntityReference | None = None
     attribution_span: SourceSpan | None = None
     conversation_proof: ConversationProof | None = None
+    versioned_slot_proof: VersionedSlotProof | None = None
 
     @model_validator(mode="after")
     def _attachment_binding(self) -> Self:

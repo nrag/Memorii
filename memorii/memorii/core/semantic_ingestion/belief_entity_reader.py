@@ -190,7 +190,8 @@ def _resolve_relationship(item: SourceRelationship, entities: dict[str, EntityPr
     qualified = subject_entity.identity != "unresolved" and (
         object_entity is None or object_entity.literal is not None or object_entity.identity != "unresolved"
     )
-    if target is not None and target.identity != "linked":
+    if (target is not None and target.identity != "linked"
+            and not (item.versioned_slot_proof is not None and target.literal is not None)):
         qualified = False
     base = base.model_copy(update={"endpoints_qualified": qualified})
     if anchor is None or anchor.reference is None or anchor.identity == "unresolved":

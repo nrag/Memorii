@@ -479,6 +479,9 @@ class _Consumer:
         for rule in qualification.facts:
             if rule.language == message.language:
                 self.slots.setdefault(rule.predicate, set()).add(rule.slot)
+        for form in qualification.versioned_slots:
+            if form.language == message.language:
+                self.slots.setdefault(form.predicate, set()).add(form.slot)
         self.entity_rows = {row.key: row for row in audit.identity}
         self.proposition_rows = {row.key: row for row in audit.propositions}
         self.source_entities = {item.member_id: item for item in source.entities}
@@ -592,12 +595,23 @@ class _Consumer:
             raise _Withheld("relationship_source_binding_mismatch")
         subject_member = self.source_entities.get(source.subject_member_id)
         profile = self.qualification.conversation_proof
-        needs_proof = (source.conversation_proof is not None or proposal.conversation_proof is not None
+        needs_versioned_proof = (source.versioned_slot_proof is not None or proposal.versioned_slot_proof is not None
+            or any(source.predicate == form.predicate or source.slot == form.slot for form in self.qualification.versioned_slots))
+        needs_proof = (needs_versioned_proof or source.conversation_proof is not None or proposal.conversation_proof is not None
                        or subject_member is not None and subject_member.issuer_namespace is not None
                        or profile is not None and any(form.predicate == source.predicate for form in profile.forms))
         if needs_proof and (subject_member is None or proposal.conversation_proof != source.conversation_proof
+                or proposal.versioned_slot_proof != source.versioned_slot_proof
+                or needs_versioned_proof and source.versioned_slot_proof is None
                 or not self.proof_verifier(self.message, self.qualification, self.policy, subject_member, source)):
-            raise _Withheld("conversation_proof_unverified")
+            raise _Withheld("versioned_slot_proof_unverified" if needs_versioned_proof else "conversation_proof_unverified")
+        proof = source.versioned_slot_proof
+        if proof is not None and proof.predecessor is not None:
+            previous = self.source_entities.get(source.corrects_member_id or "")
+            typed = ScalarValue(kind="versioned_datetime", value=proof.predecessor)
+            if (previous is None or previous.span != proof.previous_revision or previous.literal != typed
+                    or relationship.corrects != typed):
+                raise _Withheld("versioned_slot_predecessor_unbound")
         expected = source_evidence(self.message, proposal.member_id, proposal.span, relationship=source)
         rule = self.policy.for_key(self.before.scope, source.slot or proposal.predicate)
         if (rule is None or proposal.evidence != (expected,) or expected not in proposal.assessment.supporting
@@ -644,7 +658,19 @@ class _Consumer:
             raise _Withheld("version_target_not_applicable")
         if eligible[0] not in self.graph.propositions:
             raise _Withheld("stale_version_target")
+        if bound.relationship.source.versioned_slot_proof is not None and (
+            self._overlapping_slot(bound) != eligible or eligible[0].predicate != bound.proposal.predicate
+            or not eligible[0].interval.includes_timestamp(self.message.observed_at)
+        ):
+            raise _Withheld("versioned_slot_predecessor_conflict")
         return eligible[0]
+
+    def _overlapping_slot(self, bound: _BoundEffect) -> tuple[PriorProposition, ...]:
+        # A delayed record cannot overwrite a head that is already published,
+        # even when it was outside that record's known-at read.
+        return tuple(item for item in self.graph.propositions if item.scope == self.before.scope
+                     and item.slot == bound.slot and item.slot_anchor_id == bound.anchor.entity_id
+                     and item.interval.overlaps(bound.proposal.interval))
 
     def _new(self, bound: _BoundEffect) -> PriorProposition:
         proposal = bound.proposal
@@ -688,6 +714,8 @@ class _Consumer:
         if proposal.disposition == "add":
             if source.correction or proposal.assessment.projected_status != "supported":
                 raise _Withheld("ordinary_add_not_supported")
+            if source.versioned_slot_proof is not None and self._overlapping_slot(bound):
+                raise _Withheld("versioned_slot_already_defined")
             if any(_matches_assertion(item, bound) and item.polarity == proposal.polarity
                    and (item.interval == proposal.interval or item.interval.overlaps(proposal.interval))
                    for item in self.graph.propositions):
@@ -877,7 +905,7 @@ def replay(extractor: BeliefAwareEntityExtractor, messages: Iterable[SourceMessa
         result = extractor.assess(resolved)
         audit = reader.audit()
         updated, admitted, failures = _Consumer(message, source, resolved, result, audit, graph,
-                                                qualification, policy, clock, extractor.conversation_proof_is_current).consume()
+                                                qualification, policy, clock, extractor.source_proof_is_current).consume()
         steps.append(ReplayStep(message, source, resolved, result, graph, updated, admitted, failures, audit))
         graph = updated
     return ReplayRun(tuple(steps), graph)

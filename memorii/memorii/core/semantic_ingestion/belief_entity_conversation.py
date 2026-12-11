@@ -69,31 +69,57 @@ def _date_part(label: str, names: tuple[str, ...]) -> int | None:
     return next((index for index, name in enumerate(names) if label.lower() in (name, name[:3])), None)
 
 
-def _delivery_datetime(message: SourceMessage, day_text: str, time_text: str) -> datetime | None:
-    day_match, time_match = _DATE.fullmatch(day_text), _TIME.fullmatch(time_text)
-    if day_match is None or time_match is None or message.timezone is None:
-        return None
+def _qualified_days(day_text: str, observed: date) -> tuple[date, ...]:
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day_text):
+        try:
+            return (date.fromisoformat(day_text),)
+        except ValueError:
+            return ()
+    day_match = _DATE.fullmatch(day_text)
+    if day_match is None:
+        return ()
     weekday_text, month_text, number, explicit_year = day_match.groups()
     weekday = _date_part(weekday_text, _WEEKDAYS)
     month = _date_part(month_text, _MONTHS)
+    if weekday is None or month is None:
+        return ()
+    years = (int(explicit_year),) if explicit_year else (observed.year, observed.year + 1)
+    result = []
+    for year in years:
+        try:
+            day = date(year, month + 1, int(number))
+        except ValueError:
+            continue
+        if day.weekday() == weekday:
+            result.append(day)
+    return tuple(result)
+
+
+def _qualified_clock(time_text: str) -> time | None:
+    if re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", time_text):
+        return time.fromisoformat(time_text)
+    time_match = _TIME.fullmatch(time_text)
+    if time_match is None:
+        return None
     hours, minutes, period = time_match.groups()
     hour, minute = int(hours), int(minutes or "0")
-    if weekday is None or month is None or not 1 <= hour <= 12 or minute > 59:
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    return time(hour % 12 + (12 if period.lower() == "p" else 0), minute)
+
+
+def qualified_delivery_datetime(message: SourceMessage, day_text: str, time_text: str) -> datetime | None:
+    clock = _qualified_clock(time_text)
+    if clock is None or message.timezone is None:
         return None
     try:
         zone = ZoneInfo(message.timezone)
     except (ValueError, ZoneInfoNotFoundError):
         return None
     observation = message.observed_at.astimezone(zone)
-    clock = time(hour % 12 + (12 if period.lower() == "p" else 0), minute)
-    years = (int(explicit_year),) if explicit_year else (observation.year, observation.year + 1)
     candidates = []
-    for year in years:
-        try:
-            day = date(year, month + 1, int(number))
-        except ValueError:
-            continue
-        if day.weekday() != weekday or not 0 <= (day - observation.date()).days <= _MAX_UPCOMING_DAYS:
+    for day in _qualified_days(day_text, observation.date()):
+        if not 0 <= (day - observation.date()).days <= _MAX_UPCOMING_DAYS:
             continue
         local = datetime.combine(day, clock, tzinfo=zone)
         if local.timestamp() >= observation.timestamp() and local.utcoffset() == local.replace(fold=1).utcoffset():
@@ -143,7 +169,7 @@ def qualify_conversation_facts(
                 value = ScalarValue(kind="label", value=value_text)
             else:
                 date_text = match[rule.date_group]
-                instant = _delivery_datetime(message, date_text, value_text)
+                instant = qualified_delivery_datetime(message, date_text, value_text)
                 if instant is None:
                     continue
                 value = ScalarValue(kind="datetime", value=instant)

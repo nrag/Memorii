@@ -38,6 +38,10 @@ from memorii.core.semantic_ingestion.belief_entity_qualification import (
     slot_orientations,
 )
 from memorii.core.semantic_ingestion.belief_entity_reader import invalidate_snapshot, resolve_source
+from memorii.core.semantic_ingestion.belief_entity_versioned_slot import (
+    qualify_versioned_slot,
+    verify_versioned_slot,
+)
 from memorii.core.semantic_ingestion.luna_project_assertion_transport import ProjectAssertionDispatchResult
 from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
     LunaRecoveryDispatchProgressV2,
@@ -207,10 +211,20 @@ class BeliefAwareEntityExtractor:
             source_diagnostics=diagnostics, provider_dispatch_bounds=bounds), analyzer)
 
     def _with_independent_source_facts(self, stage: SourceStage, analyzer: _ObservedStanza) -> SourceStage:
+        provider_unavailable = stage.outcome in {"source_only", "unavailable"}
         attested = qualify_attested_records(stage.message, self._qualification, self._policy)
         conversation = qualify_conversation_facts(stage.message, self._qualification, self._policy)
         stage = self._attach_source_facts(stage, *attested, collision="attested_record_member_collision")
         stage = self._attach_source_facts(stage, *conversation, collision="conversation_fact_member_collision")
+        slot = qualify_versioned_slot(stage.message, self._qualification, self._policy, selection=self._selection)
+        if slot[1]:
+            if (reason := self._source_denial(stage.message)) is not None:
+                return self._unavailable(stage.message, reason, diagnostics=stage.source_diagnostics,
+                                         bounds=stage.provider_dispatch_bounds)
+            stage = self._attach_source_facts(stage, *self._give_proof_unique_members(stage, *slot),
+                                              collision="versioned_slot_member_collision")
+            if provider_unavailable:
+                stage = stage.model_copy(update={"outcome": "partial"})
         profile = self._qualification.conversation_proof
         message = stage.message
         language = message.language
@@ -246,8 +260,6 @@ class BeliefAwareEntityExtractor:
     ) -> tuple[tuple[SourceEntity, ...], tuple[SourceRelationship, ...]]:
         if not relationships:
             return entities, relationships
-        subject, = entities
-        relationship, = relationships
         occupied = {item.member_id for item in (*stage.entities, *stage.relationships, *stage.source_diagnostics.members)}
 
         def reserve(base: str) -> str:
@@ -259,11 +271,25 @@ class BeliefAwareEntityExtractor:
             occupied.add(member)
             return member
 
-        subject_id = reserve(subject.member_id)
-        relationship_id = reserve(relationship.member_id)
-        return ((subject.model_copy(update={"member_id": subject_id}),), (relationship.model_copy(update={
-            "member_id": relationship_id, "subject_member_id": subject_id,
-        }),))
+        renamed = {entity.member_id: reserve(entity.member_id) for entity in entities}
+        return tuple(entity.model_copy(update={"member_id": renamed[entity.member_id]}) for entity in entities), tuple(
+            relationship.model_copy(update={"member_id": reserve(relationship.member_id),
+                "subject_member_id": renamed[relationship.subject_member_id],
+                "object": renamed[relationship.object] if isinstance(relationship.object, str) else relationship.object,
+                "corrects_member_id": renamed[relationship.corrects_member_id] if relationship.corrects_member_id else None,
+                "attributed_to_member_id": renamed[relationship.attributed_to_member_id]
+                    if relationship.attributed_to_member_id else None}) for relationship in relationships
+        )
+
+    def source_proof_is_current(
+        self, message: SourceMessage, qualification: QualificationPack, policy: BeliefPolicy,
+        subject: SourceEntity, relationship: SourceRelationship,
+    ) -> bool:
+        if relationship.versioned_slot_proof is not None:
+            return (self._qualification.versioned_slots == qualification.versioned_slots and policy == self._policy
+                    and self._source_denial(message) is None and verify_versioned_slot(
+                        message, self._qualification, policy, subject, relationship, selection=self._selection))
+        return self.conversation_proof_is_current(message, qualification, policy, subject, relationship)
 
     def conversation_proof_is_current(
         self, message: SourceMessage, qualification: QualificationPack, policy: BeliefPolicy,

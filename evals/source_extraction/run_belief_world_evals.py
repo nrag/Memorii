@@ -23,7 +23,7 @@ from belief_worlds.catalog import (
     world_names,
 )
 from belief_worlds.controls import score_control, score_episode, score_review_reads
-from belief_worlds.conversation_forms import conversation_forms
+from belief_worlds.conversation_forms import booking_revision_rules, conversation_forms
 from belief_worlds.decision import run_decisions
 from belief_worlds.equipment_records import equipment_records
 from belief_worlds.producer import Backend, make_session
@@ -48,8 +48,10 @@ from run_belief_extractor_evals import _live_key
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedRecordRule,
     ConversationFactRule,
+    ConversationProofIssuer,
     EvidenceRule,
     SourceStage,
+    VersionedSlotRule,
 )
 from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
     luna_graph_contract,
@@ -91,13 +93,17 @@ def _code_digest() -> str:
 class _Execution:
     def __init__(self, bundle: RuntimeBundle, settings: RunSettings, credential: str | None, *,
                  record_forms: tuple[AttestedRecordRule, ...] = (),
-                 conversation: tuple[ConversationFactRule, ...] = (), record_policy: tuple[EvidenceRule, ...] = ()) -> None:
+                 conversation: tuple[ConversationFactRule, ...] = (), record_policy: tuple[EvidenceRule, ...] = (),
+                 versioned_slots: tuple[VersionedSlotRule, ...] = (),
+                 conversation_issuers: tuple[ConversationProofIssuer, ...] = ()) -> None:
         self.bundle = bundle
         self.settings = settings
         self.credential = credential
         self.record_forms = record_forms
         self.conversation = conversation
         self.record_policy = record_policy
+        self.versioned_slots = versioned_slots
+        self.conversation_issuers = conversation_issuers
         self.runs: dict[tuple, ReplayRun] = {}
         self.dispatches: list[SourceStage] = []
         self.identities: set[tuple[str, str]] = set()
@@ -111,6 +117,8 @@ class _Execution:
             record_forms=self.record_forms if scope == self.bundle.scope else (),
             conversation_forms=self.conversation if scope == self.bundle.scope else (),
             record_policy=self.record_policy if scope == self.bundle.scope else (),
+            versioned_slots=self.versioned_slots if scope == self.bundle.scope else (),
+            conversation_issuers=self.conversation_issuers if scope == self.bundle.scope else (),
         )
         self.identities.add((
             hashlib.sha256(session.qualification.model_dump_json().encode()).hexdigest(),
@@ -299,8 +307,10 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
         bundle.scope, staff_actors=bundle.staff_actors, service_actors=SERVICE_ACTORS,
         dispatch_actors=bundle.correction_actors,
     )
+    revisions, issuers, revision_policy = booking_revision_rules(bundle.scope, dispatch_actors=bundle.correction_actors)
     execution = _Execution(
-        bundle, settings, credential, record_forms=forms, conversation=conversation, record_policy=(*policy, *conversation_policy),
+        bundle, settings, credential, record_forms=forms, conversation=conversation,
+        record_policy=(*policy, *conversation_policy, *revision_policy), versioned_slots=revisions, conversation_issuers=issuers,
     )
     deliveries = bundle.deliveries[:bundle.opening_count]
     opening = execution.run(deliveries)

@@ -29,6 +29,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     QualificationPack,
     SourceEgressPermit,
     SourceMessage,
+    VersionedSlotRule,
 )
 from memorii.core.semantic_ingestion.belief_entity_extractor import (
     BeliefAwareEntityExtractor,
@@ -182,6 +183,7 @@ def make_session(
     record_policy: tuple[EvidenceRule, ...] = (),
     conversation_proof: ConversationProofProfile | None = None,
     conversation_issuers: tuple[ConversationProofIssuer, ...] = (),
+    versioned_slots: tuple[VersionedSlotRule, ...] = (),
 ) -> ExtractorSession:
     allowed: dict[tuple[str, str], SourceMessage] = {}
     for message in messages:
@@ -191,10 +193,11 @@ def make_session(
         if allowed.setdefault(key, message) != message:
             raise ValueError("The producer session saw two envelopes for the same source revision")
     qualification = rule_pack(language)
-    if record_forms or conversation_forms or conversation_proof is not None:
+    if record_forms or conversation_forms or conversation_proof is not None or versioned_slots:
         qualification = QualificationPack(
             facts=qualification.facts, actions=qualification.actions, records=record_forms, conversation=conversation_forms,
             conversation_proof=conversation_proof,
+            versioned_slots=versioned_slots,
         )
     policy = BeliefPolicy(
         policy_id="world-qualification", rules=tuple(

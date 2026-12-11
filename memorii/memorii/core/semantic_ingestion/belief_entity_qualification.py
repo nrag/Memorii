@@ -34,6 +34,8 @@ def slot_orientations(pack: QualificationPack) -> dict[tuple[str, str], SlotAnch
     for rule in pack.facts:
         if rule.slot is not None:
             declarations[(rule.slot, rule.predicate)].add(rule.slot_anchor)
+    for form in pack.versioned_slots:
+        declarations[(form.slot, form.predicate)].add("subject")
     return {key: next(iter(anchors)) for key, anchors in declarations.items() if len(anchors) == 1}
 
 

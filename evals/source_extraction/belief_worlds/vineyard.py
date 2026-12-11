@@ -15,6 +15,8 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
 
 from .catalog import Delivery, IncidentRequest, RuntimeBundle
 from .conversation_forms import (
+    BOOKING_ISSUER_NAMESPACE,
+    CURRENT_BOOKING_REVISION,
     DISPATCH_BOOKING,
     EQUIPMENT_DESCRIPTION,
     SCHEDULED_DELIVERY,
@@ -170,6 +172,92 @@ def _matches_unloading_observation(fact: dict, row: dict, reference: dict, names
     )
 
 
+def _revision_value(row: dict, booking: str, revision: str, scheduled: str) -> bool:
+    prefix = f"{booking} revision "
+    if not revision.startswith(prefix) or not revision[len(prefix):].isdecimal():
+        return False
+    endpoint = row["object"]
+    if endpoint["kind"] != "versioned_datetime":
+        return False
+    return (
+        endpoint["value"]["revision"] == int(revision[len(prefix):])
+        and datetime.fromisoformat(endpoint["value"]["value"]) == datetime.fromisoformat(scheduled)
+    )
+
+
+def _current_pointer(row: dict, when: datetime) -> bool:
+    interval = row["interval"]
+    return (
+        row["lifecycle"] == "active" and interval["precision"] == "timestamp" and interval["start"] is not None
+        and datetime.fromisoformat(interval["start"]) <= when
+        and (interval["end"] is None or when < datetime.fromisoformat(interval["end"]))
+    )
+
+
+def _pointer_identity(row: dict) -> tuple[str, str, str]:
+    return row["subject_id"], row["slot_anchor_id"], row["version_id"]
+
+
+def _booking_transitions(reference: dict, opening: dict, messages: dict[str, SourceMessage], scope: str) -> dict:
+    graph = opening["graph"]
+    known = {row["id"]: row["name"] for row in reference["nodes"]}
+    scheduled = {row["subject"]: row for row in reference["facts"] if row["predicate"] == "scheduled delivery"}
+    active_effects = [effect for step in opening["trace"] for effect in step["admitted"]
+                      if effect["proposition"]["slot"] == CURRENT_BOOKING_REVISION]
+    entities = {row["entity_id"]: row for row in graph["entities"]}
+    when = datetime.fromisoformat(reference["cut"]["as_of"])
+    expected = [row for row in reference["relationships"] if row["predicate"] == "has current revision"]
+    checked = []
+    proven_pointers = set()
+    for current in expected:
+        booking, successor = known[current["from"]], known[current["to"]]
+        prior_links = [row for row in reference["relationships"]
+                       if row["predicate"] == "supersedes" and row["from"] == current["to"]]
+        if len(prior_links) != 1:
+            raise ValueError("A booking transition requires one independently labeled predecessor")
+        old_key = prior_links[0]["to"]
+        previous = known[old_key]
+        before, after = scheduled[old_key], scheduled[current["to"]]
+        subject_ids = {identity for identity, row in entities.items()
+                       if row.get("issuer_namespace") == BOOKING_ISSUER_NAMESPACE and row["key"] == booking}
+        related = [effect for effect in active_effects if set((effect["proposition"]["subject_id"],
+                   effect["proposition"]["slot_anchor_id"])) & subject_ids]
+        additions = [effect["proposition"] for effect in related if effect["disposition"] == "add"]
+        corrections = [effect for effect in related if effect["disposition"] == "correct"]
+        current_rows = [row for row in graph["propositions"] if {row["subject_id"], row["slot_anchor_id"]} & subject_ids
+                        and row["slot"] == CURRENT_BOOKING_REVISION and _current_pointer(row, when)]
+        correct, prior, active = (None, None, None)
+        if len(additions) == len(corrections) == len(current_rows) == 1:
+            correct, prior, active = corrections[0], additions[0], current_rows[0]
+        matched = (
+            len(subject_ids) == 1 and correct is not None and correct["predecessor"] == prior and correct["proposition"] == active
+            and all(row["scope"] == scope and row["predicate"] == CURRENT_BOOKING_REVISION
+                    and row["subject_id"] in subject_ids and row["slot_anchor_id"] == row["subject_id"]
+                    and row["slot_value"] == row["object"]
+                    and (row["polarity"], row["modality"], row["status"]) == ("positive", "asserted", "supported")
+                    for row in (prior, active))
+            and _revision_value(prior, booking, previous, before["value"])
+            and _revision_value(active, booking, successor, after["value"])
+            and _matches_fact_source(before, prior, reference, messages)
+            and _matches_fact_source(after, active, reference, messages)
+            and {**prior, "lifecycle": "superseded", "lifecycle_end": active["lifecycle_start"]} in graph["history"]
+        )
+        if matched:
+            proven_pointers.add(_pointer_identity(active))
+        checked.append({
+            "booking": booking, "expected_current": successor, "expected_predecessor": previous,
+            "status": "matched_transition" if matched else "missing_or_incorrect_transition",
+            "expected_current_time": after["value"], "expected_previous_time": before["value"],
+            "predecessor_version": prior["version_id"] if prior else None,
+            "current_version": active["version_id"] if active else None,
+        })
+
+    unexpected_corrections = [effect["proposition"]["version_id"] for effect in active_effects
+                              if effect["disposition"] == "correct"
+                              and _pointer_identity(effect["proposition"]) not in proven_pointers]
+    return {"expected_transitions": checked, "unexpected_corrections": unexpected_corrections}
+
+
 def compare_vineyard(
     reference: dict, bundle: RuntimeBundle, opening: dict, branches: dict,
 ) -> dict:
@@ -214,7 +302,7 @@ def compare_vineyard(
     matched_facts = [fact for fact in reference["facts"] if any(fact == hit for hit, _ in fact_links)]
     reviewed = {"nodes": matched_nodes, "relationships": matched_relations, "facts": matched_facts, "beliefs": []}
     relation_claims = [row for row in retained_claims if row["object"]["kind"] in {"canonical", "local"}]
-    scalar_claims = [row for row in retained_claims if row not in relation_claims]
+    scalar_claims = [row for row in retained_claims if row not in relation_claims and row["slot"] != CURRENT_BOOKING_REVISION]
     groups = {
         "nodes": graph["entities"],
         "relationships": relation_claims,
@@ -270,6 +358,7 @@ def compare_vineyard(
     )
     return {
         "opening": comparisons,
+        "booking_revisions": _booking_transitions(reference, opening, messages, bundle.scope),
         "unknown_checks": {
             "expected": len(reference["unknowns"]),
             "status": "no_retained_claims_to_violate" if not any(graph.values()) else "needs_adjudication",

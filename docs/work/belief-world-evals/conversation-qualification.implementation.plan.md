@@ -139,17 +139,35 @@ zero live provider calls and remains exploratory.
 
 ## Remaining Dependencies
 
-The current revision transition needs a qualified initial pointer and a
-source-bound composite identity. Vineyard's later note says `revision 1`
-separately from the booking identifier. The current reader cannot verify
-that composite as the literal predecessor key. Keep the observed revision
-times separate from authorization to change the active pointer. Prove an
-explicit predecessor and stale-prior control before adding bounded relative
-revision references. Versioned actor and organization enrollment, broader
-reported beliefs, and fresh live qualification remain open. The current
-shell has no OpenAI API credential.
+The versioned timestamp slot is opt-in. The trusted host chooses its
+issuer, actor policy, and complete source-form declarations. Exact source
+offsets bind the subject, predecessor ordinal and stated old time, and
+successor ordinal and time. An amendment can refer to a relative ordinal
+within the same recognized declaration. The rechecker joins it to the
+exact active version under the already-audited, issuer-scoped booking key.
+It never treats an assembled phrase as a literal span. If a complete
+read has no unique applicable predecessor, retain the active state.
+Effective-time history and the original source remain visible. A delayed
+initial declaration cannot overlap an already-published current head.
+
+Controlled proofs are family-neutral and include unrelated studio
+schedules, a different issuer and an unrelated booking with the same
+prior clock. They exercise different dates, bad old values, absent peers,
+stale predecessors, untrusted receipts, a replayed immutable correction,
+and order violations. The scorer independently checks the admitted
+predecessor ID, exact retired row and single current revision. Wrong-issuer
+and mutated-history controls fail the matching proof. Vineyard fixture
+text and reference stayed byte-for-byte unchanged.
+The complete focused run in the recovered checkout passed 228 tests,
+including 28 new versioned-slot and booking integration cases. Ruff and
+`git diff --check` passed.
+
+Versioned actor and organization enrollment, demonstrated reconstruction
+of the other booking's independent time, broader reported beliefs, and
+fresh live qualification remain open. The current shell has no OpenAI API
+credential. Native and live evidence remain separate.
 
 ## Next Action
 
-Prove an authorized active-revision change against an exact scoped
-predecessor and a no-prior or stale-prior contrast.
+Verify the committed Vineyard graph and both branches through native
+Stanza, then verify the same candidate through authenticated live Luna.

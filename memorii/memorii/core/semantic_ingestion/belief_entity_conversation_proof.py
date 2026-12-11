@@ -153,9 +153,11 @@ def _has_assertive_syntax(message: SourceMessage, sentence: SyntaxSentence, boun
     )
 
 
-def _issuer(message: SourceMessage, predicate: str, policy: BeliefPolicy) -> ConversationProofIssuer | None:
+def enrolled_proof_issuer(
+    message: SourceMessage, predicate: str, policy: BeliefPolicy, *, authority_key: str | None = None,
+) -> ConversationProofIssuer | None:
     origin = message.origin
-    rule = policy.for_key(message.scope, predicate)
+    rule = policy.for_key(message.scope, authority_key or predicate)
     if (origin is None or origin.occurrence_id != message.source_id or origin.actor_id != message.actor_id
             or origin.source_class != message.source_class or rule is None or message.source_class not in rule.source_classes):
         return None
@@ -186,7 +188,7 @@ def qualify_conversation_proof(
         return (), ()
     matches = []
     for form in profile.forms:
-        if (form.language != message.language or (issuer := _issuer(message, form.predicate, policy)) is None
+        if (form.language != message.language or (issuer := enrolled_proof_issuer(message, form.predicate, policy)) is None
                 or (bound := _bound_form(message, form)) is None
                 or not _has_assertive_syntax(message, batch.sentences[0], bound)):
             continue
@@ -216,6 +218,7 @@ def verify_conversation_proof(
             != (proof.predicate, proof.normalized, proof.polarity, proof.assertion, proof.interval)):
         return False
     return sum(form.language == message.language and form.predicate == proof.predicate
-        and form.subject_type == subject.proposed_type and (issuer := _issuer(message, form.predicate, policy)) is not None
+        and form.subject_type == subject.proposed_type
+        and (issuer := enrolled_proof_issuer(message, form.predicate, policy)) is not None
         and (bound := _bound_form(message, form)) is not None
         and proof == _witness(message, profile, selection, fingerprint, form, issuer, bound) for form in profile.forms) == 1

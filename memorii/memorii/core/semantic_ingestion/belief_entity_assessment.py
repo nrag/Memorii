@@ -32,6 +32,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     UnresolvedItem,
 )
 from memorii.core.semantic_ingestion.belief_entity_reader import source_evidence
+from memorii.core.semantic_ingestion.belief_entity_versioned_slot import applicable_overlapping_versions
 
 _FACTUAL_MODALITIES = frozenset({"asserted", "reported", "quoted"})
 _PREMISE_PREDICATES = ("action_state", "performed_by", "work_target")
@@ -169,6 +170,10 @@ def _correction_target(item: ResolvedRelationship, message: SourceMessage, rule:
             or item.source.basis != "direct" or item.source.modality != "asserted"
             or item.source.polarity != "positive" or item.corrects == _result_value(item)):
         return None
+    if item.source.versioned_slot_proof is not None:
+        overlapping = applicable_overlapping_versions(item.prior, message.observed_at, item.source.interval)
+        if len(overlapping) != 1 or not overlapping[0].interval.includes_timestamp(message.observed_at):
+            return None
     targets = tuple(prior for prior in comparison.competitors if prior.status == "supported"
         and prior.polarity == "positive" and (prior.slot_value if item.source.slot else prior.object) == item.corrects
         and any(_eligible(evidence, rule, prior.modality) and evidence.stance == "supporting"
@@ -216,11 +221,17 @@ def _assess_relationship(item: ResolvedRelationship, siblings: tuple[ResolvedRel
             else:
                 reason = "correction_target_or_authority_unverified"
         elif belief == "supported":
+            overlapping = applicable_overlapping_versions(item.prior, message.observed_at, source.interval) if (
+                source.versioned_slot_proof is not None
+            ) else ()
             eligible_matches = tuple(prior for prior in found.matching if any(
                 _eligible(reference, rule, prior.modality) and reference.stance == "supporting"
                 for reference in prior.evidence
             ))
-            if len(eligible_matches) > 1:
+            if overlapping and (len(overlapping) != 1 or overlapping[0] not in eligible_matches
+                                or not overlapping[0].interval.includes_timestamp(message.observed_at)):
+                reason = "versioned_slot_predecessor_conflict"
+            elif len(eligible_matches) > 1:
                 reason = "equivalent_proposition_ambiguous"
             elif eligible_matches:
                 attachment = _version(eligible_matches[0])
@@ -238,7 +249,8 @@ def _assess_relationship(item: ResolvedRelationship, siblings: tuple[ResolvedRel
         polarity=source.polarity, modality=source.modality, basis=source.basis, qualification=source.qualification,
         evidence=(evidence,), assessment=assessment, disposition=disposition, compared=tuple(_version(prior) for prior in item.prior),
         attachment_target=attachment, correction_target=target, attributed_to=item.attributed_to,
-        attribution_span=item.attribution_span, conversation_proof=source.conversation_proof)
+        attribution_span=item.attribution_span, conversation_proof=source.conversation_proof,
+        versioned_slot_proof=source.versioned_slot_proof)
     return proposal, reason
 
 
