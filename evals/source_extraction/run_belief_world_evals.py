@@ -23,9 +23,17 @@ from belief_worlds.catalog import (
     world_names,
 )
 from belief_worlds.controls import score_control, score_episode, score_review_reads
-from belief_worlds.conversation_forms import booking_revision_rules, conversation_forms
+from belief_worlds.conversation_forms import (
+    BOOKING_ISSUER_NAMESPACE,
+    CURRENT_BOOKING_REVISION,
+    SCHEDULED_DELIVERY,
+    booking_revision_rules,
+    conversation_forms,
+    conversation_source_evidence,
+)
 from belief_worlds.decision import run_decisions
-from belief_worlds.equipment_records import equipment_records
+from belief_worlds.equipment_records import LATCH_MATCHED, RELEASE_CARD, RELEASE_SIGNED, equipment_records
+from belief_worlds.incident_scoring import IncidentExpectations, pinned_inputs, score_incident
 from belief_worlds.organization_roster import load_roster_entry, staffing_claims
 from belief_worlds.producer import Backend, make_session
 from belief_worlds.replay import (
@@ -34,6 +42,18 @@ from belief_worlds.replay import (
     ReplayRun,
     ReplayStep,
     replay,
+)
+from belief_worlds.replay_context import (
+    ContextGrant,
+    ContextKey,
+    ContextRequest,
+    ForwardedEvidence,
+    ForwardQuote,
+    PreservedBooking,
+    ReleaseAdmission,
+    ReleaseGroup,
+    ReplayProfile,
+    SourceReceipt,
 )
 from belief_worlds.scoring import score_checkpoint, score_opening
 from belief_worlds.vineyard import (
@@ -53,6 +73,9 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ConversationProofProfile,
     EvidenceRule,
     OrganizationAffiliation,
+    SourceEvidenceForm,
+    SourceReference,
+    SourceSpan,
     SourceStage,
     VersionedSlotRule,
 )
@@ -60,6 +83,7 @@ from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
     luna_graph_contract,
     luna_graph_examples,
 )
+from memorii.tools.identity_hygiene import scan_vineyard_report_identity
 
 BUNDLE_ROOT = Path(__file__).resolve().parent / "belief_worlds"
 DEFAULT_MODEL = "gpt-6-luna"
@@ -100,7 +124,9 @@ class _Execution:
                  versioned_slots: tuple[VersionedSlotRule, ...] = (),
                  conversation_issuers: tuple[ConversationProofIssuer, ...] = (),
                  conversation_proof: ConversationProofProfile | None = None,
-                 organization_affiliations: tuple[OrganizationAffiliation, ...] = ()) -> None:
+                 organization_affiliations: tuple[OrganizationAffiliation, ...] = (),
+                 source_evidence_forms: tuple[SourceEvidenceForm, ...] = (),
+                 replay_profile: ReplayProfile | None = None) -> None:
         self.bundle = bundle
         self.settings = settings
         self.credential = credential
@@ -111,6 +137,8 @@ class _Execution:
         self.conversation_issuers = conversation_issuers
         self.conversation_proof = conversation_proof
         self.organization_affiliations = organization_affiliations
+        self.source_evidence_forms = source_evidence_forms
+        self.replay_profile = replay_profile
         self.runs: dict[tuple, ReplayRun] = {}
         self.dispatches: list[SourceStage] = []
         self.identities: set[tuple[str, str]] = set()
@@ -128,6 +156,7 @@ class _Execution:
             conversation_issuers=self.conversation_issuers if scope == self.bundle.scope else (),
             conversation_proof=self.conversation_proof if scope == self.bundle.scope else None,
             organization_affiliations=self.organization_affiliations if scope == self.bundle.scope else (),
+            source_evidence_forms=self.source_evidence_forms if scope == self.bundle.scope else (),
         )
         self.identities.add((
             hashlib.sha256(session.qualification.model_dump_json().encode()).hexdigest(),
@@ -139,6 +168,8 @@ class _Execution:
         scope = scope or self.bundle.scope
         if any(item.message.scope != scope for item in deliveries):
             raise ValueError("Replay deliveries must belong to one authorized scope")
+        if self.replay_profile is not None:
+            return self._profiled_replay(deliveries, scope=scope)
         envelopes = tuple(item.message.model_dump_json() for item in deliveries)
         key = (scope, *envelopes)
         for length in range(len(envelopes), -1, -1):
@@ -159,6 +190,21 @@ class _Execution:
         for offset, step in enumerate(tail.steps, start=start + 1):
             self.runs[key[:offset + 1]] = ReplayRun(steps=steps[:offset], graph=step.after)
         return self.runs[key]
+
+    def _profiled_replay(
+        self, deliveries: tuple[Delivery, ...], *, scope: str, initial_graph: ReplayGraph | None = None,
+    ) -> ReplayRun:
+        session = self._session(deliveries, scope)
+        run = replay(
+            session.extractor, (item.message for item in deliveries), scope=scope,
+            qualification=session.qualification, policy=session.policy, clock=session.clock,
+            initial_graph=initial_graph, profile=self.replay_profile,
+        )
+        self.dispatches.extend(step.source for step in run.steps)
+        return run
+
+    def fork(self, opening: ReplayRun, delivery: Delivery) -> ReplayRun:
+        return self._profiled_replay((delivery,), scope=opening.graph.scope, initial_graph=opening.graph)
 
     def trigger(self, delivery: Delivery) -> SourceStage:
         session = self._session((delivery,), self.bundle.scope)
@@ -189,6 +235,7 @@ def _trace(step: ReplayStep, locator: str) -> dict:
         "source_entities": [item.model_dump(mode="json") for item in step.source.entities],
         "source_relationships": [item.model_dump(mode="json") for item in step.source.relationships],
         "entity_proposals": [item.model_dump(mode="json") for item in step.result.entities],
+        "source_evidence": [item.model_dump(mode="json") for item in step.result.source_evidence],
         "relationship_proposals": [item.model_dump(mode="json") for item in step.result.relationships],
         "unresolved": [item.model_dump(mode="json") for item in step.result.unresolved],
         "admitted": [
@@ -198,6 +245,7 @@ def _trace(step: ReplayStep, locator: str) -> dict:
             for effect in step.admitted
         ],
         "consumer_withheld": [{"member_id": item.member_id, "reason": item.reason} for item in step.failures],
+        "preserved_bookings": TypeAdapter(tuple[PreservedBooking, ...]).dump_python(step.preserved_bookings, mode="json"),
         "read": {
             "cursor": step.reads.cursor, "cutoff": step.reads.cutoff.isoformat(),
             "identity": [item.model_dump(mode="json") for item in step.reads.identity],
@@ -308,6 +356,74 @@ def _write(output: Path, report: dict) -> None:
             staging.unlink(missing_ok=True)
 
 
+def _incident_replay_profile(scope: str, deliveries: tuple[Delivery, ...]) -> ReplayProfile:
+    principal = "direct-world-replay"
+    by_source = {item.message.source_id: item.message for item in deliveries}
+    allowed = frozenset(SourceReceipt.from_message(message) for message in by_source.values())
+    forwards = []
+    for message in by_source.values():
+        origin = message.origin
+        if origin is None or origin.occurrence_id == message.source_id:
+            continue
+        original = by_source.get(origin.occurrence_id)
+        if (original is None or original.scope != scope or message.scope != scope
+                or original.origin != origin or message.text.count(original.text) != 1):
+            raise ValueError("Forwarded conversation requires one verified original quote")
+        start = message.text.index(original.text)
+        forwards.append(ForwardQuote(
+            original=SourceReference.from_message(original),
+            original_span=SourceSpan(start=0, end=len(original.text), quote=original.text),
+            forwarded=SourceReference.from_message(message),
+            forwarded_span=SourceSpan(start=start, end=start + len(original.text), quote=original.text),
+        ))
+
+    def context_authorize(request: ContextRequest) -> ContextGrant | None:
+        if request.scope != scope or request.principal != principal or not set(request.sources) <= allowed:
+            return None
+        return ContextGrant.for_request(request)
+
+    return ReplayProfile(
+        context_authorize=context_authorize,
+        principal=principal,
+        forward_quotes=tuple(forwards),
+        booking_schedule_predicate=SCHEDULED_DELIVERY,
+        release=ReleaseAdmission(
+            booking_issuer_namespace=BOOKING_ISSUER_NAMESPACE,
+            booking_asset_predicate="booking_asset",
+            booking_revision_slot=CURRENT_BOOKING_REVISION,
+            booking_delivery_predicate="booking_delivery_time",
+            card_predicate=RELEASE_CARD,
+            match_predicate=LATCH_MATCHED,
+            signature_predicate=RELEASE_SIGNED,
+        ),
+    )
+
+
+def _incident_evidence(
+    profile: ReplayProfile, graph: ReplayGraph, deliveries: tuple[Delivery, ...],
+) -> dict:
+    items = {}
+    forwarded = {}
+    permitted = set()
+    for delivery in deliveries:
+        receipt = SourceReceipt.from_message(delivery.message)
+        row, = graph.read_context(profile, (ContextKey("reply", receipt),))
+        if row.status != "complete":
+            continue
+        permitted.add(receipt)
+        items.update((item.occurrence_id, item.model_dump(mode="json")) for item in row.items)
+        for item in row.forwarded:
+            encoded = TypeAdapter(ForwardedEvidence).dump_python(item, mode="json")
+            forwarded[json.dumps(encoded, sort_keys=True)] = encoded
+    return {
+        "evidence": list(items.values()), "forwarded": list(forwarded.values()),
+        "release_groups": [
+            TypeAdapter(ReleaseGroup).dump_python(group, mode="json")
+            for group in graph.release_groups if group.receipt in permitted
+        ],
+    }
+
+
 def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) -> dict:
     """Run the authored Vineyard history and two independent continuations."""
     bundle, release = load_vineyard(root)
@@ -319,11 +435,17 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
     revisions, issuers, revision_policy = booking_revision_rules(bundle.scope, dispatch_actors=bundle.correction_actors)
     affiliation = load_roster_entry(root / "world_drafts" / "vineyard_public_roster.json")
     count_profile, count_issuers, count_policy = staffing_claims(bundle.scope, affiliation.actor_id, affiliation.issuer_namespace)
+    source_forms, source_policy = conversation_source_evidence(
+        bundle.scope, dispatch_actors=bundle.correction_actors, release_actors=RELEASE_ACTORS,
+    )
+    replay_profile = _incident_replay_profile(bundle.scope, (*bundle.deliveries, release))
     execution = _Execution(
         bundle, settings, credential, record_forms=forms, conversation=conversation,
-        record_policy=(*policy, *conversation_policy, *revision_policy, *count_policy), versioned_slots=revisions,
+        record_policy=(*policy, *conversation_policy, *revision_policy, *count_policy, *source_policy), versioned_slots=revisions,
         conversation_issuers=(*issuers, *count_issuers), conversation_proof=count_profile,
         organization_affiliations=(affiliation,),
+        source_evidence_forms=source_forms,
+        replay_profile=replay_profile,
     )
     deliveries = bundle.deliveries[:bundle.opening_count]
     opening = execution.run(deliveries)
@@ -347,36 +469,58 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
     base = state(opening)
     branches = {}
     for name, delivery in (("question", bundle.deliveries[-1]), ("signed_release", release)):
-        tail = execution.run((*deliveries, delivery))
-        step = tail.steps[-1]
-        if step.before is not opening.graph or len(tail.steps) != bundle.opening_count + 1:
+        tail = execution.fork(opening, delivery)
+        step, = tail.steps
+        if step.before is not opening.graph or tail.graph.cursor != bundle.opening_count + 1:
             raise ValueError("Vineyard incremental branch did not fork the same learned graph")
         after = state(tail)
         branches[name] = {
             "prefix_sha256": _receipt_digest(deliveries),
             "cursor": tail.graph.cursor, "graph_changed": after != base,
             "graph": after, "trace": _trace(step, delivery.locator),
+            **_incident_evidence(replay_profile, tail.graph, (*deliveries, delivery)),
         }
-    reference_bytes = (root / "world_drafts" / "vineyard_expected_graph.json").read_bytes()
+    fixture_path = root / "world_drafts"
+    reference_bytes = (fixture_path / "vineyard_expected_graph.json").read_bytes()
+    spec_bytes = (fixture_path / "vineyard_graph_expectations.json").read_bytes()
+    spec = IncidentExpectations.model_validate_json(spec_bytes)
+    reference = json.loads(reference_bytes)
+    canonical = pinned_inputs(
+        spec, (fixture_path / "vineyard_equipment_depot.json").read_bytes(), reference_bytes,
+        (fixture_path / "vineyard_release_branch.json").read_bytes(),
+        (fixture_path / "vineyard_public_roster.json").read_bytes(),
+    )
     opening_report = {
         "cursor": opening.graph.cursor, "prefix_sha256": _receipt_digest(deliveries),
         "graph": base, "trace": [_trace(step, delivery.locator)
                                 for step, delivery in zip(opening.steps, deliveries, strict=True)],
+        **_incident_evidence(replay_profile, opening.graph, deliveries),
     }
-    return {
-        "report_version": 1, "world": VINEYARD_WORLD, "language": "en", "scope": bundle.scope,
+    comparison = compare_vineyard(reference, bundle, opening_report, branches)
+    construction = score_incident(
+        spec, reference, {item.message.source_id: item.message for item in (*bundle.deliveries, release)},
+        opening_report, branches, comparison, canonical_inputs=canonical,
+    )
+    report = {
+        "report_version": 2, "world": VINEYARD_WORLD, "language": "en", "scope": bundle.scope,
         "backend": settings.backend, "model": settings.model,
         "identity": {
             "evaluator_and_extractor_sha256": _code_digest(),
             "reference_sha256": hashlib.sha256(reference_bytes).hexdigest(),
             "public_roster_sha256": affiliation.evidence.digest,
+            "graph_expectations_sha256": hashlib.sha256(spec_bytes).hexdigest(),
+            "qualification_and_policy": [list(pair) for pair in sorted(execution.identities)],
             "native_profile_sha256": hashlib.sha256(settings.config.read_bytes()).hexdigest() if settings.config else None,
         },
         "usage": execution.usage(),
         "opening": opening_report,
         "branches": branches,
-        "comparison": compare_vineyard(json.loads(reference_bytes), bundle, opening_report, branches),
+        "comparison": comparison,
+        "construction": construction,
     }
+    if violations := scan_vineyard_report_identity(report):
+        raise ValueError(f"Invalid behavioral report identities: {violations}")
+    return report
 
 
 def _verification_failures(row: dict, backend: Backend) -> list[str]:
@@ -441,9 +585,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             _write(args.output, report)
             print(f"Report saved to {args.output}")
-        # This exploratory world always has required claims or effects that
-        # need comparison. Persist diagnostics before signaling an unmet gate.
-        return 1
+        return 0 if report["construction"]["status"] == "passed" else 1
     worlds = world_names(args.bundle_root)
     if args.world is not None and any(world not in worlds for world in args.world):
         parser.error(f"--world must be one of {', '.join(worlds)}")

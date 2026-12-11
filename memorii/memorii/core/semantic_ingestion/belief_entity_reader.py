@@ -279,7 +279,7 @@ def invalidate_snapshot(source: SourceStage, reason: str) -> ResolvedStage:
 
 
 def resolve_source(source: SourceStage, graph: EntityBeliefReader, clock: Callable[[], datetime], *,
-                   orientations: Mapping[tuple[str, str], SlotAnchor]) -> ResolvedStage:
+                   orientations: Mapping[tuple[str, str], SlotAnchor], context_as_of: datetime | None = None) -> ResolvedStage:
     """Resolve and compare independently, invalidating all graph facts on snapshot expiry."""
     message = source.message
     if source.outcome in {"unavailable", "source_only"} or not source.entities:
@@ -290,8 +290,11 @@ def resolve_source(source: SourceStage, graph: EntityBeliefReader, clock: Callab
         entities, unresolved = _entities(source, (), None)
         return ResolvedStage(source=source, read_context=ReadContext(scope=message.scope, status="complete"),
                              entities=tuple(entities.values()), unresolved=unresolved)
+    as_of = context_as_of if context_as_of is not None else message.observed_at
+    if as_of.utcoffset() is None or as_of < message.observed_at:
+        return invalidate_snapshot(source, "graph_snapshot_binding_mismatch")
     try:
-        snapshot = GraphSnapshot.model_validate(graph.open_snapshot(scope=message.scope, as_of=message.observed_at))
+        snapshot = GraphSnapshot.model_validate(graph.open_snapshot(scope=message.scope, as_of=as_of))
     except (OSError, ValidationError):
         return invalidate_snapshot(source, "graph_snapshot_unavailable")
     if snapshot.scope != message.scope:

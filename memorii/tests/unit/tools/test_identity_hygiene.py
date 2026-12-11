@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
-from memorii.tools.identity_hygiene import scan_repository
+
+from memorii.tools.identity_hygiene import scan_repository, scan_vineyard_report_identity
 
 REPO_ROOT = Path(__file__).parents[4]
 _COORDINATE_CASES = (
@@ -262,6 +263,213 @@ def test_behavioral_protocol_and_algorithm_names_pass(tmp_path: Path) -> None:
     )
 
     assert scan_repository(root, allowlist_path=allowlist) == ()
+
+
+@pytest.mark.parametrize("coordinate,identifier,filename,module", _COORDINATE_CASES, ids=_COORDINATE_CASE_IDS)
+def test_vineyard_python_rejects_planning_names_and_protocol_fields(
+    tmp_path: Path, coordinate: str, identifier: str, filename: str, module: str,
+) -> None:
+    root, allowlist = _root(tmp_path)
+    eval_root = root / "evals/source_extraction"
+    worlds = eval_root / "belief_worlds"
+    worlds.mkdir(parents=True)
+    source = eval_root / "run_belief_world_evals.py"
+    source.write_text(
+        "from typing import Literal\n"
+        "class ReportRow:\n"
+        f"    expected_kind: Literal[{coordinate!r}]\n"
+        f"    status: Literal[{coordinate!r}]\n"
+        f"    section: Literal[{coordinate!r}]\n"
+        f"normalized = {coordinate!r}\n"
+        "payload = {normalized: 'evidence', 'reason': normalized, 'quote': normalized, "
+        "'earliest_evidenced_stage': normalized, 'key': ('subject', normalized)}\n"
+        f"build_report(schema_version={coordinate!r}, role={coordinate!r})\n"
+        f"bind_row(requires=({coordinate!r},))\n"
+        f"assert payload['predicate'] != {coordinate!r}\n"
+        f"assert payload.get('proof') != {coordinate!r}\n",
+        encoding="utf-8",
+    )
+    direct_paths = [
+        worlds / name
+        for name in ("producer.py", "replay.py", "replay_context.py", "vineyard.py", "incident_scoring.py")
+    ] + [eval_root / "test_incident_scoring.py", eval_root / "test_source_statement_evidence.py"]
+    for path in direct_paths:
+        path.write_text(f"def {identifier}():\n    pass\n", encoding="utf-8")
+    evidence_contract = root / "memorii/memorii/core/semantic_ingestion/belief_entity_contracts.py"
+    evidence_contract.parent.mkdir(parents=True)
+    evidence_contract.write_text(
+        "from typing import Literal\n"
+        f"SourceStatementKind = Literal['release_status', {coordinate!r}]\n"
+        f"SourceEvidenceRoleName = Literal['booking_key', {coordinate!r}]\n"
+        f"SourceSpeechAct = Literal['denied', {coordinate!r}]\n",
+        encoding="utf-8",
+    )
+    renamed = worlds / f"vineyard_{filename}.py"
+    renamed.touch()
+    outside = eval_root / "run_other_experiment.py"
+    outside.write_text(f"def {module}():\n    pass\n", encoding="utf-8")
+    findings = scan_repository(root, allowlist_path=allowlist)
+
+    assert {item.path for item in findings} == {
+        path.relative_to(root).as_posix() for path in [source, *direct_paths, renamed, evidence_contract]
+    }
+    runner_findings = [item for item in findings if item.path == source.relative_to(root).as_posix()]
+    assert {item.value for item in runner_findings} == {coordinate}
+    assert {item.location.split(":")[2] for item in runner_findings if item.location.startswith("python:field:")} == {
+        "expected_kind", "status", "section", "reason", "earliest_evidenced_stage", "schema_version", "role",
+        "requires", "predicate", "proof",
+    }
+    assert sum(item.location.startswith("python:identifier:") for item in runner_findings) == 1
+    contract_findings = [item for item in findings if item.path == evidence_contract.relative_to(root).as_posix()]
+    assert {item.value for item in contract_findings} == {coordinate}
+    assert {item.location.split(":")[2] for item in contract_findings} == {
+        "SourceStatementKind", "SourceEvidenceRoleName", "SourceSpeechAct",
+    }
+    assert [(item.location, item.value) for item in findings if item.path == renamed.relative_to(root).as_posix()] == [
+        ("path", renamed.relative_to(root).as_posix()),
+    ]
+
+
+@pytest.mark.parametrize("coordinate", [case[0] for case in _COORDINATE_CASES], ids=_COORDINATE_CASE_IDS)
+def test_vineyard_expectations_check_maps_and_typed_roles(tmp_path: Path, coordinate: str) -> None:
+    root, allowlist = _root(tmp_path)
+    path = root / "evals/source_extraction/belief_worlds/world_drafts/vineyard_graph_expectations.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({
+            "schema_version": coordinate,
+            "evidence": {
+                coordinate: {"kind": "signed_release"},
+                "release_condition": {
+                    "kind": coordinate,
+                    "actor": coordinate,
+                    "source": coordinate,
+                    "modality": coordinate,
+                    "quotes": [coordinate],
+                    "roles": {
+                        coordinate: "label",
+                        "literal": coordinate,
+                        "authority_label": coordinate,
+                        "booking_key": coordinate,
+                        "asset_key": coordinate,
+                        "card_key": coordinate,
+                        "polarity": coordinate,
+                    },
+                },
+            },
+            "booking_issuer_namespace": coordinate,
+            "question_source": coordinate,
+            "signed_source": coordinate,
+            "forward": {"origin": coordinate, "delivery": coordinate, "wrapper": coordinate},
+            "release": {"booking_key": coordinate, "card_key": coordinate, "booked_party": coordinate},
+            "retained_entities": [coordinate],
+            "retained_facts": [["E-42", coordinate]],
+            "release_effects": [coordinate],
+            "graph_effects": [coordinate],
+            "deferred_unknown_subjects": [coordinate],
+            "row_evidence": [{
+                "section": coordinate, "key": [coordinate, f"human predicate {coordinate}"], "requires": [coordinate],
+            }],
+        }),
+        encoding="utf-8",
+    )
+    findings = scan_repository(root, allowlist_path=allowlist)
+
+    assert {item.value for item in findings} == {coordinate}
+    assert {item.path for item in findings} == {path.relative_to(root).as_posix()}
+    assert {item.location for item in findings} == {
+        f"structured-key:$.evidence.{coordinate}",
+        f"structured-key:$.evidence.release_condition.roles.{coordinate}",
+        *(f"structured:$.evidence.release_condition.{field}" for field in ("kind", "actor", "source", "modality")),
+        *(
+            f"structured:$.evidence.release_condition.roles.{field}"
+            for field in ("authority_label", "booking_key", "asset_key", "card_key", "polarity")
+        ),
+        "structured:$.schema_version",
+        "structured:$.booking_issuer_namespace",
+        "structured:$.question_source",
+        "structured:$.signed_source",
+        "structured:$.forward.origin",
+        "structured:$.forward.delivery",
+        "structured:$.release.booking_key",
+        "structured:$.release.card_key",
+        "structured:$.retained_entities[0]",
+        "structured:$.retained_facts[0][1]",
+        "structured:$.release_effects[0]",
+        "structured:$.graph_effects[0]",
+        "structured:$.deferred_unknown_subjects[0]",
+        "structured:$.row_evidence[0].section",
+        "structured:$.row_evidence[0].requires[0]",
+    }
+
+
+@pytest.mark.parametrize("coordinate", [case[0] for case in _COORDINATE_CASES], ids=_COORDINATE_CASE_IDS)
+def test_vineyard_serialized_report_checks_protocol_fields(coordinate: str) -> None:
+    report = {
+        "report_version": coordinate,
+        "world": "vineyard",
+        "opening": {
+            "evidence": [{
+                "interpretation": coordinate,
+                "statement": {"kind": coordinate, "proof": coordinate, "literal": coordinate},
+                "spans": [{"quote": coordinate}],
+            }],
+            "graph": {"propositions": [{"predicate": coordinate, "reason": coordinate}]},
+        },
+        "construction": {
+            "evidence": {coordinate: {"status": coordinate}},
+            "opening": {"facts": {"rows": [{
+                "support": coordinate, "representation": coordinate, "earliest_evidenced_stage": coordinate,
+                "section": coordinate, "requires": [coordinate], "key": ["B-23", coordinate],
+                "terminal_reason": coordinate, "verdict": coordinate, "view": coordinate,
+            }]}},
+        },
+    }
+    findings = scan_vineyard_report_identity(json.loads(json.dumps(report)))
+
+    assert {item.value for item in findings} == {coordinate}
+    assert {item.location for item in findings} == {
+        "structured:$.report_version",
+        "structured:$.opening.evidence[0].interpretation",
+        "structured:$.opening.evidence[0].statement.kind",
+        "structured:$.opening.evidence[0].statement.proof",
+        "structured:$.opening.graph.propositions[0].predicate",
+        "structured:$.opening.graph.propositions[0].reason",
+        f"structured-key:$.construction.evidence.{coordinate}",
+        f"structured:$.construction.evidence.{coordinate}.status",
+        "structured:$.construction.opening.facts.rows[0].requires[0]",
+        *(
+            f"structured:$.construction.opening.facts.rows[0].{field}"
+            for field in (
+                "support", "representation", "earliest_evidenced_stage", "section", "terminal_reason", "verdict", "view",
+            )
+        ),
+    }
+
+
+def test_vineyard_identity_retains_business_keys_versions_and_open_text(tmp_path: Path) -> None:
+    root, allowlist = _root(tmp_path)
+    relative = Path("evals/source_extraction/belief_worlds/world_drafts/vineyard_graph_expectations.json")
+    fixture = root / relative
+    fixture.parent.mkdir(parents=True)
+    fixture.write_bytes((REPO_ROOT / relative).read_bytes())
+    report = {
+        "report_version": 2,
+        "schema": "memorii.vineyard-report.v2",
+        "card_key": "JC-411",
+        "booking_key": "B-23",
+        "name": "BM25",
+        "reason": "exact_source_verified",
+        "literal": "A customer cited the M1 project label.",
+        "spans": [{"quote": "A pasted SIA-R22 comment."}],
+    }
+    # The selected supplement is protocol. Other authored inputs are open data.
+    fixture.with_name("vineyard_equipment_depot.json").write_text(
+        json.dumps({"kind": _COORDINATE_CASES[0][0]}), encoding="utf-8",
+    )
+
+    assert scan_repository(root, allowlist_path=allowlist) == ()
+    assert scan_vineyard_report_identity(report) == ()
 
 
 def test_catalog_read_protocol_identities_reject_planning_coordinates(tmp_path: Path) -> None:

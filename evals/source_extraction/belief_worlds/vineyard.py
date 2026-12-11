@@ -12,6 +12,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedOrigin,
     SourceMessage,
 )
+from memorii.core.semantic_ingestion.belief_entity_source_evidence import BOOKING_DELIVERY_TIME
 
 from .catalog import Delivery, IncidentRequest, RuntimeBundle
 from .conversation_forms import (
@@ -138,9 +139,13 @@ def _matches_fact(
             and _matches_fact_source(fact, row, reference, messages, exact_staffing=True)
         )
     typed = _FACT_PREDICATES.get(fact["predicate"])
+    if fact["predicate"] == "scheduled delivery" and row["predicate"] == BOOKING_DELIVERY_TIME:
+        if entity.get("issuer_namespace") != BOOKING_ISSUER_NAMESPACE:
+            return False
+        typed = (BOOKING_DELIVERY_TIME, "datetime")
     if typed is None or (row["predicate"], row["object"].get("kind")) != typed:
         return False
-    if (entity.get("key") != keys[fact["subject"]]
+    if (entity.get("key") != keys[fact["subject"]] or row["scope"] != scope
             or (row["polarity"], row["modality"], row["status"]) != ("positive", "asserted", "supported")):
         return False
     actual, expected = row["object"]["value"], fact["value"]
@@ -164,6 +169,7 @@ def _matches_fact_source(
         if (message is None or span is None or message.digest != evidence["digest"]
                 or message.revision != evidence["revision"] or message.scope != evidence["scope"]
                 or message.actor_id != evidence["actor_id"] or message.source_class != evidence["source_class"]
+                or evidence["basis"] != "direct" or evidence["stance"] != "supporting"
                 or (message.origin.model_dump(mode="json") if message.origin else None) != evidence["origin"]
                 or not 0 <= span["start"] < span["end"] <= len(message.text)
                 or message.text[span["start"]:span["end"]] != span["quote"]):

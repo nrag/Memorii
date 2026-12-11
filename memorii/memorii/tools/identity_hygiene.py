@@ -143,6 +143,53 @@ _CATALOG_READ_FIXTURE_MODELS = {
     "structured_recall_diagnosis_request": _RECALL_DIAGNOSIS_REQUEST,
     "structured_recall_diagnosis_response": _RECALL_DIAGNOSIS_RESPONSE,
 }
+_VINEYARD_EVAL_ROOT = Path("evals/source_extraction")
+_VINEYARD_WORLDS = _VINEYARD_EVAL_ROOT / "belief_worlds"
+_VINEYARD_EXPECTATIONS_PATH = _VINEYARD_WORLDS / "world_drafts/vineyard_graph_expectations.json"
+_VINEYARD_EVAL_PYTHON_PATHS = frozenset(
+    path.as_posix()
+    for path in (
+        _VINEYARD_EVAL_ROOT / "run_belief_world_evals.py",
+        _VINEYARD_EVAL_ROOT / "test_attested_equipment_records.py",
+        _VINEYARD_EVAL_ROOT / "test_belief_world_replay.py",
+        _VINEYARD_EVAL_ROOT / "test_booking_revision_replay.py",
+        _VINEYARD_EVAL_ROOT / "test_conversation_native_contrasts.py",
+        _VINEYARD_EVAL_ROOT / "test_conversation_proof_runtime.py",
+        _VINEYARD_EVAL_ROOT / "test_conversation_qualification.py",
+        _VINEYARD_EVAL_ROOT / "test_incident_scoring.py",
+        _VINEYARD_EVAL_ROOT / "test_run_belief_world_evals.py",
+        _VINEYARD_EVAL_ROOT / "test_source_statement_evidence.py",
+        _VINEYARD_WORLDS / "conversation_forms.py",
+        _VINEYARD_WORLDS / "equipment_records.py",
+        _VINEYARD_WORLDS / "incident_scoring.py",
+        _VINEYARD_WORLDS / "organization_roster.py",
+        _VINEYARD_WORLDS / "producer.py",
+        _VINEYARD_WORLDS / "replay.py",
+        _VINEYARD_WORLDS / "replay_context.py",
+        _VINEYARD_WORLDS / "vineyard.py",
+    )
+)
+_VINEYARD_PROTOCOL_PYTHON_PATHS = _VINEYARD_EVAL_PYTHON_PATHS | {
+    "memorii/memorii/core/semantic_ingestion/belief_entity_contracts.py",
+    "memorii/memorii/core/semantic_ingestion/belief_entity_source_evidence.py",
+}
+_VINEYARD_PATH_COORDINATE = re.compile(
+    r"(?:^|[._-])(?:m\d+|c2|r\d{2}|sia[-_][rt]\d+)(?=$|[._-])", re.IGNORECASE,
+)
+# Only the evaluation protocol uses these field roles. Open text, quote spans,
+# report values and authored fixture contents are not scanned as protocol names.
+_VINEYARD_PROTOCOL_FIELDS = frozenset({
+    "actor", "actors", "asset_key", "authoritative_readiness", "backend", "booking_key", "card_key",
+    "booking_issuer_namespace", "deferred_unknown_subjects", "delivery", "disposition",
+    "earliest_evidenced_stage", "expected_kind", "family", "field", "graph_effects", "interpretation",
+    "issuer_namespace",
+    "language", "lifecycle", "match_scope", "modality", "model", "origin",
+    "polarity", "predicate", "proof", "purpose", "question_source",
+    "reason", "release_effects", "report_version", "representation", "requires", "retained_entities", "retained_facts",
+    "role", "roles", "schema_version", "scope", "section", "signed_source", "slot", "source", "source_class",
+    "source_classes", "stage",
+    "status", "support", "target_family", "terminal_reason", "verdict", "view", "world",
+})
 _DYNAMIC_BINDING_NAMES = {
     "__builtins__",
     # Keep the detector's own static vocabulary from being mistaken for a
@@ -335,6 +382,15 @@ def _static_text_pair(
     return None if value is None else (node, value)
 
 
+def _literal_members(node: ast.expr) -> ast.expr | None:
+    if isinstance(node, ast.Subscript) and (
+        (isinstance(node.value, ast.Name) and node.value.id == "Literal")
+        or (isinstance(node.value, ast.Attribute) and node.value.attr == "Literal")
+    ):
+        return node.slice
+    return None
+
+
 class _PythonIdentityVisitor(ast.NodeVisitor):
     def __init__(self, path: str, catalog_imports: dict[str, str]) -> None:
         self.path = path
@@ -344,6 +400,9 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
         self._catalog_imports = catalog_imports
         self._catalog_class_fields: frozenset[str] = frozenset()
         self._catalog_data_values: set[ast.AST] = set()
+        self._protocol_fields = (
+            _VINEYARD_PROTOCOL_FIELDS if path in _VINEYARD_PROTOCOL_PYTHON_PATHS else frozenset()
+        )
 
     def _resolve_constant(self, name: str) -> str | int | None:
         for scope in reversed(self._constant_scopes):
@@ -406,6 +465,7 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
         if (
             not force_identity
             and lowered not in _TRACEABILITY_FIELDS
+            and lowered not in self._protocol_fields
             and not _is_identity_field(field)
         ):
             return
@@ -578,10 +638,11 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
     def visit_Assign(self, node: ast.Assign) -> None:
         for target in node.targets:
             if isinstance(target, ast.Name):
+                members = _literal_members(node.value) if self._protocol_fields else None
                 self._field_value(
                     target.id,
-                    node.value,
-                    force_identity=self._enum_depth > 0 and target.id.isupper(),
+                    members if members is not None else node.value,
+                    force_identity=members is not None or (self._enum_depth > 0 and target.id.isupper()),
                 )
             elif isinstance(target, ast.Attribute):
                 self._field_value(target.attr, node.value)
@@ -589,13 +650,11 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
-        if isinstance(node.target, ast.Name) and node.target.id in self._catalog_class_fields:
-            annotation = node.annotation
-            if isinstance(annotation, ast.Subscript) and (
-                (isinstance(annotation.value, ast.Name) and annotation.value.id == "Literal")
-                or (isinstance(annotation.value, ast.Attribute) and annotation.value.attr == "Literal")
-            ):
-                self._field_value(node.target.id, annotation.slice, force_identity=True)
+        if isinstance(node.target, ast.Name) and (
+            node.target.id in self._catalog_class_fields or node.target.id.lower() in self._protocol_fields
+        ):
+            if (members := _literal_members(node.annotation)) is not None:
+                self._field_value(node.target.id, members, force_identity=True)
             if node.value is not None and not _is_identity_field(node.target.id):
                 self._field_value(node.target.id, node.value, force_identity=True)
         if node.value is not None:
@@ -612,7 +671,11 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
 
     def visit_Dict(self, node: ast.Dict) -> None:
         for key, value in zip(node.keys, node.values, strict=True):
-            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            if key is not None and self._protocol_fields:
+                if (field := _static_text(key, self._resolve_name)) is not None:
+                    self._identifier(field, key)
+                    self._field_value(field, value)
+            elif isinstance(key, ast.Constant) and isinstance(key.value, str):
                 self._field_value(key.value, value)
         self.generic_visit(node)
 
@@ -666,6 +729,10 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
     def visit_Compare(self, node: ast.Compare) -> None:
         for left, right in zip((node.left, *node.comparators[:-1]), node.comparators, strict=True):
             for result, expected in ((left, right), (right, left)):
+                if self._protocol_fields:
+                    field = self._protocol_accessor(result)
+                    if field in self._protocol_fields:
+                        self._field_value(field, expected)
                 accessor = result.func if isinstance(result, ast.Call) else result
                 if (
                     isinstance(accessor, ast.Attribute)
@@ -677,6 +744,15 @@ class _PythonIdentityVisitor(ast.NodeVisitor):
                     elif accessor.attr == "status" and isinstance(result, ast.Attribute):
                         self._field_value("status", expected, force_identity=True)
         self.generic_visit(node)
+
+    def _protocol_accessor(self, node: ast.expr) -> str:
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        if isinstance(node, ast.Subscript):
+            return _static_text(node.slice, self._resolve_name) or ""
+        if isinstance(node, ast.Call) and _call_name(node) == "get" and node.args:
+            return _static_text(node.args[0], self._resolve_name) or ""
+        return ""
 
     def visit_Assert(self, node: ast.Assert) -> None:
         if node.msg is not None:
@@ -742,6 +818,7 @@ def _scan_structured_value(
     inherited_field: str | None = None,
     catalog_model: str | None = None,
     catalog_parent_model: str | None = None,
+    protocol_fields: frozenset[str] = frozenset(),
 ) -> list[IdentityViolation]:
     violations: list[IdentityViolation] = []
     if isinstance(value, dict):
@@ -772,9 +849,10 @@ def _scan_structured_value(
                     inherited_field=key_text,
                     catalog_model=_CATALOG_READ_CHILDREN.get((catalog_model or "", key_text)),
                     catalog_parent_model=catalog_model,
+                    protocol_fields=protocol_fields,
                 )
             )
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
             violations.extend(
                 _scan_structured_value(
@@ -784,6 +862,7 @@ def _scan_structured_value(
                     inherited_field=inherited_field,
                     catalog_model=catalog_model,
                     catalog_parent_model=catalog_parent_model,
+                    protocol_fields=protocol_fields,
                 )
             )
     elif (
@@ -793,6 +872,7 @@ def _scan_structured_value(
         and (
             inherited_field in _CATALOG_READ_MODELS.get(catalog_parent_model or "", ())
             or _is_identity_field(inherited_field)
+            or inherited_field.lower() in protocol_fields
             or inherited_field.lower() in _TRACEABILITY_FIELDS
         )
         and _planning_value(value)
@@ -807,6 +887,13 @@ def _scan_structured_value(
             )
         )
     return violations
+
+
+def scan_vineyard_report_identity(
+    report: object, *, path: str = "vineyard_report.json",
+) -> tuple[IdentityViolation, ...]:
+    """Validate the identity-bearing fields of a Vineyard report before writing it."""
+    return tuple(_scan_structured_value(report, path=path, location="$", protocol_fields=_VINEYARD_PROTOCOL_FIELDS))
 
 
 def _scan_markdown_identity_values(path: Path, relative: str) -> list[IdentityViolation]:
@@ -1103,18 +1190,31 @@ def scan_repository(root: Path, *, allowlist_path: Path) -> tuple[IdentityViolat
         root / "memorii" / "tests",
         root / "docs" / "design",
     )
-    for python_root in python_roots:
-        for path in sorted(python_root.rglob("*.py")):
-            relative = path.relative_to(root).as_posix()
-            if _planning_identifier(relative):
-                violations.append(
-                    IdentityViolation(
-                        relative,
-                        "path",
-                        relative,
-                        "planning/evidence coordinate used in repository path",
-                    )
+    eval_paths = {
+        path
+        for directory, pattern in (
+            (_VINEYARD_EVAL_ROOT, "*.py"),
+            (_VINEYARD_WORLDS, "*.py"),
+            (_VINEYARD_EXPECTATIONS_PATH.parent, "*.json"),
+        )
+        for path in (root / directory).glob(pattern)
+    }
+    python_paths = {
+        *(path for directory in python_roots for path in directory.rglob("*.py")),
+        *(path for path in eval_paths if path.relative_to(root).as_posix() in _VINEYARD_EVAL_PYTHON_PATHS),
+    }
+    for path in sorted(python_paths | eval_paths):
+        relative = path.relative_to(root).as_posix()
+        if _planning_identifier(relative) or (path in eval_paths and _VINEYARD_PATH_COORDINATE.search(path.name)):
+            violations.append(
+                IdentityViolation(
+                    relative,
+                    "path",
+                    relative,
+                    "planning/evidence coordinate used in repository path",
                 )
+            )
+        if path in python_paths:
             violations.extend(_scan_python(path, relative))
 
     design_root = root / "docs" / "design"
@@ -1135,6 +1235,7 @@ def scan_repository(root: Path, *, allowlist_path: Path) -> tuple[IdentityViolat
             *root.joinpath("docs", "design").rglob("*.json"),
             *root.joinpath("docs", "design").rglob("*.yaml"),
             *root.joinpath("docs", "design").rglob("*.yml"),
+            *(path for path in eval_paths if path.relative_to(root) == _VINEYARD_EXPECTATIONS_PATH),
         }
     )
     for path in structured_paths:
@@ -1156,7 +1257,17 @@ def scan_repository(root: Path, *, allowlist_path: Path) -> tuple[IdentityViolat
             else None
         )
         violations.extend(
-            _scan_structured_value(parsed, path=relative, location="$", catalog_model=catalog_model)
+            _scan_structured_value(
+                parsed,
+                path=relative,
+                location="$",
+                catalog_model=catalog_model,
+                protocol_fields=(
+                    _VINEYARD_PROTOCOL_FIELDS
+                    if relative == _VINEYARD_EXPECTATIONS_PATH.as_posix()
+                    else frozenset()
+                ),
+            )
         )
 
     exception_by_key = {item.key: item for item in exceptions}

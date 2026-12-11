@@ -250,7 +250,7 @@ def _assess_relationship(item: ResolvedRelationship, siblings: tuple[ResolvedRel
         evidence=(evidence,), assessment=assessment, disposition=disposition, compared=tuple(_version(prior) for prior in item.prior),
         attachment_target=attachment, correction_target=target, attributed_to=item.attributed_to,
         attribution_span=item.attribution_span, conversation_proof=source.conversation_proof,
-        versioned_slot_proof=source.versioned_slot_proof)
+        versioned_slot_proof=source.versioned_slot_proof, source_evidence_id=source.source_evidence_id)
     return proposal, reason
 
 
@@ -369,5 +369,6 @@ def assess_resolved(resolved: ResolvedStage, policy: BeliefPolicy) -> Extraction
         outcome = "partial"
     return ExtractionResult(source=SourceReference.from_message(stage.message), read_context=resolved.read_context,
         extractor_policy=policy.policy_id, entities=resolved.entities, relationships=tuple(sorted(proposals, key=order)),
+        source_evidence=stage.source_evidence,
         unresolved=tuple(sorted(unresolved, key=order)), outcome=outcome, source_diagnostics=stage.source_diagnostics,
         provider_dispatch_bounds=stage.provider_dispatch_bounds)

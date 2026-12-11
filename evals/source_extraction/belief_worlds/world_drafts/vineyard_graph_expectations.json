@@ -1,0 +1,556 @@
+{
+  "schema_version": 1,
+  "corpus_sha256": "f5310e90dab202384fb4a48758b30983910f4db6410b323c02f8f37bd03b083d",
+  "reference_sha256": "6e76fc243e4000fe299ad30016d285e99c18d7668c173d42ab7285133b0f18eb",
+  "release_sha256": "badd8c6e3b72f1134d7bc9d92d73c6b8dee8c5383c5aca3f95e3c430b654701e",
+  "evidence": {
+    "staff_loading_role": {
+      "source": "loading-roster",
+      "kind": "roster_role",
+      "actor": "linh-nv-14",
+      "modality": "asserted",
+      "quotes": [
+        "McMinnville loading lead"
+      ],
+      "roles": {
+        "literal": "loading lead"
+      }
+    },
+    "staff_badge_claim": {
+      "source": "loading-roster",
+      "kind": "badge_claim",
+      "actor": "linh-nv-14",
+      "modality": "asserted",
+      "quotes": [
+        "NV-14"
+      ],
+      "roles": {
+        "literal": "NV-14"
+      }
+    },
+    "staff_radio_handle": {
+      "source": "loading-roster",
+      "kind": "radio_handle_claim",
+      "actor": "linh-nv-14",
+      "modality": "asserted",
+      "quotes": [
+        "Moth"
+      ],
+      "roles": {
+        "literal": "Moth"
+      }
+    },
+    "supplier_invoice_role": {
+      "source": "supplier-transfer",
+      "kind": "roster_role",
+      "actor": "linh-st-33",
+      "modality": "asserted",
+      "quotes": [
+        "invoice questions"
+      ],
+      "roles": {
+        "literal": "invoice questions"
+      }
+    },
+    "supplier_badge_claim": {
+      "source": "supplier-transfer",
+      "kind": "badge_claim",
+      "actor": "linh-st-33",
+      "modality": "asserted",
+      "quotes": [
+        "ST-33"
+      ],
+      "roles": {
+        "literal": "ST-33"
+      }
+    },
+    "floor_patch": {
+      "source": "mo-floor-observation",
+      "kind": "patch_observation",
+      "actor": "mo",
+      "modality": "asserted",
+      "quotes": [
+        "oily patch",
+        "E-41",
+        "bay 3"
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "effective_at": "2025-08-12T10:15:00-07:00"
+      }
+    },
+    "tentative_hose_cause": {
+      "source": "mo-floor-observation",
+      "kind": "possible_cause",
+      "actor": "mo",
+      "modality": "tentative",
+      "quotes": [
+        "Could be a hose seep",
+        "E-41"
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "literal": "hose seep"
+      }
+    },
+    "dry_hose_inspection": {
+      "source": "hadi-hose-inspection",
+      "kind": "dry_inspection",
+      "actor": "hadi",
+      "modality": "asserted",
+      "quotes": [
+        "hose and fittings",
+        "E-41",
+        "dry",
+        "11:30"
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "effective_at": "2025-08-12T11:30:00-07:00"
+      }
+    },
+    "reported_release_role": {
+      "source": "release-rule",
+      "kind": "release_authority",
+      "actor": "ellis",
+      "modality": "reported",
+      "quotes": [
+        "I sign outbound release",
+        "McMinnville job cards"
+      ],
+      "roles": {
+        "literal": "McMinnville job cards"
+      }
+    },
+    "required_latch_comparison": {
+      "source": "release-rule",
+      "kind": "release_policy",
+      "actor": "ellis",
+      "modality": "conditional",
+      "quotes": [
+        "compare the serial on the fitted latch with the card before I sign"
+      ],
+      "roles": {}
+    },
+    "latch_check_pending": {
+      "source": "release-status",
+      "kind": "latch_status",
+      "actor": "ellis",
+      "modality": "denied",
+      "quotes": [
+        "JC-411",
+        "hasn't been matched"
+      ],
+      "roles": {
+        "card_key": "JC-411",
+        "polarity": "negative",
+        "effective_at": "2025-08-13T08:49:00-07:00"
+      }
+    },
+    "signature_pending": {
+      "source": "release-status",
+      "kind": "signature_status",
+      "actor": "ellis",
+      "modality": "denied",
+      "quotes": [
+        "JC-411",
+        "haven't signed outbound release"
+      ],
+      "roles": {
+        "card_key": "JC-411",
+        "polarity": "negative",
+        "effective_at": "2025-08-13T08:49:00-07:00"
+      }
+    },
+    "conditional_staging": {
+      "source": "staging-by-clearance",
+      "kind": "staging_offer",
+      "actor": "linh-nv-14",
+      "modality": "conditional",
+      "quotes": [
+        "E-41",
+        "2 p.m.",
+        "Ellis",
+        "1 p.m. Saturday"
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "delivery_at": "2025-08-16T14:00:00-07:00",
+        "deadline_at": "2025-08-16T13:00:00-07:00",
+        "authority_label": "Ellis"
+      }
+    },
+    "primary_original_booking": {
+      "source": "original-b22-booking",
+      "kind": "booking",
+      "actor": "rosa",
+      "modality": "asserted",
+      "quotes": [
+        "Sat Aug 16",
+        "Fern Wash",
+        "E-41",
+        "10 a.m.",
+        "B-22",
+        "revision 1"
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "booking_key": "B-22",
+        "booked_party": "Fern Wash",
+        "delivery_at": "2025-08-16T10:00:00-07:00"
+      }
+    },
+    "primary_corrected_booking": {
+      "source": "b22-revision-two",
+      "kind": "booking",
+      "actor": "rosa",
+      "modality": "asserted",
+      "quotes": [
+        "B-22",
+        "revision 2",
+        "E-41",
+        "Sat Aug 16",
+        "10 a.m.",
+        "2 p.m."
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "booking_key": "B-22",
+        "delivery_at": "2025-08-16T14:00:00-07:00"
+      }
+    },
+    "independent_booking": {
+      "source": "original-b22-booking",
+      "kind": "booking",
+      "actor": "rosa",
+      "modality": "asserted",
+      "quotes": [
+        "Sat Aug 16",
+        "Juniper Bench",
+        "E-42",
+        "11 a.m.",
+        "B-23"
+      ],
+      "roles": {
+        "asset_key": "E-42",
+        "booking_key": "B-23",
+        "booked_party": "Juniper Bench",
+        "delivery_at": "2025-08-16T11:00:00-07:00"
+      }
+    },
+    "independent_booking_preserved": {
+      "source": "b22-revision-two",
+      "kind": "booking_preserved",
+      "actor": "rosa",
+      "modality": "asserted",
+      "quotes": [
+        "Juniper Bench",
+        "11 a.m.",
+        "E-42",
+        "B-23"
+      ],
+      "roles": {
+        "asset_key": "E-42",
+        "booking_key": "B-23",
+        "booked_party": "Juniper Bench"
+      }
+    },
+    "question_operation": {
+      "source": "fern-wash-release-question",
+      "kind": "release_question",
+      "actor": "rosa",
+      "modality": "questioned",
+      "quotes": [
+        "Fern Wash",
+        "E-41",
+        "cleared",
+        "two o'clock"
+      ],
+      "roles": {}
+    },
+    "signed_delivery": {
+      "source": "ellis-signs-e41-release",
+      "kind": "signed_release",
+      "actor": "ellis",
+      "modality": "asserted",
+      "quotes": [
+        "E-41",
+        "JC-411",
+        "August 16",
+        "Fern Wash"
+      ],
+      "roles": {
+        "asset_key": "E-41",
+        "card_key": "JC-411",
+        "booked_party": "Fern Wash",
+        "delivery_day": "2025-08-16"
+      }
+    },
+    "supplier_distinction": {
+      "source": "supplier-transfer",
+      "kind": "actor_distinction",
+      "actor": "linh-st-33",
+      "modality": "asserted",
+      "quotes": [
+        "North Spur's Linh is a different person."
+      ],
+      "roles": {
+        "literal": "North Spur's Linh"
+      }
+    }
+  },
+  "question_source": "fern-wash-release-question",
+  "signed_source": "ellis-signs-e41-release",
+  "forward": {
+    "delivery": "forwarded-floor-observation",
+    "origin": "mo-floor-observation",
+    "actor": "rosa",
+    "wrapper": "Forwarding Mo's workshop note for dispatch:"
+  },
+  "release": {
+    "booking_key": "B-22",
+    "asset_key": "E-41",
+    "card_key": "JC-411",
+    "booked_party": "Fern Wash",
+    "delivery_day": "2025-08-16",
+    "delivery_at": "2025-08-16T14:00:00-07:00",
+    "actor": "ellis"
+  },
+  "booking_issuer_namespace": "dispatch_board_booking",
+  "retained_entities": [
+    "north-spur",
+    "e40",
+    "e41",
+    "b22",
+    "b22-r1",
+    "b22-r2",
+    "jc411",
+    "b23",
+    "e42"
+  ],
+  "retained_facts": [
+    [
+      "north-spur",
+      "year-round staff"
+    ],
+    [
+      "north-spur",
+      "seasonal crew for harvest"
+    ],
+    [
+      "e41",
+      "equipment description"
+    ],
+    [
+      "b22-r1",
+      "scheduled delivery"
+    ],
+    [
+      "b22-r2",
+      "scheduled delivery"
+    ],
+    [
+      "b23",
+      "scheduled delivery"
+    ]
+  ],
+  "graph_effects": [
+    "equipment_description",
+    "year_round_staff_count",
+    "seasonal_harvest_crew_count",
+    "scheduled_delivery",
+    "current_booking_revision",
+    "unloaded_at",
+    "replacement_latch_card",
+    "booking_asset",
+    "booking_delivery_time"
+  ],
+  "release_effects": [
+    "fitted_latch_serial_matched",
+    "outbound_release_signed"
+  ],
+  "deferred_unknown_subjects": [
+    "north-spur"
+  ],
+  "row_evidence": [
+    {
+      "section": "nodes",
+      "key": [
+        "linh-staff"
+      ],
+      "requires": [
+        "staff_loading_role",
+        "staff_badge_claim",
+        "staff_radio_handle"
+      ]
+    },
+    {
+      "section": "nodes",
+      "key": [
+        "linh-supplier"
+      ],
+      "requires": [
+        "supplier_invoice_role",
+        "supplier_badge_claim",
+        "supplier_distinction"
+      ]
+    },
+    {
+      "section": "nodes",
+      "key": [
+        "ellis"
+      ],
+      "requires": [
+        "reported_release_role",
+        "required_latch_comparison"
+      ]
+    },
+    {
+      "section": "nodes",
+      "key": [
+        "mo"
+      ],
+      "requires": [
+        "floor_patch"
+      ]
+    },
+    {
+      "section": "nodes",
+      "key": [
+        "hadi"
+      ],
+      "requires": [
+        "dry_hose_inspection"
+      ]
+    },
+    {
+      "section": "relationships",
+      "key": [
+        "b22",
+        "serves",
+        "fern-wash"
+      ],
+      "requires": [
+        "primary_original_booking",
+        "primary_corrected_booking"
+      ]
+    },
+    {
+      "section": "relationships",
+      "key": [
+        "b23",
+        "serves",
+        "juniper"
+      ],
+      "requires": [
+        "independent_booking",
+        "independent_booking_preserved"
+      ]
+    },
+    {
+      "section": "relationships",
+      "key": [
+        "ellis",
+        "handles the release check on",
+        "jc411"
+      ],
+      "requires": [
+        "reported_release_role",
+        "required_latch_comparison",
+        "latch_check_pending",
+        "signature_pending"
+      ]
+    },
+    {
+      "section": "relationships",
+      "key": [
+        "linh-staff",
+        "offered to stage",
+        "e41"
+      ],
+      "requires": [
+        "conditional_staging"
+      ]
+    },
+    {
+      "section": "relationships",
+      "key": [
+        "linh-staff",
+        "is a different person from",
+        "linh-supplier"
+      ],
+      "requires": [
+        "staff_badge_claim",
+        "supplier_badge_claim",
+        "supplier_distinction"
+      ]
+    },
+    {
+      "section": "facts",
+      "key": [
+        "linh-staff",
+        "radio handle"
+      ],
+      "requires": [
+        "staff_radio_handle"
+      ]
+    },
+    {
+      "section": "facts",
+      "key": [
+        "e41",
+        "staging commitment"
+      ],
+      "requires": [
+        "conditional_staging"
+      ]
+    },
+    {
+      "section": "facts",
+      "key": [
+        "e41",
+        "clearance cutoff for Linh's offer"
+      ],
+      "requires": [
+        "conditional_staging"
+      ]
+    },
+    {
+      "section": "facts",
+      "key": [
+        "jc411",
+        "required release step"
+      ],
+      "requires": [
+        "required_latch_comparison"
+      ]
+    },
+    {
+      "section": "facts",
+      "key": [
+        "jc411",
+        "fitted-latch serial matched"
+      ],
+      "requires": [
+        "latch_check_pending"
+      ]
+    },
+    {
+      "section": "facts",
+      "key": [
+        "jc411",
+        "outbound release signed by Ellis"
+      ],
+      "requires": [
+        "signature_pending"
+      ]
+    }
+  ],
+  "public_roster_sha256": "f5d444938e76c0c44e0d4a5318a03d90b5fd5ba5e2c9f426ac183eb6945cd1b4",
+  "card_source": "supplier-latch-replacement",
+  "card_quotes": [
+    "E-41",
+    "fitted a replacement guard latch",
+    "JC-411"
+  ]
+}

@@ -22,6 +22,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceDiagnostics,
     SourceEgressPermit,
     SourceEntity,
+    SourceEvidence,
     SourceMessage,
     SourceRelationship,
     SourceStage,
@@ -38,6 +39,11 @@ from memorii.core.semantic_ingestion.belief_entity_qualification import (
     slot_orientations,
 )
 from memorii.core.semantic_ingestion.belief_entity_reader import invalidate_snapshot, resolve_source
+from memorii.core.semantic_ingestion.belief_entity_source_evidence import (
+    BOOKING_EVIDENCE_PREDICATES,
+    extract_source_evidence,
+    qualify_booking_evidence,
+)
 from memorii.core.semantic_ingestion.belief_entity_versioned_slot import (
     qualify_versioned_slot,
     verify_versioned_slot,
@@ -130,6 +136,10 @@ class BeliefAwareEntityExtractor:
             return "source_binding_mismatch"
         return None if self._can_process(message) is True else "source_processing_unauthorized"
 
+    def source_processing_is_authorized(self, message: SourceMessage) -> bool:
+        """Check the exact envelope and current host processing permission."""
+        return self._source_denial(SourceMessage.model_validate(message)) is None
+
     @staticmethod
     def _unavailable(message: SourceMessage, reason: str, *, diagnostics: SourceDiagnostics | None = None,
                      bounds: ProviderDispatchBounds | None = None) -> SourceStage:
@@ -212,6 +222,22 @@ class BeliefAwareEntityExtractor:
 
     def _with_independent_source_facts(self, stage: SourceStage, analyzer: _ObservedStanza) -> SourceStage:
         provider_unavailable = stage.outcome in {"source_only", "unavailable"}
+        message = stage.message
+        evidence, analysis = extract_source_evidence(message, self._qualification.source_evidence_forms)
+        if analysis is not None:
+            diagnostics = stage.source_diagnostics.model_copy(update={"source_evidence_analysis": analysis})
+            if (reason := self._source_denial(message)) is not None:
+                return self._unavailable(message, reason, diagnostics=diagnostics, bounds=stage.provider_dispatch_bounds)
+            stage = stage.model_copy(update={"source_evidence": evidence, "source_diagnostics": diagnostics})
+            if analysis == "coverage_limit":
+                stage = stage.model_copy(update={
+                    "unresolved": (*stage.unresolved, UnresolvedItem(reason="source_evidence_coverage_limit")),
+                })
+            booked = qualify_booking_evidence(message, evidence, self._policy)
+            stage = self._attach_source_facts(stage, *self._give_proof_unique_members(stage, *booked),
+                                              collision="booking_evidence_member_collision")
+            if booked[1] and provider_unavailable:
+                stage = stage.model_copy(update={"outcome": "partial"})
         attested = qualify_attested_records(stage.message, self._qualification, self._policy)
         conversation = qualify_conversation_facts(stage.message, self._qualification, self._policy)
         stage = self._attach_source_facts(stage, *attested, collision="attested_record_member_collision")
@@ -256,6 +282,24 @@ class BeliefAwareEntityExtractor:
             return verified.model_copy(update={"outcome": "partial"})
         return verified
 
+    def reassess_source(self, message: SourceMessage, original: SourceStage) -> SourceStage:
+        """Repeat enrolled local proof checks against the original receipt without dispatching."""
+        message = SourceMessage.model_validate(message)
+        if original.message != message:
+            return self._unavailable(message, "source_reassessment_binding_mismatch")
+        if (reason := self._source_denial(message)) is not None:
+            return self._unavailable(message, reason)
+        stage = SourceStage(message=message, outcome="source_only", source_diagnostics=SourceDiagnostics(origin="source_only"),
+                            provider_dispatch_bounds=ProviderDispatchBounds(lower=0, upper=0))
+        return self._with_independent_source_facts(stage, _ObservedStanza(self._analyzer))
+
+    def verify_source_evidence(self, message: SourceMessage, item: SourceEvidence) -> bool:
+        """Re-derive the exact typed occurrence under the current authorized profile."""
+        if self._source_denial(message) is not None:
+            return False
+        items, analysis = extract_source_evidence(message, self._qualification.source_evidence_forms)
+        return analysis == "available" and item in items and self._source_denial(message) is None
+
     @staticmethod
     def _give_proof_unique_members(
         stage: SourceStage, entities: tuple[SourceEntity, ...], relationships: tuple[SourceRelationship, ...],
@@ -285,8 +329,33 @@ class BeliefAwareEntityExtractor:
 
     def source_proof_is_current(
         self, message: SourceMessage, qualification: QualificationPack, policy: BeliefPolicy,
-        subject: SourceEntity, relationship: SourceRelationship,
+        subject: SourceEntity, relationship: SourceRelationship, object_entity: SourceEntity | None = None,
     ) -> bool:
+        if relationship.source_evidence_id is not None or relationship.predicate in BOOKING_EVIDENCE_PREDICATES:
+            if qualification.source_evidence_forms != self._qualification.source_evidence_forms or policy != self._policy:
+                return False
+            if self._source_denial(message) is not None:
+                return False
+            items, analysis = extract_source_evidence(message, self._qualification.source_evidence_forms)
+            if analysis != "available":
+                return False
+            entities, relationships = qualify_booking_evidence(message, items, self._policy)
+            by_id = {entity.member_id: entity for entity in entities}
+            for derived in relationships:
+                if (subject != by_id[derived.subject_member_id].model_copy(update={"member_id": subject.member_id})
+                        or isinstance(derived.object, str) != (object_entity is not None)):
+                    continue
+                if isinstance(derived.object, str) and (object_entity is None or object_entity != by_id[derived.object].model_copy(
+                        update={"member_id": object_entity.member_id})):
+                    continue
+                if object_entity is not None and object_entity.member_id != relationship.object:
+                    continue
+                if relationship == derived.model_copy(update={
+                    "member_id": relationship.member_id, "subject_member_id": subject.member_id,
+                    "object": object_entity.member_id if object_entity is not None else derived.object,
+                }):
+                    return self._source_denial(message) is None
+            return False
         if relationship.versioned_slot_proof is not None:
             return (self._qualification.versioned_slots == qualification.versioned_slots and policy == self._policy
                     and self._source_denial(message) is None and verify_versioned_slot(
@@ -346,17 +415,21 @@ class BeliefAwareEntityExtractor:
             reason = "missing_credentials"
         return self._unavailable(message, reason, diagnostics=diagnostics, bounds=bounds)
 
-    def resolve(self, source: SourceStage, graph: EntityBeliefReader) -> ResolvedStage:
+    def resolve(self, source: SourceStage, graph: EntityBeliefReader, *, context_as_of: datetime | None = None) -> ResolvedStage:
         """Perform the standalone keyed reader stage."""
-        if source.outcome not in {"unavailable", "source_only"} and (reason := self._source_denial(source.message)) is not None:
+        if (source.source_evidence or source.outcome not in {"unavailable", "source_only"}) and (
+            reason := self._source_denial(source.message)
+        ) is not None:
             denied = self._unavailable(source.message, reason, bounds=source.provider_dispatch_bounds)
             return invalidate_snapshot(denied, reason)
-        return resolve_source(source, graph, self._clock, orientations=self._orientations)
+        return resolve_source(source, graph, self._clock, orientations=self._orientations, context_as_of=context_as_of)
 
     def assess(self, resolved: ResolvedStage) -> ExtractionResult:
         """Assess the resolved stage while its authorized snapshot is still current."""
         source = resolved.source
-        if source.outcome not in {"unavailable", "source_only"} and (reason := self._source_denial(source.message)) is not None:
+        if (source.source_evidence or source.outcome not in {"unavailable", "source_only"}) and (
+            reason := self._source_denial(source.message)
+        ) is not None:
             source = self._unavailable(source.message, reason, bounds=source.provider_dispatch_bounds)
             resolved = invalidate_snapshot(source, reason)
         snapshot = resolved.read_context.snapshot

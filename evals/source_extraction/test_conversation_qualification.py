@@ -16,11 +16,12 @@ from belief_worlds.equipment_records import SERVICE_RECORD
 from belief_worlds.producer import make_session
 from belief_worlds.replay import replay
 from belief_worlds.vineyard import compare_vineyard, load_vineyard
+from run_belief_world_evals import BUNDLE_ROOT, RunSettings, _vineyard_report
+
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedOrigin,
     SourceMessage,
 )
-from run_belief_world_evals import BUNDLE_ROOT, RunSettings, _vineyard_report
 
 _SCOPE = "cascade-workshop"
 _CLOCK = datetime(2025, 9, 18, 14, tzinfo=UTC)
@@ -100,8 +101,9 @@ def test_vineyard_scorer_requires_exact_value_and_retains_known_fact_matches():
     settings = RunSettings(backend="controlled", model="test", config=None, assets=None)
     report = _vineyard_report(BUNDLE_ROOT, settings, None)
     counts = report["comparison"]["opening"]["facts"]
-    assert counts["matched"] == 3
-    assert counts["missing"] == 35
+    assert counts["matched"] == 4
+    assert counts["missing"] == 34
+    assert report["construction"]["independent_booking"] == {"asset": True, "time": True}
     bundle, _ = load_vineyard(BUNDLE_ROOT)
     reference = json.loads((BUNDLE_ROOT / "world_drafts" / "vineyard_expected_graph.json").read_bytes())
     original = report["opening"]
@@ -110,5 +112,5 @@ def test_vineyard_scorer_requires_exact_value_and_retains_known_fact_matches():
     wrong["object"]["value"] = "Fake label"
     comparison = compare_vineyard(reference, bundle, original, report["branches"])
     facts = comparison["opening"]["facts"]
-    assert len(facts["matched_records"]) == 2
+    assert len(facts["matched_records"]) == 3
     assert facts["adjudication_candidates"] == [wrong]

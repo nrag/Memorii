@@ -6,7 +6,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from hashlib import sha256
-from typing import Annotated, Literal, Protocol, Self
+from typing import Annotated, Literal, Protocol, Self, get_args
 
 from pydantic import (
     BaseModel,
@@ -112,6 +112,151 @@ class SourceSpan(_Contract):
         return self
 
 
+SourceStatementKind = Literal[
+    "roster_role", "badge_claim", "radio_handle_claim", "actor_distinction", "patch_observation",
+    "dry_inspection", "possible_cause", "release_authority", "release_policy", "latch_status",
+    "signature_status", "staging_offer", "release_question", "booking", "booking_preserved",
+    "signed_release", "forwarded_report",
+]
+SourceSpeechAct = Literal["asserted", "reported", "tentative", "conditional", "questioned", "denied"]
+SourceEvidenceRoleName = Literal[
+    "asset_key", "card_key", "booking_key", "booked_party", "literal", "authority_label",
+    "day", "clock", "deadline_clock", "observed_clock", "revision_number", "previous_revision", "previous_clock",
+]
+
+
+class ObservedActor(_Contract):
+    """An authenticated speaker key in its issuer's scope."""
+
+    scope: _Label
+    issuer_namespace: _Label
+    actor_id: _Label
+
+
+class SourceEvidenceRole(_Contract):
+    role: SourceEvidenceRoleName
+    span: SourceSpan
+    reference: EntityReference | None = None
+
+
+class SourceEvidenceGap(_Contract):
+    field: SourceEvidenceRoleName
+    reason: Literal["not_independently_enrolled", "unqualified_calendar", "requires_prior_booking"]
+
+
+class SourceStatement(_Contract):
+    """A verified speech act, with any unresolved roles kept explicit."""
+
+    kind: SourceStatementKind
+    modality: SourceSpeechAct
+    actor: ObservedActor
+    polarity: Polarity = "positive"
+    asset_key: _Label | None = None
+    card_key: _Label | None = None
+    booking_key: _Label | None = None
+    booked_party: _Label | None = None
+    literal: _Label | None = None
+    authority_label: _Label | None = None
+    booking_issuer_namespace: _Label | None = None
+    effective_at: datetime | None = None
+    delivery_day: date | None = None
+    delivery_at: datetime | None = None
+    deadline_at: datetime | None = None
+    revision_number: int | None = Field(default=None, ge=1, le=999_999_999)
+    previous_revision: int | None = Field(default=None, ge=1, le=999_999_999)
+    previous_delivery_at: datetime | None = None
+    unresolved: tuple[SourceEvidenceGap, ...] = ()
+
+    @model_validator(mode="after")
+    def _meaning(self) -> Self:
+        if any(instant is not None and not _aware(instant) for instant in (
+            self.effective_at, self.delivery_at, self.deadline_at, self.previous_delivery_at,
+        )):
+            raise ValueError("source statement clocks need an offset")
+        if (self.delivery_at is not None and self.delivery_at.date() != self.delivery_day
+                or self.deadline_at is not None and self.deadline_at.date() != self.delivery_day
+                or (self.previous_revision is None) != (self.previous_delivery_at is None)
+                or self.previous_revision is not None and (
+                    self.revision_number is None or self.previous_revision >= self.revision_number
+                )):
+            raise ValueError("source statement clocks or revision lineage disagree")
+        if ((self.modality == "denied") != (self.polarity == "negative")
+                or self.kind == "signed_release" and (
+                    self.modality != "asserted" or None in (self.asset_key, self.card_key, self.booked_party, self.delivery_day)
+                )):
+            raise ValueError("source statement polarity or signed roles disagree")
+        return self
+
+
+class SourceEvidence(_Contract):
+    """An exact occurrence or a locally interpreted statement at one delivery."""
+
+    occurrence_id: _Label
+    source: SourceReference
+    origin: AttestedOrigin | None = None
+    spans: tuple[SourceSpan, ...] = Field(min_length=1, max_length=8)
+    roles: tuple[SourceEvidenceRole, ...] = ()
+    statement: SourceStatement | None = None
+
+    @model_validator(mode="after")
+    def _attribution(self) -> Self:
+        if (len(set(self.spans)) != len(self.spans)
+                or len({item.role for item in self.roles}) != len(self.roles)
+                or any(item.span not in self.spans for item in self.roles)):
+            raise ValueError("source evidence needs distinct, bound spans and roles")
+        if any(role.reference is not None and (
+            role.reference.kind != "local"
+            or role.reference.entity_id != f"{self.occurrence_id}:role:{role.role}:{role.span.start}"
+        ) for role in self.roles):
+            raise ValueError("source evidence role references must be local to the exact occurrence")
+        if self.statement is None:
+            if self.roles:
+                raise ValueError("an uninterpreted occurrence has no semantic roles")
+        elif (self.statement.actor.scope != self.source.scope
+              or self.statement.actor.actor_id != self.source.actor_id):
+            raise ValueError("source statement actor must be the scoped delivery actor")
+        return self
+
+
+class SourceEvidenceForm(_Contract):
+    """A closed, scoped whole-envelope grammar for one statement role."""
+
+    scope: _Label
+    language: _Label
+    source_classes: tuple[_Label, ...] = Field(min_length=1)
+    actor_issuer_namespace: _Label
+    actors: tuple[_Label, ...] = ()
+    kind: SourceStatementKind
+    modality: SourceSpeechAct
+    pattern: _Label
+    match_scope: Literal["record", "statement", "wrapper"] = "record"
+    booking_issuer_namespace: _Label | None = None
+
+    @model_validator(mode="after")
+    def _groups(self) -> Self:
+        groups = set(re.compile(self.pattern).groupindex)
+        if "clause" not in groups or groups - {"clause", *get_args(SourceEvidenceRoleName)}:
+            raise ValueError("a source evidence form needs a clause and declared semantic roles")
+        roles = {
+            "patch_observation": {"asset_key", "literal"}, "dry_inspection": {"asset_key", "literal", "observed_clock"},
+            "possible_cause": {"asset_key", "literal"}, "latch_status": {"card_key"}, "signature_status": {"card_key"},
+            "staging_offer": {"asset_key", "clock", "day", "authority_label", "deadline_clock"},
+            "release_question": {"asset_key", "booked_party", "clock", "day"},
+            "booking": {"asset_key", "booking_key", "clock", "day"},
+            "booking_preserved": {"asset_key", "booking_key", "booked_party", "clock"},
+            "signed_release": {"asset_key", "card_key", "booked_party", "day"},
+        }
+        if not roles.get(self.kind, {"literal"}) <= groups:
+            raise ValueError("a source evidence form must bind the required roles for its speech act")
+        if self.kind in {"booking", "booking_preserved", "signed_release"} and (
+            not self.actors or self.match_scope != "record" or self.booking_issuer_namespace is None
+        ):
+            raise ValueError("a record interpretation requires an enrolled actor and scoped booking namespace")
+        if (self.kind == "forwarded_report") != (self.match_scope == "wrapper"):
+            raise ValueError("a wrapper form may interpret only the forwarding act")
+        return self
+
+
 class EffectiveInterval(_Contract):
     precision: Literal["unknown", "timestamp", "calendar_day"]
     start: datetime | date | None = None
@@ -190,8 +335,9 @@ class ScalarValue(_Contract):
     @classmethod
     def _typed_scalar(cls, value: object, handler: ValidatorFunctionWrapHandler,
                       info: ValidationInfo) -> date | datetime | str | CountedInteger | VersionedDatetime:
-        if (info.mode == "json" and isinstance(value, str)
-                and (adapter := _SCALAR_DATE_ADAPTERS.get(info.data.get("kind"))) is not None):
+        kind = info.data.get("kind")
+        if (info.mode == "json" and isinstance(value, str) and isinstance(kind, str)
+                and (adapter := _SCALAR_DATE_ADAPTERS.get(kind)) is not None):
             return adapter.validate_json(json.dumps(value), strict=True)
         return handler(value)
 
@@ -685,6 +831,7 @@ class QualificationPack(_Contract):
     conversation: tuple[ConversationFactRule, ...] = ()
     conversation_proof: ConversationProofProfile | None = None
     versioned_slots: tuple[VersionedSlotRule, ...] = ()
+    source_evidence_forms: tuple[SourceEvidenceForm, ...] = ()
 
     @model_validator(mode="after")
     def _slot_ownership(self) -> Self:
@@ -731,6 +878,7 @@ class SourceDiagnostics(_Contract):
     members: tuple[MemberDiagnostic, ...] = ()
     fallback_attempted: bool = False
     local_proof_analysis: Literal["available", "unavailable"] | None = None
+    source_evidence_analysis: Literal["available", "unavailable", "coverage_limit"] | None = None
 
 
 class SourceEntity(_Contract):
@@ -802,12 +950,14 @@ class SourceRelationship(_Contract):
     occurrence: _Label | None = None
     conversation_proof: ConversationProof | None = None
     versioned_slot_proof: VersionedSlotProof | None = None
+    source_evidence_id: _Label | None = None
 
 
 class SourceStage(_Contract):
     message: SourceMessage
     entities: tuple[SourceEntity, ...] = ()
     relationships: tuple[SourceRelationship, ...] = ()
+    source_evidence: tuple[SourceEvidence, ...] = Field(default=(), max_length=32)
     unresolved: tuple[UnresolvedItem, ...] = ()
     outcome: Outcome
     source_diagnostics: SourceDiagnostics
@@ -904,6 +1054,7 @@ class RelationshipProposal(_Contract):
     attribution_span: SourceSpan | None = None
     conversation_proof: ConversationProof | None = None
     versioned_slot_proof: VersionedSlotProof | None = None
+    source_evidence_id: _Label | None = None
 
     @model_validator(mode="after")
     def _attachment_binding(self) -> Self:
@@ -920,6 +1071,7 @@ class ExtractionResult(_Contract):
     extractor_policy: _Label
     entities: tuple[EntityProposal, ...] = ()
     relationships: tuple[RelationshipProposal, ...] = ()
+    source_evidence: tuple[SourceEvidence, ...] = Field(default=(), max_length=32)
     unresolved: tuple[UnresolvedItem, ...] = ()
     outcome: Outcome
     source_diagnostics: SourceDiagnostics
