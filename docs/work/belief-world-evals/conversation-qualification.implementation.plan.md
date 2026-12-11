@@ -185,5 +185,10 @@ and `/private/tmp/memorii-vineyard-replay/controlled-booking-revision.json`.
 ## Next Action
 
 Run only Vineyard's opening replay and both branches through authenticated
-Luna using `/private/tmp/memorii-vineyard-replay/run-live-booking-revision.sh`.
-Compare the report to the native evidence before closing this slice.
+Luna. The checked-in native entrypoint is
+`evals/source_extraction/run_belief_world_evals_native.sh`. It forwards
+runner options, uses `MEMORII_PYTHON` when set and accepts local Stanza
+configuration and assets through the runner flags. The Mac shortcut at
+`/private/tmp/memorii-vineyard-replay/run-live-booking-revision.sh` supplies
+the current Vineyard options and machine paths. Compare the report to the
+native evidence before closing this slice.
