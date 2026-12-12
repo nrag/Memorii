@@ -1037,6 +1037,13 @@ is relative to the annotated rows. No automatic promotion or release gate.
 Rebuild offline from the same checkout and interpreter with
 `PYTHONPATH=memorii:evals/source_extraction python3 -m belief_worlds.context_comparison DIRECTORY`.
 
+The incremental report also contains a provisional graph for the opening
+and each branch. It indexes exact source mentions, claims, separate belief
+assessments and evidence. Only the original assessed result enters replay.
+The provisional index supplies no prior hints, identity decisions or permissions.
+The comparison reports which withheld rows have all cited components indexed.
+These counts measure traceability and do not change the strict graph score.
+
 ### Compare direct statement extraction
 
 Run `bash evals/source_extraction/run_statement_extraction.sh --check` for an

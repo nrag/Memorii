@@ -260,6 +260,16 @@ def test_context_receipts_controls_and_incomplete_intersections(monkeypatch, tmp
     assert [row["prior_messages"] for row in cases] == [*range(25), 25, 25]
     assert cases[-2]["graph"]["before"] == cases[-1]["graph"]["before"]
     assert context["replay"]["usage"]["executed_source_stages"] == 27
+    overlay = context["provisional"]
+    assert overlay["opening"]["deliveries"] == 25
+    assert overlay["question"]["deliveries"] == overlay["signed_release"]["deliveries"] == 26
+    assert overlay["question"]["evidence_ids"][:-1] == overlay["opening"]["evidence_ids"]
+    assert overlay["signed_release"]["evidence_ids"][-1] not in overlay["question"]["evidence_ids"]
+    assert "provisional" not in reports[2]["context"]
+    assert all(case["provisional"]["source_view"] == "raw" for case in cases)
+    traceability = result["arms"]["incremental"]["provisional"]
+    assert traceability["all_components_indexed"] <= traceability["withheld"]
+    assert all(row["indexed"] == (bool(row["components"]) and not row["missing"]) for row in traceability["rows"])
     with pytest.raises(ValueError):
         compare_context(tuple(reports[::-1]), controls)
     with pytest.raises(ValueError):

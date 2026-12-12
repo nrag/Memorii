@@ -19,6 +19,7 @@ from .discovery import _percentile
 from .discovery_session import DiscoverySession
 from .meaning_trial import _empty, _measure, _precision_counts
 from .producer import ExtractorSession
+from .provisional import ProvisionalGraph
 from .replay import ReplayRun
 from .replay_context import ReplayProfile
 from .reviewed_extraction_scoring import score_reviewed_extraction
@@ -51,6 +52,7 @@ class ContextRun:
     cases: dict[str, dict] = field(default_factory=dict)
     opening: ReplayRun | None = None
     branches: dict[str, ReplayRun] = field(default_factory=dict)
+    provisional: dict[str, dict] = field(default_factory=dict)
 
     def grade(self, labels: dict, messages: dict[str, SourceMessage]) -> dict:
         projections = {}
@@ -68,6 +70,7 @@ class ContextRun:
             "cost": {stage: attempt_cost([row for case in self.cases.values()
                                            for row in case["attempts"] if row["stage"] == stage])
                      for stage in ("normalize", "verify")},
+            **({"provisional": self.provisional} if self.provisional else {}),
             "elapsed_p50_ms": _percentile(elapsed, 0.5),
             "elapsed_p95_ms": _percentile(elapsed, 0.95),
         }
@@ -79,6 +82,7 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
     if (count is None) != (profile is None) or (count is not None and len(messages) != count + 2):
         raise ValueError("Expected an isolated cohort or an opening and two sibling branches")
     opening = DirectHistory(scope, session.clock, profile) if profile else None
+    candidates = ProvisionalGraph(scope, session.extractor.source_processing_is_authorized) if opening else None
     empty = InMemoryBeliefGraph(scope=scope, clock=session.clock, snapshot_lifetime=timedelta(minutes=3))
     run = ContextRun()
     for index, (key, message) in enumerate(messages.items()):
@@ -90,6 +94,8 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
         read = history.begin(message) if history else None
         graph = read.reader if read else empty
         trial = experiment.begin_trial(message, graph, read)
+        overlay = candidates.fork() if candidates and branch else candidates
+        possible = overlay.lookup(message) if overlay else ()
         result = session.extractor.extract(message, graph, trial=trial)
         output = trial.output
         run.trials[key], run.results[key] = trial, result
@@ -104,13 +110,23 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
             if output.resolved is None:
                 raise ValueError("Missing direct resolution")
             case["graph"] = history.advance(read, output.resolved, result, session)
+            if overlay:
+                case["provisional"] = {
+                    "source_view": "raw",
+                    "prior_candidates": len(possible),
+                    **overlay.advance(message, result, ()),
+                }
             if branch:
                 name = "question" if index == count else "signed_release"
                 run.branches[name] = ReplayRun(tuple(history.steps), history.graph)
+                if overlay:
+                    run.provisional[name] = overlay.export()
         case["elapsed_ms"] = (perf_counter() - started) * 1000
         run.cases[key] = case
         print(f"{index+1}/{len(messages)} {experiment.mode} {result.source_diagnostics.origin} "
               + " ".join(f"{row.stage}={row.outcome}" for row in output.attempts), file=sys.stderr, flush=True)
     if opening:
         run.opening = ReplayRun(tuple(opening.steps), opening.graph)
+    if candidates:
+        run.provisional["opening"] = candidates.export()
     return run

@@ -1528,6 +1528,9 @@ class _Consumer:
                               and item.statement.revision_number is not None and item.statement.previous_revision is None
                               for item in self.result.source_evidence)
         for proposal in self.result.relationships:
+            # A review suggestion cannot be a member of an atomic proof group.
+            if proposal.disposition == "review" and proposal.qualification == "unverified":
+                continue
             if schedule_predicate is not None and (
                 proposal.versioned_slot_proof is not None and proposal.versioned_slot_proof.predecessor is not None
                 or proposal.predicate == schedule_predicate and not initial_booking

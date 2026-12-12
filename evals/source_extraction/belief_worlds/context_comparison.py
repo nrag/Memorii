@@ -74,6 +74,29 @@ def _pair(left: dict, right: dict) -> dict:
     }
 
 
+def _traceability(reconstruction: dict, opening: dict) -> dict:
+    """An indexed source component need not establish identity or prove a graph row."""
+    ids = set(opening["evidence_ids"])
+    if (ids != {item["occurrence_id"] for item in opening["source_evidence"]}
+            or len(ids) != len(opening["source_evidence"])):
+        raise ValueError("Inconsistent provisional evidence index")
+    rows = []
+    for row in reconstruction["rows"]:
+        if not row["safe_withhold"]:
+            continue
+        components = row["components"]
+        missing = []
+        for name in components:
+            evidence = reconstruction["evidence"].get(name)
+            if not evidence or evidence["status"] != "matched" or evidence["occurrence_id"] not in ids:
+                missing.append(name)
+        rows.append({
+            "section": row["section"], "key": row["key"], "components": components,
+            "missing": missing, "indexed": bool(components) and not missing,
+        })
+    return {"withheld": len(rows), "all_components_indexed": sum(row["indexed"] for row in rows), "rows": rows}
+
+
 def _views(report: dict) -> dict:
     summary = report["discovery"]["summary"]
     context = report["context"]
@@ -145,6 +168,10 @@ def compare_context(reports: tuple[dict, ...], controls: dict) -> dict:
             if profile == "incremental":
                 graph = context["replay"]
                 arm["graph"] = {k: graph[k] for k in ("comparison", "construction", "reconstruction")}
+                arm["provisional"] = _traceability(graph["reconstruction"], context["provisional"]["opening"])
+                arm["provisional"]["earlier_literal_hits"] = sum(
+                    case["provisional"]["prior_candidates"] for case in context["cases"].values()
+                )
                 arm["read_hits"] = sum(case["graph"]["read_hits"] for case in context["cases"].values())
                 arm["messages_with_hints"] = sum(case["hint_count"] > 0 for case in context["cases"].values())
         arm["all_calls"] = _total(arm_costs)

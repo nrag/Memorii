@@ -36,15 +36,14 @@ from belief_worlds.replay_context import (
     SourceReceipt,
 )
 from belief_worlds.vineyard import RELEASE_ACTORS, SERVICE_ACTORS, load_vineyard
-from run_belief_world_evals import BUNDLE_ROOT, _incident_replay_profile
-from test_belief_aware_extractor import _correction
-
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedOrigin,
     BeliefPolicy,
     EffectiveInterval,
     EvidenceRule,
 )
+from run_belief_world_evals import BUNDLE_ROOT, _incident_replay_profile
+from test_belief_aware_extractor import _correction
 
 
 def _policy():
@@ -447,3 +446,31 @@ def test_replay_evidence_budget_preserves_prior_items_and_independent_graph_admi
     assert exhausted.status == "incomplete" and exhausted.reason == "source_evidence_coverage_limit"
     assert capped.after.cursor == 2 and capped.admitted
     assert capped.failures[0].reason == "source_evidence_coverage_limit"
+
+
+@pytest.mark.parametrize("variant", ["unverified_extra", "qualified_extra", "unverified_only"])
+def test_review_rows_do_not_compete_with_or_replace_proof_members(monkeypatch, variant):
+    messages, session, profile = _incident_session("original-b22-booking", "b22-revision-two")
+    consume = replay_module._Consumer.consume
+
+    def inject(consumer):
+        if consumer.message == messages[-1]:
+            rows = consumer.result.relationships
+            schedule, = [r for r in rows if r.predicate == profile.booking_schedule_predicate]
+            extra = schedule.model_copy(update={"member_id": "alternative"})
+            if variant != "qualified_extra":
+                extra = extra.model_copy(update={"qualification": "unverified", "disposition": "review"})
+            if variant == "unverified_only":
+                rows = tuple(row for row in rows if row != schedule)
+            consumer.result = consumer.result.model_copy(update={"relationships": (*rows, extra)})
+        return consume(consumer)
+
+    monkeypatch.setattr(replay_module._Consumer, "consume", inject)
+    run = replay(session.extractor, messages, scope=messages[0].scope, qualification=session.qualification,
+                 policy=session.policy, clock=session.clock, profile=profile)
+    step = run.steps[-1]
+    if variant == "unverified_extra":
+        assert len(step.admitted) == 2 and not step.failures
+    else:
+        assert not step.admitted
+        assert {item.reason for item in step.failures} == {"booking_correction_group_incomplete"}
