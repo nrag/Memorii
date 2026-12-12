@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from memorii.core.memory_evolution.stanza_native_syntax import SyntaxSentence, stanza_document_syntax
 from memorii.core.semantic_ingestion.contracts import (
@@ -25,7 +25,14 @@ from memorii.core.semantic_ingestion.linguistic_adapters import (
     verify_local_assets,
 )
 from memorii.core.semantic_ingestion.stanza_candidate_relations import affirmative_scope, candidates, suggest_ner_type
-from memorii.core.semantic_ingestion.stanza_graph_candidates import graph_candidates, is_predicate_alias, uncommitted_cues
+from memorii.core.semantic_ingestion.stanza_graph_candidates import (
+    graph_candidates,
+    is_predicate_alias,
+    uncommitted_cues,
+)
+
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.belief_entity_discovery import DiscoveryTrace
 
 _STANZA_PROCESS_LOCK = Lock()
 _STANZA_PIPELINES: dict[tuple[str, Path, str, str], Callable[[str], Any]] = {}
@@ -146,7 +153,7 @@ class StanzaCandidateExtractor:
         return cls(analyze, fingerprints={language: pack.manifest.contract().analyzer_fingerprint
                                           for language, pack in selected.items()})
 
-    def extract(self, *, text: str, language: str) -> StanzaCandidateBatch:
+    def extract(self, *, text: str, language: str, trace: DiscoveryTrace | None = None) -> StanzaCandidateBatch:
         if not text or language not in self._fingerprints:
             raise ValueError("source text or selected Stanza language is unavailable")
         sentences = tuple(self._analyze(text, language))
@@ -168,6 +175,8 @@ class StanzaCandidateExtractor:
                 if not start <= name.start < name.end <= end or not isinstance(name.label, str):
                     raise ValueError("Stanza name is not bound to its source sentence")
                 quote = text[name.start:name.end]
+                if trace is not None:
+                    trace.native_mention(name.start, name.end, name.label, "ner")
                 names.append(StanzaCandidateName(name.start, name.end, quote, name.label, start, end))
                 mentions.append(ProviderMention(local_id=f"mention:{name.start}:{name.end}", mention_quote=quote,
                     mention_context_quote=text[start:end], proposed_type=suggest_ner_type(name.label)))
@@ -178,8 +187,16 @@ class StanzaCandidateExtractor:
                 assertion = text[slice(*candidate.assertion_span)]
                 anchor = text[slice(*candidate.predicate_span)]
                 endpoints = (candidate.subject_span, candidate.object_span)
+                relation_id = (f"relation:{candidate.predicate_span[0]}:{candidate.predicate_span[1]}:"
+                               f"{endpoints[0][0]}:{endpoints[1][0]}")
+                if trace is not None:
+                    for span, suggestion in zip(endpoints, (subject_type, object_type), strict=True):
+                        trace.native_mention(*span, suggestion, "sentence")
+                    trace.native_fact(relation_id, candidate.assertion_span, endpoints[0], endpoints[1], label)
                 if (text.count(assertion) != 1 or assertion.count(anchor) != 1
                         or any(assertion.count(text[slice(*span)]) != 1 for span in endpoints)):
+                    if trace is not None:
+                        trace.suppress(relation_id, "nonunique_source")
                     continue
                 for span, suggestion in zip(endpoints, (subject_type, object_type), strict=True):
                     if any(name.start < span[1] and span[0] < name.end for name in sentence.names):
@@ -191,12 +208,14 @@ class StanzaCandidateExtractor:
                     if not any(mention.local_id == local_id for mention in mentions):
                         mentions.append(ProviderMention(local_id=local_id, mention_quote=text[slice(*span)],
                             mention_context_quote=text[start:end], proposed_type=suggestion))
-                facts.append(ProviderFact(local_id=f"relation:{candidate.predicate_span[0]}:{candidate.predicate_span[1]}:{endpoints[0][0]}:{endpoints[1][0]}",
+                facts.append(ProviderFact(local_id=relation_id,
                     predicate_id=label, subject_entity_ref=f"mention:{endpoints[0][0]}:{endpoints[0][1]}",
                     object=ProviderEntityObject(entity_ref=f"mention:{endpoints[1][0]}:{endpoints[1][1]}"),
                     assertion_quote=assertion, predicate_anchor_quote=anchor,
                     polarity="positive", commitment="asserted"))
         graph_mentions, graph_facts, action_states = graph_candidates(text=text, language=language, sentences=sentences)
+        if trace is not None:
+            trace.native_graph(graph_mentions, graph_facts, action_states)
         selected = {item.local_id: item for item in graph_mentions}
         for item in mentions:
             if item.local_id in selected:
@@ -215,10 +234,19 @@ class StanzaCandidateExtractor:
                        for other in selected.values()):
                     continue
             selected[item.local_id] = item
+        if trace is not None:
+            for mention in mentions:
+                if mention.local_id not in selected:
+                    trace.suppress(mention.local_id, "overlap")
         mentions = list(selected.values())
         identifiers = set(selected)
         retained = [fact for fact in facts if fact.subject_entity_ref in identifiers
                     and isinstance(fact.object, ProviderEntityObject) and fact.object.entity_ref in identifiers]
+        if trace is not None:
+            for fact in facts:
+                if fact not in retained:
+                    trace.suppress(fact.local_id, "missing_selected_endpoint")
+        before_aliases = retained
         retained = [fact for fact in retained if not any(
             isinstance(other.object, ProviderEntityObject)
             and isinstance(fact.object, ProviderEntityObject)
@@ -228,6 +256,10 @@ class StanzaCandidateExtractor:
             and other.predicate_id != fact.predicate_id
             and is_predicate_alias(fact.predicate_id, other.predicate_id, language)
             for other in graph_facts)]
+        if trace is not None:
+            for fact in before_aliases:
+                if fact not in retained:
+                    trace.suppress(fact.local_id, "alias")
         edges = {(item.predicate_id, item.subject_entity_ref, item.object.entity_ref)
                  for item in retained if isinstance(item.object, ProviderEntityObject)}
         for fact in graph_facts:
@@ -237,6 +269,8 @@ class StanzaCandidateExtractor:
             if key not in edges and fact.subject_entity_ref in identifiers and fact.object.entity_ref in identifiers:
                 retained.append(fact)
                 edges.add(key)
+            elif trace is not None:
+                trace.suppress(fact.local_id, "duplicate" if key in edges else "missing_selected_endpoint")
         if len({item.local_id for item in mentions}) != len(mentions):
             raise ValueError("Stanza returned duplicate named-entity spans")
         return StanzaCandidateBatch(language=language, source_digest=sha256(text.encode("utf-8")).hexdigest(),

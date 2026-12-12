@@ -987,6 +987,169 @@ from the original training page carry forward grades for the other
 51 cases. Exports identify the expanded case revision. The original
 jury input and label files remain the inputs to the automated runner.
 
+For the separate 27-message extraction baseline, run the direct class
+with an empty in-memory prior for each message. The Stanza fallback uses
+controlled transport failures and the configured local Stanza assets.
+
+```sh
+PYTHONPATH=memorii python evals/source_extraction/run_belief_world_evals.py \
+  --world vineyard --extract-only --backend fallback \
+  --config "$stanza_config" --assets "$stanza_assets" --output /tmp/vineyard-direct-stanza.json
+```
+
+`reviewed_score` compares exact mention spans and types, directed relationships,
+and exact citations against the same labels as the review page. It separates
+proposals from qualification. Task labels are counted until the extractor has
+a typed task result to compare, and property values are not scored here. The
+report identifies the label digest and retains `score` for the source-evidence
+checks that control the command's exit status. The extractor never receives
+the review labels. The replay command measures incremental graph construction
+separately.
+
+### Compare contextual extraction
+
+Run `bash evals/source_extraction/run_contextual_extraction.sh --check` with
+the same local Stanza settings described in the statement trial. This only
+checks dependencies, prompt registrations and local analysis. Omitting
+`--check` explicitly opts into paid calls, including limited prior schema
+egress. The key stays in the process environment or hidden shell prompt.
+
+The [contextual experiment](../../docs/design/contextual_extraction_trial.md)
+uses the 27 English development messages. The two original controls are
+`observe` and `expanded`. Both new arms use optional exact quote suggestions.
+Only `incremental` sends earlier admitted names, type names and predicate names.
+It requires `--allow-prior-schema` on the direct CLI. The two branch messages
+each read the same 25-message prefix. All graph changes stay in memory.
+
+Each new arm adds up to two review calls per message. The normalization
+response generates both type-only and relationship views. A separate
+verifier checks eligible relationships. Two extra English and Spanish
+controls test false support. Expect up to 218 calls before retries, at
+most 434 with primary retries. Only original results reach the replay
+consumer. Support decisions never admit facts.
+
+The new private directory contains four primary reports, `controls.json` and
+`comparison.json`. The comparison includes primary traces and losses, detached
+review costs, full denominators and gains and losses on completed pairs.
+Inspect `incremental.json` under `context.replay` for incident graph coverage
+and both branches. Incomplete stages do not earn credit. Review precision
+is relative to the annotated rows. No automatic promotion or release gate.
+Rebuild offline from the same checkout and interpreter with
+`PYTHONPATH=memorii:evals/source_extraction python3 -m belief_worlds.context_comparison DIRECTORY`.
+
+### Compare direct statement extraction
+
+Run `bash evals/source_extraction/run_statement_extraction.sh --check` for an
+offline preflight. Set `STANZA_CONFIG` and `STANZA_ASSETS` to absolute paths
+for the English configuration and local assets. Set `PYTHON` to the interpreter
+and `REPORT_ROOT` to an existing directory if the defaults are unsuitable.
+
+Omit `--check` for the live trial. Use an exported `OPENAI_API_KEY` or enter it
+at the hidden prompt. The script compares the original control, a larger
+response and timeout budget, optional source mentions, and extra event guidance.
+It sends 27 development messages four times via the direct class. Expect 108
+calls, at most 324 with confirmed retries. The script prints a new private
+directory for four receipts and `comparison.json`. A missing report stops
+the run. A completed report with failed evidence checks is retained and the
+script returns a failure after comparison.
+
+Read the [trial design](../../docs/design/statement_extraction_trial.md)
+before interpreting partial comparisons. Qualification and the strict scorer
+are unchanged. To rebuild only the comparison, run
+`PYTHONPATH=memorii:evals/source_extraction python3 -m belief_worlds.statement_comparison DIRECTORY`
+from this checkout with the same code and environment.
+
+### Direct source discovery
+
+Use `--discovery observe` on the direct command to trace proposals, selection,
+binding, verification, independent evidence and the returned graph. Omitting
+the flag keeps the existing path. Native opportunities count distinct source
+positions only. An available pair earns no relationship credit by itself.
+
+The optional [indexed experiment](../../docs/design/source_discovery.md)
+asks one model call to select positions in the original text. Each successful
+arm uses 27 calls. Retries can bring the two arms to 162 calls combined.
+Run the paid comparison only when intended. Both commands read the same
+private configuration and verified assets. Supply `OPENAI_API_KEY` privately
+or enter it at the hidden terminal prompt. Use an empty directory per pair.
+
+```sh
+export PYTHONPATH="memorii:evals/source_extraction${PYTHONPATH:+:$PYTHONPATH}"
+reports=$(mktemp -d "${TMPDIR:-/tmp}/direct-discovery.XXXXXXXX") || exit 1
+printf '%s\n' "$reports"
+for arm in observe indexed; do
+  python3 evals/source_extraction/run_belief_world_evals.py \
+    --world vineyard --extract-only --backend live --discovery "$arm" \
+    --config "$stanza_config" --assets "$stanza_assets" --output "$reports/$arm.json" \
+    || { test -s "$reports/$arm.json" || break; }
+done
+python3 -m belief_worlds.discovery "$reports/observe.json" "$reports/indexed.json" \
+  > "$reports/comparison.json"
+```
+
+The individual commands retain the independent evidence exit status. Check
+`score` for these checks and `reviewed_score` for strict extraction quality.
+`discovery.traces` holds per-source dispositions. `discovery.summary` shows
+stage counts, diagnostic gaps, precision, token usage and timing. Unknown
+usage remains null. `counts.live_provider_attempt_bounds` distinguishes real
+calls from controlled transport. Reports contain private source material.
+Keep them local. The comparison reports added and lost zero-based label
+positions. Mixed origins, incomplete evidence and incompatible runs cannot
+support adoption. Even a positive screen only warrants further testing.
+
+### Direct meaning experiment
+
+The [qualification design](../../docs/design/direct_semantic_qualification.md)
+adds an optional Python entry point for a paired experiment. Ordinary
+`--extract-only` runs leave it disabled. Use the same private Stanza config,
+verified assets, model selection and ordered source digest for both calls.
+The operator supplies local GGUF weights with a bundled tokenizer, a native
+llama-cpp-python directory, its offline dependencies, and the approved SHA256
+values for the checkpoint and runtime. The experiment never downloads assets.
+Do not use private credentials for the fallback control.
+
+```python
+from pathlib import Path
+from belief_worlds.local_meaning_reader import ReaderAssets
+from direct_meaning_report import save_trial_summary
+from run_belief_world_evals import (
+    BUNDLE_ROOT, RunSettings, run_direct_meaning_trial,
+)
+
+reader = ReaderAssets(weights, runtime_dir, dependency_dir, weight_sha256, runtime_sha256)
+settings = RunSettings("fallback", model, config_path, asset_dir)
+control_file = Path("stanza.json")
+control = run_direct_meaning_trial(BUNDLE_ROOT, settings, reader, approved_source_digest)
+save_trial_summary(control_file, control)
+```
+
+Run from a Python process with `memorii` and `evals/source_extraction` on
+`PYTHONPATH`. For live evaluation use `RunSettings("live", model, config_path,
+asset_dir)` and pass `control=control_file`. Supply the provider key only in
+your environment or through the hidden terminal prompt. Save to a different
+private path. Live evaluation can incur charges. Each source uses the usual
+provider retry policy and a single extraction result for every comparison.
+
+In `meaning_trial` compare `baseline`, `names_only` and `blind_only`. Failures
+preserve the baseline in the naming experiment and yield empty blind results.
+`comparison_attempted` and `comparison_available` distinguish a missing pair
+from a completed comparison. `cases` uses zero-based message and label positions.
+Only the original results supply evidence or authority. The in-memory result
+contains raw proposal evidence. Export only with `save_trial_summary`. This
+drops per-message extraction records, source evidence and reference text while
+retaining aggregate scores and anonymous deltas. The local read and comparison
+share a 120-second deadline. For this opt-in trial the in-memory graph issues
+one snapshot per message with its normal 60-second window plus those 120 seconds.
+The snapshot is never renewed. Other runs keep the 60-second default.
+`snapshot_expired` identifies expiry, `snapshot_unavailable` identifies a missing
+or invalid view, and `authorization_unavailable` identifies a permission failure.
+
+The two feasibility screens measure strict proposal changes on the same
+cohort. Use `score_meaning_contrasts.assess_contrasts` separately with frozen
+positive and negative member references per language after source-only
+reviews finish. Independent annotations are essential for that measurement.
+Controlled test responses demonstrate the logic only.
+
 To compare the retained citation and badge prompts on the joint
 training scenarios:
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 from time import perf_counter
-from typing import get_args
+from typing import TYPE_CHECKING, get_args
 
 from belief_worlds.catalog import (
     Delivery,
@@ -26,16 +26,31 @@ from belief_worlds.controls import score_control, score_episode, score_review_re
 from belief_worlds.conversation_forms import (
     BOOKING_ISSUER_NAMESPACE,
     CURRENT_BOOKING_REVISION,
+    DISPATCH_BOOKING,
     SCHEDULED_DELIVERY,
     booking_revision_rules,
     conversation_forms,
     conversation_source_evidence,
 )
 from belief_worlds.decision import run_decisions
-from belief_worlds.equipment_records import LATCH_MATCHED, RELEASE_CARD, RELEASE_SIGNED, equipment_records
-from belief_worlds.incident_scoring import IncidentExpectations, pinned_inputs, score_incident
+from belief_worlds.equipment_records import (
+    LATCH_MATCHED,
+    RELEASE_CARD,
+    RELEASE_SIGNED,
+    SERVICE_RECORD,
+    equipment_records,
+)
+from belief_worlds.incident_scoring import (
+    IncidentExpectations,
+    pinned_inputs,
+    score_incident,
+)
 from belief_worlds.organization_roster import load_roster_entry, staffing_claims
 from belief_worlds.producer import Backend, make_session
+from belief_worlds.reconstruction_scoring import (
+    score_extracted_statements,
+    score_reconstruction,
+)
 from belief_worlds.replay import (
     DisputeRecord,
     ReplayGraph,
@@ -55,6 +70,7 @@ from belief_worlds.replay_context import (
     ReplayProfile,
     SourceReceipt,
 )
+from belief_worlds.reviewed_extraction_scoring import score_reviewed_extraction
 from belief_worlds.scoring import score_checkpoint, score_opening
 from belief_worlds.vineyard import (
     RELEASE_ACTORS,
@@ -63,11 +79,10 @@ from belief_worlds.vineyard import (
     load_vineyard,
 )
 from belief_worlds.vineyard import WORLD as VINEYARD_WORLD
-from pydantic import TypeAdapter
-from run_belief_extractor_evals import _live_key
-
+from build_belief_world_grading import read_vineyard_extraction_labels
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedRecordRule,
+    BusinessEvidenceProfile,
     ConversationFactRule,
     ConversationProofIssuer,
     ConversationProofProfile,
@@ -79,11 +94,22 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceStage,
     VersionedSlotRule,
 )
+from memorii.core.semantic_ingestion.belief_entity_discovery import CONTEXT_MODES, Mode
 from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
     luna_graph_contract,
     luna_graph_examples,
 )
 from memorii.tools.identity_hygiene import scan_vineyard_report_identity
+from pydantic import TypeAdapter
+from run_belief_extractor_evals import _live_key
+
+if TYPE_CHECKING:
+    from belief_worlds.discovery_session import DiscoverySession
+    from belief_worlds.local_meaning_reader import ReaderAssets
+    from belief_worlds.meaning_trial import DirectMeaningTrial
+    from memorii.core.semantic_ingestion.belief_entity_meaning import MeaningProbe
+
+
 
 BUNDLE_ROOT = Path(__file__).resolve().parent / "belief_worlds"
 DEFAULT_MODEL = "gpt-6-luna"
@@ -111,7 +137,9 @@ def _code_digest() -> str:
         raise RuntimeError("Belief extraction class is unavailable")
     core = Path(source.origin).parent
     evaluator = Path(__file__).resolve().parent
-    files = [Path(__file__).resolve(), *core.glob("belief_entity_*.py"), *core.glob("stanza_only_*.py"),
+    files = [Path(__file__).resolve(), evaluator / "in_memory_belief_graph.py", evaluator / "build_belief_world_grading.py",
+             *core.glob("belief_entity_*.py"), *core.glob("stanza_only_*.py"),
+             *core.glob("stanza_candidate_*.py"), core / "stanza_graph_candidates.py",
              *(evaluator / "belief_worlds").glob("*.py")]
     data = [(path.name, hashlib.sha256(path.read_bytes()).hexdigest()) for path in files]
     return hashlib.sha256(json.dumps(sorted(data)).encode()).hexdigest()
@@ -126,6 +154,7 @@ class _Execution:
                  conversation_proof: ConversationProofProfile | None = None,
                  organization_affiliations: tuple[OrganizationAffiliation, ...] = (),
                  source_evidence_forms: tuple[SourceEvidenceForm, ...] = (),
+                 business_profile: BusinessEvidenceProfile | None = None,
                  replay_profile: ReplayProfile | None = None) -> None:
         self.bundle = bundle
         self.settings = settings
@@ -138,12 +167,15 @@ class _Execution:
         self.conversation_proof = conversation_proof
         self.organization_affiliations = organization_affiliations
         self.source_evidence_forms = source_evidence_forms
+        self.business_profile = business_profile
         self.replay_profile = replay_profile
         self.runs: dict[tuple, ReplayRun] = {}
         self.dispatches: list[SourceStage] = []
         self.identities: set[tuple[str, str]] = set()
+        self.native_manifests: set[tuple[str, str, str]] = set()
 
-    def _session(self, deliveries: tuple[Delivery, ...], scope: str):
+    def _session(self, deliveries: tuple[Delivery, ...], scope: str, *, probe: MeaningProbe | None = None,
+                 discovery: DiscoverySession | None = None):
         session = make_session(
             (item.message for item in deliveries), scope=scope, language=self.bundle.language,
             correction_actors=self.bundle.correction_actors if scope == self.bundle.scope else (),
@@ -157,11 +189,15 @@ class _Execution:
             conversation_proof=self.conversation_proof if scope == self.bundle.scope else None,
             organization_affiliations=self.organization_affiliations if scope == self.bundle.scope else (),
             source_evidence_forms=self.source_evidence_forms if scope == self.bundle.scope else (),
+            business_profile=self.business_profile if scope == self.bundle.scope else None,
+            probe=probe, discovery=discovery,
         )
         self.identities.add((
             hashlib.sha256(session.qualification.model_dump_json().encode()).hexdigest(),
             hashlib.sha256(session.policy.model_dump_json().encode()).hexdigest(),
         ))
+        if session.native_manifest is not None:
+            self.native_manifests.add(session.native_manifest)
         return session
 
     def run(self, deliveries: tuple[Delivery, ...], *, scope: str | None = None) -> ReplayRun:
@@ -424,8 +460,9 @@ def _incident_evidence(
     }
 
 
-def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) -> dict:
-    """Run the authored Vineyard history and two independent continuations."""
+def _vineyard_execution(
+    root: Path, settings: RunSettings, credential: str | None, *, replay_graph: bool,
+) -> tuple[_Execution, Delivery, OrganizationAffiliation]:
     bundle, release = load_vineyard(root)
     forms, policy = equipment_records(bundle.scope, service_actors=SERVICE_ACTORS, release_actors=RELEASE_ACTORS)
     conversation, conversation_policy = conversation_forms(
@@ -438,17 +475,229 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
     source_forms, source_policy = conversation_source_evidence(
         bundle.scope, dispatch_actors=bundle.correction_actors, release_actors=RELEASE_ACTORS,
     )
-    replay_profile = _incident_replay_profile(bundle.scope, (*bundle.deliveries, release))
+    replay_profile = _incident_replay_profile(bundle.scope, (*bundle.deliveries, release)) if replay_graph else None
     execution = _Execution(
         bundle, settings, credential, record_forms=forms, conversation=conversation,
         record_policy=(*policy, *conversation_policy, *revision_policy, *count_policy, *source_policy), versioned_slots=revisions,
         conversation_issuers=(*issuers, *count_issuers), conversation_proof=count_profile,
         organization_affiliations=(affiliation,),
         source_evidence_forms=source_forms,
+        business_profile=BusinessEvidenceProfile(
+            scope=bundle.scope, language="en",
+            source_classes=("staff", "supplier", "customer", SERVICE_RECORD, DISPATCH_BOOKING),
+            actor_issuer_namespace=source_forms[0].actor_issuer_namespace,
+        ),
         replay_profile=replay_profile,
     )
+    return execution, release, affiliation
+
+
+def _vineyard_extraction_report(root: Path, settings: RunSettings, credential: str | None, *,
+                                trial: DirectMeaningTrial | None = None, discovery: Mode | None = None) -> dict:
+    """Score direct class output with an empty prior or explicitly authorized history."""
+    if discovery is not None and (trial is not None or discovery not in get_args(Mode)
+                                  or (discovery != "observe" and settings.backend != "live")):
+        raise ValueError("Incompatible direct discovery selection")
+    execution, release, affiliation = _vineyard_execution(root, settings, credential, replay_graph=discovery == "incremental")
+    bundle = execution.bundle
+    deliveries = (*bundle.deliveries, release)
+    from belief_worlds.meaning_trial import run_direct_messages
+
+    probe = trial.prepare(tuple(item.message for item in deliveries)) if trial is not None else None
+
+    if len({item.locator for item in deliveries}) != len(deliveries):
+        raise ValueError("A direct evaluation requires distinct message locators")
+    messages = {delivery.locator: delivery.message for delivery in deliveries}
+    experiment = None
+    if discovery is not None:
+        from belief_worlds.discovery_session import DiscoverySession
+
+        experiment = DiscoverySession(discovery, messages,
+                                      opening_count=bundle.opening_count if discovery == "incremental" else None)
+    session = execution._session(deliveries, bundle.scope, probe=probe, discovery=experiment)
+    contextual = None
+    if experiment and discovery in CONTEXT_MODES:
+        from belief_worlds.context_run import run_context
+
+        contextual = run_context(messages, session, bundle.scope, experiment, execution.replay_profile)
+        results, reviews = contextual.results, {}
+    else:
+        results, reviews = run_direct_messages(messages, session, bundle.scope, probe=probe)
+    if list(messages) != list(results) or any(results[k].source != SourceReference.from_message(m)
+                                               for k, m in messages.items()):
+        raise ValueError("Direct result order or source mismatch")
+    traces = experiment.freeze(messages) if experiment is not None else None
+
+    fixture = root / "world_drafts"
+    reference = (fixture / "vineyard_expected_graph.json").read_bytes()
+    incident = (fixture / "vineyard_graph_expectations.json").read_bytes()
+    supplement = (fixture / "vineyard_reconstruction_expectations.json").read_bytes()
+    corpus = (fixture / "vineyard_equipment_depot.json").read_bytes()
+    if not pinned_inputs(
+        IncidentExpectations.model_validate_json(incident), corpus, reference,
+        (fixture / "vineyard_release_branch.json").read_bytes(),
+        (fixture / "vineyard_public_roster.json").read_bytes(),
+    ):
+        raise ValueError("Vineyard extraction requires the original source and reference bytes")
+    reference_graph = json.loads(reference)
+    score = score_extracted_statements(supplement, reference_graph, messages, results)
+    review = read_vineyard_extraction_labels(
+        {**json.loads(corpus), "expected_graph": reference_graph}, world_drafts=fixture,
+    )
+    reviewed_score = score_reviewed_extraction(review, messages, results)
+    assessment = trial.score(review, messages, results, reviews, session) if trial is not None else None
+    prompt = luna_graph_contract()
+    config_digest, manifest_digest, analyzer = session.native_manifest or (None, None, None)
+    attempts = {
+        "lower": sum(value.provider_dispatch_bounds.lower for value in results.values()),
+        "upper": sum(value.provider_dispatch_bounds.upper for value in results.values()),
+    }
+    phases = ["opening"] * bundle.opening_count + ["question", "signed_release"]
+    report = {
+        "report_version": 2, "mode": "extraction_only", "entrypoint": "BeliefAwareEntityExtractor.extract",
+        "world": VINEYARD_WORLD, "language": bundle.language, "backend": settings.backend, "model": settings.model,
+        "prior": "incremental_in_memory" if discovery == "incremental" else "empty_in_memory",
+        "identity": {
+            "evaluator_and_extractor_sha256": _code_digest(),
+            "prefix_sha256": _receipt_digest(bundle.deliveries[:bundle.opening_count]),
+            "reference_sha256": hashlib.sha256(reference).hexdigest(),
+            "extraction_expectations_sha256": hashlib.sha256(supplement).hexdigest(),
+            "reviewed_labels_sha256": review["sha256"],
+            "incident_expectations_sha256": hashlib.sha256(incident).hexdigest(),
+            "roster_sha256": affiliation.evidence.digest,
+            "luna_prompt_registration_sha256": prompt.registration_digest,
+            "luna_examples_sha256": hashlib.sha256(json.dumps(luna_graph_examples()).encode()).hexdigest(),
+            "native_profile_sha256": config_digest,
+            "native_asset_manifest_sha256": manifest_digest,
+            "native_analyzer_fingerprint": analyzer,
+        },
+        "score": score,
+        "reviewed_score": reviewed_score,
+        **({"meaning_trial": assessment} if assessment is not None else {}),
+        "counts": {
+            "messages": len(results),
+            "entity_proposals": dict(Counter(item.disposition for value in results.values() for item in value.entities)),
+            "relationship_proposals": dict(Counter(
+                item.disposition for value in results.values() for item in value.relationships
+            )),
+            "transport_attempt_bounds": attempts,
+            "live_provider_attempt_bounds": attempts if settings.backend == "live" else {"lower": 0, "upper": 0},
+        },
+        "cases": [
+            {"delivery": delivery.locator, "phase": phase, "result": results[delivery.locator].model_dump(mode="json")}
+            for delivery, phase in zip(deliveries, phases, strict=True)
+        ],
+    }
+
+
+    if experiment is not None and traces is not None:
+        from belief_worlds.context_run import per_message_precision
+        from belief_worlds.discovery import discovery_summary
+
+        identity = report["identity"]
+        identity["luna_prompt_registration_sha256"] = experiment.registration
+        identity["luna_examples_sha256"] = experiment.examples
+        report["discovery"] = experiment.receipt(
+            identity, execution.identities, _receipt_digest(deliveries), traces,
+            discovery_summary(review, messages, results, traces),
+        )
+        report["discovery"]["per_message_precision"] = per_message_precision(review, messages, results)
+        if contextual is not None:
+            report["context"] = contextual.grade(review, messages)
+            reviews_sent = sum(s["dispatches"] for s in report["context"]["cost"].values())
+            report["counts"]["review_dispatches"] = reviews_sent
+            report["counts"]["primary_attempt_bounds"] = attempts
+            report["counts"]["live_provider_attempt_bounds"] = {
+                key: total + reviews_sent for key, total in attempts.items()
+            }
+            if contextual.opening is not None:
+                execution.dispatches.extend(step.source for run in (contextual.opening, *contextual.branches.values())
+                                            for step in run.steps)
+                report["context"]["replay"] = _graph_report(
+                    root, settings, execution, release, affiliation, contextual.opening,
+                    contextual.branches, experiment.registration,
+                )
+        if violations := scan_vineyard_report_identity(report):
+            raise ValueError(f"Invalid discovery report identities: {violations}")
+    return report
+
+
+def run_direct_meaning_trial(root: Path, settings: RunSettings, assets: ReaderAssets,
+                             source_digest: str, *, control: Path | None = None) -> dict:
+    """Explicit Python opt-in only. Reject a stale local control before any live dispatch."""
+    import math
+    import time
+
+    from belief_worlds.local_meaning_reader import LocalMeaningReader
+    from belief_worlds.meaning_trial import DirectMeaningTrial
+    from memorii.core.prompts.registry import PromptRegistry
+    from memorii.core.prompts.runtime_manifest import PromptOwner
+    from memorii.core.semantic_ingestion.belief_entity_meaning_contracts import (
+        MeaningComparisons,
+        MeaningRead,
+    )
+
+    def registrations() -> dict[str, str]:
+        return {
+            ref: PromptRegistry().load(ref, owner=PromptOwner.MEANING_PROBE, output_model=model).registration_digest
+            for ref, model in (("source_meaning_read:v1", MeaningRead),
+                               ("source_meaning_compare:v1", MeaningComparisons))
+        }
+
+    code, prompts = _code_digest(), registrations()
+    if settings.backend == "live":
+        if control is None:
+            raise ValueError("A local control report is required")
+        saved = json.loads(control.read_bytes())
+        if (saved["backend"] != "fallback" or saved["identity"]["evaluator_and_extractor_sha256"] != code
+                or settings.model != saved["model"] or settings.config is None
+                or hashlib.sha256(settings.config.read_bytes()).hexdigest() != saved["identity"]["native_profile_sha256"]
+                or luna_graph_contract().registration_digest != saved["identity"]["luna_prompt_registration_sha256"]
+                or hashlib.sha256(json.dumps(luna_graph_examples()).encode()).hexdigest() != saved["identity"]["luna_examples_sha256"]
+                or saved["meaning_trial"]["source_digest"] != source_digest
+                or saved["meaning_trial"]["prompt_digests"] != prompts):
+            raise ValueError("Control and live trial inputs differ")
+    with LocalMeaningReader(assets) as reader:
+        if settings.backend == "live" and reader.fingerprint != saved["meaning_trial"]["reader_digest"]:
+            raise ValueError("Local reader differs from the control")
+        key = _live_key() if settings.backend == "live" else None
+        trial = DirectMeaningTrial(reader, reader.fingerprint, source_digest, reader.current, time.monotonic() + 7200)
+        start = time.monotonic()
+        report = _vineyard_extraction_report(root, settings, key, trial=trial)
+        if code != _code_digest() or registrations() != prompts or not reader.current():
+            raise ValueError("Trial configuration changed")
+        warm = sorted(reader.times[1:])
+        report["meaning_trial"].update(
+            prompt_digests=prompts, weight_digest=assets.weight_digest, runtime_digest=assets.runtime_digest,
+            elapsed_seconds=time.monotonic() - start, worker_peak_rss_bytes=reader.peak_rss_bytes,
+            local_calls=len(reader.times), local_failures=dict(Counter(reader.failures)),
+            first_call_seconds=reader.times[0] if reader.times else None,
+            warm_p95_seconds=warm[math.ceil(0.95 * len(warm)) - 1] if warm else None,
+        )
+        return report
+
+
+def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) -> dict:
+    """Run the authored Vineyard history and two independent continuations."""
+    execution, release, affiliation = _vineyard_execution(root, settings, credential, replay_graph=True)
+    bundle = execution.bundle
+    replay_profile = execution.replay_profile
+    assert replay_profile is not None
     deliveries = bundle.deliveries[:bundle.opening_count]
     opening = execution.run(deliveries)
+    tails = {"question": execution.fork(opening, bundle.deliveries[-1]),
+             "signed_release": execution.fork(opening, release)}
+    return _graph_report(root, settings, execution, release, affiliation, opening, tails,
+                         luna_graph_contract().registration_digest)
+
+
+def _graph_report(root: Path, settings: RunSettings, execution: _Execution, release: Delivery,
+                  affiliation: OrganizationAffiliation, opening: ReplayRun, tails: dict[str, ReplayRun],
+                  registration: str) -> dict:
+    bundle = execution.bundle
+    replay_profile = execution.replay_profile
+    assert replay_profile is not None
+    deliveries = bundle.deliveries[:bundle.opening_count]
     disputes = TypeAdapter(tuple[DisputeRecord, ...])
 
     def state(run: ReplayRun) -> dict:
@@ -469,7 +718,7 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
     base = state(opening)
     branches = {}
     for name, delivery in (("question", bundle.deliveries[-1]), ("signed_release", release)):
-        tail = execution.fork(opening, delivery)
+        tail = tails[name]
         step, = tail.steps
         if step.before is not opening.graph or tail.graph.cursor != bundle.opening_count + 1:
             raise ValueError("Vineyard incremental branch did not fork the same learned graph")
@@ -497,10 +746,17 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
         **_incident_evidence(replay_profile, opening.graph, deliveries),
     }
     comparison = compare_vineyard(reference, bundle, opening_report, branches)
+    messages = {item.message.source_id: item.message for item in (*bundle.deliveries, release)}
     construction = score_incident(
-        spec, reference, {item.message.source_id: item.message for item in (*bundle.deliveries, release)},
-        opening_report, branches, comparison, canonical_inputs=canonical,
+        spec, reference, messages, opening_report, branches, comparison, canonical_inputs=canonical,
     )
+    supplement_bytes = (fixture_path / "vineyard_reconstruction_expectations.json").read_bytes()
+    reconstruction = score_reconstruction(
+        supplement_bytes, reference, messages, opening_report, branches, construction, canonical_inputs=canonical,
+    )
+    if len(execution.native_manifests) > 1:
+        raise ValueError("Vineyard opening and branches selected different native manifests")
+    config_sha, manifest_sha, analyzer_fingerprint = next(iter(execution.native_manifests), (None, None, None))
     report = {
         "report_version": 2, "world": VINEYARD_WORLD, "language": "en", "scope": bundle.scope,
         "backend": settings.backend, "model": settings.model,
@@ -509,14 +765,25 @@ def _vineyard_report(root: Path, settings: RunSettings, credential: str | None) 
             "reference_sha256": hashlib.sha256(reference_bytes).hexdigest(),
             "public_roster_sha256": affiliation.evidence.digest,
             "graph_expectations_sha256": hashlib.sha256(spec_bytes).hexdigest(),
+            "reconstruction_expectations_sha256": hashlib.sha256(supplement_bytes).hexdigest(),
+            "luna_prompt_registration_sha256": registration,
+            "luna_examples_sha256": hashlib.sha256(json.dumps(luna_graph_examples()).encode()).hexdigest(),
             "qualification_and_policy": [list(pair) for pair in sorted(execution.identities)],
-            "native_profile_sha256": hashlib.sha256(settings.config.read_bytes()).hexdigest() if settings.config else None,
+            "native_profile_sha256": config_sha,
+            "native_asset_manifest_sha256": manifest_sha,
+            "native_analyzer_fingerprint": analyzer_fingerprint,
         },
+        "luna_transport": {
+            "controlled": "controlled_responses",
+            "fallback": "controlled_failures",
+            "live": "live_sdk",
+        }[settings.backend],
         "usage": execution.usage(),
         "opening": opening_report,
         "branches": branches,
         "comparison": comparison,
         "construction": construction,
+        "reconstruction": reconstruction,
     }
     if violations := scan_vineyard_report_identity(report):
         raise ValueError(f"Invalid behavioral report identities: {violations}")
@@ -562,7 +829,11 @@ def _verification_failures(row: dict, backend: Backend) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--allow-prior-schema", action="store_true",
+                        help="Allow incremental extraction to send bounded prior schema hints")
+    parser.add_argument("--discovery", action="append", choices=get_args(Mode),
+                        help="Select one direct extraction profile, including the statement trial")
     parser.add_argument("mode", nargs="?", default="all", choices=("all", "validate", "replay", "incremental", "decision"))
     parser.add_argument("--world", action="append")
     parser.add_argument("--language", choices=("en", "es"), action="append")
@@ -572,20 +843,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--assets", type=Path)
     parser.add_argument("--bundle-root", type=Path, default=BUNDLE_ROOT)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--extract-only", action="store_true", help="Grade Vineyard direct extractor output output")
     args = parser.parse_args(argv)
+    profile = None
+    if args.discovery:
+        if len(args.discovery) != 1 or not args.extract_only:
+            parser.error("--discovery requires exactly one profile with --extract-only")
+        profile = args.discovery[0]
+        if profile != "observe" and args.backend != "live":
+            parser.error("This discovery profile requires --backend live")
+    if args.allow_prior_schema != (profile == "incremental"):
+        parser.error("--allow-prior-schema and --discovery incremental must be selected together")
+    if args.extract_only and args.world != [VINEYARD_WORLD]:
+        parser.error("--extract-only currently requires --world vineyard")
     if args.mode != "validate" and args.backend != "controlled" and (args.config is None or args.assets is None):
         parser.error("--config and --assets are required for the live and fallback producers")
     if args.world and VINEYARD_WORLD in args.world:
         if args.world != [VINEYARD_WORLD] or args.language not in (None, ["en"]) or args.mode != "all":
             parser.error("Vineyard currently runs alone in English in all mode")
         settings = RunSettings(args.backend, args.model, args.config, args.assets)
-        report = _vineyard_report(args.bundle_root, settings, _live_key() if args.backend == "live" else None)
+        credential = _live_key() if args.backend == "live" else None
+
+        report = (_vineyard_extraction_report(args.bundle_root, settings, credential, discovery=profile)
+                  if args.extract_only else _vineyard_report(args.bundle_root, settings, credential))
         if args.output is None:
             print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
             _write(args.output, report)
             print(f"Report saved to {args.output}")
-        return 0 if report["construction"]["status"] == "passed" else 1
+        if "replay" in report.get("context", {}) and not report["context"]["replay"]["reconstruction"]["passed"]:
+            return 1
+        outcome = report["score"] if args.extract_only else report["reconstruction"]
+        return 0 if outcome["passed"] else 1
     worlds = world_names(args.bundle_root)
     if args.world is not None and any(world not in worlds for world in args.world):
         parser.error(f"--world must be one of {', '.join(worlds)}")

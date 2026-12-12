@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -10,6 +11,11 @@ from threading import Lock
 from pydantic import ValidationError
 
 from memorii.core.semantic_ingestion.belief_entity_assessment import assess_resolved
+from memorii.core.semantic_ingestion.belief_entity_business_evidence import (
+    business_profile_applies,
+    qualify_business_record,
+    refine_stanza_types,
+)
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     BeliefPolicy,
     DispatchDiagnostic,
@@ -33,6 +39,15 @@ from memorii.core.semantic_ingestion.belief_entity_conversation_proof import (
     qualify_conversation_proof,
     verify_conversation_proof,
 )
+from memorii.core.semantic_ingestion.belief_entity_discovery import (
+    CONTEXT_MODES,
+    STATEMENT_MODES,
+    DiscoveryProfile,
+    DiscoveryTrace,
+    IndexedDispatch,
+)
+from memorii.core.semantic_ingestion.belief_entity_mentions import with_nominal_mentions
+from memorii.core.semantic_ingestion.belief_entity_nominations import with_nominations
 from memorii.core.semantic_ingestion.belief_entity_qualification import (
     qualify_attested_records,
     qualify_candidate,
@@ -48,6 +63,8 @@ from memorii.core.semantic_ingestion.belief_entity_versioned_slot import (
     qualify_versioned_slot,
     verify_versioned_slot,
 )
+from memorii.core.semantic_ingestion.context_dispatch import ContextTrial, ReviewClient
+from memorii.core.semantic_ingestion.contracts import ProviderSemanticProposal
 from memorii.core.semantic_ingestion.luna_project_assertion_transport import ProjectAssertionDispatchResult
 from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
     LunaRecoveryDispatchProgressV2,
@@ -56,8 +73,12 @@ from memorii.core.semantic_ingestion.luna_recovery_dispatch import (
 )
 from memorii.core.semantic_ingestion.openai_responses_project_assertions import OpenAIResponsesSdkFactory
 from memorii.core.semantic_ingestion.stanza_candidate_extraction import StanzaCandidateBatch, StanzaCandidateExtractor
+from memorii.core.semantic_ingestion.stanza_only_candidate import StanzaOnlyCandidateV1
 from memorii.core.semantic_ingestion.stanza_only_luna_transport import StanzaOnlyLunaTransport
 from memorii.core.semantic_ingestion.stanza_only_runtime import StanzaOnlyRequestV1, StanzaOnlyRuntime
+from memorii.core.semantic_ingestion.statement_extraction import MentionSuggestion, build_suggestions
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -97,14 +118,49 @@ class _SourceJournal:
 
 
 class _ObservedStanza(StanzaCandidateExtractor):
-    def __init__(self, extractor: StanzaCandidateExtractor) -> None:
+    def __init__(self, extractor: StanzaCandidateExtractor, trace: DiscoveryTrace | None = None) -> None:
+        self.trace = trace
         self._delegate = extractor
         self.attempted = False
         self.batch: StanzaCandidateBatch | None = None
+        self.prepared: StanzaCandidateBatch | None = None
+        self._augmented: StanzaCandidateBatch | None = None
+        self._local_trace: DiscoveryTrace | None = None
 
-    def extract(self, *, text: str, language: str) -> StanzaCandidateBatch:
+    def prepare(self, message: SourceMessage, fingerprint: str) -> tuple[MentionSuggestion, ...]:
+        if not message.language:
+            raise ValueError("Missing analysis language")
+        self._local_trace = self.trace.hint_analysis() if self.trace else None
+        raw = self._delegate.extract(text=message.text, language=message.language, trace=self._local_trace)
+        if (raw.source_digest, raw.language, raw.analyzer_fingerprint) != (
+            message.digest, message.language, fingerprint,
+        ):
+            raise ValueError("Unbound local analysis")
+        self.prepared = raw
+        self._augmented = with_nominal_mentions(raw, message.text)
+        return build_suggestions(self._augmented, message.text)
+
+    def extract(self, *, text: str, language: str, trace: DiscoveryTrace | None = None) -> StanzaCandidateBatch:
         self.attempted = True
-        self.batch = self._delegate.extract(text=text, language=language)
+        observer = self.trace or trace
+        if self._augmented is not None and self.prepared is not None:
+            if self.prepared.source_digest != sha256(text.encode()).hexdigest() or language != self.prepared.language:
+                raise ValueError("Unbound native recovery")
+            self.batch = self._augmented
+            if observer is not None and self._local_trace is not None:
+                observer.recover_hints(self._local_trace)
+                observer.proposal("selected", self.prepared.proposal)
+                observer.proposal("converted", self.batch.proposal)
+            return self.batch
+        if observer is None:
+            batch = self._delegate.extract(text=text, language=language)
+        else:
+            observer.native()
+            batch = self._delegate.extract(text=text, language=language, trace=observer)
+            observer.proposal("selected", batch.proposal)
+        self.batch = with_nominal_mentions(batch, text)
+        if observer is not None:
+            observer.proposal("converted", self.batch.proposal)
         return self.batch
 
 
@@ -117,7 +173,11 @@ class BeliefAwareEntityExtractor:
                  processing_is_authorized: Callable[[SourceMessage], bool],
                  current_egress_permit: Callable[[SourceMessage, str], SourceEgressPermit | None],
                  qualification: QualificationPack, policy: BeliefPolicy,
-                 clock: Callable[[], datetime] = _now) -> None:
+                 clock: Callable[[], datetime] = _now,
+                 discovery: DiscoveryProfile | None = None,
+                 capture: Callable[[SourceMessage, StanzaOnlyCandidateV1, tuple[MemberDiagnostic, ...],
+                                    frozenset[str]], None]
+                 | None = None) -> None:
         self._analyzer = extractor
         self._manifests = dict(manifests)
         self._selection = selection_digest
@@ -130,11 +190,21 @@ class BeliefAwareEntityExtractor:
         self._orientations = slot_orientations(self._qualification)
         self._policy = BeliefPolicy.model_validate(policy)
         self._clock = clock
+        self._capture = capture
+        if discovery is not None and (capture is not None or discovery.selection != selection_digest
+                                      or discovery.model != model):
+            raise ValueError("Discovery requires one matching direct profile")
+        self._discovery = discovery
 
     def _source_denial(self, message: SourceMessage) -> str | None:
         if not message.text or sha256(message.text.encode("utf-8")).hexdigest() != message.digest:
             return "source_binding_mismatch"
-        return None if self._can_process(message) is True else "source_processing_unauthorized"
+        if self._can_process(message) is not True:
+            return "source_processing_unauthorized"
+        profile = self._discovery
+        if profile and not profile.permitted(message, profile.run_id, profile.mode):
+            return "discovery_unauthorized"
+        return None
 
     def source_processing_is_authorized(self, message: SourceMessage) -> bool:
         """Check the exact envelope and current host processing permission."""
@@ -144,26 +214,54 @@ class BeliefAwareEntityExtractor:
     def _unavailable(message: SourceMessage, reason: str, *, diagnostics: SourceDiagnostics | None = None,
                      bounds: ProviderDispatchBounds | None = None) -> SourceStage:
         base = diagnostics or SourceDiagnostics()
-        return SourceStage(message=message, outcome="unavailable", source_diagnostics=base.model_copy(update={"reason": reason}),
+        return SourceStage(message=message, outcome="unavailable", source_diagnostics=base.model_copy(update={
+            "reason": reason, "prebinding": "unavailable", "nominations": (),
+        }),
             provider_dispatch_bounds=bounds or ProviderDispatchBounds(lower=0, upper=0),
             unresolved=(UnresolvedItem(reason=reason),))
 
     def extract_source(self, message: SourceMessage) -> SourceStage:
+        return self._extract_source(message, None)
+
+    def _context_allowed(self, trial: ContextTrial) -> bool:
+        profile = self._discovery
+        if (not profile or not profile.permits_trial or not profile.permits_trial(trial)
+                or not trial.active() or self._source_denial(trial.message) is not None):
+            return False
+        for item in (*trial.sources, trial.message):
+            if item.scope != trial.message.scope or self._source_denial(item) is not None:
+                return False
+            try:
+                permit = SourceEgressPermit.model_validate(self._egress(item, self._model))
+            except ValidationError:
+                return False
+            if not permit.applies(item, self._model, self._clock()):
+                return False
+        return trial.current() and profile.permits_trial(trial)
+
+    def _extract_source(self, message: SourceMessage, trace: DiscoveryTrace | None,
+                        context: ContextTrial | None = None) -> SourceStage:
         """Check host authority, run the real producer, bind and locally qualify its members."""
         message = SourceMessage.model_validate(message)
+        if self._discovery and self._discovery.mode in CONTEXT_MODES and context is None:
+            return self._unavailable(message, "discovery_unauthorized")
         denial = self._source_denial(message)
         if denial is not None:
             return self._unavailable(message, denial)
         request = StanzaOnlyRequestV1.for_source(source_id=message.source_id, source_digest=message.digest,
             source_text=message.text, language=message.language or "und", selection_digest=self._selection)
         journal = _SourceJournal(request)
-        analyzer = _ObservedStanza(self._analyzer)
+        analyzer = _ObservedStanza(self._analyzer, trace)
+        profile = self._discovery
+        indexed = IndexedDispatch(message, profile) if profile and profile.mode == "indexed" else None
         dispatches: list[DispatchDiagnostic] = []
         rejected: list[MemberDiagnostic] = []
         missing_credentials = False
+        nomination: ProviderSemanticProposal | None = None
 
         def authorized(current: StanzaOnlyRequestV1) -> bool:
-            return current == request and self._can_process(message) is True
+            return (current == request and self._source_denial(message) is None
+                    and (context is None or self._context_allowed(context)))
 
         def credentials() -> str | None:
             nonlocal missing_credentials
@@ -171,11 +269,29 @@ class BeliefAwareEntityExtractor:
             missing_credentials = not value
             return value
 
+        trial = profile if profile and profile.mode in STATEMENT_MODES else None
+        suggestions = None
+        if trial is not None and trial.mode in ("suggested", "events", *CONTEXT_MODES):
+            manifest = self._manifests.get(message.language or "")
+            if manifest is None or not authorized(request):
+                return self._unavailable(message, "local_analysis_unavailable")
+            try:
+                suggestions = analyzer.prepare(message, manifest[1])
+            except (OSError, ValueError):
+                return self._unavailable(message, "local_analysis_unavailable")
+            if not authorized(request):
+                return self._unavailable(message, "source_processing_unauthorized")
+            if trace is not None:
+                trace.suggestions(len(suggestions))
         transport = StanzaOnlyLunaTransport(model=self._model, is_authorized=authorized,
-                                            credential_resolver=credentials, sdk_factory=self._sdk)
+                                            credential_resolver=credentials, sdk_factory=self._sdk,
+                                            indexed=indexed, trace=trace, profile=trial, suggestions=suggestions,
+                                            hints=context.hints if context else ())
 
         def dispatch(current: StanzaOnlyRequestV1, *, source_text: str,
                      permit: Callable[[], bool]) -> ProjectAssertionDispatchResult:
+            nonlocal nomination
+
             def source_egress_permitted() -> bool:
                 supplied = self._egress(message, self._model)
                 if supplied is None:
@@ -186,7 +302,20 @@ class BeliefAwareEntityExtractor:
                     return False
                 return egress.applies(message, self._model, self._clock()) and permit()
 
-            result = transport(current, source_text=source_text, permit=source_egress_permitted)
+            ordinal = len(dispatches) + 1
+            if trace is not None:
+                trace.begin(ordinal)
+            result = transport(current, source_text=source_text, permit=source_egress_permitted, ordinal=ordinal)
+            if indexed is not None and result.outcome == "accepted" and not indexed.matches(
+                message, current.selection_digest, ordinal, result.proposal,
+            ):
+                result = ProjectAssertionDispatchResult("rejected", dispatched=result.dispatched)
+            if trace is not None:
+                if result.proposal is not None:
+                    trace.proposal("converted", result.proposal)
+                for item in result.rejected_members:
+                    trace.rejection(item.local_id, item.reason)
+            nomination = result.proposal
             dispatches.append(DispatchDiagnostic(ordinal=len(dispatches) + 1, outcome=result.outcome,
                                                   dispatched=result.dispatched))
             rejected.extend(MemberDiagnostic(member_id=item.local_id, stage="transport", disposition="rejected", reason=item.reason)
@@ -206,14 +335,39 @@ class BeliefAwareEntityExtractor:
         bounds = journal.bounds()
         if not authorized(request):
             return self._unavailable(message, "source_processing_unauthorized", diagnostics=diagnostics, bounds=bounds)
+        if business_profile_applies(message, self._qualification.business_profile):
+            batch = analyzer.batch
+            manifest = self._manifests.get(message.language or "")
+            if batch is not None and manifest is not None and (
+                batch.source_digest, batch.language, batch.analyzer_fingerprint,
+            ) == (message.digest, message.language, manifest[1]):
+                nomination = batch.proposal
+            if nomination is not None:
+                diagnostics = with_nominations(diagnostics, nomination, message.text)
         if run is None or run.candidate is None:
             return self._with_independent_source_facts(
                 self._without_candidate(message, diagnostics, bounds, missing_credentials, run is not None), analyzer,
             )
         candidate = run.candidate
+        if indexed is not None and candidate.origin == "luna" and not indexed.verified(candidate, len(dispatches)):
+            return self._unavailable(message, "indexed_binding_mismatch", diagnostics=diagnostics, bounds=bounds)
+        if trace is not None:
+            trace.proposal("bound", candidate.proposal, candidate)
         rejected.extend(MemberDiagnostic(member_id=member, stage="binding", disposition="rejected", reason="invalid_source_evidence")
                         for member in candidate.rejected_members)
         entities, relationships, qualification, unresolved = qualify_candidate(message, candidate, self._qualification)
+        if trace is not None:
+            trace.source("verified", entities, relationships)
+        if self._capture is not None:
+            # This optional observer is isolated from the existing extraction path.
+            try:
+                self._capture(message.model_copy(deep=True), candidate.model_copy(deep=True),
+                              tuple(item.model_copy(deep=True) for item in (*rejected, *qualification)),
+                              frozenset(item.member_id for item in entities if item.distinguishing_key is None
+                                        and item.issuer_namespace is None and item.literal is None
+                                        and all(issue.member_id != item.member_id for issue in unresolved)))
+            except (OSError, ValueError, TypeError, RuntimeError, LookupError):
+                _LOGGER.warning("Optional candidate capture failed")
         failures = tuple(UnresolvedItem(member_id=item.member_id, reason=item.reason) for item in rejected)
         diagnostics = diagnostics.model_copy(update={"members": (*rejected, *qualification)})
         return self._with_independent_source_facts(SourceStage(message=message, entities=entities, relationships=relationships,
@@ -221,34 +375,47 @@ class BeliefAwareEntityExtractor:
             source_diagnostics=diagnostics, provider_dispatch_bounds=bounds), analyzer)
 
     def _with_independent_source_facts(self, stage: SourceStage, analyzer: _ObservedStanza) -> SourceStage:
+        if analyzer.trace is not None:
+            analyzer.trace.source("proof", (), ())
         provider_unavailable = stage.outcome in {"source_only", "unavailable"}
         message = stage.message
-        evidence, analysis = extract_source_evidence(message, self._qualification.source_evidence_forms)
+        evidence, analysis = extract_source_evidence(
+            message, self._qualification.source_evidence_forms, self._qualification.business_profile,
+        )
         if analysis is not None:
             diagnostics = stage.source_diagnostics.model_copy(update={"source_evidence_analysis": analysis})
             if (reason := self._source_denial(message)) is not None:
                 return self._unavailable(message, reason, diagnostics=diagnostics, bounds=stage.provider_dispatch_bounds)
             stage = stage.model_copy(update={"source_evidence": evidence, "source_diagnostics": diagnostics})
+            if analysis == "available" and diagnostics.origin == "stanza" and stage.entities:
+                stage = stage.model_copy(update={
+                    "entities": refine_stanza_types(message, stage.entities, evidence, self._qualification),
+                })
             if analysis == "coverage_limit":
                 stage = stage.model_copy(update={
                     "unresolved": (*stage.unresolved, UnresolvedItem(reason="source_evidence_coverage_limit")),
                 })
             booked = qualify_booking_evidence(message, evidence, self._policy)
             stage = self._attach_source_facts(stage, *self._give_proof_unique_members(stage, *booked),
-                                              collision="booking_evidence_member_collision")
+                                              trace=analyzer.trace, collision="booking_evidence_member_collision")
             if booked[1] and provider_unavailable:
+                stage = stage.model_copy(update={"outcome": "partial"})
+            business = qualify_business_record(message, evidence, self._policy)
+            stage = self._attach_source_facts(stage, *self._give_proof_unique_members(stage, *business),
+                                              trace=analyzer.trace, collision="business_record_member_collision")
+            if business[1] and provider_unavailable:
                 stage = stage.model_copy(update={"outcome": "partial"})
         attested = qualify_attested_records(stage.message, self._qualification, self._policy)
         conversation = qualify_conversation_facts(stage.message, self._qualification, self._policy)
-        stage = self._attach_source_facts(stage, *attested, collision="attested_record_member_collision")
-        stage = self._attach_source_facts(stage, *conversation, collision="conversation_fact_member_collision")
+        stage = self._attach_source_facts(stage, *attested, trace=analyzer.trace, collision="attested_record_member_collision")
+        stage = self._attach_source_facts(stage, *conversation, trace=analyzer.trace, collision="conversation_fact_member_collision")
         slot = qualify_versioned_slot(stage.message, self._qualification, self._policy, selection=self._selection)
         if slot[1]:
             if (reason := self._source_denial(stage.message)) is not None:
                 return self._unavailable(stage.message, reason, diagnostics=stage.source_diagnostics,
                                          bounds=stage.provider_dispatch_bounds)
             stage = self._attach_source_facts(stage, *self._give_proof_unique_members(stage, *slot),
-                                              collision="versioned_slot_member_collision")
+                                              trace=analyzer.trace, collision="versioned_slot_member_collision")
             if provider_unavailable:
                 stage = stage.model_copy(update={"outcome": "partial"})
         profile = self._qualification.conversation_proof
@@ -259,9 +426,11 @@ class BeliefAwareEntityExtractor:
         ):
             return stage
         manifest = self._manifests.get(language)
-        batch = analyzer.batch
-        if manifest is not None and not analyzer.attempted:
+        batch = analyzer.prepared or analyzer.batch
+        if manifest is not None and not analyzer.attempted and batch is None:
             try:
+                if analyzer.trace is not None:
+                    analyzer.trace.native(proof=True)
                 batch = self._analyzer.extract(text=message.text, language=language)
             except (OSError, ValueError):
                 batch = None
@@ -277,7 +446,7 @@ class BeliefAwareEntityExtractor:
         proved = qualify_conversation_proof(message, profile, self._policy, batch,
                                             selection=self._selection, fingerprint=manifest[1])
         proved = self._give_proof_unique_members(stage, *proved)
-        verified = self._attach_source_facts(stage, *proved, collision="conversation_proof_member_collision")
+        verified = self._attach_source_facts(stage, *proved, trace=analyzer.trace, collision="conversation_proof_member_collision")
         if proved[1] and stage.outcome in {"source_only", "unavailable"}:
             return verified.model_copy(update={"outcome": "partial"})
         return verified
@@ -297,7 +466,9 @@ class BeliefAwareEntityExtractor:
         """Re-derive the exact typed occurrence under the current authorized profile."""
         if self._source_denial(message) is not None:
             return False
-        items, analysis = extract_source_evidence(message, self._qualification.source_evidence_forms)
+        items, analysis = extract_source_evidence(
+            message, self._qualification.source_evidence_forms, self._qualification.business_profile,
+        )
         return analysis == "available" and item in items and self._source_denial(message) is None
 
     @staticmethod
@@ -332,14 +503,20 @@ class BeliefAwareEntityExtractor:
         subject: SourceEntity, relationship: SourceRelationship, object_entity: SourceEntity | None = None,
     ) -> bool:
         if relationship.source_evidence_id is not None or relationship.predicate in BOOKING_EVIDENCE_PREDICATES:
-            if qualification.source_evidence_forms != self._qualification.source_evidence_forms or policy != self._policy:
+            if (qualification.source_evidence_forms != self._qualification.source_evidence_forms
+                    or qualification.business_profile != self._qualification.business_profile or policy != self._policy):
                 return False
             if self._source_denial(message) is not None:
                 return False
-            items, analysis = extract_source_evidence(message, self._qualification.source_evidence_forms)
+            items, analysis = extract_source_evidence(
+                message, self._qualification.source_evidence_forms, self._qualification.business_profile,
+            )
             if analysis != "available":
                 return False
-            entities, relationships = qualify_booking_evidence(message, items, self._policy)
+            if relationship.predicate in BOOKING_EVIDENCE_PREDICATES:
+                entities, relationships = qualify_booking_evidence(message, items, self._policy)
+            else:
+                entities, relationships = qualify_business_record(message, items, self._policy)
             by_id = {entity.member_id: entity for entity in entities}
             for derived in relationships:
                 if (subject != by_id[derived.subject_member_id].model_copy(update={"member_id": subject.member_id})
@@ -376,15 +553,20 @@ class BeliefAwareEntityExtractor:
 
     @staticmethod
     def _attach_source_facts(stage: SourceStage, entities: tuple[SourceEntity, ...],
-                             relationships: tuple[SourceRelationship, ...], *, collision: str) -> SourceStage:
+                             relationships: tuple[SourceRelationship, ...], *, collision: str,
+                             trace: DiscoveryTrace | None = None) -> SourceStage:
         if not relationships:
             return stage
         existing_ids = {item.member_id for item in (*stage.entities, *stage.relationships)}
         if existing_ids.intersection(item.member_id for item in (*entities, *relationships)):
+            if trace is not None:
+                trace.proof_collision(collision)
             return stage.model_copy(update={
                 "outcome": "partial",
                 "unresolved": (*stage.unresolved, UnresolvedItem(reason=collision)),
             })
+        if trace is not None:
+            trace.source("proof", entities, relationships, generator=collision.removesuffix("_member_collision"))
         members = tuple(MemberDiagnostic(
             member_id=item.member_id, stage="qualification", disposition="qualified", reason=item.reason,
         ) for item in relationships)
@@ -437,5 +619,42 @@ class BeliefAwareEntityExtractor:
             resolved = invalidate_snapshot(source, "graph_snapshot_expired")
         return assess_resolved(resolved, self._policy)
 
-    def extract(self, message: SourceMessage, graph: EntityBeliefReader) -> ExtractionResult:
-        return self.assess(self.resolve(self.extract_source(message), graph))
+    def extract(self, message: SourceMessage, graph: EntityBeliefReader, *,
+                trial: ContextTrial | None = None) -> ExtractionResult:
+        contextual = bool(self._discovery and self._discovery.mode in CONTEXT_MODES)
+        if contextual != (trial is not None):
+            raise ValueError("Context trial and profile must be selected together")
+        if trial is not None:
+            if trial.message != message or trial.reader is not graph or trial.output.started:
+                raise ValueError("Wrong source, reader or reused context trial")
+            trial.output.started = True
+            if not self._context_allowed(trial):
+                raise PermissionError("Context trial is not authorized")
+        if self._discovery is None:
+            return self.assess(self.resolve(self.extract_source(message), graph))
+        trace = DiscoveryTrace(message, self._discovery)
+        stage = self._extract_source(message, trace, trial)
+        resolved = self.resolve(stage, graph, context_as_of=trial.as_of if trial else None)
+        result = self.assess(resolved)
+        if trial is not None:
+            snapshot = resolved.read_context.snapshot
+
+            def current() -> bool:
+                return (self._context_allowed(trial)
+                        and (snapshot is None or self._clock() < snapshot.expires_at))
+
+            if not current():
+                raise PermissionError("Trial access expired during extraction")
+            trace.finish(result)
+            trial.review(result, ReviewClient(self._model, self._credentials, current, self._sdk))
+            if not current():
+                trial.output.views.clear()
+                trial.output.decisions = ()
+                raise PermissionError("Trial access expired during review")
+            trial.output.resolved = resolved
+            return result
+        if self._source_denial(message) is not None:
+            denied = self._unavailable(message, "source_processing_unauthorized", bounds=stage.provider_dispatch_bounds)
+            return self.assess(invalidate_snapshot(denied, "source_processing_unauthorized"))
+        trace.finish(result)
+        return result

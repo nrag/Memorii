@@ -9,9 +9,11 @@ from hashlib import sha256
 from typing import Literal, get_args
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from memorii.core.semantic_ingestion.belief_entity_business_evidence import business_occurrences
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedOrigin,
     BeliefPolicy,
+    BusinessEvidenceProfile,
     EffectiveInterval,
     EntityReference,
     EvidenceReference,
@@ -197,10 +199,13 @@ def _interpret(
 
 def extract_source_evidence(
     message: SourceMessage, forms: tuple[SourceEvidenceForm, ...],
+    business_profile: BusinessEvidenceProfile | None = None,
 ) -> tuple[tuple[SourceEvidence, ...], Analysis | None]:
     """Re-derive the highest verified interpretation from complete local forms."""
     enrolled = tuple(form for form in forms if (form.scope, form.language) == (message.scope, message.language))
-    if not enrolled:
+    if business_profile is not None and (business_profile.scope, business_profile.language) != (message.scope, message.language):
+        business_profile = None
+    if not enrolled and business_profile is None:
         return (), None
     if not 0 < len(message.text) <= _MAX_SOURCE_LENGTH:
         return (), "coverage_limit"
@@ -229,10 +234,19 @@ def extract_source_evidence(
             if len(witnessed) > _MAX_ITEMS:
                 return (), "coverage_limit"
     items = [next(iter(choices)) for choices in witnessed.values() if len(choices) == 1]
-    if not items:
+    if enrolled and not items:
         whole = SourceSpan(start=0, end=len(message.text), quote=message.text)
         items.append(_occurrence(message, whole, origin))
-    return tuple(sorted(items, key=lambda item: (item.spans[0].start, item.spans[0].end, item.occurrence_id))), "available"
+    if business_profile is not None and origin is not None and statement_frame:
+        for item in business_occurrences(message, business_profile, origin):
+            if len(items) >= _MAX_ITEMS:
+                return (), "coverage_limit"
+            items.append(item)
+    return tuple(sorted(items, key=lambda item: (
+        item.spans[0].start, item.spans[0].end,
+        item.business_statement.roles[0].span.start if item.business_statement is not None else -1,
+        item.occurrence_id,
+    ))), "available"
 
 
 def _statement_boundary(text: str, start: int, end: int) -> bool:

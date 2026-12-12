@@ -84,7 +84,7 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); display: block
 .pager button { padding: .3rem .65rem; font-size: .81rem; }
 .case-meta { margin-top: .6rem; }
 #counterpart { background: transparent; border: 0; min-height: 0; padding: 0 .2rem; text-decoration: underline; color: var(--accent); }
-#world-draft { color: var(--accent); font-weight: 650; }
+#world-draft, #extraction-draft { color: var(--accent); font-weight: 650; }
 .tabs { display: flex; gap: .3rem; border-bottom: 1px solid var(--line); padding-inline: 1.2rem; }
 .tabs button {
   background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
@@ -209,6 +209,7 @@ textarea:focus, #search:focus { outline-offset: 0; }
       <div class="case-meta">
         <span id="case-meta"></span><button id="counterpart" type="button"></button>
         <a id="world-draft" hidden>Review expanded world draft</a>
+        <a id="extraction-draft" hidden>Review extraction tags (27 messages)</a>
         <a href="#grader" class="mobile-jump">Jump to grading</a>
       </div>
     </div>
@@ -673,8 +674,11 @@ function openCase(item, focusTitle = false, dimension = null) {
   counterpart.onclick = sibling ? () => openCase(sibling, true, sibling.dimensions[activeDimension] ? activeDimension : null) : null;
   const draft = byId("world-draft");
   draft.hidden = data.world_draft?.case_id !== item.id;
+  const labels = byId("extraction-draft");
+  labels.hidden = draft.hidden;
   if (!draft.hidden) {
     draft.href = data.world_draft.href;
+    labels.href = draft.href + "#extraction";
     draft.textContent = item.world ? "Author review · includes expected graph" : "Review expanded world draft";
   }
   byId("dimension").replaceChildren(...dimensions.map((key) => new Option(names[key], key)));

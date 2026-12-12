@@ -65,8 +65,11 @@ from memorii.core.prompts.schema_parity import (
     assert_output_schema_matches_model,
     assert_supported_json_schema,
 )
+from memorii.core.semantic_ingestion.belief_entity_meaning_contracts import MeaningComparisons, MeaningRead
+from memorii.core.semantic_ingestion.context_prompts import Normalization, Verification
 from memorii.core.semantic_ingestion.prompt_authority import SemanticPromptProposalEnvelope
 from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph as StanzaOnlyGraphResponse
+from memorii.core.semantic_ingestion.stanza_only_position_graph import _Graph as PositionGraphResponse
 from pydantic import BaseModel, ValidationError
 from tests.prompt_contract_manifest import PromptContractManifestEntry, prompt_contract_manifest_by_ref
 
@@ -171,6 +174,14 @@ _OUTPUT_MODELS_BY_REF[PromptBackedStructuredQueryAnalysisProvider.prompt_ref] = 
 )
 _OUTPUT_MODELS_BY_REF["semantic_ingestion_proposal:v1"] = SemanticPromptProposalEnvelope
 _OUTPUT_MODELS_BY_REF["luna_graph_extraction:v1"] = StanzaOnlyGraphResponse
+_OUTPUT_MODELS_BY_REF["source_mention_graph:v1"] = StanzaOnlyGraphResponse
+_OUTPUT_MODELS_BY_REF["source_event_graph:v1"] = StanzaOnlyGraphResponse
+_OUTPUT_MODELS_BY_REF["source_phrase_graph:v1"] = StanzaOnlyGraphResponse
+_OUTPUT_MODELS_BY_REF["contextual_normalization:v1"] = Normalization
+_OUTPUT_MODELS_BY_REF["contextual_verification:v1"] = Verification
+_OUTPUT_MODELS_BY_REF["source_position_graph:v1"] = PositionGraphResponse
+_OUTPUT_MODELS_BY_REF["source_meaning_read:v1"] = MeaningRead
+_OUTPUT_MODELS_BY_REF["source_meaning_compare:v1"] = MeaningComparisons
 
 _SEMANTIC_MODELS_BY_REF = {
     "evidence_selection:v1": EvidenceSelectionDecision,
@@ -590,6 +601,11 @@ def test_prompt_renderer_redacts_adversarial_nested_oracle_fields(
     else:
         assert isinstance(structured_value, list) and structured_value
         first_item = structured_value[0]
+        if isinstance(first_item, list):
+            variables[structured_key] = [[*first_item, adversarial_fields], *structured_value[1:]]
+            with pytest.raises(ValueError, match="Prompt input validation failed"):
+                PromptRenderer().render(contract=contract, variables=variables)
+            return
         assert isinstance(first_item, dict)
         variables[structured_key] = [{**first_item, **adversarial_fields}, *structured_value[1:]]
 
@@ -743,7 +759,11 @@ def test_prompt_manifest_fake_outputs_parse_against_yaml_schema(ref: str, entry:
     assert valid_response.valid_json is True
     assert valid_response.schema_valid is True
     assert valid_response.parsed_json == entry.fake_valid_output
-    assert _OUTPUT_MODELS_BY_REF[ref].model_validate(entry.fake_valid_output)
+    # Immutable local wire models use JSON arrays for typed tuples.
+    if entry.owning_adapter == PromptOwner.MEANING_PROBE:
+        assert _OUTPUT_MODELS_BY_REF[ref].model_validate_json(json.dumps(entry.fake_valid_output))
+    else:
+        assert _OUTPUT_MODELS_BY_REF[ref].model_validate(entry.fake_valid_output)
     assert invalid_response.valid_json is True
     assert invalid_response.schema_valid is False
 

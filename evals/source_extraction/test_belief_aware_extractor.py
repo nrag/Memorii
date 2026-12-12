@@ -21,6 +21,7 @@ from belief_extractor_eval_fixture import (
     ref,
 )
 from belief_extractor_eval_notes import NOTES, SCHEDULE_DAY, entity, envelope, nested_relation, relation
+from in_memory_belief_graph import InMemoryBeliefGraph
 
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedOrigin,
@@ -145,6 +146,68 @@ def _assert_span(span, text, quote):
     assert span.quote == quote
     assert text[span.start:span.end] == quote
     assert span.end - span.start == len(quote)
+
+
+def test_same_message_proposes_changes_against_different_in_memory_graphs(note):
+    raw = _main(note)
+    sut, _ = class_under_test(note, raw, raw, raw, _correction(note))
+    source = message(note)
+    match = _prior_lead(actor=STAFF)
+    competitor = _prior_lead()
+    identities = (identity_match(STAFF, "E-28"), identity_match(OLD_STAFF, "E-17"), identity_match(TASK, "T-14"))
+    empty = InMemoryBeliefGraph(scope=SCOPE, clock=lambda: NOW)
+    existing, conflicting = (
+        InMemoryBeliefGraph(scope=SCOPE, clock=lambda: NOW, known_at=NOW - timedelta(days=1),
+                            identities=identities, propositions=(prior,))
+        for prior in (match, competitor)
+    )
+
+    added = sut.extract(source, empty)
+    attached = sut.extract(source, existing)
+    disputed = sut.extract(source, conflicting)
+    new, = added.relationships
+    same, = attached.relationships
+    other, = disputed.relationships
+
+    assert {item.disposition for item in added.entities} == {"create"}
+    assert {item.disposition for item in attached.entities} == {"link"}
+    assert new.disposition == "add"
+    assert (same.disposition, same.subject, same.object) == ("attach_evidence", ref(STAFF), ref(TASK))
+    assert same.attachment_target is not None and same.attachment_target.version_id == match.version_id
+    assert other.disposition == "review" and other.assessment.projected_status == "disputed"
+    assert new.span == same.span == other.span
+    corrected = sut.extract(message(note, note.correction, source_id="note:explicit-correction"), conflicting)
+    correction, = (item for item in corrected.relationships if item.disposition == "correct")
+    assert correction.correction_target is not None
+    assert correction.correction_target.version_id == competitor.version_id
+    snapshot = existing.open_snapshot(scope=SCOPE, as_of=source.observed_at)
+    row, = existing.read_propositions(
+        snapshot=snapshot, keys=(PropositionKey(anchor_id=TASK, slot="task_lead"),),
+    ).rows
+    assert row.propositions == (match,)
+    still_old, = conflicting.read_propositions(
+        snapshot=conflicting.open_snapshot(scope=SCOPE, as_of=source.observed_at),
+        keys=(PropositionKey(anchor_id=TASK, slot="task_lead"),),
+    ).rows
+    assert still_old.propositions == (competitor,)
+
+
+def test_in_memory_graph_rejects_cross_scope_and_matches_an_empty_read():
+    known_at = NOW
+    graph = InMemoryBeliefGraph(scope=SCOPE, clock=lambda: NOW, known_at=known_at,
+                                identities=(identity_match(STAFF, "E-28"),))
+    with pytest.raises(OSError, match="cut_unavailable"):
+        graph.open_snapshot(scope="different-workspace", as_of=NOW)
+    with pytest.raises(OSError, match="cut_unavailable"):
+        graph.open_snapshot(scope=SCOPE, as_of=NOW - timedelta(seconds=1))
+    original = graph.open_snapshot(scope=SCOPE, as_of=NOW)
+    newest = graph.open_snapshot(scope=SCOPE, as_of=NOW)
+    with pytest.raises(OSError, match="snapshot_unavailable"):
+        graph.read_propositions(snapshot=original, keys=())
+    row, = graph.read_propositions(
+        snapshot=newest, keys=(PropositionKey(anchor_id=TASK, slot="task_lead"),),
+    ).rows
+    assert row.status == "complete" and row.propositions == ()
 
 
 def test_source_stage_exact_mentions_open_labels_and_mixed_rejection(note):

@@ -16,15 +16,14 @@ from time import perf_counter
 from types import SimpleNamespace
 from warnings import catch_warnings, simplefilter
 
-from belief_extractor_eval_fixture import NOW, SCOPE, GraphFixture, rule_pack
+from belief_extractor_eval_fixture import NOW, SCOPE, rule_pack
+from in_memory_belief_graph import InMemoryBeliefGraph
 from stanza_runtime_class_evals import ScoredGraph, labeled_graph, score_graphs, scored_graph_exact
 
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     AttestedOrigin,
     BeliefPolicy,
     EvidenceRule,
-    GraphSnapshot,
-    IdentityCoverage,
     ScalarValue,
     SourceEgressPermit,
     SourceMessage,
@@ -35,17 +34,6 @@ from memorii.core.semantic_ingestion.stanza_candidate_extraction import StanzaCa
 from memorii.core.semantic_ingestion.stanza_luna_fewshot import LUNA_GRAPH_PROMPT, luna_graph_examples
 
 _CORPUS = Path(__file__).with_name("belief_extractor_fresh_en_es.jsonl")
-
-
-class EmptyGraph(GraphFixture):
-    """Use an empty scoped snapshot for both arms without importing gold."""
-
-    def __init__(self):
-        super().__init__(identities=lambda key: IdentityCoverage(key=key, status="complete"))
-
-    def open_snapshot(self, *, scope, as_of):
-        assert scope == SCOPE and as_of == NOW
-        return GraphSnapshot(scope=scope, token="snapshot:73", expires_at=datetime.now(UTC) + timedelta(minutes=1))
 
 
 def _live_key():
@@ -182,6 +170,7 @@ def main():
     extractor = _make_extractor(args.mode, config_bytes, args.assets, run_model, allowed)
 
     rows = []
+    graph = InMemoryBeliefGraph(scope=SCOPE, clock=lambda: datetime.now(UTC))
     for note in notes:
         source = SourceMessage(
             source_id=note["id"], revision="eval", digest=sha256(note["text"].encode()).hexdigest(),
@@ -190,7 +179,7 @@ def main():
             origin=AttestedOrigin(origin_id="origin:eval", occurrence_id=note["id"]),
         )
         start = perf_counter()
-        result = extractor.extract(source, EmptyGraph())
+        result = extractor.extract(source, graph)
         latency_ms = round((perf_counter() - start) * 1000, 1)
         bounds = result.provider_dispatch_bounds.model_dump()
         diagnostics = result.source_diagnostics

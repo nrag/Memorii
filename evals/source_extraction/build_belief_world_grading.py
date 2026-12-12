@@ -10,6 +10,13 @@ from urllib.parse import quote
 BUNDLE = Path(__file__).resolve().parent / "belief_worlds"
 TEMPLATE = BUNDLE / "jury_grading.html"
 WORLD_DRAFTS = BUNDLE / "world_drafts"
+WORKFLOW_KINDS = {
+    "instruction", "request", "procedure", "rule", "preference",
+    "conditional_commitment", "conditional_offer",
+}
+TASK_STATUSES = {"requested", "assigned", "planned", "scheduled", "pending", "conditional_offer", "completed"}
+TASK_DETAILS = ("trigger", "target_time", "reason", "assignee")
+TASK_ENTITY_REFS = {"delivery_ref": "delivery", "finding_ref": "observation"}
 FIXTURES = {
     "train": ("jury_joint_training.json", "jury_training_core.json"),
     "test": ("jury_joint_test.json",),
@@ -110,6 +117,183 @@ def read_vineyard_graph(world):
     return graph
 
 
+def _reference_type(visible_entities, reference):
+    return visible_entities.get(reference.get("source_id"), {}).get(reference.get("entity_id"))
+
+
+def read_vineyard_extraction_labels(draft, *, world_drafts=WORLD_DRAFTS):
+    label_bytes = (world_drafts / "vineyard_extraction_labels.json").read_bytes()
+    labels = json.loads(label_bytes)
+    if (labels["format_version"], labels["case_id"], labels["language"]) != (
+        2, draft["case_id"], draft["language"],
+    ):
+        raise ValueError("Vineyard extraction labels belong to a different fixture")
+
+    history = [
+        {**row, "group": chapter["title"], "phase": "Opening history"}
+        for chapter in draft["chapters"] for row in chapter["messages"]
+    ]
+    cut = history[-1]
+    signed = json.loads((world_drafts / "vineyard_release_branch.json").read_bytes())
+    if cut["id"] != draft["expected_graph"]["cut"]["before_source"] or cut["at"] != signed["at"]:
+        raise ValueError("Vineyard extraction branches must share the incident cutoff")
+    cut["phase"] = "Dispatch question branch"
+    history.append({**signed, "group": cut["group"], "phase": "Signed release branch"})
+    source_ids = [row["id"] for row in history]
+    if len(source_ids) != 27 or len(set(source_ids)) != len(source_ids):
+        raise ValueError("Vineyard must supply 25 opening messages and two branch messages")
+    if [row["id"] for row in labels["messages"]] != source_ids:
+        raise ValueError("Vineyard extraction labels must cover each source in delivery order")
+
+    merged = []
+    visible_entities = {}
+    visible_checklists = {}
+    for source, tagged in zip(history, labels["messages"]):
+        source_id = source["id"]
+        text = source["text"]
+        if tagged["text_sha256"] != digest(text.encode()):
+            raise ValueError(f"{source['id']} changed after extraction tagging")
+        entities = tagged["expected"]["entities"]
+        relationships = tagged["expected"]["relationships"]
+        properties = tagged["expected"].get("properties", [])
+        checklist_findings = tagged["expected"].get("checklist_findings", [])
+        schema = tagged.get("schema", {})
+        record_types = schema.get("types", [])
+        fields = schema.get("fields", [])
+        field_links = schema.get("relationships", [])
+        workflow = tagged.get("workflow", [])
+        tasks = tagged.get("tasks", [])
+        work = [*workflow, *tasks]
+        if not entities or not (relationships or properties or work):
+            raise ValueError(f"{source['id']} is missing extraction labels")
+        mentions = {entity["id"]: entity["mention"] for entity in entities}
+        if len(mentions) != len(entities):
+            raise ValueError(f"{source['id']} contains duplicate entity IDs")
+        # The two endings share the opening history and cannot cite one another.
+        if source_id == signed["id"]:
+            visible_entities.pop(cut["id"], None)
+            visible_checklists.pop(cut["id"], None)
+        entity_types = {entity["id"]: entity["type"] for entity in entities}
+        visible_entities[source_id] = entity_types
+        checklist_fields = {
+            (field.get("type_id"), field["name"]): field for field in fields if field["value_type"] == "checklist"
+        }
+        visible_checklists[source_id] = checklist_fields
+        spans = [*mentions.values(), *(label["evidence"] for label in [*relationships, *properties, *work])]
+        steps = [step for item in work for step in item.get("steps", [])]
+        spans.extend(label["evidence"] for label in [*record_types, *field_links, *steps]
+                     if "evidence" in label)
+        spans.extend(span for field in fields for span in field.get("evidence", []))
+        spans.extend(task[key]["evidence"] for task in tasks for key in TASK_DETAILS if key in task)
+        spans.extend(link["evidence"] for link in checklist_findings)
+        spans.extend(link["ticket"]["evidence"] for link in checklist_findings if "ticket" in link)
+        for span in spans:
+            if not (0 <= span["start"] < span["end"] <= len(text)) or (
+                text[span["start"]:span["end"]] != span["text"]
+            ):
+                raise ValueError(f"{source['id']} contains an inexact extraction span")
+        for edge in relationships:
+            proof = edge["evidence"]
+            for key in ("subject_id", "object_id"):
+                endpoint = mentions.get(edge[key])
+                if endpoint is None or not (proof["start"] <= endpoint["start"] < endpoint["end"] <= proof["end"]):
+                    raise ValueError(f"{source['id']} contains an unsupported extraction endpoint")
+        for label in [*relationships, *properties, *work]:
+            if "attributed_to_id" in label and label["attributed_to_id"] not in mentions:
+                raise ValueError(f"{source['id']} contains an unknown attribution")
+        for step in workflow:
+            if step["kind"] not in WORKFLOW_KINDS or not step["action"].strip():
+                raise ValueError(f"{source['id']} contains an invalid workflow step")
+        for step in steps:
+            if not step["action"].strip() or ("evidence" not in step and step.get("inferred") is not True):
+                raise ValueError(f"{source['id']} contains an ordered step without a basis")
+        tasks_by_id = {task["id"]: task for task in tasks}
+        if len(tasks_by_id) != len(tasks) or "" in tasks_by_id:
+            raise ValueError(f"{source['id']} contains invalid task IDs")
+        for task in tasks:
+            if task["status"] not in TASK_STATUSES or not task["action"].strip():
+                raise ValueError(f"{source['id']} contains an invalid task")
+            if "assignee_id" in task and "assignee" in task:
+                raise ValueError(f"{source['id']} contains two task assignees")
+            if any(task[key] not in mentions for key in ("assignee_id", "recipient_id") if key in task):
+                raise ValueError(f"{source['id']} contains a task with an unknown participant")
+            if any(not task[key]["text"].strip() for key in TASK_DETAILS if key in task):
+                raise ValueError(f"{source['id']} contains an empty task detail")
+            for key, expected_type in TASK_ENTITY_REFS.items():
+                if key not in task:
+                    continue
+                if _reference_type(visible_entities, task[key]) != expected_type:
+                    raise ValueError(f"{source_id} contains a task with an invalid {key} in its visible history")
+        for link in checklist_findings:
+            delivery = link["delivery"]
+            if _reference_type(visible_entities, delivery) != "delivery":
+                raise ValueError(f"{source_id} contains a checklist link to an unknown delivery")
+            if ("delivery", link["field"]) not in visible_checklists[delivery["source_id"]]:
+                raise ValueError(f"{source_id} contains a checklist link to an unknown delivery field")
+            if _reference_type(visible_entities, link["finding"]) != "observation":
+                raise ValueError(f"{source_id} contains a checklist link to an unknown finding")
+            if "ticket" in link and _reference_type(visible_entities, link["ticket"]) != "issue_ticket":
+                raise ValueError(f"{source_id} contains a finding link to an unknown issue ticket")
+        for prop in properties:
+            value = prop["value"]
+            subject_type = entity_types.get(prop["subject_id"])
+            if subject_type is None:
+                raise ValueError(f"{source['id']} contains a property for an unknown entity")
+            if prop.get("value_type") == "checklist":
+                field = checklist_fields.get((subject_type, prop["predicate"]))
+                if field is None:
+                    raise ValueError(f"{source['id']} contains a checklist outside its entity schema")
+                if field.get("declared") or field.get("inferred", False) != prop.get("inferred", False):
+                    raise ValueError(f"{source['id']} contains a checklist without a matching stage annotation")
+                if not isinstance(value, list) or not value or any(not isinstance(task_id, str) for task_id in value):
+                    raise ValueError(f"{source['id']} contains an invalid checklist value")
+                if len(set(value)) != len(value) or set(value) - tasks_by_id.keys():
+                    raise ValueError(f"{source['id']} contains a checklist with duplicate or unknown tasks")
+                for task_id in value:
+                    reference = tasks_by_id[task_id].get("delivery_ref", {})
+                    if (reference.get("source_id"), reference.get("entity_id")) != (source_id, prop["subject_id"]):
+                        raise ValueError(f"{source['id']} contains a checklist task for a different delivery instance")
+            elif "value_type" in prop or type(value) not in (int, str, bool) or (
+                isinstance(value, str) and not value.strip()
+            ):
+                raise ValueError(f"{source['id']} contains an invalid property value")
+        type_ids = {record["id"] for record in record_types}
+        type_names = {record["name"] for record in record_types}
+        if len(type_ids) != len(record_types) or len(type_names) != len(record_types):
+            raise ValueError(f"{source['id']} contains duplicate schema types")
+        for record in record_types:
+            if not record["id"] or not record["name"] or "evidence" not in record:
+                raise ValueError(f"{source['id']} contains an unsupported schema type")
+        field_ids = {(field.get("type_id"), field["name"]) for field in fields}
+        if len(field_ids) != len(fields):
+            raise ValueError(f"{source['id']} contains duplicate fields for a schema type")
+        for field in fields:
+            if "entity_id" in field or field.get("type_id") not in type_ids:
+                raise ValueError(f"{source['id']} contains a field without a schema type")
+            if not field["name"] or not field["value_type"] or "value" in field:
+                raise ValueError(f"{source['id']} contains an invalid schema field")
+            if field.get("declared") is True:
+                if "evidence" in field or field.get("inferred") is True:
+                    raise ValueError(f"{source['id']} contains an invalid schema declaration")
+            elif not field.get("evidence") and field.get("inferred") is not True:
+                raise ValueError(f"{source['id']} contains a schema field without a basis")
+        for link in field_links:
+            target = link["object"]
+            if "subject_id" in link or "entity_id" in target:
+                raise ValueError(f"{source['id']} contains an instance in a schema relationship")
+            if link.get("subject_type_id") not in type_ids or (target.get("type_id"), target["field"]) not in field_ids:
+                raise ValueError(f"{source['id']} contains a relationship to an unknown schema field")
+            if "evidence" not in link and link.get("inferred") is not True:
+                raise ValueError(f"{source['id']} contains a field relationship without a basis")
+        row_digest = digest(json.dumps(tagged, sort_keys=True).encode())
+        merged.append({**source, **tagged, "labels_sha256": row_digest})
+    return {
+        "sha256": digest(label_bytes),
+        "messages": merged,
+        "previous_review": labels.get("previous_review"),
+    }
+
+
 def grade_vineyard_draft(payload, draft, case):
     notes = [
         {**note, "chapter": chapter["title"]}
@@ -138,6 +322,7 @@ def write_vineyard_draft(grading_path, payload, *, expanded=False):
     draft_path = grading_path.with_name(grading_path.stem + "-vineyard-world.html")
     draft["grading_page"] = quote(grading_path.name, safe="")
     draft["expected_graph"] = read_vineyard_graph(draft)
+    draft["extraction_review"] = read_vineyard_extraction_labels(draft)
     write_html(draft_path, draft, template_path=WORLD_DRAFTS / "world_review.html")
     payload["world_draft"] = {"case_id": draft["case_id"], "href": quote(draft_path.name, safe="")}
     if expanded:

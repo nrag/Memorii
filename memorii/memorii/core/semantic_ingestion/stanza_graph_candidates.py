@@ -72,6 +72,7 @@ class _Entity:
     start: int
     end: int
     kind: str | None
+    identifier_type: str | None = None
 
     @property
     def key(self) -> str:
@@ -89,20 +90,93 @@ def _proper_names(tokens: tuple[SyntaxToken, ...], text: str) -> tuple[NamedSpan
     return tuple(NamedSpan(group[0].start, group[-1].end, "") for group in groups)
 
 
+def _numbered_names(tokens: tuple[SyntaxToken, ...], text: str) -> set[tuple[int, int]]:
+    """Keep a postposed, flat number with the nominal it identifies."""
+    by_id = {token.id: token for token in tokens}
+    spans = set()
+    for token in tokens:
+        head = by_id.get(token.head)
+        if head is None or head.upos not in {"NOUN", "PROPN", "NUM"} or head.end >= token.start:
+            continue
+        prefix, suffix = text[head.start:head.end], text[token.start:token.end]
+        if not (prefix.isalnum() and any(char.isalpha() for char in prefix) and suffix[:1].isdecimal()):
+            continue
+        gap = text[head.end:token.start]
+        joined = token.role in {"flat", "compound"} and gap in {"-", "\u2010", "\u2011"} and suffix.isalnum()
+        numbered = (token.role == "flat" and token.upos == "NUM" and head.upos != "NUM"
+                    and suffix.isdecimal() and gap.isspace() and "\n" not in gap and "\r" not in gap)
+        if joined or numbered:
+            spans.add((head.start, token.end))
+    return spans
+
+
+def _trim_named_span(name: NamedSpan, tokens: tuple[SyntaxToken, ...], text: str) -> NamedSpan:
+    covered = tuple(token for token in tokens if name.start <= token.start < token.end <= name.end)
+    if not covered or (covered[0].start, covered[-1].end) != (name.start, name.end):
+        return name
+    last = covered[-1]
+    if (last.role == "case" and last.upos == "PART" and name.start < last.start
+            and text[last.start] in {"'", "\u2019"} and text[last.start - 1].isalnum()
+            and any(head.id == last.head for head in covered[:-1])):
+        return NamedSpan(name.start, last.start, name.label)
+    if len(covered) >= 3:
+        subject, copula, *proper = covered
+        if (subject.upos == "PRON" and subject.role == "nsubj" and copula.role == "cop"
+                and subject.head == copula.head and any(token.id == copula.head for token in proper)
+                and all(token.upos == "PROPN" for token in proper)):
+            return NamedSpan(proper[0].start, name.end, name.label)
+    return name
+
+
+def _identifier_type(text: str, words: list[SyntaxToken], tokens: tuple[SyntaxToken, ...]) -> str | None:
+    """Read a type from a nominal designator, never from the format of a code."""
+    def adjacent(left: SyntaxToken, right: SyntaxToken) -> bool:
+        gap = text[left.end:right.start]
+        return gap.isspace() and "\n" not in gap and "\r" not in gap
+
+    first, last = words[0], words[-1]
+    surface = text[first.start:last.end]
+    if not (any(c.isalpha() for c in surface) and any(c.isdecimal() for c in surface)):
+        return None
+    # A numbered common noun names its own class. A count before a noun
+    # or the letter prefix of a compact code carries no such information.
+    if (len(words) == 2 and first.upos == "NOUN" and last.upos == "NUM"
+            and last.head == first.id and last.role == "flat"
+            and adjacent(first, last) and first.lemma.isalpha()):
+        return first.lemma.casefold()
+    if first.role not in {"flat", "appos"} or any(c.isspace() for c in surface):
+        return None
+    head = next((token for token in tokens if token.id == first.head), None)
+    if head is None or head.upos != "NOUN" or head.end >= first.start:
+        return None
+    parts = [token for token in tokens if token.head == head.id and token.role == "compound"
+             and token.upos == "NOUN" and token.end <= head.start]
+    parts.append(head)
+    for part, following in zip(parts, [*parts[1:], first], strict=True):
+        if not part.lemma.isalpha() or not adjacent(part, following):
+            return None
+    return "_".join(part.lemma.casefold() for part in parts)
+
+
 def _entities(text: str, sentence: SyntaxSentence, language: str,
-              prior: dict[str, set[str]]) -> list[_Entity]:
+              prior: dict[str, set[str]], identifier_types: dict[str, set[str]]) -> list[_Entity]:
     tokens = sentence.tokens
     lexicon = _lexicon()
     cues = {word.casefold(): kind for kind, languages in lexicon["entity_cues"].items()
             for word in languages.get(language, ())}
     proper = _proper_names(tokens, text)
+    native = tuple(_trim_named_span(name, tokens, text) for name in sentence.names)
+    numbered = {(start, end) for start, end in _numbered_names(tokens, text) if all(
+        not (start < name.end and name.start < end) or start <= name.start < name.end <= end for name in native
+    )}
     names = []
-    for name in sentence.names:
+    for name in native:
         covering = next((item for item in proper if item.start <= name.start < name.end <= item.end
                          and sum(other.start < item.end and item.start < other.end
-                                 for other in sentence.names) == 1), None)
+                                 for other in native) == 1), None)
         names.append(NamedSpan(covering.start, covering.end, name.label) if covering else name)
     names.extend(proper)
+    names.extend(NamedSpan(start, end, "") for start, end in numbered)
     result: list[_Entity] = []
     for name in sorted(names, key=lambda item: (item.start, -item.end, not item.label)):
         if any(item.start < name.end and name.start < item.end for item in result):
@@ -122,12 +196,13 @@ def _entities(text: str, sentence: SyntaxSentence, language: str,
                        and (word.role in {"obj", "iobj"} or word.relation == "obl:agent") for word in words)
                for anchor in words):
             continue
-        while len(words) > 1 and (words[0].lemma in cues or words[0].upos in {"DET", "ADP"}):
-            words.pop(0)
-        while len(words) > 1 and words[-1].lemma in cues:
-            words.pop()
-        if len(words) == 1 and words[0].lemma in cues:
-            continue
+        if (name.start, name.end) not in numbered:
+            while len(words) > 1 and (words[0].lemma in cues or words[0].upos in {"DET", "ADP"}):
+                words.pop(0)
+            while len(words) > 1 and words[-1].lemma in cues:
+                words.pop()
+            if len(words) == 1 and words[0].lemma in cues:
+                continue
         first, last = words[0].start, words[-1].end
         ids = {word.id for word in words}
         kind_hints = {cues[token.lemma] for token in tokens if token.lemma in cues and token.id not in ids
@@ -146,10 +221,19 @@ def _entities(text: str, sentence: SyntaxSentence, language: str,
             kind = next(iter(known))
         else:
             kind = suggest_ner_type(name.label) if name.label else None
+        hint = None
         if name.label in {"DATE", "TIME"}:
             kind = "time_expression"
-        # Unrecognized named labels remain open rather than being coerced.
-        result.append(_Entity(first, last, kind))
+        elif not kind_hints:
+            # Only an unambiguous, case-sensitive repeat in this message
+            # may inherit the designator of a previously described code.
+            quote = text[first:last]
+            hint = _identifier_type(text, words, tokens)
+            if hint:
+                identifier_types.setdefault(quote, set()).add(hint)
+            elif (previous := identifier_types.get(quote)) and len(previous) == 1:
+                hint = next(iter(previous))
+        result.append(_Entity(first, last, kind, hint))
     return result
 
 
@@ -259,13 +343,14 @@ def graph_candidates(*, text: str, language: str, sentences: tuple[SyntaxSentenc
     facts: list[ProviderFact] = []
     actions: list[ProviderActionState] = []
     prior: dict[str, set[str]] = {}
+    identifier_types: dict[str, set[str]] = {}
     for sentence in sentences:
         tokens = tuple(token for token in sentence.tokens if token.upos != "PUNCT")
         if not tokens:
             continue
         start, end = min(t.start for t in sentence.tokens), max(t.end for t in sentence.tokens)
         context = text[start:end]
-        entities = _entities(text, sentence, language, prior)
+        entities = _entities(text, sentence, language, prior, identifier_types)
         scoped = affirmative_scope(text=text, language=language, sentence=sentence,
                                    uncommitted=uncommitted_cues(language))
         if scoped is not None:
@@ -395,8 +480,9 @@ def graph_candidates(*, text: str, language: str, sentences: tuple[SyntaxSentenc
                     if not governed:
                         add_fact(anchor.lemma, subjects[0], objects[0], anchor)
         for item in entities:
+            # Free-form type suggestions must not select typed relation rules.
             all_mentions.append(ProviderMention(local_id=item.key, mention_quote=text[item.start:item.end],
-                mention_context_quote=context, proposed_type=item.kind))
+                mention_context_quote=context, proposed_type=item.identifier_type or item.kind))
             if item.kind:
                 prior.setdefault(text[item.start:item.end].casefold(), set()).add(item.kind)
     return tuple(all_mentions), tuple(facts), tuple(actions)

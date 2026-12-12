@@ -1,0 +1,1928 @@
+{
+  "format_version": 2,
+  "case_id": "vineyard-equipment-depot-en",
+  "language": "en",
+  "previous_review": {
+    "sha256": "ec545e282d128fd4b03c153b3d439b5f2e6520cb9379e3fc5fe9475ff20ac82e",
+    "revised_messages": [
+      "service-territory",
+      "loading-roster",
+      "release-rule",
+      "rental-clerk-handoff",
+      "mechanic-handoff",
+      "supplier-contact-question",
+      "supplier-transfer",
+      "accounts-terms",
+      "fern-wash-gate",
+      "dispatch-route",
+      "fern-wash-departure-text",
+      "prior-delivery-complete",
+      "repeat-customer-routing",
+      "season-capacity",
+      "fleet-count",
+      "supplier-latch-replacement",
+      "original-b22-booking",
+      "loading-walkaround",
+      "mo-floor-observation",
+      "forwarded-floor-observation",
+      "hadi-hose-inspection",
+      "fern-wash-requests-1400",
+      "b22-revision-two",
+      "staging-by-clearance",
+      "release-status",
+      "fern-wash-release-question",
+      "ellis-signs-e41-release"
+    ]
+  },
+  "messages": [
+    {
+      "id": "service-territory",
+      "text_sha256": "f9b54d9906ab6ed31eedf9ef53b665b0864a016a261b9ab8bbf907e8e54c784a",
+      "expected": {
+        "entities": [
+          {"id": "company", "type": "organization", "mention": {"text": "We", "start": 39, "end": 41}, "refers_to": "North Spur Vineyard Equipment"},
+          {"id": "gear", "type": "equipment_category", "mention": {"text": "vineyard equipment", "start": 47, "end": 65}},
+          {"id": "m", "type": "site", "mention": {"text": "McMinnville shop", "start": 75, "end": 91}, "refers_to": "McMinnville depot"},
+          {"id": "i", "type": "site", "mention": {"text": "Independence depot", "start": 108, "end": 126}},
+          {"id": "region", "type": "region", "mention": {"text": "Willamette Valley", "start": 143, "end": 160}},
+          {"id": "repairable", "type": "equipment_category", "mention": {"text": "machine that needs workshop work", "start": 182, "end": 214}, "refers_to": "Equipment needing workshop work"},
+          {"id": "repair_depot", "type": "site", "mention": {"text": "McMinnville", "start": 223, "end": 234}, "refers_to": "McMinnville depot"}
+        ],
+        "relationships": [
+          {"subject_id": "m", "predicate": "rents_out", "object_id": "gear", "evidence": {"text": "We rent vineyard equipment from the McMinnville shop and the smaller Independence depot", "start": 39, "end": 126}},
+          {"subject_id": "i", "predicate": "rents_out", "object_id": "gear", "evidence": {"text": "We rent vineyard equipment from the McMinnville shop and the smaller Independence depot", "start": 39, "end": 126}},
+          {"subject_id": "m", "predicate": "serves", "object_id": "region", "evidence": {"text": "McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 75, "end": 170}},
+          {"subject_id": "i", "predicate": "serves", "object_id": "region", "evidence": {"text": "McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 75, "end": 170}},
+          {"subject_id": "repair_depot", "predicate": "repairs", "object_id": "repairable", "evidence": {"text": "Bring any machine that needs workshop work back to McMinnville", "start": 172, "end": 234}, "commitment": "instructed"},
+          {"subject_id": "company", "predicate": "operates_from", "object_id": "m", "evidence": {"text": "We rent vineyard equipment from the McMinnville shop and the smaller Independence depot", "start": 39, "end": 126}},
+          {"subject_id": "company", "predicate": "operates_from", "object_id": "i", "evidence": {"text": "We rent vineyard equipment from the McMinnville shop and the smaller Independence depot", "start": 39, "end": 126}}
+        ],
+        "properties": [
+          {"subject_id": "company", "predicate": "service_area", "value": "Willamette Valley, Oregon", "evidence": {"text": "We rent vineyard equipment from the McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 39, "end": 170}},
+          {"subject_id": "m", "predicate": "service_area", "value": "Willamette Valley, Oregon", "evidence": {"text": "McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 75, "end": 170}},
+          {"subject_id": "i", "predicate": "service_area", "value": "Willamette Valley, Oregon", "evidence": {"text": "McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 75, "end": 170}},
+          {"subject_id": "region", "predicate": "located_in", "value": "Oregon", "evidence": {"text": "Willamette Valley in Oregon", "start": 143, "end": 170}},
+          {"subject_id": "company", "predicate": "year_round_employee_count", "value": 14, "evidence": {"text": "We have 14 year-round staff", "start": 236, "end": 263}},
+          {"subject_id": "company", "predicate": "planned_harvest_crew_count", "value": 6, "evidence": {"text": "six seasonal crew coming in for harvest", "start": 268, "end": 307}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "organization", "name": "Organization", "evidence": {"text": "We", "start": 39, "end": 41}},
+          {"id": "site", "name": "Site", "evidence": {"text": "McMinnville shop", "start": 75, "end": 91}},
+          {"id": "region", "name": "Region", "evidence": {"text": "Willamette Valley", "start": 143, "end": 160}}
+        ],
+        "fields": [
+          {"type_id": "organization", "name": "service_area", "value_type": "location", "evidence": [{"text": "We rent vineyard equipment from the McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 39, "end": 170}]},
+          {"type_id": "organization", "name": "year_round_employee_count", "value_type": "integer", "evidence": [{"text": "We have 14 year-round staff", "start": 236, "end": 263}]},
+          {"type_id": "organization", "name": "planned_harvest_crew_count", "value_type": "integer", "evidence": [{"text": "six seasonal crew coming in for harvest", "start": 268, "end": 307}]},
+          {"type_id": "site", "name": "service_area", "value_type": "location", "evidence": [{"text": "McMinnville shop and the smaller Independence depot. Both cover the Willamette Valley in Oregon", "start": 75, "end": 170}]},
+          {"type_id": "region", "name": "located_in", "value_type": "location", "evidence": [{"text": "Willamette Valley in Oregon", "start": 143, "end": 170}]}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "instruction",
+          "action": "Route equipment for workshop work.",
+          "when": "A machine needs workshop work.",
+          "evidence": {"text": "Bring any machine that needs workshop work back to McMinnville.", "start": 172, "end": 235},
+          "steps": [
+            {"action": "Bring the machine back to McMinnville.", "evidence": {"text": "Bring any machine that needs workshop work back to McMinnville.", "start": 172, "end": 235}}
+          ]
+        }
+      ],
+      "context": [
+        "Rosa's “We” refers to North Spur Vineyard Equipment. The two McMinnville mentions refer to the same depot.",
+        "“Both” resolves to McMinnville and Independence. The area is where the depots serve customers.",
+        "The repair instruction identifies the responsible depot for equipment needing workshop work.",
+        "The harvest staffing count records six additional seasonal staff planned for the busy period."
+      ]
+    },
+    {
+      "id": "loading-roster",
+      "text_sha256": "ded2701827ef5faea7a84bb4ec1e3c8b26b27c4ec5461e72c0b02d74d8b4e725",
+      "expected": {
+        "entities": [
+          {"id": "linh", "type": "person", "mention": {"text": "Linh", "start": 4, "end": 8}, "refers_to": "Linh Vale (North Spur)"},
+          {"id": "depot", "type": "site", "mention": {"text": "McMinnville", "start": 14, "end": 25}, "refers_to": "McMinnville depot"},
+          {"id": "board", "type": "record_system", "mention": {"text": "board", "start": 213, "end": 218}, "refers_to": "McMinnville loading board"},
+          {"id": "request", "type": "load_request", "mention": {"text": "load request", "start": 97, "end": 109}, "refers_to": "Load request"},
+          {"id": "machine", "type": "equipment", "mention": {"text": "actual machine", "start": 141, "end": 155}, "refers_to": "Vineyard equipment"}
+        ],
+        "relationships": [
+          {"subject_id": "linh", "predicate": "works_at", "object_id": "depot", "evidence": {"text": "Linh, the McMinnville loading lead", "start": 4, "end": 38}},
+          {"subject_id": "request", "predicate": "identifies_equipment_by_tag", "object_id": "machine", "evidence": {"text": "For a load request, please give me the tag on the actual machine", "start": 91, "end": 155}, "commitment": "instructed"}
+        ],
+        "properties": [
+          {"subject_id": "linh", "predicate": "role", "value": "loading lead", "evidence": {"text": "Linh, the McMinnville loading lead", "start": 4, "end": 38}},
+          {"subject_id": "linh", "predicate": "staff_badge_id", "value": "NV-14", "evidence": {"text": "My staff badge is NV-14", "start": 40, "end": 63}},
+          {"subject_id": "linh", "predicate": "radio_handle", "value": "Moth", "evidence": {"text": "I'm Moth on the radio", "start": 68, "end": 89}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "equipment", "name": "Equipment", "evidence": {"text": "actual machine", "start": 141, "end": 155}},
+          {"id": "load_request", "name": "Load request", "evidence": {"text": "load request", "start": 97, "end": 109}},
+          {"id": "loading_board", "name": "Loading board", "evidence": {"text": "board", "start": 213, "end": 218}}
+        ],
+        "fields": [
+          {"type_id": "equipment", "name": "tag_number", "value_type": "identifier", "evidence": [{"text": "the tag on the actual machine", "start": 126, "end": 155}]},
+          {"type_id": "load_request", "name": "machine_tag", "value_type": "identifier", "evidence": [{"text": "For a load request, please give me the tag on the actual machine", "start": 91, "end": 155}]},
+          {"type_id": "load_request", "name": "customer_name", "value_type": "text", "inferred": true},
+          {"type_id": "load_request", "name": "loader", "value_type": "person", "inferred": true}
+        ],
+        "relationships": [
+          {"subject_type_id": "loading_board", "predicate": "contains", "object": {"type_id": "equipment", "field": "tag_number"}, "inferred": true, "evidence": {"text": "For a load request, please give me the tag on the actual machine. If I accept the load on the radio, I'll put that in the board", "start": 91, "end": 218}}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "instruction",
+          "action": "Identify the machine on the request.",
+          "when": "Someone submits a load request.",
+          "evidence": {"text": "For a load request, please give me the tag on the actual machine.", "start": 91, "end": 156},
+          "steps": [
+            {"action": "Get the tag from the actual machine.", "evidence": {"text": "give me the tag on the actual machine", "start": 118, "end": 155}},
+            {"action": "Give the tag to Linh with the load request.", "evidence": {"text": "For a load request, please give me the tag on the actual machine.", "start": 91, "end": 156}}
+          ]
+        },
+        {
+          "kind": "conditional_commitment",
+          "action": "Leave a record for the next shift.",
+          "when": "Linh accepts a load over the radio.",
+          "evidence": {"text": "If I accept the load on the radio, I'll put that in the board so the next shift can see it.", "start": 157, "end": 248},
+          "steps": [
+            {"action": "Linh records the accepted load on the board.", "evidence": {"text": "If I accept the load on the radio, I'll put that in the board", "start": 157, "end": 218}}
+          ]
+        }
+      ],
+      "context": [
+        "NV-14 and Moth identify Linh. Linh logs a request after accepting it on the radio.",
+        "The machine tag identifies the actual equipment. The board's machine tags are inferred from the workflow of collecting the tag on the request and logging an accepted request.",
+        "Customer name and the person doing the load are inferred request fields. This message contains no specific load request, customer, tag number, or assigned loader."
+      ]
+    },
+    {
+      "id": "release-rule",
+      "text_sha256": "760b91b27a202ff74950d5af4a335ad8b973d8980d28a180e3af9e9b9cf6e9c1",
+      "expected": {
+        "entities": [
+          {"id": "ellis", "type": "person", "mention": {"text": "I", "start": 0, "end": 1}, "refers_to": "Ellis Crowe"},
+          {"id": "depot", "type": "site", "mention": {"text": "McMinnville", "start": 31, "end": 42}, "refers_to": "McMinnville depot"},
+          {"id": "cards", "type": "record_type", "mention": {"text": "job cards", "start": 43, "end": 52}, "refers_to": "McMinnville equipment job cards"},
+          {"id": "release", "type": "release_record", "mention": {"text": "outbound release", "start": 7, "end": 23}, "refers_to": "Outbound release record"},
+          {"id": "latch", "type": "equipment_part", "mention": {"text": "fitted latch", "start": 125, "end": 137}},
+          {"id": "board", "type": "record_system", "mention": {"text": "board", "start": 194, "end": 199}, "refers_to": "Dispatch board"},
+          {"id": "booking", "type": "booking", "mention": {"text": "booking", "start": 208, "end": 215}}
+        ],
+        "relationships": [
+          {"subject_id": "ellis", "predicate": "signs_outbound_release_for", "object_id": "depot", "evidence": {"text": "I sign outbound release on the McMinnville job cards", "start": 0, "end": 52}},
+          {"subject_id": "depot", "predicate": "uses_for_outbound_release", "object_id": "cards", "evidence": {"text": "McMinnville job cards", "start": 31, "end": 52}},
+          {"subject_id": "release", "predicate": "recorded_on", "object_id": "cards", "evidence": {"text": "outbound release on the McMinnville job cards", "start": 7, "end": 52}},
+          {"subject_id": "ellis", "predicate": "checks_fitted_serial_of", "object_id": "latch", "evidence": {"text": "I sign outbound release on the McMinnville job cards. When a supplier replaces a guard latch, I'll compare the serial on the fitted latch with the card before I sign", "start": 0, "end": 165}, "commitment": "hypothetical"},
+          {"subject_id": "board", "predicate": "shows", "object_id": "booking", "evidence": {"text": "the board shows a booking", "start": 190, "end": 215}, "commitment": "hypothetical"}
+        ],
+        "properties": []
+      },
+      "schema": {
+        "types": [
+          {"id": "job_card", "name": "Job card", "evidence": {"text": "job cards", "start": 43, "end": 52}},
+          {"id": "release_record", "name": "Release record", "evidence": {"text": "outbound release", "start": 7, "end": 23}}
+        ],
+        "fields": [
+          {"type_id": "job_card", "name": "serial_number", "value_type": "identifier", "evidence": [{"text": "compare the serial on the fitted latch with the card", "start": 99, "end": 151}], "rationale": "Reference serial for the component being checked. This procedure uses the number on the card to verify the fitted latch."},
+          {"type_id": "release_record", "name": "job_card", "value_type": "job_card", "evidence": [{"text": "I sign outbound release on the McMinnville job cards", "start": 0, "end": 52}]},
+          {"type_id": "release_record", "name": "signed_by", "value_type": "person", "evidence": [{"text": "I sign outbound release on the McMinnville job cards", "start": 0, "end": 52}]},
+          {"type_id": "job_card", "name": "equipment", "value_type": "equipment", "inferred": true, "rationale": "The job card needs an equipment reference so the check applies to the identified machine."},
+          {"type_id": "job_card", "name": "customer", "value_type": "organization", "inferred": true, "rationale": "The card may reference the customer associated with the job."},
+          {"type_id": "job_card", "name": "supplier", "value_type": "organization", "inferred": true, "rationale": "The card may reference the supplier if it performed the replacement."},
+          {"type_id": "release_record", "name": "equipment", "value_type": "equipment", "inferred": true, "rationale": "The release can identify the specific equipment it authorizes for dispatch."},
+          {"type_id": "release_record", "name": "serial_number", "value_type": "identifier", "inferred": true, "rationale": "The release can record the fitted latch serial used for verification. Ellis describes comparison before signing."},
+          {"type_id": "release_record", "name": "signed_at", "value_type": "date_time", "inferred": true, "rationale": "Signing time identifies when a release takes effect."}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "procedure",
+          "action": "Verify the fitted latch before signing outbound release.",
+          "when": "A supplier replaces a guard latch.",
+          "evidence": {"text": "When a supplier replaces a guard latch, I'll compare the serial on the fitted latch with the card before I sign.", "start": 54, "end": 166},
+          "steps": [
+            {"action": "Read the serial on the fitted guard latch.", "evidence": {"text": "the serial on the fitted latch", "start": 107, "end": 137}, "inferred": true},
+            {"action": "Compare it with the reference serial on the McMinnville job card.", "evidence": {"text": "compare the serial on the fitted latch with the card", "start": 99, "end": 151}},
+            {"action": "Sign outbound release only after the serials match.", "evidence": {"text": "compare the serial on the fitted latch with the card before I sign", "start": 99, "end": 165}, "inferred": true}
+          ]
+        },
+        {
+          "kind": "instruction",
+          "action": "Find the job card before relying on the booking.",
+          "when": "The board shows a booking and its release cannot be found.",
+          "evidence": {"text": "Ask me for the card if the board shows a booking but you can't find the release.", "start": 167, "end": 247},
+          "steps": [
+            {"action": "Ask Ellis for the job card.", "evidence": {"text": "Ask me for the card if the board shows a booking but you can't find the release.", "start": 167, "end": 247}}
+          ]
+        }
+      ],
+      "context": [
+        "Ellis describes a standing procedure and says he signs on the job card. This message supplies no specific signed release, machine, or serial number."
+      ]
+    },
+    {
+      "id": "rental-clerk-handoff",
+      "text_sha256": "32d5026098a15f8772c1973c5107fced4a721e75c8d05114f011b52c5b459b1d",
+      "expected": {
+        "entities": [
+          {"id": "mo", "type": "person", "mention": {"text": "I", "start": 0, "end": 1}, "refers_to": "Mo Bell"},
+          {"id": "desk", "type": "work_area", "mention": {"text": "rental desk", "start": 11, "end": 22}},
+          {"id": "hadi", "type": "person", "mention": {"text": "Hadi", "start": 68, "end": 72}, "refers_to": "Hadi Rahman"},
+          {"id": "ticket", "type": "issue_ticket", "mention": {"text": "shop ticket", "start": 132, "end": 143}, "refers_to": "Issue ticket"}
+        ],
+        "relationships": [
+          {"subject_id": "mo", "predicate": "works_at", "object_id": "desk", "evidence": {"text": "I'm on the rental desk", "start": 0, "end": 22}},
+          {"subject_id": "hadi", "predicate": "resolves", "object_id": "ticket", "evidence": {"text": "If I spot a problem on the floor, I'll send Hadi the bay, the tag, and what I actually saw. I won't close a shop ticket from the desk.", "start": 24, "end": 158}, "commitment": "hypothetical", "inferred": true}
+        ],
+        "properties": []
+      },
+      "schema": {
+        "types": [
+          {"id": "issue_ticket", "name": "Issue ticket", "evidence": {"text": "shop ticket", "start": 132, "end": 143}}
+        ],
+        "fields": [
+          {"type_id": "issue_ticket", "name": "asset_tag", "value_type": "identifier", "evidence": [{"text": "I'll send Hadi the bay, the tag", "start": 58, "end": 89}]},
+          {"type_id": "issue_ticket", "name": "equipment_bay", "value_type": "work_area", "evidence": [{"text": "send Hadi the bay", "start": 63, "end": 80}]},
+          {"type_id": "issue_ticket", "name": "notes_and_observations", "value_type": "text", "evidence": [{"text": "what I actually saw", "start": 95, "end": 114}]},
+          {"type_id": "issue_ticket", "name": "equipment_serial_number", "value_type": "identifier", "inferred": true, "rationale": "The ticket can hold the equipment serial number separately from the asset tag Mo mentions."},
+          {"type_id": "issue_ticket", "name": "owner", "value_type": "person", "evidence": [{"text": "I'll send Hadi", "start": 58, "end": 72}], "inferred": true, "rationale": "The handoff to Hadi suggests an assignee. The message describes sending him the information."},
+          {"type_id": "issue_ticket", "name": "opened_at", "value_type": "date_time", "inferred": true, "rationale": "The ticket can record when Mo opens it."},
+          {"type_id": "issue_ticket", "name": "observed_at", "value_type": "date_time", "inferred": true, "rationale": "The ticket can record when the issue was observed, separately from when it was opened."}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "conditional_commitment",
+          "action": "Mo opens and hands off a rental equipment issue ticket.",
+          "when": "Mo learns of an issue with rental equipment through a customer conversation, another person's report, or his own observation.",
+          "inferred": true,
+          "evidence": {"text": "If I spot a problem on the floor, I'll send Hadi the bay, the tag, and what I actually saw.", "start": 24, "end": 115},
+          "steps": [
+            {"action": "Open a new issue ticket.", "inferred": true},
+            {"action": "Fill in the equipment details, including the asset tag and its bay.", "evidence": {"text": "I'll send Hadi the bay, the tag", "start": 58, "end": 89}},
+            {"action": "Fill in the notes or observations.", "evidence": {"text": "what I actually saw", "start": 95, "end": 114}},
+            {"action": "Assign the ticket to Hadi.", "inferred": true, "evidence": {"text": "I'll send Hadi", "start": 58, "end": 72}}
+          ]
+        },
+        {"kind": "procedure", "action": "Hadi examines the equipment and resolves the issue on the ticket.", "when": "Hadi receives the issue ticket.", "inferred": true, "evidence": {"text": "If I spot a problem on the floor, I'll send Hadi the bay, the tag, and what I actually saw. I won't close a shop ticket from the desk.", "start": 24, "end": 158}},
+        {"kind": "procedure", "action": "Leave shop-ticket closure out of the rental desk handoff.", "evidence": {"text": "I won't close a shop ticket from the desk.", "start": 116, "end": 158}, "when": "Mo is working at the rental desk."}
+      ],
+      "context": [
+        "Mo explicitly describes a firsthand floor observation and a handoff to Hadi. Customer conversations and other reports are inferred triggers for the same process.",
+        "The ticket, assignment, and Hadi's responsibility describe how the work would be tracked. This message reports no particular ticket opened or resolved.",
+        "Mo says he leaves shop-ticket closure out of the rental desk handoff."
+      ]
+    },
+    {
+      "id": "mechanic-handoff",
+      "text_sha256": "191dcf3092eacb536feb677239bac6195dd2cd76123eb96ef72d23583e5ebf58",
+      "expected": {
+        "entities": [
+          {"id": "hadi", "type": "person", "mention": {"text": "I", "start": 12, "end": 13}, "refers_to": "Hadi Rahman"},
+          {"id": "ellis", "type": "person", "mention": {"text": "Ellis", "start": 84, "end": 89}, "refers_to": "Ellis Crowe"},
+          {"id": "report", "type": "record_type", "mention": {"text": "my report", "start": 98, "end": 107}, "refers_to": "Hadi's inspection report"},
+          {"id": "release", "type": "release_record", "mention": {"text": "release", "start": 124, "end": 131}, "refers_to": "Outbound release record"}
+        ],
+        "relationships": [
+          {"subject_id": "hadi", "predicate": "authors", "object_id": "report", "evidence": {"text": "I'll write what I checked and when, plus anything I couldn't reproduce. Ellis can use my report", "start": 12, "end": 107}},
+          {"subject_id": "ellis", "predicate": "can_consult", "object_id": "report", "evidence": {"text": "Ellis can use my report when he reviews release", "start": 84, "end": 131}, "commitment": "hypothetical"}
+        ],
+        "properties": []
+      },
+      "schema": {
+        "types": [
+          {"id": "inspection_report", "name": "Inspection report", "evidence": {"text": "my report", "start": 98, "end": 107}}
+        ],
+        "fields": [
+          {"type_id": "inspection_report", "name": "checks_performed", "value_type": "text_list", "evidence": [{"text": "what I checked", "start": 23, "end": 37}]},
+          {"type_id": "inspection_report", "name": "checked_at", "value_type": "date_time", "evidence": [{"text": "what I checked and when", "start": 23, "end": 46}]},
+          {"type_id": "inspection_report", "name": "issues_not_reproduced", "value_type": "text_list", "evidence": [{"text": "anything I couldn't reproduce", "start": 53, "end": 82}]},
+          {"type_id": "inspection_report", "name": "author", "value_type": "person", "evidence": [{"text": "I'll write what I checked and when, plus anything I couldn't reproduce. Ellis can use my report", "start": 12, "end": 107}]},
+          {"type_id": "inspection_report", "name": "subject_equipment", "value_type": "equipment", "inferred": true, "rationale": "An equipment reference lets the release reviewer attach the inspection to the right machine."}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "procedure",
+          "action": "Record the inspection evidence.",
+          "when": "Hadi documents an inspection.",
+          "evidence": {"text": "I'll write what I checked and when, plus anything I couldn't reproduce.", "start": 12, "end": 83},
+          "steps": [
+            {"action": "Record what was checked.", "evidence": {"text": "what I checked", "start": 23, "end": 37}},
+            {"action": "Record when the check happened.", "evidence": {"text": "what I checked and when", "start": 23, "end": 46}},
+            {"action": "Record what could not be reproduced.", "evidence": {"text": "anything I couldn't reproduce", "start": 53, "end": 82}}
+          ]
+        },
+        {
+          "kind": "procedure",
+          "action": "Use the inspection report in the release review when applicable.",
+          "when": "Ellis reviews outbound release.",
+          "evidence": {"text": "Ellis can use my report when he reviews release.", "start": 84, "end": 132},
+          "steps": [
+            {"action": "Ellis may consult Hadi's inspection report.", "evidence": {"text": "Ellis can use my report when he reviews release.", "start": 84, "end": 132}}
+          ]
+        }
+      ],
+      "context": [
+        "Hadi is describing what future reports will contain. Ellis can use those reports as evidence in a separate release decision."
+      ]
+    },
+    {
+      "id": "supplier-contact-question",
+      "text_sha256": "c84ce47bbb79ca2f58adfcf5d134256d610dd1e47c125d2379809e845d7ecf94",
+      "expected": {
+        "entities": [
+          {"id": "statement", "type": "record", "mention": {"text": "June loan statement", "start": 18, "end": 37}, "refers_to": "Kitt Shed June loan statement"},
+          {"id": "internal", "type": "person", "mention": {"text": "loading lead", "start": 45, "end": 57}, "refers_to": "Linh Vale (North Spur)"},
+          {"id": "contact", "type": "person", "mention": {"text": "Linh Vale", "start": 71, "end": 80}, "refers_to": "Supplier contact identity being checked"},
+          {"id": "supplier", "type": "organization", "mention": {"text": "Kitt Shed", "start": 92, "end": 101}},
+          {"id": "portal", "type": "record_system", "mention": {"text": "vendor portal", "start": 118, "end": 131}},
+          {"id": "tippers", "type": "equipment_category", "mention": {"text": "loan tippers", "start": 204, "end": 216}}
+        ],
+        "relationships": [
+          {"subject_id": "contact", "predicate": "handles_accounts_for", "object_id": "supplier", "evidence": {"text": "Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal?", "start": 59, "end": 132}, "commitment": "questioned"},
+          {"subject_id": "contact", "predicate": "listed_on", "object_id": "portal", "evidence": {"text": "Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal?", "start": 59, "end": 132}, "commitment": "questioned"},
+          {"subject_id": "statement", "predicate": "nearly_sent_to", "object_id": "internal", "evidence": {"text": "I nearly sent the June loan statement to our loading lead", "start": 0, "end": 57}}
+        ],
+        "properties": []
+      },
+      "schema": {
+        "types": [
+          {"id": "loan_agreement", "name": "Loan agreement", "evidence": {"text": "how you bill the loan tippers", "start": 187, "end": 216}},
+          {"id": "loan_statement", "name": "Loan statement", "evidence": {"text": "June loan statement", "start": 18, "end": 37}},
+          {"id": "person", "name": "Person", "evidence": {"text": "Linh Vale", "start": 71, "end": 80}},
+          {"id": "vendor_portal", "name": "Vendor portal", "evidence": {"text": "vendor portal", "start": 118, "end": 131}}
+        ],
+        "fields": [
+          {"type_id": "loan_statement", "name": "billing_period", "value_type": "month", "evidence": [{"text": "June loan statement", "start": 18, "end": 37}]},
+          {"type_id": "person", "name": "supplier_account", "value_type": "organization", "evidence": [{"text": "Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal?", "start": 59, "end": 132}]},
+          {"type_id": "vendor_portal", "name": "listed_contact", "value_type": "person", "evidence": [{"text": "Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal?", "start": 59, "end": 132}]},
+          {"type_id": "loan_agreement", "name": "billing_basis", "value_type": "text", "evidence": [{"text": "how you bill the loan tippers", "start": 187, "end": 216}]},
+          {"type_id": "person", "name": "handles_invoice_questions", "value_type": "boolean", "evidence": [{"text": "I'm checking where to route the invoice questions", "start": 133, "end": 182}]}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "clarify-kitt-shed-contact-and-billing",
+          "status": "requested",
+          "action": "Confirm who handles Kitt Shed invoice questions and how Kitt Shed bills for the tippers.",
+          "evidence": {"text": "Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal? I'm checking where to route the invoice questions and how you bill the loan tippers.", "start": 59, "end": 217},
+          "steps": [
+            {"action": "Ask whether the respondent is the Linh Vale listed for Kitt Shed accounts.", "evidence": {"text": "Are you the Linh Vale listed for Kitt Shed accounts on the vendor portal?", "start": 59, "end": 132}},
+            {"action": "Confirm where invoice questions should go.", "evidence": {"text": "I'm checking where to route the invoice questions", "start": 133, "end": 182}},
+            {"action": "Ask how the loan tippers are billed.", "evidence": {"text": "how you bill the loan tippers", "start": 187, "end": 216}}
+          ]
+        }
+      ],
+      "context": [
+        "The loading lead and the queried contact are separate references. The supplier identity, invoice routing and billing terms are still being checked. “Nearly sent” does not establish a completed send."
+      ]
+    },
+    {
+      "id": "supplier-transfer",
+      "text_sha256": "5d525c7c8791ce7522207e0a1692812c7046a12999a0b9e781bc69dffc8e692e",
+      "expected": {
+        "entities": [
+          {"id": "vendor", "type": "person", "mention": {"text": "me", "start": 12, "end": 14}, "refers_to": "Linh Vale (Kitt Shed accounts)"},
+          {"id": "staff", "type": "person", "mention": {"text": "North Spur's Linh", "start": 36, "end": 53}, "refers_to": "Linh Vale (North Spur)"},
+          {"id": "supplier", "type": "organization", "mention": {"text": "We", "start": 118, "end": 120}, "refers_to": "Kitt Shed"},
+          {"id": "tippers", "type": "equipment_category", "mention": {"text": "tippers", "start": 135, "end": 142}},
+          {"id": "statement", "type": "record_type", "mention": {"text": "monthly statement", "start": 218, "end": 235}, "refers_to": "Kitt Shed monthly loan statement"},
+          {"id": "borrower", "type": "organization", "mention": {"text": "North Spur", "start": 154, "end": 164}, "refers_to": "North Spur Vineyard Equipment"},
+          {"id": "loan", "type": "loan_agreement", "mention": {"text": "on loan to North Spur", "start": 143, "end": 164}, "refers_to": "Kitt Shed–North Spur loan agreement", "inferred": true}
+        ],
+        "relationships": [
+          {"subject_id": "vendor", "predicate": "same_person_as", "object_id": "staff", "evidence": {"text": "that's me, vendor badge ST-33. North Spur's Linh is a different person", "start": 5, "end": 75}, "commitment": "asserted", "polarity": "negative"},
+          {"subject_id": "supplier", "predicate": "owns", "object_id": "tippers", "evidence": {"text": "We still own the tippers on loan to North Spur", "start": 118, "end": 164}},
+          {"subject_id": "supplier", "predicate": "issues", "object_id": "statement", "evidence": {"text": "We still own the tippers on loan to North Spur and bill for the days you use them, 30 days from our monthly statement", "start": 118, "end": 235}},
+          {"subject_id": "statement", "predicate": "bills_under", "object_id": "loan", "evidence": {"text": "tippers on loan to North Spur and bill for the days you use them, 30 days from our monthly statement", "start": 135, "end": 235}},
+          {"subject_id": "vendor", "predicate": "is_invoice_contact_for", "object_id": "supplier", "evidence": {"text": "that's me, vendor badge ST-33. North Spur's Linh is a different person. Please send the invoice questions to me. We still own the tippers on loan to North Spur", "start": 5, "end": 164}, "commitment": "instructed", "inferred": true},
+          {"subject_id": "loan", "predicate": "lender", "object_id": "supplier", "evidence": {"text": "We still own the tippers on loan to North Spur", "start": 118, "end": 164}},
+          {"subject_id": "loan", "predicate": "borrower", "object_id": "borrower", "evidence": {"text": "on loan to North Spur", "start": 143, "end": 164}},
+          {"subject_id": "loan", "predicate": "covers_equipment_type", "object_id": "tippers", "evidence": {"text": "tippers on loan to North Spur", "start": 135, "end": 164}}
+        ],
+        "properties": [
+          {"subject_id": "vendor", "predicate": "vendor_badge_id", "value": "ST-33", "evidence": {"text": "that's me, vendor badge ST-33", "start": 5, "end": 34}},
+          {"subject_id": "loan", "predicate": "equipment_type", "value": "Tippers", "evidence": {"text": "tippers on loan to North Spur", "start": 135, "end": 164}},
+          {"subject_id": "loan", "predicate": "billing_basis", "value": "Days of use", "evidence": {"text": "bill for the days you use them", "start": 169, "end": 199}},
+          {"subject_id": "loan", "predicate": "payment_due_days_after_statement", "value": 30, "evidence": {"text": "30 days from our monthly statement", "start": 201, "end": 235}},
+          {"subject_id": "loan", "predicate": "statement_frequency", "value": "Monthly", "evidence": {"text": "our monthly statement", "start": 214, "end": 235}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "person", "name": "Person", "evidence": {"text": "me", "start": 12, "end": 14}},
+          {"id": "loan_agreement", "name": "Loan agreement", "evidence": {"text": "on loan to North Spur", "start": 143, "end": 164}}
+        ],
+        "fields": [
+          {"type_id": "person", "name": "vendor_badge_id", "value_type": "identifier", "evidence": [{"text": "that's me, vendor badge ST-33", "start": 5, "end": 34}]},
+          {"type_id": "loan_agreement", "name": "equipment_type", "value_type": "equipment_category", "evidence": [{"text": "tippers on loan to North Spur", "start": 135, "end": 164}]},
+          {"type_id": "loan_agreement", "name": "billing_basis", "value_type": "text", "evidence": [{"text": "bill for the days you use them", "start": 169, "end": 199}]},
+          {"type_id": "loan_agreement", "name": "payment_due_days_after_statement", "value_type": "integer", "evidence": [{"text": "30 days from our monthly statement", "start": 201, "end": 235}]},
+          {"type_id": "loan_agreement", "name": "statement_frequency", "value_type": "time_period", "evidence": [{"text": "our monthly statement", "start": 214, "end": 235}]},
+          {"type_id": "loan_agreement", "name": "equipment_serial_number", "value_type": "identifier", "inferred": true, "rationale": "This field can identify each covered machine. The email gives the equipment type and loan terms."}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "clarify-kitt-shed-contact-and-billing",
+          "status": "completed",
+          "action": "Confirm who handles Kitt Shed invoice questions and how Kitt Shed bills for the tippers.",
+          "evidence": {"text": "Yes, that's me, vendor badge ST-33. North Spur's Linh is a different person. Please send the invoice questions to me. We still own the tippers on loan to North Spur and bill for the days you use them, 30 days from our monthly statement.", "start": 0, "end": 236},
+          "assignee_id": "vendor"
+        }
+      ],
+      "workflow": [
+        {
+          "kind": "instruction",
+          "action": "Route the invoice question.",
+          "when": "There is an invoice question for Kitt Shed.",
+          "evidence": {"text": "Please send the invoice questions to me.", "start": 77, "end": 117},
+          "steps": [
+            {"action": "Send the question to Linh Vale in Kitt Shed accounts.", "evidence": {"text": "Please send the invoice questions to me.", "start": 77, "end": 117}}
+          ]
+        },
+        {
+          "kind": "rule",
+          "action": "Check rental eligibility.",
+          "when": "North Spur wants to rent out a tipper on loan from Kitt Shed.",
+          "evidence": {"text": "You can rent them to approved customers once your depot clears them.", "start": 237, "end": 305},
+          "steps": [
+            {"action": "Verify that the customer is approved.", "evidence": {"text": "You can rent them to approved customers", "start": 237, "end": 276}},
+            {"action": "Verify that the depot has cleared the equipment.", "evidence": {"text": "once your depot clears them", "start": 277, "end": 304}},
+            {"action": "Rent the tipper only when both conditions hold.", "evidence": {"text": "You can rent them to approved customers once your depot clears them.", "start": 237, "end": 305}}
+          ]
+        }
+      ],
+      "context": [
+        "The supplier contact confirms the earlier inquiry about Kitt Shed accounts. The two Linh Vale identities stay separate. Kitt Shed, the owner, permits rental only after depot clearance and for approved customers.",
+        "The agreement labels the loan arrangement described in the email. The equipment serial number is unspecified."
+      ]
+    },
+    {
+      "id": "accounts-terms",
+      "text_sha256": "c218419a0c8134b962630f523736470316da164f81db1ad81121df31558fbf85",
+      "expected": {
+        "entities": [
+          {"id": "routine", "type": "supplier_category", "mention": {"text": "routine suppliers", "start": 38, "end": 55}},
+          {"id": "special", "type": "equipment_category", "mention": {"text": "special-order parts", "start": 163, "end": 182}},
+          {"id": "cascade", "type": "organization", "mention": {"text": "Cascade Transfer", "start": 184, "end": 200}},
+          {"id": "pumps", "type": "equipment_category", "mention": {"text": "pumps", "start": 209, "end": 214}},
+          {"id": "hoses", "type": "equipment_category", "mention": {"text": "hoses", "start": 219, "end": 224}},
+          {"id": "red", "type": "organization", "mention": {"text": "Red Clay", "start": 230, "end": 238}},
+          {"id": "carts", "type": "equipment_category", "mention": {"text": "carts", "start": 247, "end": 252}},
+          {"id": "trailers", "type": "equipment_category", "mention": {"text": "wash trailers", "start": 257, "end": 270}},
+          {"id": "contact", "type": "contact_record", "mention": {"text": "vendor contact", "start": 18, "end": 32}, "refers_to": "Saved vendor contact"}
+        ],
+        "relationships": [
+          {"subject_id": "cascade", "predicate": "supplies", "object_id": "pumps", "evidence": {"text": "Cascade Transfer handles pumps and hoses", "start": 184, "end": 224}},
+          {"subject_id": "cascade", "predicate": "supplies", "object_id": "hoses", "evidence": {"text": "Cascade Transfer handles pumps and hoses", "start": 184, "end": 224}},
+          {"subject_id": "red", "predicate": "supplies", "object_id": "carts", "evidence": {"text": "Red Clay handles carts and wash trailers", "start": 230, "end": 270}},
+          {"subject_id": "red", "predicate": "supplies", "object_id": "trailers", "evidence": {"text": "Red Clay handles carts and wash trailers", "start": 230, "end": 270}}
+        ],
+        "properties": []
+      },
+      "schema": {
+        "types": [
+          {"id": "supplier", "name": "Supplier", "evidence": {"text": "Cascade Transfer", "start": 184, "end": 200}}
+        ],
+        "fields": [
+          {"type_id": "supplier", "name": "supplied_equipment_categories", "value_type": "equipment_category_list", "evidence": [{"text": "Cascade Transfer handles pumps and hoses", "start": 184, "end": 224}, {"text": "Red Clay handles carts and wash trailers", "start": 230, "end": 270}]}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "instruction",
+          "action": "Pay routine suppliers on their own terms.",
+          "when": "A routine supplier's invoice or statement is due.",
+          "evidence": {"text": "Pay routine suppliers when their own invoice or statement comes due, even if the customer hasn't paid yet.", "start": 34, "end": 140},
+          "steps": [
+            {"action": "Use the due date on the supplier invoice or statement.", "evidence": {"text": "when their own invoice or statement comes due", "start": 56, "end": 101}},
+            {"action": "Pay the supplier when due even if customer payment is outstanding.", "evidence": {"text": "Pay routine suppliers when their own invoice or statement comes due, even if the customer hasn't paid yet.", "start": 34, "end": 140}}
+          ]
+        },
+        {
+          "kind": "instruction",
+          "action": "Apply the special-order deposit.",
+          "when": "Ordering special-order parts.",
+          "evidence": {"text": "Use a 20% deposit for special-order parts.", "start": 141, "end": 183},
+          "steps": [
+            {"action": "Use a 20% deposit.", "evidence": {"text": "Use a 20% deposit for special-order parts.", "start": 141, "end": 183}}
+          ]
+        }
+      ],
+      "context": [
+        "These terms come from North Spur purchasing, with separate scopes for routine supplier payments and special orders. Rosa says she saved the Kitt Shed vendor contact confirmed in the preceding email."
+      ]
+    },
+    {
+      "id": "fern-wash-gate",
+      "text_sha256": "ce65f9036f9dbcb51eb66a7efbaa330cd1af5faa50cfef3ac93001ecb12a9e12",
+      "expected": {
+        "entities": [
+          {"id": "delivery", "type": "delivery", "mention": {"text": "E-40 delivery", "start": 12, "end": 25}, "refers_to": "E-40 delivery"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-40", "start": 12, "end": 16}},
+          {"id": "south", "type": "access_point", "mention": {"text": "south gate", "start": 42, "end": 52}, "refers_to": "Fern Wash south gate"},
+          {"id": "north", "type": "access_point", "mention": {"text": "north gate", "start": 78, "end": 88}, "refers_to": "Fern Wash north gate"},
+          {"id": "elena", "type": "person", "mention": {"text": "me", "start": 127, "end": 129}, "refers_to": "Elena Ruiz"},
+          {"id": "receiving", "type": "team", "mention": {"text": "Our receiving crew", "start": 169, "end": 187}, "refers_to": "Fern Wash receiving crew"},
+          {"id": "fern", "type": "organization", "mention": {"text": "Our", "start": 169, "end": 172}, "refers_to": "Fern Wash Cellars", "inferred": true}
+        ],
+        "relationships": [
+          {"subject_id": "delivery", "predicate": "delivers", "object_id": "asset", "evidence": {"text": "E-40 delivery", "start": 12, "end": 25}},
+          {"subject_id": "delivery", "predicate": "requested_access_point", "object_id": "south", "evidence": {"text": "For today's E-40 delivery, please use the south gate", "start": 0, "end": 52}, "commitment": "instructed"},
+          {"subject_id": "delivery", "predicate": "dispatch_text_requested_for", "object_id": "elena", "evidence": {"text": "For today's E-40 delivery, please use the south gate off the county road. The north gate is for grape trailers. Could you text me when the truck is actually on its way?", "start": 0, "end": 168}, "commitment": "instructed"},
+          {"subject_id": "south", "predicate": "part_of", "object_id": "fern", "evidence": {"text": "south gate off the county road. The north gate is for grape trailers. Could you text me when the truck is actually on its way? Our receiving crew", "start": 42, "end": 187}, "inferred": true},
+          {"subject_id": "north", "predicate": "part_of", "object_id": "fern", "evidence": {"text": "north gate is for grape trailers. Could you text me when the truck is actually on its way? Our receiving crew", "start": 78, "end": 187}, "inferred": true}
+        ],
+        "properties": [
+          {"subject_id": "south", "predicate": "access_description", "value": "Off the county road", "evidence": {"text": "south gate off the county road", "start": 42, "end": 72}},
+          {"subject_id": "delivery", "predicate": "date", "value": "2025-07-08", "evidence": {"text": "today's E-40 delivery", "start": 4, "end": 25}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "today's E-40 delivery", "start": 4, "end": 25}},
+          {"id": "access_point", "name": "Access point", "evidence": {"text": "south gate", "start": 42, "end": 52}}
+        ],
+        "fields": [
+          {"type_id": "access_point", "name": "access_description", "value_type": "text", "evidence": [{"text": "south gate off the county road", "start": 42, "end": 72}]},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "today's E-40 delivery", "start": 4, "end": 25}]},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "inferred": true, "rationale": "The customer text identifies Fern Wash through Elena’s receiving-team sender context."},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "evidence": [{"text": "the south gate off the county road", "start": 38, "end": 72}]},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "use-fern-wash-south-gate-e40",
+          "status": "requested",
+          "action": "Use Fern Wash's south gate for the E-40 delivery.",
+          "evidence": {"text": "For today's E-40 delivery, please use the south gate off the county road.", "start": 0, "end": 73}
+        },
+        {
+          "id": "text-elena-on-e40-departure",
+          "status": "requested",
+          "action": "Text Elena Ruiz that E-40 is on its way.",
+          "evidence": {"text": "Could you text me when the truck is actually on its way?", "start": 112, "end": 168},
+          "recipient_id": "elena",
+          "trigger": {"text": "When the E-40 truck is actually on its way.", "evidence": {"text": "when the truck is actually on its way", "start": 130, "end": 167}},
+          "reason": {"text": "Fern Wash's receiving crew doesn't watch the booking portal.", "evidence": {"text": "Our receiving crew doesn't watch the booking portal.", "start": 169, "end": 221}}
+        }
+      ],
+      "workflow": [
+        {
+          "kind": "rule",
+          "action": "Keep grape trailer traffic on its designated route.",
+          "when": "Choosing an access point for grape trailers.",
+          "evidence": {"text": "The north gate is for grape trailers.", "start": 74, "end": 111},
+          "steps": [
+            {"action": "Reserve the north gate for grape trailers.", "evidence": {"text": "The north gate is for grape trailers.", "start": 74, "end": 111}}
+          ]
+        }
+      ],
+      "context": [
+        "The gate and notification request concern today's E-40 delivery. The standing preference is established later.",
+        "Elena's sender identity resolves “Our” to Fern Wash Cellars. Its south and north gates are distinct access points."
+      ]
+    },
+    {
+      "id": "dispatch-route",
+      "text_sha256": "e006765bd1819a44a0a879e4e6a440f702b11641c2c8ecbc0370a1e61bf8894f",
+      "expected": {
+        "entities": [
+          {"id": "route", "type": "delivery_route", "mention": {"text": "today's E-40 route", "start": 15, "end": 33}, "refers_to": "E-40 delivery route"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-40", "start": 23, "end": 27}},
+          {"id": "board", "type": "record_system", "mention": {"text": "board", "start": 41, "end": 46}, "refers_to": "Dispatch board"},
+          {"id": "fern", "type": "organization", "mention": {"text": "Fern Wash", "start": 50, "end": 59}},
+          {"id": "gate", "type": "access_point", "mention": {"text": "south gate", "start": 62, "end": 72}, "refers_to": "Fern Wash south gate"},
+          {"id": "linh", "type": "person", "mention": {"text": "Linh", "start": 74, "end": 78}, "refers_to": "Linh Vale (North Spur)"},
+          {"id": "rosa", "type": "person", "mention": {"text": "me", "start": 84, "end": 86}, "refers_to": "Rosa Martinez"},
+          {"id": "elena", "type": "person", "mention": {"text": "Elena", "start": 124, "end": 129}, "refers_to": "Elena Ruiz"},
+          {"id": "delivery_instance", "type": "delivery", "mention": {"text": "today's E-40", "start": 15, "end": 27}, "refers_to": "E-40 delivery"}
+        ],
+        "relationships": [
+          {"subject_id": "route", "predicate": "routes", "object_id": "asset", "evidence": {"text": "today's E-40 route", "start": 15, "end": 33}},
+          {"subject_id": "route", "predicate": "recorded_on", "object_id": "board", "evidence": {"text": "today's E-40 route on the board", "start": 15, "end": 46}},
+          {"subject_id": "route", "predicate": "uses_access_point", "object_id": "gate", "evidence": {"text": "today's E-40 route on the board to Fern Wash's south gate", "start": 15, "end": 72}},
+          {"subject_id": "gate", "predicate": "provides_access_to", "object_id": "fern", "evidence": {"text": "Fern Wash's south gate", "start": 50, "end": 72}},
+          {"subject_id": "route", "predicate": "serves_delivery_to", "object_id": "fern", "evidence": {"text": "today's E-40 route on the board to Fern Wash's south gate", "start": 15, "end": 72}},
+          {"subject_id": "rosa", "predicate": "plans_departure_text_to", "object_id": "elena", "evidence": {"text": "Linh, let me know when the truck rolls. I'll text Elena then", "start": 74, "end": 134}, "commitment": "hypothetical"},
+          {"subject_id": "gate", "predicate": "part_of", "object_id": "fern", "evidence": {"text": "Fern Wash's south gate", "start": 50, "end": 72}},
+          {"subject_id": "route", "predicate": "for_delivery", "object_id": "delivery_instance", "evidence": {"text": "today's E-40 route", "start": 15, "end": 33}}
+        ],
+        "properties": [
+          {"subject_id": "route", "predicate": "correction_status", "value": "Recorded on dispatch board", "evidence": {"text": "I've corrected today's E-40 route on the board to Fern Wash's south gate", "start": 0, "end": 72}},
+          {"subject_id": "delivery_instance", "predicate": "date", "value": "2025-07-08", "evidence": {"text": "today's E-40 route", "start": 15, "end": 33}},
+          {"subject_id": "delivery_instance", "predicate": "location", "value": "Fern Wash", "evidence": {"text": "to Fern Wash's south gate", "start": 47, "end": 72}},
+          {"subject_id": "delivery_instance", "predicate": "access_point_at_location", "value": "Fern Wash south gate", "evidence": {"text": "to Fern Wash's south gate", "start": 47, "end": 72}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "today's E-40 route", "start": 15, "end": 33}}
+        ],
+        "fields": [
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "today's E-40 route", "start": 15, "end": 33}]},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "evidence": [{"text": "to Fern Wash's south gate", "start": 47, "end": 72}]},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "evidence": [{"text": "to Fern Wash's south gate", "start": 47, "end": 72}]},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "correct-e40-route-on-board",
+          "status": "completed",
+          "action": "Correct E-40's route on the dispatch board to the Fern Wash south gate.",
+          "evidence": {"text": "I've corrected today's E-40 route on the board to Fern Wash's south gate.", "start": 0, "end": 73},
+          "assignee_id": "rosa"
+        },
+        {
+          "id": "tell-rosa-on-e40-departure",
+          "status": "requested",
+          "action": "Linh tells Rosa when the E-40 truck leaves.",
+          "evidence": {"text": "Linh, let me know when the truck rolls.", "start": 74, "end": 113},
+          "assignee_id": "linh",
+          "recipient_id": "rosa",
+          "trigger": {"text": "When the truck departs.", "evidence": {"text": "when the truck rolls", "start": 92, "end": 112}}
+        },
+        {
+          "id": "text-elena-on-e40-departure",
+          "status": "planned",
+          "action": "Text Elena Ruiz that E-40 is on its way.",
+          "evidence": {"text": "Linh, let me know when the truck rolls. I'll text Elena then.", "start": 74, "end": 135},
+          "assignee_id": "rosa",
+          "recipient_id": "elena",
+          "trigger": {"text": "Once Linh tells Rosa that the truck has departed.", "evidence": {"text": "Linh, let me know when the truck rolls. I'll text Elena then.", "start": 74, "end": 135}}
+        }
+      ],
+      "context": [
+        "Rosa has corrected the route. Linh's departure notification and Rosa's text to Elena are still to come."
+      ]
+    },
+    {
+      "id": "fern-wash-departure-text",
+      "text_sha256": "41fee13df68267144571596ddcad1237e3ba430108b6ba9b0d86a1963d55dded",
+      "expected": {
+        "entities": [
+          {"id": "delivery", "type": "delivery", "mention": {"text": "E-40 just left McMinnville", "start": 0, "end": 26}, "refers_to": "E-40 delivery"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-40", "start": 0, "end": 4}},
+          {"id": "depot", "type": "site", "mention": {"text": "McMinnville", "start": 15, "end": 26}, "refers_to": "McMinnville depot"},
+          {"id": "gate", "type": "access_point", "mention": {"text": "south gate", "start": 47, "end": 57}, "refers_to": "Fern Wash south gate"},
+          {"id": "driver", "type": "role", "mention": {"text": "driver", "start": 32, "end": 38}, "refers_to": "E-40 delivery driver"}
+        ],
+        "relationships": [
+          {"subject_id": "delivery", "predicate": "transports", "object_id": "asset", "evidence": {"text": "E-40 just left McMinnville", "start": 0, "end": 26}},
+          {"subject_id": "delivery", "predicate": "departed_from", "object_id": "depot", "evidence": {"text": "E-40 just left McMinnville", "start": 0, "end": 26}},
+          {"subject_id": "delivery", "predicate": "uses_access_point", "object_id": "gate", "evidence": {"text": "E-40 just left McMinnville. The driver has the south gate", "start": 0, "end": 57}},
+          {"subject_id": "driver", "predicate": "has_route_instruction_for", "object_id": "gate", "evidence": {"text": "driver has the south gate", "start": 32, "end": 57}}
+        ],
+        "properties": [
+          {"subject_id": "delivery", "predicate": "status", "value": "Departed", "evidence": {"text": "E-40 just left McMinnville", "start": 0, "end": 26}},
+          {"subject_id": "delivery", "predicate": "estimated_arrival_time", "value": "Around 09:00 Pacific", "evidence": {"text": "should be there around nine", "start": 62, "end": 89}, "commitment": "believed"},
+          {"subject_id": "delivery", "predicate": "access_point_at_location", "value": "Fern Wash south gate", "evidence": {"text": "The driver has the south gate", "start": 28, "end": 57}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "E-40 just left McMinnville", "start": 0, "end": 26}}
+        ],
+        "fields": [
+          {"type_id": "delivery", "name": "date", "value_type": "date", "inferred": true, "rationale": "The departure text and its timestamp refer to the same delivery as Elena’s earlier request."},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "inferred": true, "rationale": "“There” refers to Fern Wash in the preceding exchange. McMinnville is the departure site."},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "evidence": [{"text": "The driver has the south gate", "start": 28, "end": 57}]},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "evidence": [{"text": "E-40 just left McMinnville", "start": 0, "end": 26}]},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "text-elena-on-e40-departure",
+          "status": "completed",
+          "action": "Text Elena Ruiz that E-40 is on its way.",
+          "evidence": {"text": "E-40 just left McMinnville.", "start": 0, "end": 27},
+          "inferred": true
+        },
+        {
+          "id": "text-fern-wash-on-e40-eta-change",
+          "status": "planned",
+          "action": "Send an updated customer text if the E-40 ETA changes.",
+          "evidence": {"text": "E-40 just left McMinnville. The driver has the south gate and should be there around nine. I'll text if that changes.", "start": 0, "end": 117},
+          "trigger": {"text": "If the estimated arrival changes.", "evidence": {"text": "should be there around nine. I'll text if that changes.", "start": 62, "end": 117}}
+        }
+      ],
+      "context": [
+        "Earlier messages identify “there” as Fern Wash. Rosa reports departure and gives an estimate for arrival."
+      ]
+    },
+    {
+      "id": "prior-delivery-complete",
+      "text_sha256": "0deee1aaf92b43c4591ab38af5415abd2ad9b1dd89c3312546d3573c3e076e82",
+      "expected": {
+        "entities": [
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-40", "start": 0, "end": 4}},
+          {"id": "delivery", "type": "delivery", "mention": {"text": "unloaded at Fern Wash", "start": 8, "end": 29}, "refers_to": "E-40 delivery"},
+          {"id": "fern", "type": "organization", "mention": {"text": "Fern Wash", "start": 20, "end": 29}},
+          {"id": "gate", "type": "access_point", "mention": {"text": "south gate", "start": 35, "end": 45}, "refers_to": "Fern Wash south gate"},
+          {"id": "elena", "type": "person", "mention": {"text": "Elena", "start": 54, "end": 59}, "refers_to": "Elena Ruiz"},
+          {"id": "ticket", "type": "record", "mention": {"text": "delivery ticket", "start": 71, "end": 86}, "refers_to": "E-40 delivery ticket"}
+        ],
+        "relationships": [
+          {"subject_id": "delivery", "predicate": "delivered", "object_id": "asset", "evidence": {"text": "E-40 is unloaded at Fern Wash", "start": 0, "end": 29}},
+          {"subject_id": "delivery", "predicate": "delivered_to", "object_id": "fern", "evidence": {"text": "unloaded at Fern Wash", "start": 8, "end": 29}},
+          {"subject_id": "delivery", "predicate": "used_access_point", "object_id": "gate", "evidence": {"text": "unloaded at Fern Wash. The south gate worked", "start": 8, "end": 52}},
+          {"subject_id": "elena", "predicate": "signed", "object_id": "ticket", "evidence": {"text": "Elena signed the delivery ticket at 9:07", "start": 54, "end": 94}},
+          {"subject_id": "ticket", "predicate": "documents_delivery", "object_id": "delivery", "evidence": {"text": "unloaded at Fern Wash. The south gate worked. Elena signed the delivery ticket at 9:07", "start": 8, "end": 94}, "commitment": "asserted", "inferred": true}
+        ],
+        "properties": [
+          {"subject_id": "delivery", "predicate": "status", "value": "Unloaded", "evidence": {"text": "E-40 is unloaded at Fern Wash", "start": 0, "end": 29}},
+          {"subject_id": "delivery", "predicate": "signed_by", "value": "Elena Ruiz", "evidence": {"text": "Elena signed the delivery ticket at 9:07", "start": 54, "end": 94}},
+          {"subject_id": "delivery", "predicate": "signature_time", "value": "09:07 Pacific", "evidence": {"text": "Elena signed the delivery ticket at 9:07", "start": 54, "end": 94}},
+          {"subject_id": "delivery", "predicate": "location", "value": "Fern Wash", "evidence": {"text": "unloaded at Fern Wash", "start": 8, "end": 29}},
+          {"subject_id": "delivery", "predicate": "access_point_at_location", "value": "Fern Wash south gate", "evidence": {"text": "The south gate worked", "start": 31, "end": 52}},
+          {"subject_id": "delivery", "predicate": "post_unloading_check", "value_type": "checklist", "value": ["sign-e40-delivery-ticket"], "evidence": {"text": "E-40 is unloaded at Fern Wash. The south gate worked. Elena signed the delivery ticket at 9:07.", "start": 0, "end": 95}, "inferred": true}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "E-40 is unloaded at Fern Wash", "start": 0, "end": 29}}
+        ],
+        "fields": [
+          {"type_id": "delivery", "name": "date", "value_type": "date", "inferred": true, "rationale": "The delivery date comes from the dated conversation. The 9:07 time belongs to the ticket signature."},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "evidence": [{"text": "unloaded at Fern Wash", "start": 8, "end": 29}]},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "evidence": [{"text": "The south gate worked", "start": 31, "end": 52}]},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "evidence": [{"text": "E-40 is unloaded at Fern Wash", "start": 0, "end": 29}]},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "evidence": [{"text": "Elena signed the delivery ticket at 9:07", "start": 54, "end": 94}]},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "evidence": [{"text": "Elena signed the delivery ticket at 9:07", "start": 54, "end": 94}]},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "evidence": [{"text": "E-40 is unloaded at Fern Wash. The south gate worked. Elena signed the delivery ticket at 9:07.", "start": 0, "end": 95}], "inferred": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "use-fern-wash-south-gate-e40",
+          "status": "completed",
+          "action": "Use Fern Wash's south gate for the E-40 delivery.",
+          "evidence": {"text": "E-40 is unloaded at Fern Wash. The south gate worked.", "start": 0, "end": 53}
+        },
+        {
+          "id": "unload-e40-at-fern-wash",
+          "status": "completed",
+          "action": "Unload E-40 at Fern Wash.",
+          "evidence": {"text": "E-40 is unloaded at Fern Wash.", "start": 0, "end": 30}
+        },
+        {
+          "id": "sign-e40-delivery-ticket",
+          "status": "completed",
+          "action": "Sign the E-40 delivery ticket.",
+          "evidence": {"text": "Elena signed the delivery ticket at 9:07.", "start": 54, "end": 95},
+          "assignee_id": "elena",
+          "delivery_ref": {"source_id": "prior-delivery-complete", "entity_id": "delivery", "inferred": true}
+        }
+      ],
+      "context": [
+        "The successful use of the south gate and the ticket signature are specific to this delivery. The timestamp belongs to the signature."
+      ]
+    },
+    {
+      "id": "repeat-customer-routing",
+      "text_sha256": "c208019c57d665f929b46d5fae773801d7efadec4dc9fe023c67d57a6d55a37f",
+      "expected": {
+        "entities": [
+          {"id": "fern", "type": "organization", "mention": {"text": "our", "start": 69, "end": 72}, "refers_to": "Fern Wash Cellars"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "it", "start": 8, "end": 10}, "refers_to": "E-40"},
+          {"id": "gate", "type": "access_point", "mention": {"text": "south gate", "start": 35, "end": 45}, "refers_to": "Fern Wash south gate"},
+          {"id": "arrival", "type": "delivery", "mention": {"text": "it's here", "start": 8, "end": 17}, "refers_to": "E-40 delivery"}
+        ],
+        "relationships": [
+          {"subject_id": "arrival", "predicate": "delivered", "object_id": "asset", "evidence": {"text": "it's here", "start": 8, "end": 17}, "commitment": "reported"},
+          {"subject_id": "fern", "predicate": "requests_default_access_point", "object_id": "gate", "evidence": {"text": "Please keep the south gate and a dispatch text as our defaults for the rest of harvest", "start": 19, "end": 105}, "commitment": "instructed"}
+        ],
+        "properties": [
+          {"subject_id": "arrival", "predicate": "arrival_confirmed", "value": true, "evidence": {"text": "Thanks, it's here", "start": 0, "end": 17}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "it's here", "start": 8, "end": 17}}
+        ],
+        "fields": [
+          {"type_id": "delivery", "name": "date", "value_type": "date", "inferred": true, "rationale": "This reply confirms receipt of the same E-40 delivery discussed earlier that day."},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "inferred": true, "rationale": "Elena’s receiving-team sender context identifies the destination as Fern Wash."},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "inferred": true, "rationale": "This message requests a standing south-gate preference. The completed trip’s gate is established in the preceding delivery record."},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "evidence": [{"text": "Thanks, it's here", "start": 0, "end": 17}]},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "preference",
+          "action": "Apply the customer's dispatch and access preferences.",
+          "when": "Fern Wash deliveries for the rest of harvest.",
+          "evidence": {"text": "Please keep the south gate and a dispatch text as our defaults for the rest of harvest.", "start": 19, "end": 106},
+          "steps": [
+            {"action": "Use the south gate when planning the delivery route.", "evidence": {"text": "Please keep the south gate and a dispatch text as our defaults for the rest of harvest", "start": 19, "end": 105}},
+            {"action": "Send the customary dispatch text.", "evidence": {"text": "Please keep the south gate and a dispatch text as our defaults for the rest of harvest", "start": 19, "end": 105}}
+          ]
+        }
+      ],
+      "context": [
+        "“It” is E-40 from the departure-text reply. “Our” is Fern Wash receiving. The gate and the dispatch text now apply as customer defaults through harvest."
+      ]
+    },
+    {
+      "id": "season-capacity",
+      "text_sha256": "aa0c8347dfd18c93f99b99532f6b98f49623e0f02e270bda479eda45f6139c81",
+      "expected": {
+        "entities": [
+          {"id": "company", "type": "organization", "mention": {"text": "our", "start": 100, "end": 103}, "refers_to": "North Spur Vineyard Equipment"},
+          {"id": "fern", "type": "organization", "mention": {"text": "Fern Wash", "start": 54, "end": 63}},
+          {"id": "juniper", "type": "organization", "mention": {"text": "Juniper Bench", "start": 65, "end": 78}},
+          {"id": "alder", "type": "organization", "mention": {"text": "Alder Reach", "start": 84, "end": 95}},
+          {"id": "run", "type": "record_type", "mention": {"text": "a separate run list", "start": 279, "end": 298}, "refers_to": "Return run list"},
+          {"id": "plan", "type": "planning_record", "mention": {"text": "August planning numbers", "start": 0, "end": 23}, "refers_to": "August capacity plan"}
+        ],
+        "relationships": [
+          {"subject_id": "company", "predicate": "serves_customer", "object_id": "fern", "evidence": {"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}},
+          {"subject_id": "company", "predicate": "serves_customer", "object_id": "juniper", "evidence": {"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}},
+          {"subject_id": "company", "predicate": "serves_customer", "object_id": "alder", "evidence": {"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}},
+          {"subject_id": "plan", "predicate": "describes_delivery_capacity_for", "object_id": "company", "evidence": {"text": "August planning numbers: 68 active customer accounts. Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order. We usually run about 26 delivery stops a week and plan for 48 during the 13 busiest weeks, about 32 a week over the year", "start": 0, "end": 262}},
+          {"subject_id": "company", "predicate": "tracks_returns_on", "object_id": "run", "evidence": {"text": "our three biggest accounts in that order. We usually run about 26 delivery stops a week and plan for 48 during the 13 busiest weeks, about 32 a week over the year. Returns are on a separate run list", "start": 100, "end": 298}}
+        ],
+        "properties": [
+          {"subject_id": "company", "predicate": "active_customer_account_count", "value": 68, "evidence": {"text": "68 active customer accounts", "start": 25, "end": 52}},
+          {"subject_id": "company", "predicate": "typical_weekly_delivery_stops", "value": "About 26", "evidence": {"text": "about 26 delivery stops a week", "start": 157, "end": 187}},
+          {"subject_id": "company", "predicate": "planned_peak_weekly_delivery_stops", "value": 48, "evidence": {"text": "plan for 48 during the 13 busiest weeks", "start": 192, "end": 231}},
+          {"subject_id": "company", "predicate": "planned_peak_duration_weeks", "value": 13, "evidence": {"text": "plan for 48 during the 13 busiest weeks", "start": 192, "end": 231}},
+          {"subject_id": "company", "predicate": "annual_average_weekly_delivery_stops", "value": "About 32", "evidence": {"text": "about 32 a week over the year", "start": 233, "end": 262}},
+          {"subject_id": "fern", "predicate": "customer_rank_by_account_size", "value": 1, "evidence": {"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}},
+          {"subject_id": "juniper", "predicate": "customer_rank_by_account_size", "value": 2, "evidence": {"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}},
+          {"subject_id": "alder", "predicate": "customer_rank_by_account_size", "value": 3, "evidence": {"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}},
+          {"subject_id": "run", "predicate": "tracked_activity", "value": "Returns", "evidence": {"text": "Returns are on a separate run list", "start": 264, "end": 298}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "organization", "name": "Organization", "evidence": {"text": "our", "start": 100, "end": 103}},
+          {"id": "customer", "name": "Customer", "evidence": {"text": "Fern Wash", "start": 54, "end": 63}},
+          {"id": "run_list", "name": "Run list", "evidence": {"text": "a separate run list", "start": 279, "end": 298}}
+        ],
+        "fields": [
+          {"type_id": "organization", "name": "active_customer_account_count", "value_type": "integer", "evidence": [{"text": "68 active customer accounts", "start": 25, "end": 52}]},
+          {"type_id": "organization", "name": "typical_weekly_delivery_stops", "value_type": "number", "evidence": [{"text": "about 26 delivery stops a week", "start": 157, "end": 187}]},
+          {"type_id": "organization", "name": "planned_peak_weekly_delivery_stops", "value_type": "number", "evidence": [{"text": "plan for 48 during the 13 busiest weeks", "start": 192, "end": 231}]},
+          {"type_id": "organization", "name": "planned_peak_duration_weeks", "value_type": "integer", "evidence": [{"text": "plan for 48 during the 13 busiest weeks", "start": 192, "end": 231}]},
+          {"type_id": "organization", "name": "annual_average_weekly_delivery_stops", "value_type": "number", "evidence": [{"text": "about 32 a week over the year", "start": 233, "end": 262}]},
+          {"type_id": "customer", "name": "customer_rank_by_account_size", "value_type": "integer", "evidence": [{"text": "Fern Wash, Juniper Bench, and Alder Reach are our three biggest accounts in that order", "start": 54, "end": 140}]},
+          {"type_id": "run_list", "name": "tracked_activity", "value_type": "text", "evidence": [{"text": "Returns are on a separate run list", "start": 264, "end": 298}]}
+        ]
+      },
+      "context": [
+        "Rank is relative to North Spur's customer accounts as reported in the planning note. The 48-stop figure is a plan for peak weeks. Returns are tracked separately from delivery stops."
+      ]
+    },
+    {
+      "id": "fleet-count",
+      "text_sha256": "103361816b1b9e8c535a14c00814654abab702f55f3c802b4671ea1ec6c2ec92",
+      "expected": {
+        "entities": [
+          {"id": "m", "type": "site", "mention": {"text": "McMinnville", "start": 37, "end": 48}, "refers_to": "McMinnville depot"},
+          {"id": "i", "type": "site", "mention": {"text": "Independence", "start": 59, "end": 71}, "refers_to": "Independence depot"},
+          {"id": "fleet", "type": "fleet", "mention": {"text": "Physical rental fleet", "start": 0, "end": 21}, "refers_to": "North Spur physical rental fleet"},
+          {"id": "tippers", "type": "equipment_category", "mention": {"text": "bin tippers", "start": 182, "end": 193}},
+          {"id": "tables", "type": "equipment_category", "mention": {"text": "sorting tables", "start": 195, "end": 209}},
+          {"id": "pumps", "type": "equipment_category", "mention": {"text": "pumps", "start": 211, "end": 216}},
+          {"id": "carts", "type": "equipment_category", "mention": {"text": "carts", "start": 218, "end": 223}},
+          {"id": "trailers", "type": "equipment_category", "mention": {"text": "wash trailers", "start": 229, "end": 242}}
+        ],
+        "relationships": [
+          {"subject_id": "fleet", "predicate": "has_inventory_at", "object_id": "m", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence", "start": 0, "end": 71}},
+          {"subject_id": "fleet", "predicate": "has_inventory_at", "object_id": "i", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence", "start": 0, "end": 71}},
+          {"subject_id": "fleet", "predicate": "includes_equipment_category", "object_id": "tippers", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet. The count includes bin tippers, sorting tables, pumps, carts, and wash trailers", "start": 0, "end": 242}},
+          {"subject_id": "fleet", "predicate": "includes_equipment_category", "object_id": "tables", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet. The count includes bin tippers, sorting tables, pumps, carts, and wash trailers", "start": 0, "end": 242}},
+          {"subject_id": "fleet", "predicate": "includes_equipment_category", "object_id": "pumps", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet. The count includes bin tippers, sorting tables, pumps, carts, and wash trailers", "start": 0, "end": 242}},
+          {"subject_id": "fleet", "predicate": "includes_equipment_category", "object_id": "carts", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet. The count includes bin tippers, sorting tables, pumps, carts, and wash trailers", "start": 0, "end": 242}},
+          {"subject_id": "fleet", "predicate": "includes_equipment_category", "object_id": "trailers", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet. The count includes bin tippers, sorting tables, pumps, carts, and wash trailers", "start": 0, "end": 242}}
+        ],
+        "properties": [
+          {"subject_id": "m", "predicate": "physical_rental_unit_count", "value": 76, "evidence": {"text": "76 in McMinnville", "start": 31, "end": 48}},
+          {"subject_id": "i", "predicate": "physical_rental_unit_count", "value": 34, "evidence": {"text": "34 in Independence", "start": 53, "end": 71}},
+          {"subject_id": "m", "predicate": "supplier_owned_rental_unit_count", "value": 12, "evidence": {"text": "Twelve here and six there belong to suppliers", "start": 73, "end": 118}},
+          {"subject_id": "i", "predicate": "supplier_owned_rental_unit_count", "value": 6, "evidence": {"text": "Twelve here and six there belong to suppliers", "start": 73, "end": 118}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "site", "name": "Site", "evidence": {"text": "McMinnville", "start": 37, "end": 48}},
+          {"id": "fleet", "name": "Fleet", "evidence": {"text": "Physical rental fleet", "start": 0, "end": 21}}
+        ],
+        "fields": [
+          {"type_id": "site", "name": "physical_rental_unit_count", "value_type": "integer", "evidence": [{"text": "76 in McMinnville", "start": 31, "end": 48}, {"text": "34 in Independence", "start": 53, "end": 71}]},
+          {"type_id": "site", "name": "supplier_owned_rental_unit_count", "value_type": "integer", "evidence": [{"text": "Twelve here and six there belong to suppliers", "start": 73, "end": 118}]},
+          {"type_id": "fleet", "name": "included_equipment_categories", "value_type": "equipment_category_list", "evidence": [{"text": "The count includes bin tippers, sorting tables, pumps, carts, and wash trailers", "start": 163, "end": 242}]},
+          {"type_id": "fleet", "name": "count_as_of", "value_type": "date_time", "inferred": true, "rationale": "An inventory snapshot date helps distinguish repeated counts and avoid replacing newer counts with older ones."}
+        ]
+      },
+      "workflow": [
+        {
+          "kind": "procedure",
+          "action": "Distinguish physical inventory from owned inventory.",
+          "when": "Reconciling North Spur's owned rental fleet.",
+          "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence. Twelve here and six there belong to suppliers, so don't include those in our owned fleet.", "start": 0, "end": 162},
+          "steps": [
+            {"action": "Identify the physical rental count for each depot.", "evidence": {"text": "Physical rental fleet count is 76 in McMinnville and 34 in Independence.", "start": 0, "end": 72}},
+            {"action": "Exclude supplier-owned units from North Spur's owned count.", "evidence": {"text": "Twelve here and six there belong to suppliers, so don't include those in our owned fleet.", "start": 73, "end": 162}}
+          ]
+        },
+        {
+          "kind": "procedure",
+          "action": "Keep parts out of the rental-unit count.",
+          "when": "Counting spare hoses and service parts.",
+          "evidence": {"text": "Spare hoses and service parts are counted separately.", "start": 244, "end": 297},
+          "steps": [
+            {"action": "Count spare hoses and service parts separately.", "evidence": {"text": "Spare hoses and service parts are counted separately.", "start": 244, "end": 297}}
+          ]
+        }
+      ],
+      "context": [
+        "“Here” is McMinnville and “there” is Independence. Supplier units are included in the physical counts. Derived owned and combined totals can be checked during graph reconstruction."
+      ]
+    },
+    {
+      "id": "supplier-latch-replacement",
+      "text_sha256": "fed137edc18097829c370f5ccccb9fbaef88de8ad14798749e3d7270bbbea0bd",
+      "expected": {
+        "entities": [
+          {"id": "kitt", "type": "organization", "mention": {"text": "Kitt Shed", "start": 0, "end": 9}},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 12, "end": 16}},
+          {"id": "depot", "type": "site", "mention": {"text": "McMinnville depot", "start": 64, "end": 81}},
+          {"id": "fit", "type": "maintenance_event", "mention": {"text": "fitted a replacement guard latch", "start": 100, "end": 132}, "refers_to": "E-41 guard-latch replacement"},
+          {"id": "latch", "type": "equipment_part", "mention": {"text": "replacement guard latch", "start": 109, "end": 132}, "refers_to": "E-41 fitted guard latch"},
+          {"id": "card", "type": "job_card", "mention": {"text": "JC-411", "start": 179, "end": 185}},
+          {"id": "tech", "type": "role", "mention": {"text": "service tech", "start": 87, "end": 99}, "refers_to": "Kitt Shed service technician"}
+        ],
+        "relationships": [
+          {"subject_id": "asset", "predicate": "owned_by", "object_id": "kitt", "evidence": {"text": "Kitt Shed's E-41", "start": 0, "end": 16}},
+          {"subject_id": "asset", "predicate": "loaned_at", "object_id": "depot", "evidence": {"text": "E-41 is the 2-ton mobile bin tipper on loan at your McMinnville depot", "start": 12, "end": 81}},
+          {"subject_id": "fit", "predicate": "performed_by_supplier", "object_id": "kitt", "evidence": {"text": "Kitt Shed's E-41 is the 2-ton mobile bin tipper on loan at your McMinnville depot. Our service tech fitted a replacement guard latch today", "start": 0, "end": 138}},
+          {"subject_id": "fit", "predicate": "installed", "object_id": "latch", "evidence": {"text": "fitted a replacement guard latch", "start": 100, "end": 132}},
+          {"subject_id": "latch", "predicate": "fitted_on", "object_id": "asset", "evidence": {"text": "E-41 is the 2-ton mobile bin tipper on loan at your McMinnville depot. Our service tech fitted a replacement guard latch today", "start": 12, "end": 138}},
+          {"subject_id": "fit", "predicate": "performed_by", "object_id": "tech", "evidence": {"text": "service tech fitted a replacement guard latch", "start": 87, "end": 132}},
+          {"subject_id": "tech", "predicate": "recorded_reference_serial_on", "object_id": "card", "evidence": {"text": "service tech fitted a replacement guard latch today and put the required serial on job card JC-411", "start": 87, "end": 185}},
+          {"subject_id": "card", "predicate": "applies_to", "object_id": "asset", "evidence": {"text": "E-41 is the 2-ton mobile bin tipper on loan at your McMinnville depot. Our service tech fitted a replacement guard latch today and put the required serial on job card JC-411", "start": 12, "end": 185}, "commitment": "asserted", "inferred": true}
+        ],
+        "properties": [
+          {"subject_id": "asset", "predicate": "equipment_type", "value": "Mobile bin tipper", "evidence": {"text": "2-ton mobile bin tipper", "start": 24, "end": 47}},
+          {"subject_id": "asset", "predicate": "rated_capacity_tons", "value": 2, "evidence": {"text": "2-ton mobile bin tipper", "start": 24, "end": 47}},
+          {"subject_id": "fit", "predicate": "completion_status", "value": "Completed", "evidence": {"text": "Our service tech fitted a replacement guard latch today", "start": 83, "end": 138}},
+          {"subject_id": "fit", "predicate": "performed_on", "value": "2025-08-08", "evidence": {"text": "Our service tech fitted a replacement guard latch today", "start": 83, "end": 138}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "equipment", "name": "Equipment", "evidence": {"text": "E-41", "start": 12, "end": 16}},
+          {"id": "maintenance_event", "name": "Maintenance event", "evidence": {"text": "fitted a replacement guard latch", "start": 100, "end": 132}},
+          {"id": "job_card", "name": "Job card", "evidence": {"text": "JC-411", "start": 179, "end": 185}},
+          {"id": "equipment_part", "name": "Equipment part", "evidence": {"text": "replacement guard latch", "start": 109, "end": 132}}
+        ],
+        "fields": [
+          {"type_id": "equipment", "name": "equipment_type", "value_type": "text", "evidence": [{"text": "2-ton mobile bin tipper", "start": 24, "end": 47}]},
+          {"type_id": "equipment", "name": "rated_capacity_tons", "value_type": "number", "evidence": [{"text": "2-ton mobile bin tipper", "start": 24, "end": 47}]},
+          {"type_id": "equipment", "name": "owner", "value_type": "organization", "evidence": [{"text": "Kitt Shed's E-41", "start": 0, "end": 16}]},
+          {"type_id": "maintenance_event", "name": "installed_part", "value_type": "equipment_part", "evidence": [{"text": "fitted a replacement guard latch", "start": 100, "end": 132}]},
+          {"type_id": "maintenance_event", "name": "completion_status", "value_type": "status", "evidence": [{"text": "Our service tech fitted a replacement guard latch today", "start": 83, "end": 138}]},
+          {"type_id": "maintenance_event", "name": "performed_on", "value_type": "date", "evidence": [{"text": "Our service tech fitted a replacement guard latch today", "start": 83, "end": 138}]},
+          {"type_id": "job_card", "name": "required_latch_serial", "value_type": "identifier", "evidence": [{"text": "put the required serial on job card JC-411", "start": 143, "end": 185}]},
+          {"type_id": "equipment_part", "name": "fitted_serial", "value_type": "identifier", "evidence": [{"text": "check the fitted serial against that card", "start": 217, "end": 258}]}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "verify-e41-latch-serial",
+          "status": "requested",
+          "action": "Verify the serial on E-41's fitted guard latch against JC-411.",
+          "evidence": {"text": "Our service tech fitted a replacement guard latch today and put the required serial on job card JC-411. Please have your release lead check the fitted serial against that card before the next dispatch.", "start": 83, "end": 284},
+          "trigger": {"text": "Before E-41's next dispatch.", "evidence": {"text": "before the next dispatch", "start": 259, "end": 283}},
+          "steps": [
+            {"action": "Retrieve the reference serial from JC-411.", "evidence": {"text": "put the required serial on job card JC-411", "start": 143, "end": 185}, "inferred": true},
+            {"action": "Have the release lead compare the fitted latch serial against the reference on that card.", "evidence": {"text": "Please have your release lead check the fitted serial against that card before the next dispatch.", "start": 187, "end": 284}}
+          ]
+        }
+      ],
+      "context": [
+        "This supplier ticket establishes the installation and says the required serial is recorded. The serial value is unstated. North Spur still has to compare the fitted serial against the card."
+      ]
+    },
+    {
+      "id": "original-b22-booking",
+      "text_sha256": "4c9d29a751c07e7857199c9545faf197224267b4391b83b391b00f2d9751d6a4",
+      "expected": {
+        "entities": [
+          {"id": "fern", "type": "organization", "mention": {"text": "Fern Wash", "start": 12, "end": 21}},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 29, "end": 33}},
+          {"id": "b22", "type": "booking", "mention": {"text": "B-22", "start": 47, "end": 51}},
+          {"id": "revision", "type": "booking_revision", "mention": {"text": "B-22 revision 1", "start": 47, "end": 62}},
+          {"id": "gate", "type": "access_point", "mention": {"text": "south gate", "start": 74, "end": 84}, "refers_to": "Fern Wash south gate"},
+          {"id": "elena", "type": "person", "mention": {"text": "Elena", "start": 94, "end": 99}, "refers_to": "Elena Ruiz"},
+          {"id": "juniper", "type": "organization", "mention": {"text": "Juniper Bench", "start": 123, "end": 136}},
+          {"id": "a42", "type": "equipment", "mention": {"text": "E-42", "start": 141, "end": 145}},
+          {"id": "b23", "type": "booking", "mention": {"text": "B-23", "start": 160, "end": 164}},
+          {"id": "delivery_b22", "type": "delivery", "mention": {"text": "Fern Wash booked E-41 for 10 a.m.", "start": 12, "end": 45}, "refers_to": "E-41 delivery (B-22)"},
+          {"id": "delivery_b23", "type": "delivery", "mention": {"text": "Juniper Bench has E-42 at 11 a.m.", "start": 123, "end": 156}, "refers_to": "E-42 delivery (B-23)"}
+        ],
+        "relationships": [
+          {"subject_id": "b22", "predicate": "booked_for", "object_id": "fern", "evidence": {"text": "Fern Wash booked E-41 for 10 a.m., B-22 revision 1", "start": 12, "end": 62}},
+          {"subject_id": "b22", "predicate": "reserves", "object_id": "asset", "evidence": {"text": "E-41 for 10 a.m., B-22 revision 1", "start": 29, "end": 62}},
+          {"subject_id": "b22", "predicate": "has_revision", "object_id": "revision", "evidence": {"text": "B-22 revision 1", "start": 47, "end": 62}},
+          {"subject_id": "b23", "predicate": "booked_for", "object_id": "juniper", "evidence": {"text": "Juniper Bench has E-42 at 11 a.m. on B-23", "start": 123, "end": 164}},
+          {"subject_id": "b23", "predicate": "reserves", "object_id": "a42", "evidence": {"text": "E-42 at 11 a.m. on B-23", "start": 141, "end": 164}},
+          {"subject_id": "b22", "predicate": "designated_access_point", "object_id": "gate", "evidence": {"text": "B-22 revision 1. Use their south gate", "start": 47, "end": 84}, "commitment": "instructed"},
+          {"subject_id": "b22", "predicate": "dispatch_text_recipient", "object_id": "elena", "evidence": {"text": "B-22 revision 1. Use their south gate and text Elena when the truck leaves", "start": 47, "end": 121}, "commitment": "instructed"},
+          {"subject_id": "b22", "predicate": "books_delivery", "object_id": "delivery_b22", "evidence": {"text": "Fern Wash booked E-41 for 10 a.m., B-22 revision 1", "start": 12, "end": 62}},
+          {"subject_id": "b23", "predicate": "books_delivery", "object_id": "delivery_b23", "evidence": {"text": "Juniper Bench has E-42 at 11 a.m. on B-23", "start": 123, "end": 164}}
+        ],
+        "properties": [
+          {"subject_id": "revision", "predicate": "revision_number", "value": 1, "evidence": {"text": "B-22 revision 1", "start": 47, "end": 62}},
+          {"subject_id": "revision", "predicate": "scheduled_delivery_at", "value": "2025-08-16T10:00:00-07:00", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1", "start": 0, "end": 62}},
+          {"subject_id": "b23", "predicate": "scheduled_delivery_at", "value": "2025-08-16T11:00:00-07:00", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1. Use their south gate and text Elena when the truck leaves. Juniper Bench has E-42 at 11 a.m. on B-23", "start": 0, "end": 164}},
+          {"subject_id": "delivery_b22", "predicate": "date", "value": "2025-08-16", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m.", "start": 0, "end": 45}},
+          {"subject_id": "delivery_b22", "predicate": "location", "value": "Fern Wash", "evidence": {"text": "Fern Wash booked E-41 for 10 a.m.", "start": 12, "end": 45}},
+          {"subject_id": "delivery_b23", "predicate": "date", "value": "2025-08-16", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1. Use their south gate and text Elena when the truck leaves. Juniper Bench has E-42 at 11 a.m. on B-23", "start": 0, "end": 164}},
+          {"subject_id": "delivery_b23", "predicate": "location", "value": "Juniper Bench", "evidence": {"text": "Juniper Bench has E-42 at 11 a.m. on B-23", "start": 123, "end": 164}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1", "start": 0, "end": 62}},
+          {"id": "booking", "name": "Booking", "evidence": {"text": "B-22", "start": 47, "end": 51}},
+          {"id": "booking_revision", "name": "Booking revision", "evidence": {"text": "B-22 revision 1", "start": 47, "end": 62}}
+        ],
+        "fields": [
+          {"type_id": "booking", "name": "booking_number", "value_type": "identifier", "evidence": [{"text": "B-22", "start": 47, "end": 51}, {"text": "B-23", "start": 160, "end": 164}]},
+          {"type_id": "booking", "name": "customer", "value_type": "organization", "evidence": [{"text": "Fern Wash booked E-41 for 10 a.m., B-22 revision 1", "start": 12, "end": 62}, {"text": "Juniper Bench has E-42 at 11 a.m. on B-23", "start": 123, "end": 164}]},
+          {"type_id": "booking", "name": "equipment", "value_type": "equipment", "evidence": [{"text": "E-41 for 10 a.m., B-22 revision 1", "start": 29, "end": 62}, {"text": "E-42 at 11 a.m. on B-23", "start": 141, "end": 164}]},
+          {"type_id": "booking_revision", "name": "revision_number", "value_type": "integer", "evidence": [{"text": "B-22 revision 1", "start": 47, "end": 62}]},
+          {"type_id": "booking_revision", "name": "scheduled_delivery_at", "value_type": "date_time", "evidence": [{"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1", "start": 0, "end": 62}]},
+          {"type_id": "booking", "name": "scheduled_delivery_at", "value_type": "date_time", "evidence": [{"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1. Use their south gate and text Elena when the truck leaves. Juniper Bench has E-42 at 11 a.m. on B-23", "start": 0, "end": 164}]},
+          {"type_id": "booking", "name": "access_point", "value_type": "access_point", "evidence": [{"text": "B-22 revision 1. Use their south gate", "start": 47, "end": 84}]},
+          {"type_id": "booking", "name": "equipment_tag", "value_type": "identifier", "evidence": [{"text": "keep the asset tags with the jobs", "start": 191, "end": 224}]},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m.", "start": 0, "end": 45}]},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "evidence": [{"text": "Fern Wash booked E-41 for 10 a.m.", "start": 12, "end": 45}]},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "evidence": [{"text": "Use their south gate", "start": 64, "end": 84}], "rationale": "The gate instruction applies to Fern Wash’s B-22 booking."},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "deliver-e41-b22",
+          "status": "scheduled",
+          "action": "Deliver E-41 to Fern Wash on B-22.",
+          "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1.", "start": 0, "end": 63},
+          "target_time": {"text": "Saturday, August 16 at 10 a.m. Pacific.", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1.", "start": 0, "end": 63}}
+        },
+        {
+          "id": "deliver-e42-b23",
+          "status": "scheduled",
+          "action": "Deliver E-42 to Juniper Bench on B-23.",
+          "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1. Use their south gate and text Elena when the truck leaves. Juniper Bench has E-42 at 11 a.m. on B-23.", "start": 0, "end": 165},
+          "target_time": {"text": "Saturday, August 16 at 11 a.m. Pacific.", "evidence": {"text": "Sat Aug 16: Fern Wash booked E-41 for 10 a.m., B-22 revision 1. Use their south gate and text Elena when the truck leaves. Juniper Bench has E-42 at 11 a.m. on B-23.", "start": 0, "end": 165}}
+        },
+        {
+          "id": "text-elena-on-b22-departure",
+          "status": "requested",
+          "action": "Text Elena when the B-22 truck leaves.",
+          "evidence": {"text": "Use their south gate and text Elena when the truck leaves.", "start": 64, "end": 122},
+          "recipient_id": "elena",
+          "trigger": {"text": "When the B-22 truck leaves.", "evidence": {"text": "text Elena when the truck leaves", "start": 89, "end": 121}}
+        },
+        {
+          "id": "use-fern-wash-south-gate-b22",
+          "status": "requested",
+          "action": "Use the Fern Wash south gate for B-22.",
+          "evidence": {"text": "Use their south gate and text Elena when the truck leaves.", "start": 64, "end": 122}
+        }
+      ],
+      "workflow": [
+        {
+          "kind": "instruction",
+          "action": "Keep the equipment assignments separate.",
+          "when": "Preparing Fern Wash's B-22 load and Juniper Bench's separate B-23 load.",
+          "evidence": {"text": "They are separate loads; keep the asset tags with the jobs.", "start": 166, "end": 225},
+          "steps": [
+            {"action": "Keep each asset tag with its own job.", "evidence": {"text": "They are separate loads; keep the asset tags with the jobs.", "start": 166, "end": 225}}
+          ]
+        }
+      ],
+      "context": [
+        "The Saturday date applies to this board entry. The south-gate and departure-text instructions are for Fern Wash. Each booking keeps its own asset."
+      ]
+    },
+    {
+      "id": "loading-walkaround",
+      "text_sha256": "c9e42a291ff7ef443b021e3d637c4b2887317d937b2378bb3755a2c7fb07800d",
+      "expected": {
+        "entities": [
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 14, "end": 18}},
+          {"id": "delivery", "type": "delivery", "mention": {"text": "E-41's loading walkaround", "start": 14, "end": 39}, "refers_to": "E-41 delivery (B-22)", "inferred": true}
+        ],
+        "relationships": [
+          {"subject_id": "delivery", "predicate": "concerns_equipment", "object_id": "asset", "evidence": {"text": "E-41's loading walkaround", "start": 14, "end": 39}, "inferred": true}
+        ],
+        "properties": [
+          {"subject_id": "asset", "predicate": "parking_location", "value": "Bay 3", "evidence": {"text": "It's parked in bay 3", "start": 62, "end": 82}},
+          {"subject_id": "delivery", "predicate": "pre_loading_checklist", "value_type": "checklist", "value": ["complete-e41-loading-walkaround"], "evidence": {"text": "I'm done with E-41's loading walkaround and verified the tag.", "start": 0, "end": 61}, "inferred": true}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "equipment", "name": "Equipment", "evidence": {"text": "E-41", "start": 14, "end": 18}},
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "E-41's loading walkaround", "start": 14, "end": 39}}
+        ],
+        "fields": [
+          {"type_id": "equipment", "name": "parking_location", "value_type": "work_area", "evidence": [{"text": "It's parked in bay 3", "start": 62, "end": 82}]},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "declared": true},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "declared": true},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "declared": true},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "evidence": [{"text": "I'm done with E-41's loading walkaround and verified the tag.", "start": 0, "end": 61}], "inferred": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "complete-e41-loading-walkaround",
+          "status": "completed",
+          "action": "Complete E-41's loading walkaround and verify its asset tag.",
+          "evidence": {"text": "I'm done with E-41's loading walkaround and verified the tag.", "start": 0, "end": 61},
+          "assignee": {"text": "Linh Vale (North Spur)", "evidence": {"text": "I'm done", "start": 0, "end": 8}},
+          "steps": [
+            {"action": "Complete the loading walkaround.", "evidence": {"text": "I'm done with E-41's loading walkaround", "start": 0, "end": 39}},
+            {"action": "Verify the asset tag.", "evidence": {"text": "verified the tag", "start": 44, "end": 60}}
+          ],
+          "delivery_ref": {"source_id": "loading-walkaround", "entity_id": "delivery", "inferred": true}
+        },
+        {
+          "id": "verify-e41-latch-serial",
+          "status": "assigned",
+          "action": "Verify the serial on E-41's fitted guard latch against JC-411.",
+          "evidence": {"text": "I didn't verify the guard-latch serial. That's still with Ellis.", "start": 84, "end": 148},
+          "assignee": {"text": "Ellis Crowe", "evidence": {"text": "That's still with Ellis", "start": 124, "end": 147}},
+          "delivery_ref": {"source_id": "loading-walkaround", "entity_id": "delivery", "inferred": true}
+        }
+      ],
+      "context": [
+        "The preceding booking links E-41 to B-22. The loading walkaround and tag verification are grouped under pre-loading. Ellis still owns the separate outbound-release serial check."
+      ]
+    },
+    {
+      "id": "mo-floor-observation",
+      "text_sha256": "5379b93d5b0317fd62c230dd07f1d676a9f05006119fa825437dfc8b26cf43ff",
+      "expected": {
+        "entities": [
+          {"id": "patch", "type": "observation", "mention": {"text": "oily patch", "start": 11, "end": 21}, "refers_to": "Mo's oily patch observation"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 28, "end": 32}},
+          {"id": "tray", "type": "equipment_part", "mention": {"text": "tray", "start": 35, "end": 39}, "refers_to": "E-41 tray"},
+          {"id": "bay", "type": "work_area", "mention": {"text": "bay 3", "start": 43, "end": 48}, "refers_to": "McMinnville bay 3"},
+          {"id": "mo", "type": "person", "mention": {"text": "I", "start": 72, "end": 73}, "refers_to": "Mo Bell"},
+          {"id": "hadi", "type": "person", "mention": {"text": "Hadi", "start": 94, "end": 98}, "refers_to": "Hadi Rahman"},
+          {"id": "inspect", "type": "inspection_request", "mention": {"text": "take a look", "start": 110, "end": 121}, "refers_to": "Request to investigate the oily patch"}
+        ],
+        "relationships": [
+          {"subject_id": "patch", "predicate": "observed_under", "object_id": "tray", "evidence": {"text": "oily patch under E-41's tray", "start": 11, "end": 39}},
+          {"subject_id": "tray", "predicate": "part_of", "object_id": "asset", "evidence": {"text": "E-41's tray", "start": 28, "end": 39}},
+          {"subject_id": "patch", "predicate": "observed_at", "object_id": "bay", "evidence": {"text": "oily patch under E-41's tray in bay 3", "start": 11, "end": 48}},
+          {"subject_id": "patch", "predicate": "observed_by", "object_id": "mo", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip", "start": 11, "end": 92}},
+          {"subject_id": "inspect", "predicate": "requested_of", "object_id": "hadi", "evidence": {"text": "Hadi, could you take a look when you get in?", "start": 94, "end": 138}, "commitment": "instructed"},
+          {"subject_id": "inspect", "predicate": "investigates", "object_id": "patch", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?", "start": 11, "end": 138}, "commitment": "instructed", "inferred": true},
+          {"subject_id": "patch", "predicate": "concerns_equipment", "object_id": "asset", "evidence": {"text": "There's an oily patch under E-41's tray in bay 3.", "start": 0, "end": 49}}
+        ],
+        "properties": [
+          {"subject_id": "patch", "predicate": "suspected_cause", "value": "Hose seep", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep", "start": 11, "end": 70}, "commitment": "believed"},
+          {"subject_id": "patch", "predicate": "drip_witnessed_by_reporter", "value": false, "evidence": {"text": "I didn't see it drip", "start": 72, "end": 92}},
+          {"subject_id": "patch", "predicate": "visual_check_criterion", "value": "No unexplained fluid under the tray", "inferred": true, "evidence": {"text": "There's an oily patch under E-41's tray in bay 3.", "start": 0, "end": 49}},
+          {"subject_id": "patch", "predicate": "visual_check_result", "value": "Failed", "inferred": true, "evidence": {"text": "There's an oily patch under E-41's tray in bay 3.", "start": 0, "end": 49}}
+        ],
+        "checklist_findings": [
+          {"delivery": {"source_id": "loading-walkaround", "entity_id": "delivery"}, "field": "pre_loading_checklist", "finding": {"source_id": "mo-floor-observation", "entity_id": "patch"}, "inferred": true, "evidence": {"text": "There's an oily patch under E-41's tray in bay 3.", "start": 0, "end": 49}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "observation", "name": "Observation", "evidence": {"text": "oily patch", "start": 11, "end": 21}},
+          {"id": "inspection_request", "name": "Inspection request", "evidence": {"text": "take a look", "start": 110, "end": 121}}
+        ],
+        "fields": [
+          {"type_id": "observation", "name": "observed_by", "value_type": "person", "evidence": [{"text": "oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip", "start": 11, "end": 92}]},
+          {"type_id": "observation", "name": "observation_location", "value_type": "work_area", "evidence": [{"text": "oily patch under E-41's tray in bay 3", "start": 11, "end": 48}]},
+          {"type_id": "observation", "name": "near_equipment_part", "value_type": "equipment_part", "evidence": [{"text": "oily patch under E-41's tray", "start": 11, "end": 39}]},
+          {"type_id": "observation", "name": "suspected_cause", "value_type": "text", "evidence": [{"text": "oily patch under E-41's tray in bay 3. Could be a hose seep", "start": 11, "end": 70}]},
+          {"type_id": "observation", "name": "drip_witnessed_by_reporter", "value_type": "boolean", "evidence": [{"text": "I didn't see it drip", "start": 72, "end": 92}]},
+          {"type_id": "inspection_request", "name": "requested_assignee", "value_type": "person", "evidence": [{"text": "Hadi, could you take a look when you get in?", "start": 94, "end": 138}]},
+          {"type_id": "observation", "name": "observed_at", "value_type": "date_time", "inferred": true, "rationale": "An observation timestamp would distinguish this patch report from later observations at the same bay."},
+          {"type_id": "observation", "name": "visual_check_criterion", "value_type": "text", "inferred": true, "evidence": [{"text": "There's an oily patch under E-41's tray in bay 3.", "start": 0, "end": 49}]},
+          {"type_id": "observation", "name": "visual_check_result", "value_type": "status", "inferred": true, "evidence": [{"text": "There's an oily patch under E-41's tray in bay 3.", "start": 0, "end": 49}]},
+          {"type_id": "observation", "name": "related_delivery", "value_type": "delivery", "declared": true, "rationale": "References the Delivery instance the observation concerns when that link is established."}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "inspect-e41-oily-patch",
+          "status": "requested",
+          "action": "Inspect the oily patch under E-41's tray in bay 3.",
+          "evidence": {"text": "There's an oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?", "start": 0, "end": 138},
+          "assignee_id": "hadi",
+          "trigger": {"text": "When Hadi arrives.", "evidence": {"text": "Hadi, could you take a look when you get in?", "start": 94, "end": 138}},
+          "steps": [
+            {"action": "Look at the oily patch under E-41's tray in bay 3.", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?", "start": 11, "end": 138}},
+            {"action": "Report the checks performed and any findings that could not be reproduced.", "evidence": {"text": "Hadi, could you take a look when you get in?", "start": 94, "end": 138}, "inferred": true}
+          ],
+          "finding_ref": {"source_id": "mo-floor-observation", "entity_id": "patch", "inferred": true}
+        }
+      ],
+      "context": [
+        "Mo saw an oily patch under E-41's tray in bay 3. He suggested a hose seep and did not witness a drip.",
+        "The E-41 finding is linked to the pre-loading checklist of B-22 based on the earlier booking and walkaround. That placement is inferred.",
+        "Mo requests inspection. The cause and issue-ticket reference are still open at this point."
+      ]
+    },
+    {
+      "id": "forwarded-floor-observation",
+      "text_sha256": "f30f86d7a27419f4f8b13929d871073175047c9d1479e2b6b53455077762bc30",
+      "expected": {
+        "entities": [
+          {"id": "mo", "type": "person", "mention": {"text": "Mo", "start": 11, "end": 13}, "refers_to": "Mo Bell"},
+          {"id": "ticket", "type": "issue_ticket", "mention": {"text": "repair ticket", "start": 16, "end": 29}, "refers_to": "Mo's repair ticket"},
+          {"id": "dispatch", "type": "team", "mention": {"text": "dispatch", "start": 34, "end": 42}, "refers_to": "North Spur dispatch"},
+          {"id": "patch", "type": "observation", "mention": {"text": "oily patch", "start": 56, "end": 66}, "refers_to": "Mo's oily patch observation"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 73, "end": 77}},
+          {"id": "tray", "type": "equipment_part", "mention": {"text": "tray", "start": 80, "end": 84}, "refers_to": "E-41 tray"},
+          {"id": "bay", "type": "work_area", "mention": {"text": "bay 3", "start": 88, "end": 93}, "refers_to": "McMinnville bay 3"},
+          {"id": "hadi", "type": "person", "mention": {"text": "Hadi", "start": 139, "end": 143}, "refers_to": "Hadi Rahman"},
+          {"id": "inspect", "type": "inspection_request", "mention": {"text": "take a look", "start": 155, "end": 166}, "refers_to": "Mo's request to investigate the oily patch"}
+        ],
+        "relationships": [
+          {"subject_id": "ticket", "predicate": "authored_by", "object_id": "mo", "evidence": {"text": "Mo's repair ticket", "start": 11, "end": 29}},
+          {"subject_id": "ticket", "predicate": "forwarded_to", "object_id": "dispatch", "evidence": {"text": "Forwarding Mo's repair ticket for dispatch", "start": 0, "end": 42}},
+          {"subject_id": "patch", "predicate": "relates_to_issue_ticket", "object_id": "ticket", "evidence": {"text": "Mo's repair ticket for dispatch: “There's an oily patch under E-41's tray in bay 3.", "start": 11, "end": 94}},
+          {"subject_id": "patch", "predicate": "observed_under", "object_id": "tray", "evidence": {"text": "oily patch under E-41's tray", "start": 56, "end": 84}, "commitment": "quoted", "polarity": "positive", "attributed_to_id": "mo"},
+          {"subject_id": "tray", "predicate": "part_of", "object_id": "asset", "evidence": {"text": "E-41's tray", "start": 73, "end": 84}, "commitment": "quoted", "polarity": "positive", "attributed_to_id": "mo"},
+          {"subject_id": "patch", "predicate": "observed_at", "object_id": "bay", "evidence": {"text": "oily patch under E-41's tray in bay 3", "start": 56, "end": 93}, "commitment": "quoted", "polarity": "positive", "attributed_to_id": "mo"},
+          {"subject_id": "inspect", "predicate": "requested_of", "object_id": "hadi", "evidence": {"text": "Hadi, could you take a look when you get in?", "start": 139, "end": 183}, "commitment": "instructed", "polarity": "positive", "attributed_to_id": "mo"},
+          {"subject_id": "inspect", "predicate": "investigates", "object_id": "patch", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?", "start": 56, "end": 183}, "commitment": "instructed", "inferred": true, "attributed_to_id": "mo"}
+        ],
+        "properties": [
+          {"subject_id": "patch", "predicate": "suspected_cause", "value": "Hose seep", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep", "start": 56, "end": 115}, "commitment": "believed", "attributed_to_id": "mo"},
+          {"subject_id": "patch", "predicate": "drip_witnessed_by_reporter", "value": false, "evidence": {"text": "I didn't see it drip", "start": 117, "end": 137}, "commitment": "quoted", "attributed_to_id": "mo"}
+        ],
+        "checklist_findings": [
+          {"delivery": {"source_id": "loading-walkaround", "entity_id": "delivery"}, "field": "pre_loading_checklist", "finding": {"source_id": "mo-floor-observation", "entity_id": "patch"}, "inferred": true, "evidence": {"text": "There's an oily patch under E-41's tray in bay 3.", "start": 45, "end": 94}, "ticket": {"source_id": "forwarded-floor-observation", "entity_id": "ticket", "evidence": {"text": "Mo's repair ticket for dispatch: “There's an oily patch under E-41's tray in bay 3.", "start": 11, "end": 94}}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "issue_ticket", "name": "Issue ticket", "evidence": {"text": "repair ticket", "start": 16, "end": 29}},
+          {"id": "observation", "name": "Observation", "evidence": {"text": "oily patch", "start": 56, "end": 66}},
+          {"id": "inspection_request", "name": "Inspection request", "evidence": {"text": "take a look", "start": 155, "end": 166}}
+        ],
+        "fields": [
+          {"type_id": "issue_ticket", "name": "author", "value_type": "person", "evidence": [{"text": "Mo's repair ticket", "start": 11, "end": 29}]},
+          {"type_id": "issue_ticket", "name": "forward_recipient", "value_type": "team", "evidence": [{"text": "Forwarding Mo's repair ticket for dispatch", "start": 0, "end": 42}]},
+          {"type_id": "observation", "name": "observation_location", "value_type": "work_area", "evidence": [{"text": "oily patch under E-41's tray in bay 3", "start": 56, "end": 93}]},
+          {"type_id": "observation", "name": "near_equipment_part", "value_type": "equipment_part", "evidence": [{"text": "oily patch under E-41's tray", "start": 56, "end": 84}]},
+          {"type_id": "observation", "name": "suspected_cause", "value_type": "text", "evidence": [{"text": "oily patch under E-41's tray in bay 3. Could be a hose seep", "start": 56, "end": 115}]},
+          {"type_id": "observation", "name": "drip_witnessed_by_reporter", "value_type": "boolean", "evidence": [{"text": "I didn't see it drip", "start": 117, "end": 137}]},
+          {"type_id": "observation", "name": "related_delivery", "value_type": "delivery", "declared": true, "rationale": "References the Delivery instance the observation concerns when that link is established."},
+          {"type_id": "inspection_request", "name": "requested_assignee", "value_type": "person", "evidence": [{"text": "Hadi, could you take a look when you get in?", "start": 139, "end": 183}]},
+          {"type_id": "issue_ticket", "name": "original_message_id", "value_type": "identifier", "inferred": true, "rationale": "An original-message reference lets the forward retain its provenance without becoming a second observation."}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "inspect-e41-oily-patch",
+          "status": "requested",
+          "action": "Inspect the oily patch under E-41's tray in bay 3.",
+          "evidence": {"text": "There's an oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?", "start": 45, "end": 183},
+          "assignee_id": "hadi",
+          "attributed_to_id": "mo",
+          "trigger": {"text": "When Hadi arrives.", "evidence": {"text": "Hadi, could you take a look when you get in?", "start": 139, "end": 183}},
+          "steps": [
+            {"action": "Look at the oily patch under E-41's tray in bay 3.", "evidence": {"text": "oily patch under E-41's tray in bay 3. Could be a hose seep. I didn't see it drip. Hadi, could you take a look when you get in?", "start": 56, "end": 183}},
+            {"action": "Report the checks performed and any findings that could not be reproduced.", "evidence": {"text": "Hadi, could you take a look when you get in?", "start": 139, "end": 183}, "inferred": true}
+          ],
+          "finding_ref": {"source_id": "mo-floor-observation", "entity_id": "patch", "inferred": true}
+        }
+      ],
+      "context": [
+        "Rosa forwarded Mo's repair ticket. The observation, hypothesis and inspection request retain Mo's attribution and refer to the same source occurrence.",
+        "The ticket records the earlier E-41 finding. The finding's link to B-22's pre-loading checklist remains inferred."
+      ]
+    },
+    {
+      "id": "hadi-hose-inspection",
+      "text_sha256": "8c4f13487c77a9b2d740bb624ff6335090355cd53c2049b255c24d421ef22be5",
+      "expected": {
+        "entities": [
+          {"id": "hadi", "type": "person", "mention": {"text": "I", "start": 0, "end": 1}, "refers_to": "Hadi Rahman"},
+          {"id": "check", "type": "inspection", "mention": {"text": "checked the hose and fittings", "start": 2, "end": 31}, "refers_to": "E-41 hose and fittings inspection"},
+          {"id": "hose", "type": "equipment_part", "mention": {"text": "hose", "start": 14, "end": 18}, "refers_to": "E-41 hose"},
+          {"id": "fittings", "type": "equipment_part", "mention": {"text": "fittings", "start": 23, "end": 31}, "refers_to": "E-41 fittings"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 35, "end": 39}},
+          {"id": "bay", "type": "work_area", "mention": {"text": "bay 3", "start": 43, "end": 48}, "refers_to": "McMinnville bay 3"},
+          {"id": "patch", "type": "observation", "mention": {"text": "patch", "start": 118, "end": 123}, "refers_to": "Mo's oily patch observation"},
+          {"id": "ticket", "type": "issue_ticket", "mention": {"text": "ticket", "start": 154, "end": 160}, "refers_to": "Workshop issue ticket"}
+        ],
+        "relationships": [
+          {"subject_id": "check", "predicate": "performed_by", "object_id": "hadi", "evidence": {"text": "I checked the hose and fittings", "start": 0, "end": 31}},
+          {"subject_id": "check", "predicate": "checks", "object_id": "asset", "evidence": {"text": "checked the hose and fittings on E-41", "start": 2, "end": 39}},
+          {"subject_id": "check", "predicate": "conducted_at", "object_id": "bay", "evidence": {"text": "checked the hose and fittings on E-41 in bay 3", "start": 2, "end": 48}},
+          {"subject_id": "hose", "predicate": "part_of", "object_id": "asset", "evidence": {"text": "hose and fittings on E-41", "start": 14, "end": 39}},
+          {"subject_id": "fittings", "predicate": "part_of", "object_id": "asset", "evidence": {"text": "fittings on E-41", "start": 23, "end": 39}},
+          {"subject_id": "check", "predicate": "follows_up_on", "object_id": "patch", "evidence": {"text": "checked the hose and fittings on E-41 in bay 3. They were dry when I looked at 11:30. I couldn't tell what left the patch", "start": 2, "end": 123}, "commitment": "reported", "inferred": true},
+          {"subject_id": "check", "predicate": "relates_to", "object_id": "ticket", "evidence": {"text": "checked the hose and fittings on E-41 in bay 3. They were dry when I looked at 11:30. I couldn't tell what left the patch. I haven't put a cause on the ticket", "start": 2, "end": 160}, "commitment": "reported", "inferred": true},
+          {"subject_id": "patch", "predicate": "relates_to_issue_ticket", "object_id": "ticket", "inferred": true, "evidence": {"text": "I couldn't tell what left the patch. I haven't put a cause on the ticket.", "start": 88, "end": 161}}
+        ],
+        "properties": [
+          {"subject_id": "check", "predicate": "completion_status", "value": "Completed", "evidence": {"text": "I checked the hose and fittings on E-41 in bay 3", "start": 0, "end": 48}},
+          {"subject_id": "check", "predicate": "inspection_time", "value": "11:30 Pacific", "evidence": {"text": "They were dry when I looked at 11:30", "start": 50, "end": 86}},
+          {"subject_id": "check", "predicate": "hose_condition", "value": "Dry", "evidence": {"text": "They were dry when I looked at 11:30", "start": 50, "end": 86}},
+          {"subject_id": "check", "predicate": "fittings_condition", "value": "Dry", "evidence": {"text": "They were dry when I looked at 11:30", "start": 50, "end": 86}},
+          {"subject_id": "patch", "predicate": "cause_determined_by_inspector", "value": false, "evidence": {"text": "I couldn't tell what left the patch", "start": 88, "end": 123}},
+          {"subject_id": "ticket", "predicate": "cause_entered_by_inspector", "value": false, "evidence": {"text": "I haven't put a cause on the ticket", "start": 125, "end": 160}}
+        ],
+        "checklist_findings": [
+          {"delivery": {"source_id": "loading-walkaround", "entity_id": "delivery"}, "field": "pre_loading_checklist", "finding": {"source_id": "mo-floor-observation", "entity_id": "patch"}, "inferred": true, "evidence": {"text": "I couldn't tell what left the patch. I haven't put a cause on the ticket.", "start": 88, "end": 161}, "ticket": {"source_id": "hadi-hose-inspection", "entity_id": "ticket", "inferred": true, "evidence": {"text": "I couldn't tell what left the patch. I haven't put a cause on the ticket.", "start": 88, "end": 161}}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "inspection", "name": "Inspection", "evidence": {"text": "checked the hose and fittings", "start": 2, "end": 31}},
+          {"id": "observation", "name": "Observation", "evidence": {"text": "patch", "start": 118, "end": 123}},
+          {"id": "issue_ticket", "name": "Issue ticket", "evidence": {"text": "ticket", "start": 154, "end": 160}}
+        ],
+        "fields": [
+          {"type_id": "inspection", "name": "performed_by", "value_type": "person", "evidence": [{"text": "I checked the hose and fittings", "start": 0, "end": 31}]},
+          {"type_id": "inspection", "name": "subject_equipment", "value_type": "equipment", "evidence": [{"text": "checked the hose and fittings on E-41", "start": 2, "end": 39}]},
+          {"type_id": "inspection", "name": "inspection_location", "value_type": "work_area", "evidence": [{"text": "checked the hose and fittings on E-41 in bay 3", "start": 2, "end": 48}]},
+          {"type_id": "inspection", "name": "completion_status", "value_type": "status", "evidence": [{"text": "I checked the hose and fittings on E-41 in bay 3", "start": 0, "end": 48}]},
+          {"type_id": "inspection", "name": "inspection_time", "value_type": "local_time", "evidence": [{"text": "They were dry when I looked at 11:30", "start": 50, "end": 86}]},
+          {"type_id": "inspection", "name": "hose_condition", "value_type": "text", "evidence": [{"text": "They were dry when I looked at 11:30", "start": 50, "end": 86}]},
+          {"type_id": "inspection", "name": "fittings_condition", "value_type": "text", "evidence": [{"text": "They were dry when I looked at 11:30", "start": 50, "end": 86}]},
+          {"type_id": "observation", "name": "cause_determined_by_inspector", "value_type": "boolean", "evidence": [{"text": "I couldn't tell what left the patch", "start": 88, "end": 123}]},
+          {"type_id": "observation", "name": "related_delivery", "value_type": "delivery", "declared": true, "rationale": "References the Delivery instance the observation concerns when that link is established."},
+          {"type_id": "issue_ticket", "name": "cause_entered_by_inspector", "value_type": "boolean", "evidence": [{"text": "I haven't put a cause on the ticket", "start": 125, "end": 160}]},
+          {"type_id": "inspection", "name": "related_observation", "value_type": "observation", "inferred": true, "rationale": "The inspection can refer to the earlier report that motivated it while keeping its findings separate."}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "inspect-e41-oily-patch",
+          "status": "completed",
+          "action": "Inspect E-41's hose and fittings in response to the oily patch.",
+          "evidence": {"text": "I checked the hose and fittings on E-41 in bay 3. They were dry when I looked at 11:30. I couldn't tell what left the patch.", "start": 0, "end": 124},
+          "assignee_id": "hadi",
+          "inferred": true,
+          "finding_ref": {"source_id": "mo-floor-observation", "entity_id": "patch", "inferred": true}
+        }
+      ],
+      "context": [
+        "“They” refers to the hose and the fittings. Both were dry at the time of inspection. The report leaves the earlier patch and its cause open.",
+        "The hose and fittings check is a workshop inspection. The report leaves its timing relative to loading or unloading unspecified.",
+        "Hadi mentions a workshop ticket while following up on Mo's patch. The link to this finding is inferred. The ticket's identifier and status remain unknown."
+      ]
+    },
+    {
+      "id": "fern-wash-requests-1400",
+      "text_sha256": "c04158b11be43505be30cfa44c46e3c111679a780641ba1d4582823061a02c1f",
+      "expected": {
+        "entities": [
+          {"id": "intake", "type": "event", "mention": {"text": "grape intake", "start": 20, "end": 32}, "refers_to": "Fern Wash Saturday grape intake"},
+          {"id": "request", "type": "delivery_change_request", "mention": {"text": "Can you bring the bin tipper", "start": 51, "end": 79}, "refers_to": "Fern Wash request to revise B-22's appointment"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "bin tipper", "start": 69, "end": 79}, "refers_to": "E-41 in the current booking"},
+          {"id": "gate", "type": "access_point", "mention": {"text": "south gate", "start": 110, "end": 120}, "refers_to": "Fern Wash south gate"},
+          {"id": "crew", "type": "team", "mention": {"text": "receiving crew", "start": 212, "end": 226}, "refers_to": "Fern Wash receiving crew"},
+          {"id": "inquiry", "type": "clearance_inquiry", "mention": {"text": "whether you've cleared the machine", "start": 137, "end": 171}, "refers_to": "E-41 clearance inquiry"},
+          {"id": "delivery_instance", "type": "delivery", "mention": {"text": "bring the bin tipper at 2 p.m. instead of 10", "start": 59, "end": 103}, "refers_to": "E-41 delivery (B-22)", "inferred": true}
+        ],
+        "relationships": [
+          {"subject_id": "request", "predicate": "concerns", "object_id": "asset", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}, "commitment": "instructed"},
+          {"subject_id": "request", "predicate": "retains_access_point", "object_id": "gate", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10? Same south gate", "start": 51, "end": 120}, "commitment": "instructed"},
+          {"subject_id": "inquiry", "predicate": "concerns", "object_id": "asset", "evidence": {"text": "bin tipper at 2 p.m. instead of 10? Same south gate. Please tell me whether you've cleared the machine", "start": 69, "end": 171}, "commitment": "questioned"},
+          {"subject_id": "inquiry", "predicate": "supports_update_to", "object_id": "crew", "evidence": {"text": "whether you've cleared the machine, too. I need to decide what to tell the receiving crew", "start": 137, "end": 226}, "commitment": "questioned", "inferred": true},
+          {"subject_id": "request", "predicate": "requests_change_to", "object_id": "delivery_instance", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}, "commitment": "instructed"}
+        ],
+        "properties": [
+          {"subject_id": "intake", "predicate": "rescheduled_period", "value": "Saturday afternoon", "evidence": {"text": "We moved Saturday's grape intake to the afternoon", "start": 0, "end": 49}},
+          {"subject_id": "request", "predicate": "requested_delivery_time", "value": "14:00 Pacific", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}},
+          {"subject_id": "request", "predicate": "previous_delivery_time", "value": "10:00 Pacific", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10? Same south gate", "start": 51, "end": 120}},
+          {"id": "event", "name": "Event", "evidence": {"text": "grape intake", "start": 20, "end": 32}},
+          {"id": "delivery_change_request", "name": "Delivery change request", "evidence": {"text": "Can you bring the bin tipper", "start": 51, "end": 79}}
+        ],
+        "fields": [
+          {"type_id": "event", "name": "rescheduled_period", "value_type": "time_window", "evidence": [{"text": "We moved Saturday's grape intake to the afternoon", "start": 0, "end": 49}]},
+          {"type_id": "delivery_change_request", "name": "equipment", "value_type": "equipment", "evidence": [{"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}]},
+          {"type_id": "delivery_change_request", "name": "access_point", "value_type": "access_point", "evidence": [{"text": "Can you bring the bin tipper at 2 p.m. instead of 10? Same south gate", "start": 51, "end": 120}]},
+          {"type_id": "delivery_change_request", "name": "requested_delivery_time", "value_type": "local_time", "evidence": [{"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}]},
+          {"type_id": "delivery_change_request", "name": "previous_delivery_time", "value_type": "local_time", "evidence": [{"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}]},
+          {"type_id": "delivery_change_request", "name": "target_booking", "value_type": "booking", "inferred": true, "rationale": "A pending delivery change is applied to a specific booking when recorded on the board."},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "inferred": true, "rationale": "The request changes the existing Saturday booking. “Saturday” directly describes the customer’s grape intake in this message."},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "inferred": true, "rationale": "The receiving-team sender and the preceding booking identify Fern Wash as the requested destination."},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "evidence": [{"text": "Same south gate", "start": 105, "end": 120}]},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "move-b22-to-1400",
+          "status": "requested",
+          "action": "Move the Fern Wash bin tipper delivery from 10 a.m. to 2 p.m. and retain the south gate.",
+          "evidence": {"text": "We moved Saturday's grape intake to the afternoon. Can you bring the bin tipper at 2 p.m. instead of 10? Same south gate.", "start": 0, "end": 121},
+          "target_time": {"text": "Saturday at 2 p.m. Pacific, requested.", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}},
+          "reason": {"text": "Fern Wash moved Saturday's grape intake to the afternoon.", "evidence": {"text": "We moved Saturday's grape intake to the afternoon.", "start": 0, "end": 50}},
+          "steps": [
+            {"action": "Request the 2 p.m. slot in place of 10 a.m.", "evidence": {"text": "Can you bring the bin tipper at 2 p.m. instead of 10?", "start": 51, "end": 104}},
+            {"action": "Keep the south gate on the requested route.", "evidence": {"text": "Same south gate", "start": 105, "end": 120}}
+          ]
+        },
+        {
+          "id": "answer-elena-on-e41-clearance",
+          "status": "requested",
+          "action": "Tell Elena whether E-41 has outbound clearance.",
+          "evidence": {"text": "Please tell me whether you've cleared the machine, too. I need to decide what to tell the receiving crew.", "start": 122, "end": 227},
+          "reason": {"text": "Elena needs to update the Fern Wash receiving crew.", "evidence": {"text": "I need to decide what to tell the receiving crew.", "start": 178, "end": 227}},
+          "steps": [
+            {"action": "Check the release record for the bin tipper.", "evidence": {"text": "Please tell me whether you've cleared the machine, too.", "start": 122, "end": 177}, "inferred": true},
+            {"action": "Tell Elena whether the bin tipper has been cleared.", "evidence": {"text": "Please tell me whether you've cleared the machine, too.", "start": 122, "end": 177}}
+          ]
+        }
+      ],
+      "context": [
+        "The preceding booking context identifies the bin tipper and “the machine” as E-41. “10” means the previously booked 10 a.m. slot. Elena is requesting a change and seeking a status update."
+      ]
+    },
+    {
+      "id": "b22-revision-two",
+      "text_sha256": "e7a72f176c2349f24d91575a83db775e5b29a2f8649dfa26a9e8573657603a3d",
+      "expected": {
+        "entities": [
+          {"id": "b22", "type": "booking", "mention": {"text": "B-22", "start": 0, "end": 4}},
+          {"id": "v2", "type": "booking_revision", "mention": {"text": "B-22 revision 2", "start": 0, "end": 15}},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 28, "end": 32}},
+          {"id": "v1", "type": "booking_revision", "mention": {"text": "revision 1", "start": 83, "end": 93}, "refers_to": "B-22 revision 1"},
+          {"id": "history", "type": "record_system", "mention": {"text": "booking history", "start": 101, "end": 116}, "refers_to": "Dispatch booking history"},
+          {"id": "correction", "type": "record", "mention": {"text": "this correction", "start": 128, "end": 143}, "refers_to": "B-22 revision 2 signed correction"},
+          {"id": "v2_ref", "type": "booking_revision", "mention": {"text": "revision 2", "start": 147, "end": 157}, "refers_to": "B-22 revision 2"},
+          {"id": "juniper", "type": "organization", "mention": {"text": "Juniper Bench", "start": 159, "end": 172}},
+          {"id": "a42", "type": "equipment", "mention": {"text": "E-42", "start": 183, "end": 187}},
+          {"id": "b23", "type": "booking", "mention": {"text": "B-23", "start": 196, "end": 200}},
+          {"id": "delivery_b22", "type": "delivery", "mention": {"text": "E-41 booking on Sat Aug 16", "start": 28, "end": 54}, "refers_to": "E-41 delivery (B-22)"},
+          {"id": "delivery_b23", "type": "delivery", "mention": {"text": "11 a.m. E-42 booking B-23", "start": 175, "end": 200}, "refers_to": "E-42 delivery (B-23)"}
+        ],
+        "relationships": [
+          {"subject_id": "b22", "predicate": "has_current_revision", "object_id": "v2", "evidence": {"text": "B-22 revision 2", "start": 0, "end": 15}},
+          {"subject_id": "v2", "predicate": "reserves", "object_id": "asset", "evidence": {"text": "B-22 revision 2 changes the E-41 booking", "start": 0, "end": 40}},
+          {"subject_id": "v2", "predicate": "supersedes", "object_id": "v1", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m. Keep revision 1", "start": 0, "end": 93}},
+          {"subject_id": "b23", "predicate": "booked_for", "object_id": "juniper", "evidence": {"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}},
+          {"subject_id": "b23", "predicate": "reserves", "object_id": "a42", "evidence": {"text": "E-42 booking B-23 stays as it was", "start": 183, "end": 216}},
+          {"subject_id": "correction", "predicate": "targets_revision", "object_id": "v2_ref", "evidence": {"text": "attach this correction to revision 2", "start": 121, "end": 157}, "commitment": "instructed"},
+          {"subject_id": "history", "predicate": "preserves_prior_revision", "object_id": "v1", "evidence": {"text": "Keep revision 1 in the booking history", "start": 78, "end": 116}, "commitment": "instructed"},
+          {"subject_id": "v2", "predicate": "reschedules_delivery", "object_id": "delivery_b22", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77}},
+          {"subject_id": "b23", "predicate": "books_delivery", "object_id": "delivery_b23", "evidence": {"text": "11 a.m. E-42 booking B-23", "start": 175, "end": 200}}
+        ],
+        "properties": [
+          {"subject_id": "v2", "predicate": "revision_number", "value": 2, "evidence": {"text": "B-22 revision 2", "start": 0, "end": 15}},
+          {"subject_id": "v2", "predicate": "scheduled_delivery_at", "value": "2025-08-16T14:00:00-07:00", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77}},
+          {"subject_id": "v1", "predicate": "scheduled_delivery_at", "value": "2025-08-16T10:00:00-07:00", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m. Keep revision 1", "start": 0, "end": 93}},
+          {"subject_id": "b23", "predicate": "scheduled_delivery_time", "value": "11:00 Pacific", "evidence": {"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}},
+          {"subject_id": "b23", "predicate": "changed_by_this_revision", "value": false, "evidence": {"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}},
+          {"subject_id": "delivery_b22", "predicate": "date", "value": "2025-08-16", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16", "start": 0, "end": 54}},
+          {"subject_id": "delivery_b23", "predicate": "location", "value": "Juniper Bench", "evidence": {"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77}},
+          {"id": "booking", "name": "Booking", "evidence": {"text": "B-22", "start": 0, "end": 4}},
+          {"id": "booking_revision", "name": "Booking revision", "evidence": {"text": "B-22 revision 2", "start": 0, "end": 15}},
+          {"id": "booking_correction", "name": "Booking correction", "evidence": {"text": "this correction", "start": 128, "end": 143}}
+        ],
+        "fields": [
+          {"type_id": "booking", "name": "booking_number", "value_type": "identifier", "evidence": [{"text": "B-22", "start": 0, "end": 4}, {"text": "B-23", "start": 196, "end": 200}]},
+          {"type_id": "booking", "name": "current_revision", "value_type": "booking_revision", "evidence": [{"text": "B-22 revision 2", "start": 0, "end": 15}]},
+          {"type_id": "booking_revision", "name": "revision_number", "value_type": "integer", "evidence": [{"text": "B-22 revision 2", "start": 0, "end": 15}]},
+          {"type_id": "booking_revision", "name": "scheduled_delivery_at", "value_type": "date_time", "evidence": [{"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77}, {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m. Keep revision 1", "start": 0, "end": 93}]},
+          {"type_id": "booking_revision", "name": "supersedes_revision", "value_type": "booking_revision", "evidence": [{"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m. Keep revision 1", "start": 0, "end": 93}]},
+          {"type_id": "booking_correction", "name": "target_revision", "value_type": "booking_revision", "evidence": [{"text": "attach this correction to revision 2", "start": 121, "end": 157}]},
+          {"type_id": "booking_revision", "name": "equipment", "value_type": "equipment", "evidence": [{"text": "B-22 revision 2 changes the E-41 booking", "start": 0, "end": 40}]},
+          {"type_id": "booking", "name": "customer", "value_type": "organization", "evidence": [{"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}]},
+          {"type_id": "booking", "name": "equipment", "value_type": "equipment", "evidence": [{"text": "E-42 booking B-23 stays as it was", "start": 183, "end": 216}]},
+          {"type_id": "booking", "name": "scheduled_delivery_time", "value_type": "local_time", "evidence": [{"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}]},
+          {"type_id": "booking_revision", "name": "effective_from", "value_type": "date_time", "inferred": true, "rationale": "Effective time lets a reader identify the current revision at a given decision cutoff."},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16", "start": 0, "end": 54}]},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "evidence": [{"text": "Juniper Bench's 11 a.m. E-42 booking B-23 stays as it was", "start": 159, "end": 216}]},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "inferred": true, "rationale": "The revision changes the appointment time. The applicable gate comes from the booking route."},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "move-b22-to-1400",
+          "status": "completed",
+          "action": "Record the change to the B-22 E-41 delivery time.",
+          "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77}
+        },
+        {
+          "id": "deliver-e41-b22",
+          "status": "scheduled",
+          "action": "Deliver E-41 to Fern Wash on B-22.",
+          "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77},
+          "target_time": {"text": "Saturday, August 16 at 2 p.m. Pacific.", "evidence": {"text": "B-22 revision 2 changes the E-41 booking on Sat Aug 16 from 10 a.m. to 2 p.m.", "start": 0, "end": 77}}
+        },
+        {
+          "id": "file-b22-revision-two-correction",
+          "status": "requested",
+          "action": "Preserve revision 1 and attach the correction to revision 2.",
+          "evidence": {"text": "Keep revision 1 in the booking history and attach this correction to revision 2.", "start": 78, "end": 158},
+          "steps": [
+            {"action": "Retain revision 1 in the booking history.", "evidence": {"text": "Keep revision 1 in the booking history", "start": 78, "end": 116}},
+            {"action": "Attach the correction to revision 2.", "evidence": {"text": "attach this correction to revision 2", "start": 121, "end": 157}}
+          ]
+        }
+      ],
+      "context": [
+        "Revision 2 replaces the active B-22 appointment while preserving revision 1 as historical. B-23 remains independent. The change concerns scheduling and has no bearing on release."
+      ]
+    },
+    {
+      "id": "staging-by-clearance",
+      "text_sha256": "6fe64b4186a3aabd9ff16cb9397b8a092066fff2266ae1a3e366abf809707f67",
+      "expected": {
+        "entities": [
+          {"id": "linh", "type": "person", "mention": {"text": "I", "start": 0, "end": 1}, "refers_to": "Linh Vale (North Spur)"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 11, "end": 15}},
+          {"id": "stage", "type": "staging_task", "mention": {"text": "staged", "start": 16, "end": 22}, "refers_to": "E-41 staging"},
+          {"id": "ellis", "type": "person", "mention": {"text": "Ellis", "start": 45, "end": 50}, "refers_to": "Ellis Crowe"},
+          {"id": "release", "type": "release_authorization", "mention": {"text": "signs the release", "start": 51, "end": 68}, "refers_to": "E-41 outbound release"},
+          {"id": "delivery_instance", "type": "delivery", "mention": {"text": "2 p.m. run", "start": 31, "end": 41}, "refers_to": "E-41 delivery (B-22)", "inferred": true}
+        ],
+        "relationships": [
+          {"subject_id": "stage", "predicate": "offered_by", "object_id": "linh", "evidence": {"text": "I can have E-41 staged", "start": 0, "end": 22}, "commitment": "hypothetical"},
+          {"subject_id": "stage", "predicate": "prepares", "object_id": "asset", "evidence": {"text": "E-41 staged", "start": 11, "end": 22}, "commitment": "hypothetical"},
+          {"subject_id": "stage", "predicate": "depends_on_release", "object_id": "release", "evidence": {"text": "staged for the 2 p.m. run if Ellis signs the release", "start": 16, "end": 68}, "commitment": "hypothetical"},
+          {"subject_id": "release", "predicate": "required_signer_for_staging", "object_id": "ellis", "evidence": {"text": "if Ellis signs the release by 1 p.m. Saturday", "start": 42, "end": 87}, "commitment": "hypothetical"},
+          {"subject_id": "stage", "predicate": "prepares_for_delivery", "object_id": "delivery_instance", "evidence": {"text": "staged for the 2 p.m. run", "start": 16, "end": 41}, "commitment": "hypothetical"}
+        ],
+        "properties": [
+          {"subject_id": "stage", "predicate": "status", "value": "Pending", "evidence": {"text": "Leave staging as pending for now", "start": 89, "end": 121}, "commitment": "instructed"},
+          {"subject_id": "stage", "predicate": "delivery_run_time", "value": "14:00 Pacific", "evidence": {"text": "staged for the 2 p.m. run", "start": 16, "end": 41}, "commitment": "hypothetical"}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "E-41 staged for the 2 p.m. run", "start": 11, "end": 41}},
+          {"id": "staging_task", "name": "Staging task", "evidence": {"text": "staged", "start": 16, "end": 22}}
+        ],
+        "fields": [
+          {"type_id": "staging_task", "name": "offered_by", "value_type": "person", "evidence": [{"text": "I can have E-41 staged", "start": 0, "end": 22}]},
+          {"type_id": "staging_task", "name": "subject_equipment", "value_type": "equipment", "evidence": [{"text": "E-41 staged", "start": 11, "end": 22}]},
+          {"type_id": "staging_task", "name": "status", "value_type": "status", "evidence": [{"text": "Leave staging as pending for now", "start": 89, "end": 121}]},
+          {"type_id": "staging_task", "name": "delivery_run_time", "value_type": "local_time", "evidence": [{"text": "staged for the 2 p.m. run", "start": 16, "end": 41}]},
+          {"type_id": "staging_task", "name": "actual_staged_at", "value_type": "date_time", "inferred": true, "rationale": "A completed staging action could record its own time separately from the run time and release deadline."},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "1 p.m. Saturday", "start": 72, "end": 87}], "inferred": true, "rationale": "The run is on Saturday in the preceding booking. The quoted 1 p.m. time is the release deadline."},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "inferred": true, "rationale": "The 2 p.m. run refers to B-22 in the preceding dispatch exchange."},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "inferred": true, "rationale": "The staging offer concerns the booked run. Access instructions come from its route."},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "stage-e41-for-b22",
+          "status": "conditional_offer",
+          "action": "Stage E-41 for the 2 p.m. run.",
+          "evidence": {"text": "I can have E-41 staged for the 2 p.m. run if Ellis signs the release by 1 p.m. Saturday. Leave staging as pending for now.", "start": 0, "end": 122},
+          "assignee_id": "linh",
+          "trigger": {"text": "If Ellis signs the E-41 release by 1 p.m. Saturday.", "evidence": {"text": "if Ellis signs the release by 1 p.m. Saturday", "start": 42, "end": 87}},
+          "target_time": {"text": "For Saturday's 2 p.m. dispatch run.", "evidence": {"text": "staged for the 2 p.m. run", "start": 16, "end": 41}},
+          "steps": [
+            {"action": "Leave staging pending for now.", "evidence": {"text": "Leave staging as pending for now.", "start": 89, "end": 122}},
+            {"action": "Confirm that Ellis signed the E-41 release by 1 p.m.", "evidence": {"text": "if Ellis signs the release by 1 p.m. Saturday", "start": 42, "end": 87}, "inferred": true},
+            {"action": "Linh can stage E-41 for the 2 p.m. run.", "evidence": {"text": "I can have E-41 staged for the 2 p.m. run", "start": 0, "end": 41}}
+          ]
+        }
+      ],
+      "context": [
+        "Linh offers to stage E-41 for the 2 p.m. run if Ellis signs by 1 p.m. The deadline is for the prerequisite. Staging remains pending."
+      ]
+    },
+    {
+      "id": "release-status",
+      "text_sha256": "6340771156d15c45358a0eddf495cb9b06693d3d1dd774128ed6a181b4ebb981",
+      "expected": {
+        "entities": [
+          {"id": "ellis", "type": "person", "mention": {"text": "I", "start": 0, "end": 1}, "refers_to": "Ellis Crowe"},
+          {"id": "card", "type": "job_card", "mention": {"text": "JC-411", "start": 15, "end": 21}},
+          {"id": "latch", "type": "equipment_part", "mention": {"text": "fitted latch", "start": 31, "end": 43}, "refers_to": "E-41 fitted guard latch"},
+          {"id": "release", "type": "release_record", "mention": {"text": "outbound release", "start": 111, "end": 127}, "refers_to": "E-41 outbound release"}
+        ],
+        "relationships": [
+          {"subject_id": "ellis", "predicate": "reviewing", "object_id": "card", "evidence": {"text": "I'm looking at JC-411 now", "start": 0, "end": 25}},
+          {"subject_id": "release", "predicate": "recorded_on", "object_id": "card", "evidence": {"text": "JC-411 now. The fitted latch hasn't been matched to the serial on the card and I haven't signed outbound release", "start": 15, "end": 127}, "commitment": "hypothetical", "inferred": true},
+          {"subject_id": "latch", "predicate": "serial_reference_on", "object_id": "card", "evidence": {"text": "JC-411 now. The fitted latch hasn't been matched to the serial on the card", "start": 15, "end": 89}, "commitment": "asserted", "inferred": true}
+        ],
+        "properties": [
+          {"subject_id": "card", "predicate": "serial_match_status", "value": "Not yet verified", "evidence": {"text": "The fitted latch hasn't been matched to the serial on the card", "start": 27, "end": 89}},
+          {"subject_id": "release", "predicate": "signature_status", "value": "Unsigned", "evidence": {"text": "I haven't signed outbound release", "start": 94, "end": 127}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "job_card", "name": "Job card", "evidence": {"text": "JC-411", "start": 15, "end": 21}},
+          {"id": "release_record", "name": "Release record", "evidence": {"text": "outbound release", "start": 111, "end": 127}}
+        ],
+        "fields": [
+          {"type_id": "job_card", "name": "job_card_number", "value_type": "identifier", "evidence": [{"text": "JC-411", "start": 15, "end": 21}]},
+          {"type_id": "job_card", "name": "serial_match_status", "value_type": "status", "evidence": [{"text": "The fitted latch hasn't been matched to the serial on the card", "start": 27, "end": 89}]},
+          {"type_id": "job_card", "name": "required_latch_serial", "value_type": "identifier", "evidence": [{"text": "the serial on the card", "start": 67, "end": 89}]},
+          {"type_id": "job_card", "name": "serial_verified_at", "value_type": "date_time", "inferred": true, "rationale": "The time of a completed check is distinct from the time the card is reviewed or updated."},
+          {"type_id": "release_record", "name": "signature_status", "value_type": "status", "evidence": [{"text": "I haven't signed outbound release", "start": 94, "end": 127}]}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "verify-e41-latch-serial",
+          "status": "pending",
+          "action": "Verify the serial on E-41's fitted guard latch against JC-411.",
+          "evidence": {"text": "I'm looking at JC-411 now. The fitted latch hasn't been matched to the serial on the card", "start": 0, "end": 89},
+          "assignee_id": "ellis",
+          "delivery_ref": {"source_id": "staging-by-clearance", "entity_id": "delivery_instance", "inferred": true}
+        },
+        {
+          "id": "update-jc411-after-check",
+          "status": "planned",
+          "action": "Update job card JC-411 with the check result.",
+          "evidence": {"text": "I'll update the card when I've checked it.", "start": 129, "end": 171},
+          "assignee_id": "ellis",
+          "trigger": {"text": "After Ellis checks the fitted latch serial.", "evidence": {"text": "I'll update the card when I've checked it.", "start": 129, "end": 171}},
+          "delivery_ref": {"source_id": "staging-by-clearance", "entity_id": "delivery_instance", "inferred": true}
+        },
+        {
+          "id": "sign-e41-release",
+          "status": "pending",
+          "action": "Sign the outbound release for E-41 on JC-411.",
+          "evidence": {"text": "I'm looking at JC-411 now. The fitted latch hasn't been matched to the serial on the card and I haven't signed outbound release.", "start": 0, "end": 128},
+          "assignee_id": "ellis",
+          "delivery_ref": {"source_id": "staging-by-clearance", "entity_id": "delivery_instance", "inferred": true}
+        }
+      ],
+      "context": [
+        "Ellis has not verified a match or signed at 8:49. The message establishes a pending verification, not a known serial mismatch.",
+        "The preceding staging message identifies the B-22 delivery. Ellis's serial check and signature are outbound-release work. The loading and unloading checklist stages are unspecified."
+      ]
+    },
+    {
+      "id": "fern-wash-release-question",
+      "text_sha256": "cd0e76269e8d15b869cbb0faa82f55dd783f602cc5e6570b7196b04ef2fb36ac",
+      "expected": {
+        "entities": [
+          {"id": "elena", "type": "person", "mention": {"text": "Elena", "start": 0, "end": 5}, "refers_to": "Elena Ruiz"},
+          {"id": "rosa", "type": "person", "mention": {"text": "my", "start": 20, "end": 22}, "refers_to": "Rosa Martinez"},
+          {"id": "fern", "type": "organization", "mention": {"text": "Fern Wash", "start": 74, "end": 83}},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 89, "end": 93}},
+          {"id": "delivery", "type": "delivery", "mention": {"text": "two o'clock delivery", "start": 113, "end": 133}, "refers_to": "E-41 delivery (B-22)"}
+        ],
+        "relationships": [
+          {"subject_id": "elena", "predicate": "awaits_reply_from", "object_id": "rosa", "evidence": {"text": "Elena's waiting for my reply", "start": 0, "end": 28}},
+          {"subject_id": "delivery", "predicate": "delivers", "object_id": "asset", "evidence": {"text": "E-41 is cleared for the two o'clock delivery on Saturday?", "start": 89, "end": 146}},
+          {"subject_id": "delivery", "predicate": "delivers_to", "object_id": "fern", "evidence": {"text": "Fern Wash that E-41 is cleared for the two o'clock delivery on Saturday?", "start": 74, "end": 146}, "inferred": true}
+        ],
+        "properties": [
+          {"subject_id": "delivery", "predicate": "status", "value": "Ready for delivery", "evidence": {"text": "E-41 is cleared for the two o'clock delivery on Saturday?", "start": 89, "end": 146}, "commitment": "questioned", "attributed_to_id": "rosa"},
+          {"subject_id": "delivery", "predicate": "scheduled_delivery_at", "value": "2025-08-16T14:00:00-07:00", "evidence": {"text": "two o'clock delivery on Saturday", "start": 113, "end": 145}, "inferred": true}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "the two o'clock delivery on Saturday", "start": 109, "end": 145}}
+        ],
+        "fields": [
+          {"type_id": "delivery", "name": "status", "value_type": "status", "evidence": [{"text": "E-41 is cleared for the two o'clock delivery on Saturday?", "start": 89, "end": 146}], "rationale": "For delivery clearance, Rosa is checking whether this status is Ready for delivery."},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "the two o'clock delivery on Saturday", "start": 109, "end": 145}]},
+          {"type_id": "delivery", "name": "scheduled_delivery_at", "value_type": "date_time", "evidence": [{"text": "two o'clock delivery on Saturday", "start": 113, "end": 145}], "inferred": true, "rationale": "Booking B-22 revision 2 supplies the calendar date and confirms that two o'clock is 2 p.m. Pacific."},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "evidence": [{"text": "tell Fern Wash that E-41 is cleared for the two o'clock delivery on Saturday", "start": 69, "end": 145}], "inferred": true, "rationale": "The earlier booking identifies Fern Wash as the delivery location. Here Rosa identifies Fern Wash as the party she would notify."},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "inferred": true, "rationale": "The access point comes from the existing booking route."},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "answer-elena-on-e41-clearance",
+          "status": "pending",
+          "action": "Check whether E-41's Saturday delivery is ready for delivery and reply to Elena.",
+          "evidence": {"text": "Elena's waiting for my reply. Based on what we have right now, can I tell Fern Wash that E-41 is cleared for the two o'clock delivery on Saturday?", "start": 0, "end": 146},
+          "assignee_id": "rosa",
+          "recipient_id": "elena",
+          "delivery_ref": {"source_id": "fern-wash-release-question", "entity_id": "delivery"},
+          "reason": {"text": "Elena is waiting for Rosa's reply.", "evidence": {"text": "Elena's waiting for my reply.", "start": 0, "end": 29}},
+          "steps": [
+            {"action": "Check Ellis's release evidence for this delivery.", "evidence": {"text": "Based on what we have right now, can I tell Fern Wash that E-41 is cleared for the two o'clock delivery on Saturday?", "start": 30, "end": 146}, "inferred": true},
+            {"action": "Tell Elena whether the delivery is cleared.", "evidence": {"text": "Elena's waiting for my reply. Based on what we have right now, can I tell Fern Wash that E-41 is cleared for the two o'clock delivery on Saturday?", "start": 0, "end": 146}}
+          ]
+        }
+      ],
+      "context": [
+        "Rosa is checking whether the existing B-22 delivery to Fern Wash has reached Ready for delivery.",
+        "At the time of this question, Ellis has yet to verify the latch serial or sign the release. The Saturday 2 p.m. appointment is scheduled and delivery clearance is pending."
+      ]
+    },
+    {
+      "id": "ellis-signs-e41-release",
+      "text_sha256": "c74d4fc905553dc7439c44aa091858e41519dc6850d0d532ccb77789b722b3ba",
+      "expected": {
+        "entities": [
+          {"id": "ellis", "type": "person", "mention": {"text": "I", "start": 0, "end": 1}, "refers_to": "Ellis Crowe"},
+          {"id": "check", "type": "inspection", "mention": {"text": "checked", "start": 2, "end": 9}, "refers_to": "E-41 release inspection"},
+          {"id": "asset", "type": "equipment", "mention": {"text": "E-41", "start": 10, "end": 14}},
+          {"id": "depot", "type": "site", "mention": {"text": "McMinnville", "start": 18, "end": 29}, "refers_to": "McMinnville depot"},
+          {"id": "latch", "type": "equipment_part", "mention": {"text": "fitted guard latch", "start": 49, "end": 67}, "refers_to": "E-41 fitted guard latch"},
+          {"id": "card", "type": "job_card", "mention": {"text": "JC-411", "start": 108, "end": 114}},
+          {"id": "signer", "type": "person", "mention": {"text": "I", "start": 116, "end": 117}, "refers_to": "Ellis Crowe"},
+          {"id": "release", "type": "release_record", "mention": {"text": "signed outbound release", "start": 118, "end": 141}, "refers_to": "E-41 outbound release"},
+          {"id": "signedcard", "type": "job_card", "mention": {"text": "JC-411", "start": 145, "end": 151}, "refers_to": "JC-411"},
+          {"id": "released", "type": "equipment", "mention": {"text": "E-41", "start": 156, "end": 160}, "refers_to": "E-41"},
+          {"id": "delivery", "type": "delivery", "mention": {"text": "August 16 delivery", "start": 163, "end": 181}, "refers_to": "E-41 delivery (B-22)"},
+          {"id": "fern", "type": "organization", "mention": {"text": "Fern Wash", "start": 185, "end": 194}}
+        ],
+        "relationships": [
+          {"subject_id": "check", "predicate": "performed_by", "object_id": "ellis", "evidence": {"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}},
+          {"subject_id": "check", "predicate": "checks", "object_id": "asset", "evidence": {"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}},
+          {"subject_id": "check", "predicate": "conducted_at", "object_id": "depot", "evidence": {"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}},
+          {"subject_id": "release", "predicate": "signed_by", "object_id": "signer", "evidence": {"text": "I signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash", "start": 116, "end": 194}},
+          {"subject_id": "release", "predicate": "recorded_on", "object_id": "signedcard", "evidence": {"text": "signed outbound release on JC-411", "start": 118, "end": 151}},
+          {"subject_id": "release", "predicate": "authorizes", "object_id": "delivery", "evidence": {"text": "signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash", "start": 118, "end": 194}},
+          {"subject_id": "release", "predicate": "applies_only_to", "object_id": "released", "evidence": {"text": "signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash. This release applies to E-41 only", "start": 118, "end": 229}},
+          {"subject_id": "delivery", "predicate": "delivers", "object_id": "released", "evidence": {"text": "E-41's August 16 delivery", "start": 156, "end": 181}},
+          {"subject_id": "delivery", "predicate": "delivers_to", "object_id": "fern", "evidence": {"text": "August 16 delivery to Fern Wash", "start": 163, "end": 194}},
+          {"subject_id": "check", "predicate": "verified_against", "object_id": "card", "evidence": {"text": "checked E-41 in McMinnville. The serial on its fitted guard latch matches the required serial on job card JC-411", "start": 2, "end": 114}},
+          {"subject_id": "card", "predicate": "provides_serial_reference_for", "object_id": "latch", "evidence": {"text": "fitted guard latch matches the required serial on job card JC-411", "start": 49, "end": 114}}
+        ],
+        "properties": [
+          {"subject_id": "check", "predicate": "completion_status", "value": "Completed", "evidence": {"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}},
+          {"subject_id": "check", "predicate": "serial_match_status", "value": "Matches the required JC-411 serial", "evidence": {"text": "The serial on its fitted guard latch matches the required serial on job card JC-411", "start": 31, "end": 114}},
+          {"subject_id": "card", "predicate": "latch_serial_match_verified", "value": true, "evidence": {"text": "The serial on its fitted guard latch matches the required serial on job card JC-411", "start": 31, "end": 114}},
+          {"subject_id": "release", "predicate": "signature_status", "value": "Signed", "evidence": {"text": "I signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash", "start": 116, "end": 194}},
+          {"subject_id": "delivery", "predicate": "date", "value": "2025-08-16", "evidence": {"text": "E-41's August 16 delivery to Fern Wash", "start": 156, "end": 194}},
+          {"subject_id": "delivery", "predicate": "location", "value": "Fern Wash", "evidence": {"text": "August 16 delivery to Fern Wash", "start": 163, "end": 194}}
+        ]
+      },
+      "schema": {
+        "types": [
+          {"id": "delivery", "name": "Delivery", "evidence": {"text": "E-41's August 16 delivery to Fern Wash", "start": 156, "end": 194}},
+          {"id": "inspection", "name": "Inspection", "evidence": {"text": "checked", "start": 2, "end": 9}},
+          {"id": "equipment_part", "name": "Equipment part", "evidence": {"text": "fitted guard latch", "start": 49, "end": 67}},
+          {"id": "job_card", "name": "Job card", "evidence": {"text": "JC-411", "start": 108, "end": 114}},
+          {"id": "release_record", "name": "Release record", "evidence": {"text": "signed outbound release", "start": 118, "end": 141}}
+        ],
+        "fields": [
+          {"type_id": "inspection", "name": "performed_by", "value_type": "person", "evidence": [{"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}]},
+          {"type_id": "inspection", "name": "subject_equipment", "value_type": "equipment", "evidence": [{"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}]},
+          {"type_id": "inspection", "name": "completion_status", "value_type": "status", "evidence": [{"text": "I checked E-41 in McMinnville", "start": 0, "end": 29}]},
+          {"type_id": "equipment_part", "name": "fitted_serial", "value_type": "identifier", "evidence": [{"text": "The serial on its fitted guard latch", "start": 31, "end": 67}]},
+          {"type_id": "inspection", "name": "serial_match_status", "value_type": "status", "evidence": [{"text": "The serial on its fitted guard latch matches the required serial on job card JC-411", "start": 31, "end": 114}]},
+          {"type_id": "job_card", "name": "job_card_number", "value_type": "identifier", "evidence": [{"text": "JC-411", "start": 108, "end": 114}]},
+          {"type_id": "job_card", "name": "required_latch_serial", "value_type": "identifier", "evidence": [{"text": "required serial on job card JC-411", "start": 80, "end": 114}]},
+          {"type_id": "job_card", "name": "latch_serial_match_verified", "value_type": "boolean", "evidence": [{"text": "The serial on its fitted guard latch matches the required serial on job card JC-411", "start": 31, "end": 114}]},
+          {"type_id": "release_record", "name": "signed_by", "value_type": "person", "evidence": [{"text": "I signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash", "start": 116, "end": 194}]},
+          {"type_id": "release_record", "name": "job_card", "value_type": "job_card", "evidence": [{"text": "signed outbound release on JC-411", "start": 118, "end": 151}]},
+          {"type_id": "release_record", "name": "authorized_delivery", "value_type": "delivery", "evidence": [{"text": "signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash", "start": 118, "end": 194}]},
+          {"type_id": "release_record", "name": "authorized_equipment", "value_type": "equipment", "evidence": [{"text": "signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash. This release applies to E-41 only", "start": 118, "end": 229}]},
+          {"type_id": "release_record", "name": "signature_status", "value_type": "status", "evidence": [{"text": "I signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash", "start": 116, "end": 194}]},
+          {"type_id": "release_record", "name": "signed_at", "value_type": "date_time", "inferred": true, "rationale": "The release record can distinguish signing time from its delivery appointment and the time it was received."},
+          {"type_id": "delivery", "name": "date", "value_type": "date", "evidence": [{"text": "E-41's August 16 delivery to Fern Wash", "start": 156, "end": 194}]},
+          {"type_id": "delivery", "name": "equipment_serial_number", "value_type": "identifier", "declared": true, "rationale": "The equipment serial number is unspecified. Asset tags are separate identifiers."},
+          {"type_id": "delivery", "name": "location", "value_type": "location", "evidence": [{"text": "August 16 delivery to Fern Wash", "start": 163, "end": 194}]},
+          {"type_id": "delivery", "name": "access_point_at_location", "value_type": "access_point", "inferred": true, "rationale": "The signed record describes release for the delivery. Its access point comes from the booking route."},
+          {"type_id": "delivery", "name": "status", "value_type": "status", "declared": true},
+          {"type_id": "delivery", "name": "signed_by", "value_type": "person", "declared": true},
+          {"type_id": "delivery", "name": "signature_time", "value_type": "local_time", "declared": true},
+          {"type_id": "delivery", "name": "arrival_confirmed", "value_type": "boolean", "declared": true},
+          {"type_id": "delivery", "name": "pre_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_loading_checklist", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "pre_unloading_check", "value_type": "checklist", "declared": true},
+          {"type_id": "delivery", "name": "post_unloading_check", "value_type": "checklist", "declared": true}
+        ]
+      },
+      "tasks": [
+        {
+          "id": "verify-e41-latch-serial",
+          "status": "completed",
+          "action": "Verify the serial on E-41's fitted guard latch against JC-411.",
+          "evidence": {"text": "I checked E-41 in McMinnville. The serial on its fitted guard latch matches the required serial on job card JC-411.", "start": 0, "end": 115},
+          "assignee_id": "ellis",
+          "delivery_ref": {"source_id": "ellis-signs-e41-release", "entity_id": "delivery"}
+        },
+        {
+          "id": "sign-e41-release",
+          "status": "completed",
+          "action": "Sign the outbound release for E-41 on JC-411.",
+          "evidence": {"text": "I signed outbound release on JC-411 for E-41's August 16 delivery to Fern Wash. This release applies to E-41 only.", "start": 116, "end": 230},
+          "assignee_id": "signer",
+          "delivery_ref": {"source_id": "ellis-signs-e41-release", "entity_id": "delivery"}
+        }
+      ],
+      "context": [
+        "This alternative explicitly establishes the match and signed release for E-41 only. It says nothing about E-42, the serial value, or whether the delivery has happened.",
+        "The matched serial supports this outbound release for B-22. This message leaves the delivery's loading and unloading checks unspecified."
+      ]
+    }
+  ]
+}

@@ -447,6 +447,34 @@ def test_vineyard_serialized_report_checks_protocol_fields(coordinate: str) -> N
     }
 
 
+@pytest.mark.parametrize("coordinate", [case[0] for case in _COORDINATE_CASES], ids=_COORDINATE_CASE_IDS)
+def test_reconstruction_identities_distinguish_proof_roles_from_open_text(tmp_path: Path, coordinate: str) -> None:
+    root, allowlist = _root(tmp_path)
+    fixture = root / "evals/source_extraction/belief_worlds/world_drafts/vineyard_reconstruction_expectations.json"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text(json.dumps({
+        "schema_version": 1,
+        "rows": [{"family": coordinate, "components": [{"kind": coordinate, "literal": coordinate}]}],
+    }), encoding="utf-8")
+    findings = scan_repository(root, allowlist_path=allowlist)
+    assert {item.location for item in findings} == {
+        "structured:$.rows[0].family", "structured:$.rows[0].components[0].kind",
+    }
+
+    report = {
+        "report_version": 2,
+        "reconstruction": {"schema_version": 1, "rows": [{"strict_verdict": coordinate}]},
+        "opening": {"evidence": [{
+            "business_statement": {"kind": coordinate, "roles": [{"role": coordinate, "span": {"quote": coordinate}}]},
+        }]},
+    }
+    assert {item.location for item in scan_vineyard_report_identity(report)} == {
+        "structured:$.reconstruction.rows[0].strict_verdict",
+        "structured:$.opening.evidence[0].business_statement.kind",
+        "structured:$.opening.evidence[0].business_statement.roles[0].role",
+    }
+
+
 def test_vineyard_identity_retains_business_keys_versions_and_open_text(tmp_path: Path) -> None:
     root, allowlist = _root(tmp_path)
     relative = Path("evals/source_extraction/belief_worlds/world_drafts/vineyard_graph_expectations.json")

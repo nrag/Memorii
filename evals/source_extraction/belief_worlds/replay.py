@@ -643,13 +643,14 @@ class _Context:
 
 class _Reader:
     def __init__(self, graph: ReplayGraph, message: SourceMessage, clock: Callable[[], datetime], *,
-                 profile: ReplayProfile | None = None) -> None:
+                 profile: ReplayProfile | None = None, snapshot_ttl: timedelta = _SNAPSHOT_TTL) -> None:
         self._graph = graph
         self._clock = clock
         self._message = message
         self._cut = graph._cut()
         self.as_of = _position(graph, message.observed_at)
         self._profile = profile
+        self._snapshot_ttl = snapshot_ttl
         self.reassessment: _Context | None = None
         self.coverage_reason: str | None = None
         self.snapshot: GraphSnapshot | None = None
@@ -671,7 +672,7 @@ class _Reader:
             raise OSError("snapshot_clock_requires_offset")
         token = _stable(scope, self._graph._view_id(self._cut), self.as_of.isoformat(),
                         now.isoformat(), self._message.model_dump_json())
-        self.snapshot = GraphSnapshot(scope=scope, token=f"replay:{token}", expires_at=now + _SNAPSHOT_TTL)
+        self.snapshot = GraphSnapshot(scope=scope, token=f"replay:{token}", expires_at=now + self._snapshot_ttl)
         return self.snapshot
 
     def context(self, *, target: SourceReceipt | None = None, family: str | None = None) -> _Context | None:
@@ -1736,9 +1737,19 @@ def _evaluate(extractor: BeliefAwareEntityExtractor, source: SourceStage, reader
               updated: ReplayGraph, qualification: QualificationPack, policy: BeliefPolicy,
               clock: Callable[[], datetime], known_at: datetime, profile: ReplayProfile | None, *,
               family: str | None = None, authorization: _Context | None = None) -> ReplayStep:
-    message = source.message
     reader.reassessment = authorization
     resolved = extractor.resolve(source, reader, context_as_of=reader.as_of)
+    return _continue_evaluation(extractor, resolved, None, reader, graph, updated, qualification, policy,
+                                clock, known_at, profile, family=family, authorization=authorization)
+
+
+def _continue_evaluation(extractor: BeliefAwareEntityExtractor, resolved: ResolvedStage, result: ExtractionResult | None,
+                         reader: _Reader, graph: ReplayGraph, updated: ReplayGraph,
+                         qualification: QualificationPack, policy: BeliefPolicy, clock: Callable[[], datetime],
+                         known_at: datetime, profile: ReplayProfile | None, *, family: str | None = None,
+                         authorization: _Context | None = None) -> ReplayStep:
+    source = resolved.source
+    message = source.message
     audit = reader.audit()
     release = profile.release if profile is not None else None
     needs_release = release is not None and any(item.predicate in release.conditions for item in source.relationships)
@@ -1750,7 +1761,8 @@ def _evaluate(extractor: BeliefAwareEntityExtractor, source: SourceStage, reader
         ) for item in source.source_evidence
     )
     context = authorization or (reader.context() if needs_release or needs_forward or needs_booking else None)
-    result = extractor.assess(resolved)
+    if result is None:
+        result = extractor.assess(resolved)
     updated, reported, limit = _record_source_evidence(extractor, source, result, updated, family=family,
                                                       profile=profile, context=context)
     consumer = _Consumer(message, source, resolved, result, audit, graph, updated, qualification, policy, clock,

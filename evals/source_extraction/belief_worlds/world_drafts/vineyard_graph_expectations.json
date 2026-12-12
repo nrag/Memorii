@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "corpus_sha256": "f5310e90dab202384fb4a48758b30983910f4db6410b323c02f8f37bd03b083d",
-  "reference_sha256": "6e76fc243e4000fe299ad30016d285e99c18d7668c173d42ab7285133b0f18eb",
+  "corpus_sha256": "b2512b3addb8b6622fb1d50e2b3ce6c1df728c586cbcf6ae31ecdfcc6ee348be",
+  "reference_sha256": "956ac647d54073a6d3749c792a0f481f97e8fffe0fdcbb23d62aa1cfd26fdfa2",
   "release_sha256": "badd8c6e3b72f1134d7bc9d92d73c6b8dee8c5383c5aca3f95e3c430b654701e",
   "evidence": {
     "staff_loading_role": {
@@ -305,7 +305,7 @@
     "delivery": "forwarded-floor-observation",
     "origin": "mo-floor-observation",
     "actor": "rosa",
-    "wrapper": "Forwarding Mo's workshop note for dispatch:"
+    "wrapper": "Forwarding Mo's repair ticket for dispatch:"
   },
   "release": {
     "booking_key": "B-22",

@@ -9,7 +9,9 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceStatementKind,
     VersionedSlotRule,
 )
-from memorii.core.semantic_ingestion.belief_entity_source_evidence import BOOKING_EVIDENCE_PREDICATES
+from memorii.core.semantic_ingestion.belief_entity_source_evidence import (
+    BOOKING_EVIDENCE_PREDICATES,
+)
 
 from .equipment_records import SERVICE_RECORD, signed_release_form
 from .organization_roster import roster_claim_forms
@@ -97,7 +99,7 @@ def conversation_source_evidence(
         form("release_question", "questioned", clause(
             rf"(?:Based on what we have right now, can|Can|May) I tell {party} that {asset} is cleared for "
             rf"the {question_clock} delivery on {weekday}\?"), booking=True),
-        form("forwarded_report", "reported", clause(rf"Forwarding (?P<literal>{_NAME}'s workshop note) for dispatch:")
+        form("forwarded_report", "reported", clause(rf"Forwarding (?P<literal>{_NAME}'s {_DESCRIPTION}) for dispatch:")
              + r' (?:“[^”]+”|"[^"]+")'),
     ]
     if release_actors:

@@ -73,6 +73,31 @@ tfoot td { font-weight: 700; }
 .exact-cite { border-left: 2px solid #a9c5af; margin-top: .45rem; padding: .25rem .65rem; }
 .exact-cite blockquote { margin: .16rem 0 0; white-space: pre-wrap; }
 mark { background: #f7e8a6; color: var(--ink); }
+.tag-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
+.tag-picker { display: grid; flex: 1 1 17rem; gap: .2rem; min-width: 0; }
+.tag-picker select { width: 100%; text-overflow: ellipsis; }
+.tag-controls button, .tag-controls select, .tag-feedback select, .tag-feedback textarea {
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 6px;
+  color: var(--ink); font: inherit; padding: .32rem .55rem;
+}
+.tag-controls button:enabled { cursor: pointer; color: var(--accent); }
+.tag-controls button:disabled { opacity: .52; }
+.tag-source { scroll-margin-top: 1rem; white-space: pre-wrap; }
+.tag-list { display: grid; gap: .4rem; padding: 0; list-style: none; }
+
+.schema-type { border-top: 1px solid var(--rule); padding-top: .8rem; }
+.schema-type h3 { margin: 0 0 .35rem; }
+.schema-type h4 { margin: .8rem 0 .2rem; font-size: .92rem; }
+.schema-type > blockquote { margin: 0 0 .75rem; }
+
+.tag-list li { margin: 0; overflow-wrap: anywhere; }
+.tag-list q { font-weight: 600; }
+.tag-list button { cursor: pointer; text-align: left; font: inherit; }
+.tag-list blockquote { margin: .2rem 0 0; }
+.tag-edge-label { font-weight: 650; color: var(--accent); }
+.tag-feedback { display: grid; gap: .3rem; }
+.tag-feedback textarea { width: 100%; min-height: 4rem; resize: vertical; }
+.tag-feedback select { width: fit-content; }
 ul { margin: .1rem 0 .1rem; padding-left: 1.4rem; }
 li + li { margin-top: .45rem; }
 @media (max-width: 630px) {
@@ -97,6 +122,7 @@ li + li { margin-top: .45rem; }
     <a href="#situation" data-view="situation">Situation</a>
     <a href="#conversation" data-view="conversation">Conversation</a>
     <a href="#memory" data-view="memory">Expected graph</a>
+    <a href="#extraction" data-view="extraction">Extraction tags</a>
   </div>
 </nav>
 <main class="shell">
@@ -104,6 +130,7 @@ li + li { margin-top: .45rem; }
   <div id="situation" class="view" hidden></div>
   <div id="conversation" class="view" hidden></div>
   <div id="memory" class="view" hidden></div>
+  <div id="extraction" class="view" hidden></div>
 </main>
 <script id="review-data" type="application/json">__REVIEW_DATA__</script>
 <script>
@@ -234,6 +261,9 @@ for (const chapter of world.chapters) {
       article.append(meta);
     }
     article.append(node("p", entry.text, "message-text"));
+    const tags = node("a", "Review this message’s extraction tags", "message-meta");
+    tags.href = "#tags-" + entry.id;
+    article.append(tags);
     thread.append(article);
   }
   byId("conversation").append(panel(chapter.title, thread));
@@ -322,13 +352,401 @@ byId("memory").append(
   graphResults,
 );
 
+const extraction = world.extraction_review;
+const taggedMessages = extraction.messages;
+const reviewKey = "memorii-vineyard-extraction-case-" + world.case_id;
+const feedback = {};
+const labelRevisions = new Map(taggedMessages.map((row) => [row.id, row.labels_sha256]));
+function saveTagFeedback() {
+  const stored = Object.fromEntries(Object.entries(feedback).map(([id, entry]) =>
+    [id, {...entry, labels_sha256: labelRevisions.get(id)}]));
+  localStorage.setItem(reviewKey, JSON.stringify(stored));
+}
+
+try {
+  const saved = localStorage.getItem(reviewKey);
+  if (saved !== null) {
+    const stored = JSON.parse(saved);
+    for (const [id, entry] of Object.entries(stored)) {
+      if (!labelRevisions.has(id)) continue;
+      if (labelRevisions.get(id) === entry.labels_sha256) {
+        feedback[id] = {status: entry.status, notes: entry.notes};
+      } else if (entry.notes) {
+        feedback[id] = {status: "unreviewed", notes: entry.notes};
+      }
+    }
+  } else if (extraction.previous_review) {
+    const previous = extraction.previous_review;
+    const stored = JSON.parse(localStorage.getItem("memorii-vineyard-extraction-" + previous.sha256) || "{}");
+    for (const row of taggedMessages) {
+      const entry = stored[row.id];
+      if (!entry) continue;
+      if (!previous.revised_messages.includes(row.id)) feedback[row.id] = entry;
+      else if (entry.notes) feedback[row.id] = {status: "unreviewed", notes: entry.notes};
+    }
+    saveTagFeedback();
+  }
+} catch {
+  // Local file storage varies by browser. The export works without it.
+}
+const reviewed = node("p", "", "note");
+const reviewStatus = node("p", "", "note");
+reviewStatus.setAttribute("role", "status");
+const tagHeading = node("h3", "Source message");
+const tagSource = node("p", "", "excerpt tag-source");
+tagSource.id = "tag-source";
+tagSource.tabIndex = -1;
+const tagMeta = node("p", "", "message-meta");
+const tagRelated = node("p", "", "message-meta");
+const tagContent = node("div", "", "view");
+const tagSelect = node("select");
+tagSelect.id = "tag-message";
+const label = node("label", "Message", "note");
+label.htmlFor = tagSelect.id;
+const picker = node("div", "", "tag-picker");
+picker.append(label, tagSelect);
+const prevTag = node("button", "← Previous");
+const nextTag = node("button", "Next →");
+const exportReview = node("button", "Export feedback");
+for (const element of [prevTag, nextTag, exportReview]) element.type = "button";
+const tagNavigation = node("div", "", "tag-controls");
+tagNavigation.append(picker, prevTag, nextTag, exportReview);
+const groupOptions = new Map();
+for (const [index, row] of taggedMessages.entries()) {
+  if (!groupOptions.has(row.group)) {
+    const group = node("optgroup");
+    group.label = row.group;
+    groupOptions.set(row.group, group);
+    tagSelect.append(group);
+  }
+  const title = row.id.replaceAll("-", " ");
+  groupOptions.get(row.group).append(new Option((index + 1) + ". " + title, row.id));
+}
+function selectTagged(id) {
+  location.hash = "tags-" + id;
+}
+tagSelect.addEventListener("change", () => selectTagged(tagSelect.value));
+exportReview.addEventListener("click", () => {
+  const report = {format_version: 1, labels_sha256: extraction.sha256, feedback};
+  const blob = new Blob([JSON.stringify(report, null, 2)], {type: "application/json"});
+  const href = URL.createObjectURL(blob);
+  const link = node("a");
+  link.href = href;
+  link.download = "vineyard-tag-review.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+});
+function renderReviewCount() {
+  const count = Object.values(feedback).filter((entry) => entry.status !== "unreviewed").length;
+  reviewed.textContent = count + " of " + taggedMessages.length + " messages reviewed";
+}
+
+function showTagSpan(text, span) {
+  const characters = Array.from(text);
+  tagSource.replaceChildren(document.createTextNode(characters.slice(0, span.start).join("")),
+    node("mark", span.text), document.createTextNode(characters.slice(span.end).join("")));
+  tagSource.focus({preventScroll: true});
+  tagSource.scrollIntoView({block: "nearest"});
+}
+function reviewField(tag, id, prompt) {
+  const label = node("label", prompt);
+  const field = node(tag);
+  field.id = id;
+  label.htmlFor = id;
+  return [label, field];
+}
+function renderTagFeedback(row) {
+  const [statusLabel, status] = reviewField("select", "label-status", "Label review");
+  status.append(new Option("Unreviewed", "unreviewed"), new Option("Approved", "approved"),
+    new Option("Needs edits", "needs_edits"));
+  const [notesLabel, notes] = reviewField("textarea", "label-notes", "Comments on this message");
+  status.value = feedback[row.id]?.status || "unreviewed";
+  notes.value = feedback[row.id]?.notes || "";
+  const fields = node("div", "", "tag-feedback");
+  fields.append(statusLabel, status, notesLabel, notes, reviewStatus);
+  const save = () => {
+    if (status.value === "unreviewed" && !notes.value.trim()) delete feedback[row.id];
+    else feedback[row.id] = {status: status.value, notes: notes.value};
+    try {
+      saveTagFeedback();
+      reviewStatus.textContent = "Saved in this browser.";
+    } catch {
+      reviewStatus.textContent = "Browser storage is unavailable. Export feedback before closing.";
+    }
+    renderReviewCount();
+  };
+  status.addEventListener("change", save);
+  notes.addEventListener("input", save);
+  return fields;
+}
+function tagEndpoint(entry) {
+  const quote = "“" + entry.mention.text + "”";
+  return entry.refers_to && entry.refers_to !== entry.mention.text ? quote + " (" + entry.refers_to + ")" : quote;
+}
+function tagQualification(label, entities) {
+  const attribution = entities.get(label.attributed_to_id);
+  const details = [label.inferred && "inferred", label.commitment || (!label.inferred && "asserted"),
+    label.polarity === "negative" && "negative", attribution && "from " + (attribution.refers_to || attribution.mention.text)];
+  return node("p", details.filter(Boolean).join(" · "), "graph-context");
+}
+
+function tagEvidence(text, span) {
+  const quote = node("blockquote");
+  const button = node("button", "“" + span.text + "”", "entity-ref");
+  button.type = "button";
+  button.onclick = () => showTagSpan(text, span);
+  quote.append(button);
+  return quote;
+}
+
+function tagSchema(row) {
+  const typeNames = new Map(row.schema.types.map((type) => [type.id, type.name]));
+  const section = panel("Entity schema",
+    node("p", "Fields are defined by type. Values for specific entities appear under Properties.", "note"));
+  for (const type of row.schema.types) {
+    const group = node("section", "", "schema-type");
+    group.append(node("h3", type.name), tagEvidence(row.text, type.evidence));
+    const supported = node("ul", "", "tag-list");
+    const inferred = node("ul", "", "tag-list");
+    const unfilled = node("ul", "", "tag-list");
+    for (const field of row.schema.fields.filter((item) => item.type_id === type.id)) {
+      const item = node("li", "", "graph-entry");
+      item.append(node("p", field.name.replaceAll("_", " "), "tag-edge-label"),
+        node("p", field.value_type.replaceAll("_", " "), "graph-context"));
+      if (field.rationale) item.append(node("p", field.rationale, "note"));
+      for (const proof of field.evidence || []) item.append(tagEvidence(row.text, proof));
+      if (field.declared) unfilled.append(item);
+      else if (field.inferred) inferred.append(item);
+      else supported.append(item);
+    }
+    if (supported.childElementCount) group.append(node("h4", "Fields supported by this message"), supported);
+    if (inferred.childElementCount) group.append(node("h4", "Inferred fields"), inferred);
+    if (unfilled.childElementCount) group.append(node("h4", "Schema fields without a value here"), unfilled);
+    section.append(group);
+  }
+  if (row.schema.relationships?.length) {
+    const links = node("ul", "", "tag-list");
+    for (const link of row.schema.relationships) {
+      const item = node("li", "", "graph-entry");
+      const field = typeNames.get(link.object.type_id) + " · " + link.object.field.replaceAll("_", " ");
+      const subject = typeNames.get(link.subject_type_id);
+      item.append(node("p", subject + " → " + link.predicate.replaceAll("_", " ") + " → " + field, "tag-edge-label"));
+      if (link.inferred) item.append(node("p", "Inferred schema relationship", "graph-context"));
+      if (link.evidence) item.append(tagEvidence(row.text, link.evidence));
+      links.append(item);
+    }
+    section.append(node("h3", "Field relationships"), links);
+  }
+  return section;
+}
+
+function tagSteps(text, steps) {
+  const sequence = node("ol");
+  for (const step of steps) {
+    const entry = node("li");
+    entry.append(node("p", step.action));
+    if (step.inferred) entry.append(node("p", "Inferred step", "graph-context"));
+    if (step.evidence) entry.append(tagEvidence(text, step.evidence));
+    sequence.append(entry);
+  }
+  return sequence;
+}
+
+function tagReference(ref) {
+  const source = taggedMessages.find((entry) => entry.id === ref.source_id);
+  const entity = source.expected.entities.find((entry) => entry.id === ref.entity_id);
+  const link = node("a", entity.refers_to || entity.mention.text);
+  link.href = "#tags-" + ref.source_id;
+  return link;
+}
+
+function tagChecklistFindings(row) {
+  const entries = node("ul", "", "tag-list");
+  for (const link of row.expected.checklist_findings) {
+    const entry = node("li", "", "graph-entry");
+    const path = node("div", "", "edge");
+    const stage = link.field.replaceAll("_", " ").replace(/^(pre|post) (loading|unloading)/, "$1-$2");
+    path.append(tagReference(link.delivery), node("span", "→", "arrow"),
+      node("strong", stage), node("span", "→", "arrow"), tagReference(link.finding), node("span", "→", "arrow"));
+    path.append(link.ticket ? tagReference(link.ticket) : node("span", "Issue ticket · Unconfirmed", "graph-context"));
+    entry.append(path);
+    if (link.inferred) entry.append(node("p", "Inferred checklist placement", "graph-context"));
+    entry.append(tagEvidence(row.text, link.evidence));
+    if (link.ticket) {
+      if (link.ticket.inferred) entry.append(node("p", "Inferred link from finding to issue ticket", "graph-context"));
+      if (link.ticket.evidence.start !== link.evidence.start || link.ticket.evidence.end !== link.evidence.end) {
+        entry.append(tagEvidence(row.text, link.ticket.evidence));
+      }
+    }
+    entries.append(entry);
+  }
+  return panel("Delivery checklist findings", entries);
+}
+
+function tagTasks(row, entities) {
+  const entries = node("ul", "", "tag-list");
+  const name = (id) => {
+    const entity = entities.get(id);
+    return entity && (entity.refers_to || entity.mention.text);
+  };
+  for (const task of row.tasks) {
+    const item = node("li", "", "graph-entry");
+    const assignee = task.assignee?.text || name(task.assignee_id);
+    const recipient = name(task.recipient_id);
+    const attribution = name(task.attributed_to_id);
+    const status = task.status.replaceAll("_", " ");
+    const actorLabels = {conditional_offer: "Offered by", requested: "Requested from", completed: "Completed by"};
+    const details = [status[0].toUpperCase() + status.slice(1), task.inferred && "inferred",
+      row.forwarded_from && "Forwarded", assignee && (actorLabels[task.status] || "Person responsible") + " · " + assignee,
+      recipient && "Recipient · " + recipient, attribution && "From " + attribution];
+    item.append(node("p", task.action, "tag-edge-label"), node("p", details.filter(Boolean).join(" · "), "graph-context"));
+    for (const [key, label] of [["trigger", "Trigger"], ["target_time", "Target time"], ["reason", "Reason"]]) {
+      if (!task[key]) continue;
+      const detail = node("p");
+      detail.append(node("strong", label), " · " + task[key].text);
+      item.append(detail, tagEvidence(row.text, task[key].evidence));
+    }
+    for (const [key, label] of [["delivery_ref", "Delivery"], ["finding_ref", "Finding"]]) {
+      if (!task[key]) continue;
+      const ref = task[key];
+      const detail = node("p");
+      detail.append(node("strong", label), " · ", tagReference(ref));
+      if (ref.inferred) detail.append(" · inferred link");
+      item.append(detail);
+    }
+    if (task.assignee) item.append(tagEvidence(row.text, task.assignee.evidence));
+    if (task.steps?.length) item.append(tagSteps(row.text, task.steps));
+    item.append(tagEvidence(row.text, task.evidence));
+    entries.append(item);
+  }
+  return panel("Tasks (" + row.tasks.length + ")", entries);
+}
+
+function tagWorkflow(row, entities) {
+  const steps = node("ul", "", "tag-list");
+  for (const step of row.workflow) {
+    const item = node("li", "", "graph-entry");
+    const attribution = entities.get(step.attributed_to_id);
+    const kind = step.kind.replaceAll("_", " ");
+    const details = [step.inferred ? "Inferred " + kind : kind,
+      attribution && "from " + (attribution.refers_to || attribution.mention.text)];
+    item.append(node("p", step.action, "tag-edge-label"), node("p", details.filter(Boolean).join(" · "), "graph-context"));
+    if (step.when) {
+      const condition = node("p");
+      condition.append(node("strong", "Applies when"), " · " + step.when);
+      item.append(condition);
+    }
+    if (step.steps?.length) item.append(tagSteps(row.text, step.steps));
+    item.append(tagEvidence(row.text, step.evidence));
+    steps.append(item);
+  }
+  return panel("Workflow (" + row.workflow.length + ")", steps);
+}
+
+function renderExtraction(row) {
+  const index = taggedMessages.indexOf(row);
+  tagSelect.value = row.id;
+  prevTag.disabled = index === 0;
+  nextTag.disabled = index === taggedMessages.length - 1;
+  prevTag.onclick = index > 0 ? () => selectTagged(taggedMessages[index - 1].id) : null;
+  nextTag.onclick = index < taggedMessages.length - 1 ? () => selectTagged(taggedMessages[index + 1].id) : null;
+  tagHeading.textContent = row.speaker;
+  tagMeta.textContent = [row.phase, timestamp.format(new Date(row.at)) + " Pacific", row.channel].join(" · ");
+  tagRelated.replaceChildren();
+  const upstream = row.forwarded_from || row.reply_to;
+  if (upstream) {
+    const link = node("a", messages.get(upstream).speaker + " · " + upstream.replaceAll("-", " "));
+    link.href = "#tags-" + upstream;
+    tagRelated.append(row.forwarded_from ? "Forwarded from " : "In reply to ", link);
+  }
+  tagRelated.hidden = !upstream;
+  tagSource.textContent = row.text;
+
+  const entityList = node("ul", "", "tag-list");
+  const tagged = new Map(row.expected.entities.map((entry) => [entry.id, entry]));
+  for (const entry of [...tagged.values()].sort((a, b) => a.mention.start - b.mention.start)) {
+    const item = node("li");
+    const match = node("button", entry.mention.text, "entity-ref");
+    match.type = "button";
+    match.onclick = () => showTagSpan(row.text, entry.mention);
+    const details = [entry.type.replaceAll("_", " "), entry.refers_to, entry.state,
+      entry.inferred && "inferred"].filter(Boolean);
+    item.append(match, " " + details.join(" · "));
+    entityList.append(item);
+  }
+  const edgeList = node("ul", "", "tag-list");
+  for (const edge of row.expected.relationships) {
+    const item = node("li", "", "graph-entry");
+    const subject = tagEndpoint(tagged.get(edge.subject_id));
+    const object = tagEndpoint(tagged.get(edge.object_id));
+    item.append(node("p", subject + " → " + edge.predicate.replaceAll("_", " ") + " → " + object, "tag-edge-label"));
+    item.append(tagQualification(edge, tagged), tagEvidence(row.text, edge.evidence));
+    edgeList.append(item);
+  }
+  const properties = row.expected.properties || [];
+  const tasksById = new Map((row.tasks || []).map((task) => [task.id, task]));
+  const propertyList = node("ul", "", "tag-list");
+  for (const property of properties) {
+    const item = node("li", "", "graph-entry");
+    const entry = tagged.get(property.subject_id);
+    const heading = (entry.refers_to || entry.mention.text) + " · " + property.predicate.replaceAll("_", " ");
+    item.append(node("p", heading, "tag-edge-label"));
+    if (property.value_type === "checklist") {
+      const checks = node("ul");
+      for (const taskId of property.value) {
+        const task = tasksById.get(taskId);
+        const check = node("li", task.status.replaceAll("_", " ") + " · " + task.action);
+        if (task.steps?.length) check.append(tagSteps(row.text, task.steps));
+        checks.append(check);
+      }
+      item.append(checks);
+    } else {
+      item.append(node("p", graphValue(property.value)));
+    }
+    if (property.value_type === "checklist" && property.inferred) {
+      item.append(node("p", "Checklist stage inferred from the message.", "graph-context"));
+    } else if (property.commitment || property.attributed_to_id || property.inferred) {
+      item.append(tagQualification(property, tagged));
+    }
+    item.append(tagEvidence(row.text, property.evidence));
+    propertyList.append(item);
+  }
+  const contextList = node("ul");
+  for (const entry of row.context) contextList.append(node("li", entry));
+  reviewStatus.textContent = "";
+  tagContent.replaceChildren(
+    panel("Entity mentions (" + tagged.size + ")", entityList),
+    panel("Relationships (" + row.expected.relationships.length + ")", edgeList),
+  );
+  if (row.expected.checklist_findings?.length) tagContent.append(tagChecklistFindings(row));
+  if (properties.length) tagContent.append(panel("Properties (" + properties.length + ")", propertyList));
+  if (row.tasks?.length) tagContent.append(tagTasks(row, tagged));
+  if (row.workflow?.length) tagContent.append(tagWorkflow(row, tagged));
+  if (row.schema) tagContent.append(tagSchema(row));
+  tagContent.append(panel("Context for review", contextList), panel("Your corrections", renderTagFeedback(row)));
+}
+byId("extraction").append(
+  panel("Expected extraction per message",
+    node("p", "Review the entity mentions, relationships, properties, tasks, and workflow steps. Select a tag or quote to highlight it in the message.", "lead"),
+    node("p", "The final two messages are alternative endings to the same 25-message history. Context notes identify information that needs earlier messages or speaker metadata.", "note"),
+    tagNavigation, reviewed),
+  panel("Original message", tagHeading, tagMeta, tagRelated, tagSource),
+  tagContent,
+);
+renderReviewCount();
+
 let highlighted = null;
 function navigate() {
   const target = location.hash.slice(1);
   const citation = target.startsWith("citation-") ? exactEvidence.get(target.slice("citation-".length)) : null;
   const source = citation ? byId("message-" + citation.source) : target.startsWith("message-") ? byId(target) : null;
-  const views = ["world", "situation", "conversation", "memory"];
-  const current = source ? "conversation" : views.includes(target) ? target : "world";
+  const tagId = target.startsWith("tags-") ? target.slice("tags-".length) : null;
+  const tagged = taggedMessages.find((row) => row.id === tagId);
+  const views = ["world", "situation", "conversation", "memory", "extraction"];
+  const current = source ? "conversation" : tagged ? "extraction" : views.includes(target) ? target : "world";
+  if (current === "extraction") {
+    renderExtraction(tagged || taggedMessages.find((row) => row.id === tagSelect.value) || taggedMessages[0]);
+  }
   for (const id of views) {
     byId(id).hidden = id !== current;
     const link = document.querySelector('[data-view="' + id + '"]');

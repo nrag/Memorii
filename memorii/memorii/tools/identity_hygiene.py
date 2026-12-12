@@ -145,25 +145,49 @@ _CATALOG_READ_FIXTURE_MODELS = {
 }
 _VINEYARD_EVAL_ROOT = Path("evals/source_extraction")
 _VINEYARD_WORLDS = _VINEYARD_EVAL_ROOT / "belief_worlds"
-_VINEYARD_EXPECTATIONS_PATH = _VINEYARD_WORLDS / "world_drafts/vineyard_graph_expectations.json"
+_VINEYARD_EXPECTATIONS_DIR = _VINEYARD_WORLDS / "world_drafts"
+_VINEYARD_EXPECTATIONS_PATHS = frozenset({
+    _VINEYARD_EXPECTATIONS_DIR / "vineyard_graph_expectations.json",
+    _VINEYARD_EXPECTATIONS_DIR / "vineyard_reconstruction_expectations.json",
+})
 _VINEYARD_EVAL_PYTHON_PATHS = frozenset(
     path.as_posix()
     for path in (
         _VINEYARD_EVAL_ROOT / "run_belief_world_evals.py",
+        _VINEYARD_EVAL_ROOT / "test_source_discovery.py",
+        _VINEYARD_EVAL_ROOT / "test_statement_extraction.py",
+        _VINEYARD_EVAL_ROOT / "test_statement_trial.py",
+        _VINEYARD_EVAL_ROOT / "test_context_prompts.py",
+        _VINEYARD_EVAL_ROOT / "test_context_review.py",
+        _VINEYARD_EVAL_ROOT / "test_context_replay.py",
+        _VINEYARD_EVAL_ROOT / "test_context_trial.py",
+        _VINEYARD_WORLDS / "context_run.py",
+        _VINEYARD_WORLDS / "context_replay.py",
+        _VINEYARD_WORLDS / "context_comparison.py",
+        _VINEYARD_WORLDS / "context_controls.py",
+        _VINEYARD_EVAL_ROOT / "test_statement_comparison.py",
+        _VINEYARD_EVAL_ROOT / "test_source_position_graph.py",
+        _VINEYARD_EVAL_ROOT / "test_discovery_metrics.py",
+        _VINEYARD_WORLDS / "discovery.py",
+        _VINEYARD_WORLDS / "discovery_session.py",
         _VINEYARD_EVAL_ROOT / "test_attested_equipment_records.py",
         _VINEYARD_EVAL_ROOT / "test_belief_world_replay.py",
+        _VINEYARD_EVAL_ROOT / "test_business_source_evidence.py",
         _VINEYARD_EVAL_ROOT / "test_booking_revision_replay.py",
         _VINEYARD_EVAL_ROOT / "test_conversation_native_contrasts.py",
         _VINEYARD_EVAL_ROOT / "test_conversation_proof_runtime.py",
         _VINEYARD_EVAL_ROOT / "test_conversation_qualification.py",
         _VINEYARD_EVAL_ROOT / "test_incident_scoring.py",
         _VINEYARD_EVAL_ROOT / "test_run_belief_world_evals.py",
+        _VINEYARD_EVAL_ROOT / "test_reconstruction_scoring.py",
         _VINEYARD_EVAL_ROOT / "test_source_statement_evidence.py",
+        _VINEYARD_EVAL_ROOT / "test_vineyard_reconstruction_entrypoint.py",
         _VINEYARD_WORLDS / "conversation_forms.py",
         _VINEYARD_WORLDS / "equipment_records.py",
         _VINEYARD_WORLDS / "incident_scoring.py",
         _VINEYARD_WORLDS / "organization_roster.py",
         _VINEYARD_WORLDS / "producer.py",
+        _VINEYARD_WORLDS / "reconstruction_scoring.py",
         _VINEYARD_WORLDS / "replay.py",
         _VINEYARD_WORLDS / "replay_context.py",
         _VINEYARD_WORLDS / "vineyard.py",
@@ -171,6 +195,17 @@ _VINEYARD_EVAL_PYTHON_PATHS = frozenset(
 )
 _VINEYARD_PROTOCOL_PYTHON_PATHS = _VINEYARD_EVAL_PYTHON_PATHS | {
     "memorii/memorii/core/semantic_ingestion/belief_entity_contracts.py",
+    "memorii/memorii/core/semantic_ingestion/belief_entity_nominations.py",
+    "memorii/memorii/core/semantic_ingestion/belief_entity_discovery.py",
+    "memorii/memorii/core/semantic_ingestion/statement_extraction.py",
+    "memorii/memorii/core/semantic_ingestion/context_dispatch.py",
+    "memorii/memorii/core/semantic_ingestion/context_prompts.py",
+    "memorii/memorii/core/semantic_ingestion/context_review.py",
+    "evals/source_extraction/belief_worlds/statement_comparison.py",
+    "memorii/memorii/core/semantic_ingestion/stanza_only_position_graph.py",
+    "memorii/memorii/core/semantic_ingestion/belief_entity_business_evidence.py",
+    "memorii/memorii/core/semantic_ingestion/belief_entity_business_forms.py",
+    "memorii/memorii/core/semantic_ingestion/belief_entity_business_shapes.py",
     "memorii/memorii/core/semantic_ingestion/belief_entity_source_evidence.py",
 }
 _VINEYARD_PATH_COORDINATE = re.compile(
@@ -182,13 +217,14 @@ _VINEYARD_PROTOCOL_FIELDS = frozenset({
     "actor", "actors", "asset_key", "authoritative_readiness", "backend", "booking_key", "card_key",
     "booking_issuer_namespace", "deferred_unknown_subjects", "delivery", "disposition",
     "earliest_evidenced_stage", "expected_kind", "family", "field", "graph_effects", "interpretation",
-    "issuer_namespace",
+    "issuer_namespace", "kind", "requirement",
     "language", "lifecycle", "match_scope", "modality", "model", "origin",
     "polarity", "predicate", "proof", "purpose", "question_source",
     "reason", "release_effects", "report_version", "representation", "requires", "retained_entities", "retained_facts",
     "role", "roles", "schema_version", "scope", "section", "signed_source", "slot", "source", "source_class",
+    "profile", "codec", "generator", "thresholds", "decision", "incomplete_reason", "algorithm",
     "source_classes", "stage",
-    "status", "support", "target_family", "terminal_reason", "verdict", "view", "world",
+    "status", "strict_verdict", "support", "target_family", "terminal_reason", "verdict", "view", "world",
 })
 _DYNAMIC_BINDING_NAMES = {
     "__builtins__",
@@ -1195,7 +1231,7 @@ def scan_repository(root: Path, *, allowlist_path: Path) -> tuple[IdentityViolat
         for directory, pattern in (
             (_VINEYARD_EVAL_ROOT, "*.py"),
             (_VINEYARD_WORLDS, "*.py"),
-            (_VINEYARD_EXPECTATIONS_PATH.parent, "*.json"),
+            (_VINEYARD_EXPECTATIONS_DIR, "*.json"),
         )
         for path in (root / directory).glob(pattern)
     }
@@ -1235,7 +1271,7 @@ def scan_repository(root: Path, *, allowlist_path: Path) -> tuple[IdentityViolat
             *root.joinpath("docs", "design").rglob("*.json"),
             *root.joinpath("docs", "design").rglob("*.yaml"),
             *root.joinpath("docs", "design").rglob("*.yml"),
-            *(path for path in eval_paths if path.relative_to(root) == _VINEYARD_EXPECTATIONS_PATH),
+            *(path for path in eval_paths if path.relative_to(root) in _VINEYARD_EXPECTATIONS_PATHS),
         }
     )
     for path in structured_paths:
@@ -1264,7 +1300,7 @@ def scan_repository(root: Path, *, allowlist_path: Path) -> tuple[IdentityViolat
                 catalog_model=catalog_model,
                 protocol_fields=(
                     _VINEYARD_PROTOCOL_FIELDS
-                    if relative == _VINEYARD_EXPECTATIONS_PATH.as_posix()
+                    if path.relative_to(root) in _VINEYARD_EXPECTATIONS_PATHS
                     else frozenset()
                 ),
             )

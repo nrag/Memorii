@@ -15,6 +15,14 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from memorii.core.prompts.models import RenderedPrompt
+from memorii.core.semantic_ingestion.belief_entity_discovery import (
+    CONTEXT_MODES,
+    STATEMENT_MODES,
+    DiscoveryProfile,
+    DiscoveryTrace,
+    IndexedDispatch,
+    statement_budget,
+)
 from memorii.core.semantic_ingestion.contracts import (
     ProviderActionRoleBinding,
     ProviderActionState,
@@ -44,12 +52,29 @@ from memorii.core.semantic_ingestion.openai_responses_project_assertions import 
     OpenAIResponsesSdkFactory,
 )
 from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
+    luna_graph_contract,
     luna_graph_examples,
     render_luna_graph_prompt,
 )
 from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import fewshot_graph_candidate
+from memorii.core.semantic_ingestion.stanza_only_position_graph import (
+    RejectedPositionGraph,
+    position_graph_candidate,
+    position_graph_contract,
+    render_position_graph_prompt,
+)
+from memorii.core.semantic_ingestion.statement_extraction import (
+    MentionSuggestion,
+    render_statement_prompt,
+    statement_contract,
+    validate_literal_graph,
+    validate_suggestions,
+)
 
 if TYPE_CHECKING:
+    from openai import OpenAI
+
+    from memorii.core.semantic_ingestion.context_prompts import SchemaHint
     from memorii.core.semantic_ingestion.stanza_only_runtime import StanzaOnlyRequestV1
 
 
@@ -65,15 +90,25 @@ class _OpenGraphEnvelope(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
+def _responses_sdk(factory: OpenAIResponsesSdkFactory | None) -> tuple[
+    OpenAIResponsesSdkFactory | Callable[..., OpenAI], type[Exception]
+]:
+    if factory is not None:
+        return factory, OpenAIResponsesSdkError
+    from openai import OpenAI, OpenAIError
+
+    return partial(OpenAI, base_url="https://api.openai.com/v1"), OpenAIError
+
+
 def _call_responses(create: Callable[..., object], *, model: str, rendered: RenderedPrompt,
-                    examples: tuple[dict[str, str], ...]) -> object:
+                    examples: tuple[dict[str, str], ...], max_output_tokens: int = 1000) -> object:
     return create(model=model, input=[
         {"role": "system", "content": rendered.system},
         *examples,
         {"role": "user", "content": [{"type": "input_text", "text": rendered.user}]},
     ], text={"format": {"type": "json_schema", "name": "memorii_open_graph", "strict": True,
                         "schema": rendered.expected_output_schema}}, store=False, background=False,
-        service_tier="default", reasoning={"effort": "none"}, max_output_tokens=1000)
+        service_tier="default", reasoning={"effort": "none"}, max_output_tokens=max_output_tokens)
 
 
 def open_graph_candidate(response_text: str) -> ProviderSemanticProposal:
@@ -122,13 +157,38 @@ class StanzaOnlyLunaTransport:
     """One Responses call, with a durable host permit immediately before dispatch."""
 
     def __init__(self, *, model: str, is_authorized: Callable[[StanzaOnlyRequestV1], bool],
-                 credential_resolver: Callable[[], str | None], sdk_factory: OpenAIResponsesSdkFactory | None = None):
+                 credential_resolver: Callable[[], str | None], sdk_factory: OpenAIResponsesSdkFactory | None = None,
+                 indexed: IndexedDispatch | None = None, trace: DiscoveryTrace | None = None,
+                 profile: DiscoveryProfile | None = None, suggestions: tuple[MentionSuggestion, ...] | None = None,
+                 hints: tuple[SchemaHint, ...] = ()):
         if re.fullmatch(r"[a-zA-Z0-9._:-]{1,80}", model) is None:
             raise ValueError("Luna extraction requires an explicit provider model")
         self._model, self._authorized, self._credentials, self._factory = model, is_authorized, credential_resolver, sdk_factory
+        if profile is not None and (profile.mode not in STATEMENT_MODES or indexed or profile.model != model):
+            raise ValueError("Incompatible statement profile")
+        if (suggestions is not None) != bool(profile and profile.mode in ("suggested", "events", *CONTEXT_MODES)):
+            raise ValueError("Unexpected or missing suggestion catalogue")
+        self._profile, self._suggestions = profile, suggestions
+        if hints and (profile is None or profile.mode != "incremental"):
+            raise ValueError("Prior schema outside incremental trial")
+        self._hints = hints
+        self._indexed, self._trace = indexed, trace
+
+    def _matches_profile(self, request: StanzaOnlyRequestV1, examples: tuple[dict[str, str], ...]) -> bool:
+        profile = self._profile
+        if profile is None:
+            return True
+        if profile.mode in CONTEXT_MODES:
+            from memorii.core.semantic_ingestion.context_prompts import context_contract
+
+            contract = context_contract("phrases")
+        else:
+            contract = luna_graph_contract() if profile.mode == "expanded" else statement_contract(profile.mode)
+        return (profile.selection == request.selection_digest and profile.registration == contract.registration_digest
+                and profile.examples == sha256(json.dumps(examples).encode()).hexdigest())
 
     def __call__(self, request: StanzaOnlyRequestV1, *, source_text: str,
-                 permit: Callable[[], bool]) -> ProjectAssertionDispatchResult:
+                 permit: Callable[[], bool], ordinal: int = 1) -> ProjectAssertionDispatchResult:
         if (request.source_text_digest != sha256(source_text.encode("utf-8")).hexdigest()
                 or not self._authorized(request)):
             return ProjectAssertionDispatchResult("denied", dispatched=False)
@@ -136,31 +196,56 @@ class StanzaOnlyLunaTransport:
         if not api_key:
             return ProjectAssertionDispatchResult("unavailable", dispatched=False)
         try:
-            examples = luna_graph_examples()
-            rendered = render_luna_graph_prompt(source_text)
+            indexed = self._indexed
+            profile = self._profile
+            tokens, timeout = statement_budget(profile.mode if profile else "observe")
+            if indexed is None:
+                examples = luna_graph_examples()
+                if not self._matches_profile(request, examples):
+                    return ProjectAssertionDispatchResult("denied", dispatched=False)
+                if profile is not None and self._suggestions is not None:
+                    if profile.mode in CONTEXT_MODES:
+                        from memorii.core.semantic_ingestion.context_prompts import render_phrases
+
+                        rendered = render_phrases(source_text, self._suggestions, self._hints)
+                    else:
+                        rendered = render_statement_prompt(profile.mode, source_text, self._suggestions)
+                else:
+                    rendered = render_luna_graph_prompt(source_text)
+                if not self._matches_profile(request, examples):
+                    return ProjectAssertionDispatchResult("denied", dispatched=False)
+            else:
+                if (request.selection_digest != indexed.selection
+                        or position_graph_contract().registration_digest != indexed.registration):
+                    return ProjectAssertionDispatchResult("denied", dispatched=False)
+                examples = ()
+                rendered = render_position_graph_prompt(source_text)
+                if position_graph_contract().registration_digest != indexed.registration:
+                    return ProjectAssertionDispatchResult("denied", dispatched=False)
+
         except (OSError, TypeError, ValueError, KeyError):
             return ProjectAssertionDispatchResult("unavailable", dispatched=False)
-        factory, sdk_error = self._factory, OpenAIResponsesSdkError
-        if factory is None:
-            try:
-                from openai import OpenAI, OpenAIError
-            except ImportError:
-                return ProjectAssertionDispatchResult("unavailable", dispatched=False)
-            factory, sdk_error = partial(OpenAI, base_url="https://api.openai.com/v1"), OpenAIError
         try:
-            create: Callable[..., object] = factory(api_key=api_key, timeout=10.0, max_retries=0).responses.create
+            factory, sdk_error = _responses_sdk(self._factory)
+        except ImportError:
+            return ProjectAssertionDispatchResult("unavailable", dispatched=False)
+        try:
+            create: Callable[..., object] = factory(api_key=api_key, timeout=float(timeout), max_retries=0).responses.create
         except sdk_error:
             return ProjectAssertionDispatchResult("unavailable", dispatched=False)
         if not self._authorized(request) or not permit() or not self._authorized(request):
             return ProjectAssertionDispatchResult("denied", dispatched=False)
         try:
-            response = _call_responses(create, model=self._model, rendered=rendered, examples=examples)
+            response = _call_responses(create, model=self._model, rendered=rendered, examples=examples,
+                                       max_output_tokens=tokens)
         except sdk_error as error:
             if not self._authorized(request):
                 return ProjectAssertionDispatchResult("denied", dispatched=True)
             return ProjectAssertionDispatchResult(_sdk_failure_outcome(error), dispatched=True)
         if not self._authorized(request):
             return ProjectAssertionDispatchResult("denied", dispatched=True)
+        if self._trace is not None:
+            self._trace.usage(ordinal, response)
         status = getattr(response, "status", None)
         if not isinstance(status, str):
             return ProjectAssertionDispatchResult("indeterminate", dispatched=True)
@@ -170,11 +255,35 @@ class StanzaOnlyLunaTransport:
             return ProjectAssertionDispatchResult("indeterminate", dispatched=True)
         output = _completed_output(response)
         if output is None or getattr(response, "model", None) != self._model:
+            if self._trace is not None:
+                self._trace.invalid_response(ordinal, "envelope_or_model")
             return ProjectAssertionDispatchResult("rejected", dispatched=True)
         response_text, response_bytes = output
+        failure = "adapter"
         try:
-            proposal, rejected = fewshot_graph_candidate(response_text, source=source_text)
-        except (ValueError, TypeError, ValidationError):
+            received = self._trace.received if self._trace is not None else None
+            if indexed is None:
+                if profile is not None and profile.mode in CONTEXT_MODES:
+                    failure = "json"
+                    graph = validate_literal_graph(response_text)
+                    if len({item.id for item in graph.entities}) != len(graph.entities):
+                        if self._trace is not None:
+                            self._trace.invalid_response(ordinal, "duplicate_entity_id")
+                        return ProjectAssertionDispatchResult("rejected", dispatched=True)
+                elif self._suggestions is not None:
+                    failure = "suggestion_binding"
+                    validate_suggestions(response_text, self._suggestions)
+                failure = "adapter"
+                proposal, rejected = fewshot_graph_candidate(response_text, source=source_text, received=received)
+            else:
+                proposal, rejected, bindings = position_graph_candidate(response_text, source=source_text, received=received)
+                if not proposal.abstained:
+                    indexed.seal(ordinal, proposal, bindings)
+        except RejectedPositionGraph as error:
+            return ProjectAssertionDispatchResult("rejected", dispatched=True, rejected_members=error.members)
+        except (ValueError, TypeError, RecursionError) as error:
+            if self._trace is not None:
+                self._trace.invalid_response(ordinal, "schema" if isinstance(error, ValidationError) else failure)
             return ProjectAssertionDispatchResult("rejected", dispatched=True)
         return ProjectAssertionDispatchResult("abstained" if proposal.abstained else "accepted", dispatched=True,
                                                proposal=proposal, response_bytes=response_bytes,

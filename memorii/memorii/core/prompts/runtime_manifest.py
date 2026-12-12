@@ -25,6 +25,7 @@ class PromptOwner(StrEnum):
     LLM_RETRIEVAL_RELEVANCE_DECISION_ADAPTER = "LLMRetrievalRelevanceDecisionAdapter"
     SEMANTIC_INGESTION_PROPOSER = "SemanticIngestionProposer"
     STANZA_ONLY_LUNA_TRANSPORT = "StanzaOnlyLunaTransport"
+    MEANING_PROBE = "MeaningProbe"
     STRUCTURED_QUERY_ANALYSIS_PROVIDER = "PromptBackedStructuredQueryAnalysisProvider"
 
 
@@ -174,9 +175,28 @@ def prompt_runtime_registrations() -> dict[str, PromptRuntimeRegistration]:
             semantic_contract=PromptSemanticContract.NONE,
         ),
         _registration(
+            "source_meaning_read:v1",
+            PromptOwner.MEANING_PROBE,
+            semantic_contract=PromptSemanticContract.NONE,
+        ),
+        _registration(
+            "source_meaning_compare:v1",
+            PromptOwner.MEANING_PROBE,
+            semantic_contract=PromptSemanticContract.NONE,
+        ),
+        _registration(
+            "source_position_graph:v1",
+            PromptOwner.STANZA_ONLY_LUNA_TRANSPORT,
+            semantic_contract=PromptSemanticContract.NONE,
+        ),
+        _registration(
             "luna_graph_extraction:v1",
             PromptOwner.STANZA_ONLY_LUNA_TRANSPORT,
             semantic_contract=PromptSemanticContract.NONE,
         ),
+        *[_registration(ref, PromptOwner.STANZA_ONLY_LUNA_TRANSPORT,
+                        semantic_contract=PromptSemanticContract.NONE)
+          for ref in ("source_mention_graph:v1", "source_event_graph:v1", "source_phrase_graph:v1",
+                      "contextual_normalization:v1", "contextual_verification:v1")],
     ]
     return {entry.prompt_ref: entry for entry in entries}

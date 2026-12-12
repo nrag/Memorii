@@ -285,6 +285,33 @@ different time and modality.
 
 ## Prototype seams and evals
 
+### Source discovery in the direct class
+
+The [source discovery design](source_discovery.md) specifies an opt-in
+comparison for this prototype. The first question is whether the producer
+found a relationship with the right participants, direction and evidence.
+Observe it before conversion can discard it. Compare that result with
+what survives grounding, independent proof and scoped assessment.
+
+```text
+authorized message -> source positions -> mentions and semantic roles
+                   -> directed claims -> exact binding -> qualification
+independent source evidence ---------------------------> separate proof
+                                                        |
+                           scoped reader <-> resolution and assessment
+                                                        |
+                                               read-only proposals
+```
+
+The comparison changes the candidate-producing step in an isolated arm.
+The ordinary prompt, source binder, caller-owned graph and proof rules keep
+their existing contracts. Source positions identify occurrences. Only
+scoped resolution can identify the same person across messages. This is
+a design for an experiment. The public API and deployed behavior stay
+unchanged.
+
+### Existing prototype checks
+
 Use the existing source transport and binder and reuse scoped identity and
 trust semantics where applicable. [The current open graph read](../../memorii/memorii/core/provider/open_graph_read.py)
 exposes scoped source projections and exact evidence, with a narrower reply

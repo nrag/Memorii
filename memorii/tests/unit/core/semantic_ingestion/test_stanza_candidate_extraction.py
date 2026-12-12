@@ -40,6 +40,135 @@ def test_repeated_names_keep_separate_exact_source_coordinates():
     assert len({item.local_id for item in result.proposal.mentions}) == 2
 
 
+@pytest.mark.parametrize(("language", "verb", "lemma", "separator"), [
+    ("en", "moved", "move", "-"),
+    ("es", "movió", "mover", "\u2011"),
+])
+def test_split_identifier_keeps_its_full_span_and_relationship_endpoint(language, verb, lemma, separator):
+    identifier = f"ÁX{separator}17"
+    text = f"Nuria {verb} {identifier}."
+    verb_start, start = text.index(verb), text.index(identifier)
+    end = start + len(identifier)
+    sentence = SyntaxSentence((
+        SyntaxToken(1, 2, "nsubj", "nuria", "PROPN", frozenset(), 0, 5),
+        SyntaxToken(2, 0, "root", lemma, "VERB", frozenset(), verb_start, verb_start + len(verb)),
+        SyntaxToken(3, 2, "obj", "áx", "PROPN", frozenset(), start, start + 2),
+        SyntaxToken(4, 3, "punct", separator, "PUNCT", frozenset(), start + 2, start + 3),
+        SyntaxToken(5, 3, "flat", "17", "NUM", frozenset(), start + 3, end),
+        SyntaxToken(6, 2, "punct", ".", "PUNCT", frozenset(), end, end + 1),
+    ), (NamedSpan(0, 5, "PERSON"),))
+    batch = StanzaCandidateExtractor(lambda *_: (sentence,), fingerprints={language: "a" * 64}).extract(
+        text=text, language=language)
+    mentions = {mention.mention_quote: mention for mention in batch.proposal.mentions}
+    assert set(mentions) == {"Nuria", identifier}
+    assert mentions[identifier].proposed_type is None
+    fact, = batch.proposal.facts
+    assert fact.object.entity_ref == mentions[identifier].local_id == f"mention:{start}:{end}"
+    assert fact.assertion_quote == text[:-1]
+
+
+@pytest.mark.parametrize(("text", "tokens", "expected"), [
+    ("sector 12", (
+        SyntaxToken(1, 0, "root", "sector", "NOUN", frozenset(), 0, 6),
+        SyntaxToken(2, 1, "flat", "12", "NUM", frozenset(), 7, 9),
+    ), "sector 12"),
+    ("12 sectors", (
+        SyntaxToken(1, 2, "nummod", "12", "NUM", frozenset(), 0, 2),
+        SyntaxToken(2, 0, "root", "sector", "NOUN", frozenset(), 3, 10),
+    ), "12"),
+])
+def test_numbered_name_boundary_uses_flat_attachment_and_preserves_plain_quantities(text, tokens, expected):
+    start = text.index("12")
+    sentence = SyntaxSentence(tokens, (NamedSpan(start, start + 2, "CARDINAL"),))
+    batch = StanzaCandidateExtractor(lambda *_: (sentence,), fingerprints={"es": "a" * 64}).extract(
+        text=text, language="es")
+    assert [mention.mention_quote for mention in batch.proposal.mentions] == [expected]
+    assert batch.proposal.mentions[0].proposed_type == ("sector" if expected == "sector 12" else "CARDINAL")
+    assert batch.names[0].quote == "12"
+
+
+@pytest.mark.parametrize(("language", "noun", "modifier", "link", "gap", "expected"), [
+    ("en", "voucher", "travel", "flat", " ", "travel_voucher"),
+    ("es", "telescopio", "", "appos", " ", "telescopio"),
+    ("fr", "échantillon", "", "flat", " ", "échantillon"),
+    ("en", "voucher", "travel", "nmod", " ", None),
+    ("es", "telescopio", "", "flat", "\n", None),
+])
+def test_identifier_uses_only_a_bound_nominal_class(language, noun, modifier, link, gap, expected):
+    code = "ZQ-89"
+    prefix = (modifier + " ") if modifier else ""
+    text = prefix + noun + gap + code
+    start = text.index(code)
+    tokens = [SyntaxToken(1, 2, "compound", modifier, "NOUN", frozenset(), 0, len(modifier))] if modifier else []
+    head = len(tokens) + 1
+    tokens.extend((
+        SyntaxToken(head, 0, "root", noun, "NOUN", frozenset(), len(prefix), len(prefix) + len(noun)),
+        SyntaxToken(head + 1, head, link, code.casefold(), "PROPN", frozenset(), start, len(text)),
+    ))
+    raw = "unseen-tag"
+    sentence = SyntaxSentence(tuple(tokens), (NamedSpan(start, len(text), raw),))
+    batch = StanzaCandidateExtractor(lambda *_: (sentence,), fingerprints={language: "a" * 64}).extract(
+        text=text, language=language)
+    mention, = batch.proposal.mentions
+    assert (mention.mention_quote, mention.proposed_type) == (code, expected or raw)
+    assert batch.names[0].raw_label == raw
+    assert not batch.proposal.facts
+
+
+def test_identifier_types_are_local_case_sensitive_and_stop_on_conflict():
+    def analyze(text, _language):
+        start = 0
+        for line in text.splitlines():
+            end = start + len(line)
+            code = line.split()[-1]
+            offset = end - len(code)
+            tokens = []
+            if start < offset:
+                tokens.append(SyntaxToken(1, 0, "root", line.split()[0], "NOUN", frozenset(), start, offset - 1))
+            tokens.append(SyntaxToken(len(tokens) + 1, len(tokens), "flat" if tokens else "root",
+                                      code.casefold(), "PROPN", frozenset(), offset, end))
+            yield SyntaxSentence(tuple(tokens), (NamedSpan(offset, end, "raw"),))
+            start = end + 1
+
+    extractor = StanzaCandidateExtractor(analyze, fingerprints={"en": "a" * 64})
+    text = "crystal GX8\nGX8\ngx8\nprism GX8\nGX8"
+    batch = extractor.extract(text=text, language="en")
+    assert [item.proposed_type for item in batch.proposal.mentions] == ["crystal", "crystal", "raw", "prism", "raw"]
+    assert extractor.extract(text="GX8", language="en").proposal.mentions[0].proposed_type == "raw"
+
+
+def test_attached_case_marker_is_excluded_without_altering_raw_ner_or_an_internal_apostrophe():
+    text = "D’Arcy’s badge arrived."
+    sentence = SyntaxSentence((
+        SyntaxToken(1, 3, "nmod:poss", "d’arcy", "PROPN", frozenset(), 0, 6),
+        SyntaxToken(2, 1, "case", "’s", "PART", frozenset(), 6, 8),
+        SyntaxToken(3, 4, "nsubj", "badge", "NOUN", frozenset(), 9, 14),
+        SyntaxToken(4, 0, "root", "arrive", "VERB", frozenset(), 15, 22),
+        SyntaxToken(5, 4, "punct", ".", "PUNCT", frozenset(), 22, 23),
+    ), (NamedSpan(0, 8, "open-analyzer-type"),))
+    batch = StanzaCandidateExtractor(lambda *_: (sentence,), fingerprints={"en": "a" * 64}).extract(
+        text=text, language="en")
+    assert batch.names[0].quote == "D’Arcy’s"
+    mention, = batch.proposal.mentions
+    assert (mention.mention_quote, mention.proposed_type) == ("D’Arcy", "open-analyzer-type")
+
+
+def test_proper_name_excludes_its_copula_and_pronominal_subject():
+    text = "I'm Tavi Rowan."
+    sentence = SyntaxSentence((
+        SyntaxToken(1, 3, "nsubj", "i", "PRON", frozenset(), 0, 1),
+        SyntaxToken(2, 3, "cop", "be", "AUX", frozenset(), 1, 3),
+        SyntaxToken(3, 0, "root", "tavi", "PROPN", frozenset(), 4, 8),
+        SyntaxToken(4, 3, "flat", "rowan", "PROPN", frozenset(), 9, 14),
+        SyntaxToken(5, 3, "punct", ".", "PUNCT", frozenset(), 14, 15),
+    ), (NamedSpan(0, 14, "PERSON"),))
+    batch = StanzaCandidateExtractor(lambda *_: (sentence,), fingerprints={"en": "a" * 64}).extract(
+        text=text, language="en")
+    assert batch.names[0].quote == "I'm Tavi Rowan"
+    mention, = batch.proposal.mentions
+    assert (mention.local_id, mention.mention_quote, mention.proposed_type) == ("mention:4:14", "Tavi Rowan", "person")
+
+
 def test_out_of_sentence_name_and_unselected_language_are_rejected():
     sentence = SyntaxSentence(tokens=(SyntaxToken(1, 0, "root", "one", "NOUN", frozenset(), 0, 3),),
                               names=(NamedSpan(0, 5, "unseen"),))

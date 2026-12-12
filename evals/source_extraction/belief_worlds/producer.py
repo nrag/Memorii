@@ -11,16 +11,15 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from belief_extractor_eval_fixture import MANIFESTS, rule_pack
 from belief_extractor_eval_notes import entity, envelope, nested_relation, relation
-from run_belief_extractor_evals import _controlled_failure_sdk, _live_key
-
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ActionRule,
     AttestedRecordRule,
     BeliefPolicy,
+    BusinessEvidenceProfile,
     ConversationFactRule,
     ConversationProofIssuer,
     ConversationProofProfile,
@@ -41,6 +40,11 @@ from memorii.core.semantic_ingestion.stanza_candidate_extraction import (
     StanzaCandidateExtractor,
     StanzaCandidatePack,
 )
+from run_belief_extractor_evals import _controlled_failure_sdk, _live_key
+
+if TYPE_CHECKING:
+    from belief_worlds.discovery_session import DiscoverySession
+    from memorii.core.semantic_ingestion.belief_entity_meaning import MeaningProbe
 
 Backend = Literal["controlled", "live", "fallback"]
 
@@ -160,6 +164,7 @@ class ExtractorSession:
     qualification: QualificationPack
     policy: BeliefPolicy
     clock: Callable[[], datetime]
+    native_manifest: tuple[str, str, str] | None = None
 
 
 @lru_cache(maxsize=8)
@@ -188,7 +193,12 @@ def make_session(
     organization_affiliations: tuple[OrganizationAffiliation, ...] = (),
     versioned_slots: tuple[VersionedSlotRule, ...] = (),
     source_evidence_forms: tuple[SourceEvidenceForm, ...] = (),
+    business_profile: BusinessEvidenceProfile | None = None,
+    probe: MeaningProbe | None = None,
+    discovery: DiscoverySession | None = None,
 ) -> ExtractorSession:
+    if discovery is not None and (probe is not None or (discovery.mode != "observe" and backend != "live")):
+        raise ValueError("The discovery profile requires a compatible direct producer")
     allowed: dict[tuple[str, str], SourceMessage] = {}
     for message in messages:
         key = message.source_id, message.revision
@@ -197,12 +207,14 @@ def make_session(
         if allowed.setdefault(key, message) != message:
             raise ValueError("The producer session saw two envelopes for the same source revision")
     qualification = rule_pack(language)
-    if record_forms or conversation_forms or conversation_proof is not None or versioned_slots or source_evidence_forms:
+    if (record_forms or conversation_forms or conversation_proof is not None or versioned_slots
+            or source_evidence_forms or business_profile is not None):
         qualification = QualificationPack(
             facts=qualification.facts, actions=qualification.actions, records=record_forms, conversation=conversation_forms,
             conversation_proof=conversation_proof,
             versioned_slots=versioned_slots,
             source_evidence_forms=source_evidence_forms,
+            business_profile=business_profile,
         )
     policy = BeliefPolicy(
         policy_id="world-qualification", rules=tuple(
@@ -224,9 +236,9 @@ def make_session(
             scope=scope, model=model, expires_at=clock() + timedelta(minutes=1),
         )
 
-    if backend == "controlled":
-        sdk = ClauseProducer(qualification).sdk
-        private_key = "controlled-key"
+    native_manifest = None
+    controlled_without_assets = backend == "controlled" and (business_profile is None or config is None and assets is None)
+    if controlled_without_assets:
         manifests = {language: MANIFESTS[language]}
         analyzer = StanzaCandidateExtractor(lambda _text, _language: (), fingerprints={
             language: MANIFESTS[language][1],
@@ -234,16 +246,27 @@ def make_session(
         config_bytes = b"controlled-source-clauses"
     else:
         if config is None or assets is None:
-            raise ValueError("--config and --assets are required for the live and fallback producers")
+            raise ValueError("Native analysis requires both --config and --assets")
         config_bytes = config.read_bytes()
         analyzer, manifests = _local_analyzer(config_bytes, assets.resolve(strict=True), language)
-        sdk = _controlled_failure_sdk if backend == "fallback" else None
-        private_key = "controlled-fallback-key" if backend == "fallback" else (credential or _live_key())
+        native_manifest = (sha256(config_bytes).hexdigest(), *manifests[language])
+    if backend == "controlled":
+        sdk = ClauseProducer(qualification).sdk
+        private_key = "controlled-key"
+    elif backend == "fallback":
+        sdk = _controlled_failure_sdk
+        private_key = "controlled-fallback-key"
+    else:
+        sdk = None
+        private_key = credential or _live_key()
+    selection = sha256(config_bytes + b"\0" + model.encode()).hexdigest()
+    profile = discovery.bind(selection, model, authorized) if discovery is not None else None
     extractor = BeliefAwareEntityExtractor(
         extractor=analyzer, manifests=manifests,
-        selection_digest=sha256(config_bytes + b"\0" + model.encode()).hexdigest(),
+        selection_digest=profile.selection if profile is not None else selection, discovery=profile,
         model=model, credential_resolver=lambda: private_key, sdk_factory=sdk,
         processing_is_authorized=authorized, current_egress_permit=permit,
         qualification=qualification, policy=policy, clock=clock,
+        capture=probe.capture if probe is not None else None,
     )
-    return ExtractorSession(extractor, qualification, policy, clock)
+    return ExtractorSession(extractor, qualification, policy, clock, native_manifest)

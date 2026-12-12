@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -127,9 +128,12 @@ def _occurrence_context(source: str, quote: str, occurrence: int) -> str | None:
     return None
 
 
-def fewshot_graph_candidate(response_text: str, *, source: str):
+def fewshot_graph_candidate(response_text: str, *, source: str,
+                            received: Callable[[BaseModel], None] | None = None):
     """Return typed proposals and per-member source failures, without gold labels."""
     graph = _Graph.model_validate(json.loads(response_text))
+    if received is not None:
+        received(graph.model_copy(deep=True))
     if len({item.id for item in graph.entities}) != len(graph.entities):
         raise ValueError("Luna graph contains duplicate entity IDs")
     if any(not role.mention_ids or len(role.mention_ids) != len(role.grounding_quotes)

@@ -19,6 +19,14 @@ from pydantic import (
     model_validator,
 )
 
+from memorii.core.semantic_ingestion.belief_entity_business_shapes import (
+    BUSINESS_SHAPES,
+    BusinessFamily,
+    BusinessKind,
+    BusinessModality,
+    BusinessRoleName,
+    numeric_role,
+)
 from memorii.core.semantic_ingestion.luna_project_assertion_transport import ProjectAssertionDispatchOutcome
 
 _Label = Annotated[str, Field(min_length=1)]
@@ -188,6 +196,50 @@ class SourceStatement(_Contract):
         return self
 
 
+class BusinessEvidenceProfile(_Contract):
+    """Opt in to one scoped local language pack, with no graph authority."""
+
+    scope: _Label
+    language: Literal["en", "es"]
+    source_classes: tuple[_Label, ...] = Field(min_length=1)
+    actor_issuer_namespace: _Label
+    actors: tuple[_Label, ...] = ()
+
+
+class BusinessRole(_Contract):
+    role: BusinessRoleName
+    span: SourceSpan
+    number: int | None = Field(default=None, ge=0, le=999_999_999)
+
+
+class BusinessStatement(_Contract):
+    """A source-local report. Neither labels nor pronouns resolve entity keys."""
+
+    family: BusinessFamily
+    kind: BusinessKind
+    modality: BusinessModality
+    polarity: Polarity
+    actor: ObservedActor
+    roles: tuple[BusinessRole, ...] = Field(min_length=1, max_length=7)
+    ordinal: int | None = Field(default=None, ge=1, le=12)
+
+    @model_validator(mode="after")
+    def _shape(self) -> Self:
+        shape = BUSINESS_SHAPES[self.kind]
+        if ((self.kind == "ranking") != (self.ordinal is not None)
+                or (self.family, self.modality) != (shape.family, shape.modality)
+                or (self.polarity == "negative") != (self.modality == "denied")
+                or tuple(item.role for item in self.roles) != shape.roles):
+            raise ValueError("business statement family, modality or roles disagree")
+        end = 0
+        for item in self.roles:
+            if (item.span.start < end or numeric_role(self.kind, item.role) != (item.number is not None)
+                    or item.role == "percent" and item.number is not None and item.number > 100):
+                raise ValueError("business roles require distinct, ordered and typed operands")
+            end = item.span.end
+        return self
+
+
 class SourceEvidence(_Contract):
     """An exact occurrence or a locally interpreted statement at one delivery."""
 
@@ -197,9 +249,20 @@ class SourceEvidence(_Contract):
     spans: tuple[SourceSpan, ...] = Field(min_length=1, max_length=8)
     roles: tuple[SourceEvidenceRole, ...] = ()
     statement: SourceStatement | None = None
+    business_statement: BusinessStatement | None = None
 
     @model_validator(mode="after")
     def _attribution(self) -> Self:
+        if (business := self.business_statement) is not None:
+            clause = self.spans[0]
+            if (self.statement is not None or self.roles or self.origin is None or self.origin != self.source.origin
+                    or self.origin.occurrence_id != self.source.source_id or self.origin.actor_id != business.actor.actor_id
+                    or (business.actor.scope, business.actor.actor_id) != (self.source.scope, self.source.actor_id)
+                    or self.spans[1:] != tuple(item.span for item in business.roles)
+                    or any(span.start < clause.start or span.end > clause.end
+                           or clause.quote[span.start - clause.start:span.end - clause.start] != span.quote
+                           for span in self.spans[1:])):
+                raise ValueError("business evidence needs a single direct source and exact clause operands")
         if (len(set(self.spans)) != len(self.spans)
                 or len({item.role for item in self.roles}) != len(self.roles)
                 or any(item.span not in self.spans for item in self.roles)):
@@ -832,6 +895,7 @@ class QualificationPack(_Contract):
     conversation_proof: ConversationProofProfile | None = None
     versioned_slots: tuple[VersionedSlotRule, ...] = ()
     source_evidence_forms: tuple[SourceEvidenceForm, ...] = ()
+    business_profile: BusinessEvidenceProfile | None = None
 
     @model_validator(mode="after")
     def _slot_ownership(self) -> Self:
@@ -871,6 +935,28 @@ class MemberDiagnostic(_Contract):
     reason: _Label
 
 
+NominationRole = Literal[
+    "mention", "assertion", "subject", "predicate", "object", "literal", "attribution", "temporal",
+    "action", "state", "actor", "branch", "correction", "retraction", "identity",
+]
+
+
+class NominationAnchor(_Contract):
+    """A diagnostic offset, never a role binding or quoted provider payload."""
+
+    member_id: _Label
+    role: NominationRole
+    start: int | None = Field(default=None, ge=0)
+    end: int | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _coordinates(self) -> Self:
+        if ((self.start is None) != (self.end is None)
+                or self.start is not None and self.end is not None and self.start >= self.end):
+            raise ValueError("nomination coordinates must be paired and ordered")
+        return self
+
+
 class SourceDiagnostics(_Contract):
     origin: Literal["luna", "stanza", "source_only"] | None = None
     reason: _Label | None = None
@@ -879,6 +965,8 @@ class SourceDiagnostics(_Contract):
     fallback_attempted: bool = False
     local_proof_analysis: Literal["available", "unavailable"] | None = None
     source_evidence_analysis: Literal["available", "unavailable", "coverage_limit"] | None = None
+    prebinding: Literal["available", "partial", "unavailable", "coverage_limit"] = "unavailable"
+    nominations: tuple[NominationAnchor, ...] = Field(default=(), max_length=512)
 
 
 class SourceEntity(_Contract):
