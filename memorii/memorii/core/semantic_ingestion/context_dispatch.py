@@ -6,17 +6,20 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from time import perf_counter
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 from pydantic import ValidationError
+from yaml import YAMLError
 
+from memorii.core.memory_evolution.stanza_native_syntax import SyntaxSentence
 from memorii.core.semantic_ingestion.belief_entity_contracts import (
+    DispatchDiagnostic,
     EntityBeliefReader,
     ExtractionResult,
     ResolvedStage,
     SourceMessage,
 )
-from memorii.core.semantic_ingestion.belief_entity_discovery import _usage
+from memorii.core.semantic_ingestion.belief_entity_discovery import DiscoveryTrace, _usage
 from memorii.core.semantic_ingestion.context_prompts import (
     SchemaHint,
     Verification,
@@ -39,6 +42,9 @@ from memorii.core.semantic_ingestion.relationship_prompts import (
 )
 from memorii.core.semantic_ingestion.stanza_only_luna_transport import _call_responses, _responses_sdk
 from memorii.core.semantic_ingestion.statement_extraction import MentionSuggestion
+
+if TYPE_CHECKING:
+    from memorii.core.semantic_ingestion.relationship_candidates import Catalogue
 
 _T = TypeVar("_T")
 
@@ -77,7 +83,8 @@ class ReviewClient:
             attempt.reason = "credentials"
             return None
         try:
-            renderer = render_relationship if attempt.stage in ("catalogue", "links") else render_review
+            relationship_stage = attempt.stage in ("catalogue", "links", "guided", "refine")
+            renderer = render_relationship if relationship_stage else render_review
             rendered = renderer(attempt.stage, observation)
             factory, sdk_error = _responses_sdk(self.sdk)
         except (ImportError, OSError, TypeError, ValueError, KeyError):
@@ -91,6 +98,9 @@ class ReviewClient:
             attempt.dispatched = True
             response = _call_responses(create, model=self.model, rendered=rendered, examples=(), max_output_tokens=3072)
         except sdk_error as error:
+            if not self.permitted():
+                attempt.outcome = "denied"
+                return None
             attempt.reason = _sdk_failure_outcome(error)
             return None
         usage = getattr(response, "usage", None)
@@ -116,7 +126,7 @@ class ReviewClient:
             value = bind(output[0])
         except ValidationError as error:
             attempt.outcome, attempt.reason = "malformed", "schema_or_binding"
-            if attempt.stage == "links":
+            if attempt.stage in ("links", "guided"):
                 # Report only a known schema field and row position. Never serialize provider input.
                 location = error.errors(include_input=False, include_context=False)[0]["loc"]
                 attempt.reason = "invalid_link_schema"
@@ -142,6 +152,74 @@ class TrialOutput:
     rejections: dict[str, tuple[str, ...]] = field(default_factory=dict)
     new_links: int = 0
     binding_trace: BindingTrace | None = None
+    sentences: tuple[SyntaxSentence, ...] = ()
+    variants: dict[str, TrialOutput] = field(default_factory=dict)
+    pairs: tuple[tuple[int, int], ...] = ()
+    reused_control: bool = False
+    revoked: bool = False
+    primary_attempts: tuple[DispatchDiagnostic, ...] = ()
+    trace: DiscoveryTrace | None = field(default=None, repr=False)
+
+    def revoke(self) -> None:
+        self.revoked = True
+        if self.trace is not None:
+            self.trace.revoke()
+            self.trace = None
+        self.resolved = None
+        self.suggestions = ()
+        self.sentences = ()
+        self.views.clear()
+        self.binding_trace = None
+        self.new_links = 0
+        self.rejections.clear()
+        self.decisions = ()
+        self.pairs = ()
+        self.reused_control = False
+        for attempt in self.attempts:
+            attempt.reason = None
+        for variant in self.variants.values():
+            variant.revoke()
+
+    def discover_links(self, catalogue: Catalogue, client: ReviewClient) -> None:
+        links, verify = self.attempts[-2:]
+        self.binding_trace = catalogue.trace()
+        if len(catalogue.slots) < 2:
+            links.outcome = "no_candidates"
+            discovery = catalogue.bind(LinkReply(relationships=[]))
+        else:
+            links.outcome = "unavailable"
+            observation = catalogue.observation()
+            if links.stage == "guided":
+                observation["pairs"] = [{"left": left, "right": right} for left, right in self.pairs]
+            discovery = client.request(links, observation, lambda text: catalogue.bind(parse_links(text)))
+            if discovery is None:
+                return
+        self.binding_trace = catalogue.trace(discovery.receipts)
+        self.rejections["links"] = discovery.rejections
+        self.views["combined"] = discovery.combined
+        self.verify_changes(client, verify, tuple(row.member_id for row in discovery.new_links),
+                            discovery.observation, discovery.screen)
+
+    def verify_changes(self, client: ReviewClient, attempt: ReviewAttempt, members: tuple[str, ...],
+                       observation: Callable[[], dict[str, object]],
+                       screen: Callable[[Verification], ExtractionResult]) -> None:
+        self.new_links = len(members)
+        if not members:
+            attempt.outcome = "no_candidates"
+            self.views["screened"] = screen(Verification(decisions=[]))
+            return
+
+        def bind(text: str) -> ExtractionResult:
+            answer = parse_verification(text)
+            result = screen(answer)
+            self.decisions = tuple(ReviewDecision(member_id=members[item.index - 1], verdict=item.verdict)
+                                   for item in answer.decisions)
+            return result
+
+        attempt.outcome = "unavailable"
+        screened = client.request(attempt, observation(), bind)
+        if screened is not None:
+            self.views["screened"] = screened
 
 
 @dataclass(frozen=True, eq=False)
@@ -154,16 +232,43 @@ class ContextTrial:
     sources: tuple[SourceMessage, ...] = ()
     hints: tuple[SchemaHint, ...] = ()
     relation_registrations: tuple[str, str] | None = None
+    guidance_registrations: tuple[str, str] | None = None
     output: TrialOutput = field(default_factory=TrialOutput, init=False)
 
-    def active(self) -> bool:
-        if self.relation_registrations is not None and self.relation_registrations != tuple(
-            relationship_contract(stage).registration_digest for stage in ("catalogue", "links")
-        ):
+    def __post_init__(self) -> None:
+        if self.guidance_registrations is not None:
+            if self.relation_registrations is None:
+                raise ValueError("Guidance requires the control catalogue")
+            for name, stage in (("retained", "links"), ("guided", "guided"), ("refined", "refine")):
+                self.output.variants[name] = TrialOutput(attempts=[
+                    ReviewAttempt(stage, "dependency_unavailable"), ReviewAttempt("verify", "dependency_unavailable"),
+                ])
+
+    def revoke(self) -> None:
+        self.output.revoke()
+        # The grant is frozen. Revocation may only discard its prior material.
+        object.__setattr__(self, "hints", ())
+
+    def active(self, primary_registration: str | None = None) -> bool:
+        if self.output.revoked or not self.current():
             return False
-        return self.current() and self.registrations == tuple(
-            context_contract(stage).registration_digest for stage in ("normalize", "verify")
-        )
+        try:
+            if self.guidance_registrations is not None:
+                if primary_registration is not None and primary_registration != context_contract("phrases").registration_digest:
+                    return False
+                if self.guidance_registrations != tuple(
+                    relationship_contract(stage).registration_digest for stage in ("guided", "refine")
+                ):
+                    return False
+            if self.relation_registrations is not None and self.relation_registrations != tuple(
+                relationship_contract(stage).registration_digest for stage in ("catalogue", "links")
+            ):
+                return False
+            return self.registrations == tuple(
+                context_contract(stage).registration_digest for stage in ("normalize", "verify")
+            )
+        except (OSError, ValueError, KeyError, YAMLError):
+            return False
 
     def review(self, raw: ExtractionResult, client: ReviewClient) -> None:
         if self.relation_registrations is not None:
@@ -226,37 +331,8 @@ class ContextTrial:
             return
         out.rejections["catalogue"] = catalogue.rejections
         out.views.update(typed=catalogue.typed, expanded=catalogue.expanded)
-        out.binding_trace = catalogue.trace()
-        observation = catalogue.observation()
-        slots = observation["mentions"]
-        if not isinstance(slots, list):
-            raise ValueError("Invalid catalogue observation")
-        if len(slots) < 2:
-            links.outcome = "no_candidates"
-            discovery = catalogue.bind(LinkReply(relationships=[]))
-        else:
-            links.outcome = "unavailable"
-            discovery = client.request(links, observation, lambda text: catalogue.bind(parse_links(text)))
-            if discovery is None:
-                return
-        out.binding_trace = catalogue.trace(discovery.receipts)
-        out.rejections["links"] = discovery.rejections
-        out.views["combined"] = discovery.combined
-        out.new_links = len(discovery.new_links)
+        out.discover_links(catalogue, client)
+        if self.guidance_registrations is not None and not out.revoked:
+            from memorii.core.semantic_ingestion.guidance_review import review_variants
 
-        def screen(answer: Verification) -> ExtractionResult:
-            result = discovery.screen(answer)
-            out.decisions = tuple(ReviewDecision(
-                member_id=discovery.new_links[item.index - 1].member_id, verdict=item.verdict,
-            ) for item in answer.decisions)
-            return result
-
-        if discovery.new_links:
-            verify.outcome = "unavailable"
-            screened = client.request(verify, discovery.observation(), lambda text: screen(parse_verification(text)))
-            if screened is None:
-                return
-        else:
-            verify.outcome = "no_candidates"
-            screened = screen(Verification(decisions=[]))
-        out.views["screened"] = screened
+            review_variants(catalogue, out, client)

@@ -609,6 +609,10 @@ def _vineyard_extraction_report(root: Path, settings: RunSettings, credential: s
         if contextual is not None:
             report["context"] = contextual.grade(review, messages)
             reviews_sent = sum(s["dispatches"] for s in report["context"]["cost"].values())
+            reviews_sent += sum(
+                stage["dispatches"] for variant in report["context"].get("variants", {}).values()
+                for stage in variant["cost"].values()
+            )
             report["counts"]["review_dispatches"] = reviews_sent
             report["counts"]["primary_attempt_bounds"] = attempts
             report["counts"]["live_provider_attempt_bounds"] = {
@@ -857,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
         if profile != "observe" and args.backend != "live":
             parser.error("This discovery profile requires --backend live")
     if args.allow_prior_schema != (profile in INCREMENTAL_MODES):
-        parser.error("--allow-prior-schema requires --discovery incremental or catalogue and vice versa")
+        parser.error("--allow-prior-schema requires --discovery incremental, catalogue or guidance and vice versa")
     if args.extract_only and args.world != [VINEYARD_WORLD]:
         parser.error("--extract-only currently requires --world vineyard")
     if args.mode != "validate" and args.backend != "controlled" and (args.config is None or args.assets is None):

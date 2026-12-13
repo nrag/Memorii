@@ -12,7 +12,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ExtractionResult,
     SourceMessage,
 )
-from memorii.core.semantic_ingestion.context_dispatch import ContextTrial
+from memorii.core.semantic_ingestion.context_dispatch import ContextTrial, TrialOutput
 
 from .context_replay import DirectHistory
 from .discovery import _percentile
@@ -47,6 +47,34 @@ def attempt_cost(attempts: list[dict]) -> dict:
     }
 
 
+GUIDANCE_ARMS = {
+    "retained": (("links", "verify"), ("combined", "screened")),
+    "guided": (("guided", "verify"), ("combined", "screened")),
+    "refined": (("refine", "verify"), ("typed", "normalized", "screened")),
+}
+
+
+def _receipt(output: TrialOutput) -> dict:
+    return {
+        "attempts": [asdict(attempt) for attempt in output.attempts],
+        "decisions": [item.model_dump(mode="json") for item in output.decisions],
+        "proposals": {stage: view.model_dump(mode="json", include={"entities", "relationships"})
+                      for stage, view in output.views.items()},
+    }
+
+
+def _binding(output: TrialOutput) -> dict:
+    return {
+        "rejections": output.rejections, "new_links": output.new_links,
+        "binding_trace": asdict(output.binding_trace) if output.binding_trace else None,
+    }
+
+
+def _cost(cases: dict[str, dict], stages: tuple[str, ...]) -> dict:
+    return {stage: attempt_cost([row for case in cases.values() for row in case["attempts"]
+                                 if row["stage"] == stage]) for stage in stages}
+
+
 @dataclass
 class ContextRun:
     results: dict[str, ExtractionResult] = field(default_factory=dict)
@@ -56,25 +84,40 @@ class ContextRun:
     branches: dict[str, ReplayRun] = field(default_factory=dict)
     provisional: dict[str, dict] = field(default_factory=dict)
     catalogue: bool = False
+    guidance: bool = False
 
-    def grade(self, labels: dict, messages: dict[str, SourceMessage]) -> dict:
+    def _project(self, labels: dict, messages: dict[str, SourceMessage], outputs: dict[str, TrialOutput],
+                 views: tuple[str, ...]) -> dict:
         projections = {}
-        views = CATALOGUE_VIEWS if self.catalogue else VIEWS
-        stages = CATALOGUE_STAGES if self.catalogue else ("normalize", "verify")
         for view in views:
-            projected = {key: call.output.views.get(view, _empty(self.results[key])) for key, call in self.trials.items()}
+            projected = {key: out.views.get(view, _empty(self.results[key])) for key, out in outputs.items()}
             projections[view] = {
-                "available": [key for key, call in self.trials.items() if view in call.output.views],
+                "available": [key for key, out in outputs.items() if view in out.views],
                 "precision": _measure(labels, messages, projected),
                 "per_message_precision": per_message_precision(labels, messages, projected),
                 "strict": score_reviewed_extraction(labels, messages, projected),
             }
+        return projections
+
+    def grade(self, labels: dict, messages: dict[str, SourceMessage]) -> dict:
+        views = CATALOGUE_VIEWS if self.catalogue else VIEWS
+        stages = CATALOGUE_STAGES if self.catalogue else ("normalize", "verify")
+        projections = self._project(labels, messages, {k: t.output for k, t in self.trials.items()}, views)
+        variants = {}
+        if self.guidance:
+            for arm, (steps, names) in GUIDANCE_ARMS.items():
+                outputs = {k: t.output.variants[arm] for k, t in self.trials.items()}
+                cases = {k: {**_receipt(out), **_binding(out), "pairs": out.pairs,
+                             "reused_control": out.reused_control} for k, out in outputs.items()}
+                variants[arm] = {
+                    "cases": cases, "cost": _cost(cases, steps),
+                    "projections": self._project(labels, messages, outputs, names),
+                }
         elapsed = [case["elapsed_ms"] for case in self.cases.values()]
         return {
             "cases": self.cases, "projections": projections,
-            "cost": {stage: attempt_cost([row for case in self.cases.values()
-                                           for row in case["attempts"] if row["stage"] == stage])
-                     for stage in stages},
+            "cost": _cost(self.cases, stages),
+            **({"variants": variants} if variants else {}),
             **({"provisional": self.provisional} if self.provisional else {}),
             "elapsed_p50_ms": _percentile(elapsed, 0.5),
             "elapsed_p95_ms": _percentile(elapsed, 0.95),
@@ -86,12 +129,13 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
     count = experiment.opening_count
     if (count is None) != (profile is None) or (count is not None and len(messages) != count + 2):
         raise ValueError("Expected an isolated cohort or an opening and two sibling branches")
-    catalogue = experiment.mode == "catalogue"
-    ttl = timedelta(minutes=4 if catalogue else 3)
+    guidance = experiment.mode == "guidance"
+    catalogue = guidance or experiment.mode == "catalogue"
+    ttl = timedelta(minutes=7 if guidance else 4 if catalogue else 3)
     opening = DirectHistory(scope, session.clock, profile, snapshot_ttl=ttl) if profile else None
     candidates = ProvisionalGraph(scope, session.extractor.source_processing_is_authorized) if opening else None
     empty = InMemoryBeliefGraph(scope=scope, clock=session.clock, snapshot_lifetime=timedelta(minutes=3))
-    run = ContextRun(catalogue=catalogue)
+    run = ContextRun(catalogue=catalogue, guidance=guidance)
     for index, (key, message) in enumerate(messages.items()):
         if message.scope != scope:
             raise ValueError("Direct input outside session scope")
@@ -106,16 +150,12 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
         result = session.extractor.extract(message, graph, trial=trial)
         output = trial.output
         run.trials[key], run.results[key] = trial, result
-        case = {
-            "attempts": [asdict(attempt) for attempt in output.attempts],
-            "decisions": [item.model_dump(mode="json") for item in output.decisions],
-            "hint_count": len(trial.hints), "prior_messages": len(trial.sources),
-            "proposals": {stage: view.model_dump(mode="json", include={"entities", "relationships"})
-                          for stage, view in output.views.items()},
-        }
+        case = {**_receipt(output), "hint_count": len(trial.hints), "prior_messages": len(trial.sources)}
         if history and read:
             if output.resolved is None:
                 raise ValueError("Missing direct resolution")
+            if guidance:
+                session.extractor.check_trial_access(trial)
             case["graph"] = history.advance(read, output.resolved, result, session)
             if overlay:
                 richest = next((view for view in ("combined", "expanded") if view in output.views), "raw")
@@ -125,9 +165,7 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
                     **overlay.advance(message, output.views.get(richest, result), output.decisions if catalogue else ()),
                 }
             if catalogue:
-                case["rejections"] = output.rejections
-                case["new_links"] = output.new_links
-                case["binding_trace"] = asdict(output.binding_trace) if output.binding_trace else None
+                case.update(_binding(output))
             if branch:
                 name = "question" if index == count else "signed_release"
                 run.branches[name] = ReplayRun(tuple(history.steps), history.graph)
@@ -135,8 +173,11 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
                     run.provisional[name] = overlay.export()
         case["elapsed_ms"] = (perf_counter() - started) * 1000
         run.cases[key] = case
+        statuses = [f"{row.stage}={row.outcome}" for row in output.attempts]
+        for arm, variant in output.variants.items():
+            statuses.extend(f"{arm}.{row.stage}={row.outcome}" for row in variant.attempts)
         print(f"{index+1}/{len(messages)} {experiment.mode} {result.source_diagnostics.origin} "
-              + " ".join(f"{row.stage}={row.outcome}" for row in output.attempts), file=sys.stderr, flush=True)
+              + " ".join(statuses), file=sys.stderr, flush=True)
     if opening:
         run.opening = ReplayRun(tuple(opening.steps), opening.graph)
     if candidates:

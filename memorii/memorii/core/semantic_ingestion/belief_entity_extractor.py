@@ -226,7 +226,9 @@ class BeliefAwareEntityExtractor:
     def _context_allowed(self, trial: ContextTrial) -> bool:
         profile = self._discovery
         if (not profile or not profile.permits_trial or not profile.permits_trial(trial)
-                or not trial.active() or self._source_denial(trial.message) is not None):
+                or (profile.mode == "guidance") != (trial.guidance_registrations is not None)
+                or (profile.mode in ("catalogue", "guidance")) != (trial.relation_registrations is not None)
+                or not trial.active(profile.registration)):
             return False
         for item in (*trial.sources, trial.message):
             if item.scope != trial.message.scope or self._source_denial(item) is not None:
@@ -238,6 +240,18 @@ class BeliefAwareEntityExtractor:
             if not permit.applies(item, self._model, self._clock()):
                 return False
         return trial.current() and profile.permits_trial(trial)
+
+    def _trial_current(self, trial: ContextTrial, resolved: ResolvedStage | None = None) -> bool:
+        snapshot = resolved.read_context.snapshot if resolved else None
+        if self._context_allowed(trial) and (snapshot is None or self._clock() < snapshot.expires_at):
+            return True
+        trial.revoke()
+        return False
+
+    def check_trial_access(self, trial: ContextTrial) -> None:
+        """Recheck the original trial and snapshot before using the resolved result."""
+        if trial.output.resolved is None or not self._trial_current(trial, trial.output.resolved):
+            raise PermissionError("Trial access is unavailable")
 
     def _extract_source(self, message: SourceMessage, trace: DiscoveryTrace | None,
                         context: ContextTrial | None = None) -> SourceStage:
@@ -260,8 +274,9 @@ class BeliefAwareEntityExtractor:
         nomination: ProviderSemanticProposal | None = None
 
         def authorized(current: StanzaOnlyRequestV1) -> bool:
-            return (current == request and self._source_denial(message) is None
-                    and (context is None or self._context_allowed(context)))
+            return current == request and (
+                self._trial_current(context) if context is not None else self._source_denial(message) is None
+            )
 
         def credentials() -> str | None:
             nonlocal missing_credentials
@@ -285,6 +300,8 @@ class BeliefAwareEntityExtractor:
                 trace.suggestions(len(suggestions))
             if context is not None and context.relation_registrations is not None:
                 context.output.suggestions = suggestions
+                if context.guidance_registrations is not None and analyzer.prepared is not None:
+                    context.output.sentences = analyzer.prepared.sentences
         transport = StanzaOnlyLunaTransport(model=self._model, is_authorized=authorized,
                                             credential_resolver=credentials, sdk_factory=self._sdk,
                                             indexed=indexed, trace=trace, profile=trial, suggestions=suggestions,
@@ -308,6 +325,8 @@ class BeliefAwareEntityExtractor:
             if trace is not None:
                 trace.begin(ordinal)
             result = transport(current, source_text=source_text, permit=source_egress_permitted, ordinal=ordinal)
+            if context is not None and result.outcome == "denied":
+                context.revoke()
             if indexed is not None and result.outcome == "accepted" and not indexed.matches(
                 message, current.selection_digest, ordinal, result.proposal,
             ):
@@ -630,31 +649,28 @@ class BeliefAwareEntityExtractor:
             if trial.message != message or trial.reader is not graph or trial.output.started:
                 raise ValueError("Wrong source, reader or reused context trial")
             trial.output.started = True
-            if not self._context_allowed(trial):
+            if not self._trial_current(trial):
                 raise PermissionError("Context trial is not authorized")
         if self._discovery is None:
             return self.assess(self.resolve(self.extract_source(message), graph))
         trace = DiscoveryTrace(message, self._discovery)
         stage = self._extract_source(message, trace, trial)
+        if trial is not None:
+            # Accounting survives even when the processing grant no longer allows trace publication.
+            trial.output.primary_attempts = stage.source_diagnostics.dispatches
         resolved = self.resolve(stage, graph, context_as_of=trial.as_of if trial else None)
         result = self.assess(resolved)
         if trial is not None:
-            snapshot = resolved.read_context.snapshot
-
             def current() -> bool:
-                return (self._context_allowed(trial)
-                        and (snapshot is None or self._clock() < snapshot.expires_at))
+                return self._trial_current(trial, resolved)
 
             if not current():
+                trace.finish_denied(stage)
                 raise PermissionError("Trial access expired during extraction")
+            trial.output.trace = trace
             trace.finish(result)
             trial.review(result, ReviewClient(self._model, self._credentials, current, self._sdk))
             if not current():
-                trial.output.views.clear()
-                trial.output.binding_trace = None
-                trial.output.new_links = 0
-                trial.output.rejections.clear()
-                trial.output.decisions = ()
                 raise PermissionError("Trial access expired during review")
             trial.output.resolved = resolved
             return result

@@ -22,6 +22,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceReference,
     SourceRelationship,
     SourceSpan,
+    SourceStage,
 )
 from memorii.core.semantic_ingestion.belief_entity_nominations import _unique
 from memorii.core.semantic_ingestion.contracts import (
@@ -38,8 +39,8 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.stanza_only_position_graph import PositionBindings
 
 _LOG = logging.getLogger(__name__)
-Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental", "catalogue"]
-INCREMENTAL_MODES = ("incremental", "catalogue")
+Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental", "catalogue", "guidance"]
+INCREMENTAL_MODES = ("incremental", "catalogue", "guidance")
 CONTEXT_MODES = ("phrases", *INCREMENTAL_MODES)
 STATEMENT_MODES = ("expanded", "suggested", "events", *CONTEXT_MODES)
 Origin = Literal["luna", "stanza", "proof", "inference"]
@@ -79,16 +80,22 @@ def statement_selection(original: str, mode: str, registration: str, examples: s
         return original
     if mode == "indexed":
         return selection_digest(original, registration)
-    if mode == "catalogue":
+    if mode in ("catalogue", "guidance"):
         from memorii.core.semantic_ingestion.context_prompts import context_contract
-        from memorii.core.semantic_ingestion.relationship_prompts import relationship_contract
+        from memorii.core.semantic_ingestion.relationship_prompts import PAIR_LIMIT, relationship_contract
 
-        return sha256(json.dumps([
+        selection = [
             "relationship_discovery:v1", original, mode, statement_ref(mode), registration, examples,
             *statement_budget(mode), "literal_occurrences:v1", "source_local_catalogue:v1",
             *[relationship_contract(stage).registration_digest for stage in ("catalogue", "links")],
             context_contract("verify").registration_digest, 3072, 30,
-        ], separators=(",", ":")).encode()).hexdigest()
+        ]
+        if mode == "guidance":
+            selection.extend([
+                "relationship_guidance:v1", PAIR_LIMIT,
+                *[relationship_contract(stage).registration_digest for stage in ("guided", "refine")],
+            ])
+        return sha256(json.dumps(selection, separators=(",", ":")).encode()).hexdigest()
     if mode in CONTEXT_MODES:
         from memorii.core.semantic_ingestion.context_prompts import context_contract
 
@@ -764,6 +771,18 @@ class DiscoveryTrace:
             terminal = self._attempts[-1].outcome if self._attempts else "no_dispatch"
             self._stages["received"] = _Observation("unavailable", result.source_diagnostics.reason or terminal)
 
+    def revoke(self) -> None:
+        """Discard semantic material even when this trace was already published."""
+        self._failure = "permission_lost"
+        self._result_origin = None
+        self._stages = {stage: _Observation("unavailable") for stage in _STAGES}
+        self._native_spans.clear()
+        self._indices.clear()
+        self._action_mentions.clear()
+        self._incomplete.clear()
+        self._rejections.clear()
+        self._suggestions = 0
+
     def finish(self, result: ExtractionResult) -> None:
         if result.source != SourceReference.from_message(self._message):
             raise ValueError("Discovery result source mismatch")
@@ -771,9 +790,20 @@ class DiscoveryTrace:
         self._attempts = result.source_diagnostics.dispatches
         self._elapsed = (perf_counter() - self._started) * 1000
         self.capture("returned", lambda: self._returned(result))
+        self._publish(result.source)
+
+    def finish_denied(self, source: SourceStage) -> None:
+        if source.message != self._message:
+            raise ValueError("Discovery source mismatch")
+        self.revoke()
+        self._attempts = source.source_diagnostics.dispatches
+        self._elapsed = (perf_counter() - self._started) * 1000
+        self._publish(SourceReference.from_message(self._message))
+
+    def _publish(self, source: SourceReference) -> None:
         if self.allowed:
             try:
-                self._profile.publish(result.source, self)
+                self._profile.publish(source, self)
             except _CAPTURE_ERRORS:
                 _LOG.warning("Source discovery receipt unavailable")
 
@@ -784,7 +814,7 @@ class DiscoveryTrace:
         for name, observation in self._stages.items():
             stages[name] = {
                 "status": "unavailable" if self._failure else observation.status,
-                "reason": self._failure or observation.reason,
+                "reason": None if self._failure == "permission_lost" else self._failure or observation.reason,
                 "rows": [] if self._failure else [row.model_dump(mode="json") for row in observation.rows],
             }
         attempts = [

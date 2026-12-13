@@ -25,11 +25,13 @@ def _representable(text: str, span: SourceSpan) -> bool:
 
 def read_only_slots(
     message: SourceMessage, expanded: ExtractionResult, editable: tuple[EntityProposal, ...],
+    *, suggestions: tuple[SourceSpan, ...] | None = None,
 ) -> tuple[tuple[EntityProposal, ...], int]:
     """Return extra source occurrences and the count omitted by the 64-slot cap.
 
     Each alias is independently constructed and never copies an entity's identity,
     type, evidence, or reference. Existing proposals and relationships stay intact.
+    For a second pass over suggestions, reserve all existing slots and originals.
     """
     if expanded.source != SourceReference.from_message(message):
         raise ValueError("occurrence source mismatch")
@@ -51,13 +53,15 @@ def read_only_slots(
         refs.update(unresolved.candidates)
 
     occupied = {(entity.span.start, entity.span.end) for entity in editable}
-    spans: dict[tuple[int, int], SourceSpan] = {}
-    for entity in expanded.entities:
-        span = entity.span
-        key = (span.start, span.end)
-        if (key not in occupied and entity.reference is not None and entity.reference.entity_id.strip()
-                and entity.literal is None and _representable(message.text, span)):
-            spans[key] = span
+    if suggestions is None:
+        candidates = tuple(entity.span for entity in expanded.entities
+                           if entity.reference is not None and entity.reference.entity_id.strip()
+                           and entity.literal is None)
+    else:
+        occupied.update((entity.span.start, entity.span.end) for entity in expanded.entities)
+        candidates = suggestions
+    spans = {(span.start, span.end): span for span in candidates
+             if (span.start, span.end) not in occupied and _representable(message.text, span)}
 
     additions: list[EntityProposal] = []
     capacity = max(0, 64 - len(editable))

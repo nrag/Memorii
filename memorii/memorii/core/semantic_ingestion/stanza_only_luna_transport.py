@@ -243,10 +243,11 @@ class StanzaOnlyLunaTransport:
             if not self._authorized(request):
                 return ProjectAssertionDispatchResult("denied", dispatched=True)
             return ProjectAssertionDispatchResult(_sdk_failure_outcome(error), dispatched=True)
+        if self._trace is not None:
+            # Record only usage metadata under the trace's processing permit.
+            self._trace.usage(ordinal, response)
         if not self._authorized(request):
             return ProjectAssertionDispatchResult("denied", dispatched=True)
-        if self._trace is not None:
-            self._trace.usage(ordinal, response)
         status = getattr(response, "status", None)
         if not isinstance(status, str):
             return ProjectAssertionDispatchResult("indeterminate", dispatched=True)

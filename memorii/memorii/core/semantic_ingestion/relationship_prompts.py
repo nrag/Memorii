@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 from pydantic import BaseModel, ConfigDict, Field
 
 from memorii.core.prompts.models import RenderedPrompt
@@ -11,7 +9,9 @@ from memorii.core.prompts.registry import PromptRegistry, RegisteredPromptContra
 from memorii.core.prompts.render import PromptRenderer, redact_variables
 from memorii.core.prompts.runtime_manifest import PromptOwner
 from memorii.core.semantic_ingestion.belief_entity_contracts import Modality, Polarity
-from memorii.core.semantic_ingestion.context_prompts import _decode
+from memorii.core.semantic_ingestion.context_prompts import Normalization, _decode
+
+PAIR_LIMIT = 16
 
 
 class _Strict(BaseModel):
@@ -44,12 +44,44 @@ class LinkReply(_Strict):
 
 
 def relationship_contract(stage: str) -> RegisteredPromptContract:
-    refs = {"catalogue": ("mention_catalogue:v1", CatalogueReply),
-            "links": ("catalogue_relationships:v1", LinkReply)}
+    refs = {
+        "catalogue": ("mention_catalogue:v1", CatalogueReply),
+        "links": ("catalogue_relationships:v1", LinkReply),
+        "guided": ("guided_relationships:v1", LinkReply),
+        "refine": ("semantic_refinement:v1", Normalization),
+    }
     if stage not in refs:
         raise ValueError("unsupported relationship stage")
     ref, model = refs[stage]
     return PromptRegistry().load(ref, owner=PromptOwner.STANZA_ONLY_LUNA_TRANSPORT, output_model=model)
+
+
+def _check_positions(rows: object, *ordinals: str) -> int:
+    # JSON Schema allows integral floats. Slot and occurrence numbers must be strict integers.
+    if not isinstance(rows, list):
+        raise ValueError("expected indexed observation rows")
+    for index, row in enumerate(rows, 1):
+        if (not isinstance(row, dict) or row.get("index") != index
+                or any(type(row.get(key)) is not int for key in ("index", *ordinals))):
+            raise ValueError("invalid observation index or occurrence")
+    return len(rows)
+
+
+def _check_pairs(pairs: object, count: int) -> None:
+    if not isinstance(pairs, list) or len(pairs) > PAIR_LIMIT:
+        raise ValueError("invalid relationship shortlist")
+    seen: set[tuple[int, int]] = set()
+    for pair in pairs:
+        if not isinstance(pair, dict):
+            raise ValueError("expected a relationship pair")
+        left, right = pair.get("left"), pair.get("right")
+        if (type(left) is not int or type(right) is not int or left == right
+                or not 1 <= left <= count or not 1 <= right <= count):
+            raise ValueError("pair requires distinct catalogue positions")
+        key = (min(left, right), max(left, right))
+        if key in seen:
+            raise ValueError("duplicate relationship pair")
+        seen.add(key)
 
 
 def render_relationship(stage: str, observation: dict[str, object]) -> RenderedPrompt:
@@ -60,8 +92,13 @@ def render_relationship(stage: str, observation: dict[str, object]) -> RenderedP
                         forbidden_input_fields=set(policy.forbidden_input_fields)) != variables:
         raise ValueError("observation changes under prompt sanitization")
     rendered = PromptRenderer().render(contract=contract, variables=variables)
-    if json.loads(rendered.user) != observation:
+    if _decode(rendered.user) != observation:
         raise ValueError("rendered observation changed")
+    if stage == "guided":
+        _check_pairs(observation["pairs"], _check_positions(observation["mentions"], "occurrence"))
+    elif stage == "refine":
+        _check_positions(observation["entities"], "occurrence")
+        _check_positions(observation["relationships"], "subject_occurrence", "object_occurrence")
     return rendered
 
 

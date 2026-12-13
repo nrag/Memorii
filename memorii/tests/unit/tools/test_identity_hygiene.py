@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from memorii.tools.identity_hygiene import scan_repository, scan_vineyard_report_identity
 
 REPO_ROOT = Path(__file__).parents[4]
@@ -291,8 +290,14 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
     )
     direct_paths = [
         worlds / name
-        for name in ("producer.py", "replay.py", "replay_context.py", "vineyard.py", "incident_scoring.py")
-    ] + [eval_root / "test_incident_scoring.py", eval_root / "test_source_statement_evidence.py"]
+        for name in ("producer.py", "replay.py", "replay_context.py", "vineyard.py", "incident_scoring.py",
+                     "relationship_comparison.py", "guidance_comparison.py")
+    ] + [
+        eval_root / name for name in (
+            "test_incident_scoring.py", "test_source_statement_evidence.py", "test_guidance_comparison.py",
+            "test_guidance_dispatch.py", "test_relationship_guidance.py", "test_relationship_prompts.py",
+        )
+    ]
     for path in direct_paths:
         path.write_text(f"def {identifier}():\n    pass\n", encoding="utf-8")
     evidence_contract = root / "memorii/memorii/core/semantic_ingestion/belief_entity_contracts.py"

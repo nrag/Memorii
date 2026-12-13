@@ -70,6 +70,8 @@ def implementation_digest() -> str:
             package / "prompts/contextual_verification/v1.yaml",
             package / "prompts/mention_catalogue/v1.yaml",
             package / "prompts/catalogue_relationships/v1.yaml",
+            package / "prompts/guided_relationships/v1.yaml",
+            package / "prompts/semantic_refinement/v1.yaml",
         ],
         "evals": [*evaluator.glob("*.py"), *(evaluator / "belief_worlds").glob("*.py")],
     }
@@ -97,7 +99,7 @@ def prompt_identities() -> dict[str, tuple[str, str]]:
         **{stage: (context_contract(stage).registration_digest, hashlib.sha256(b"[]").hexdigest())
            for stage in ("normalize", "verify")},
         **{"review_" + stage: (relationship_contract(stage).registration_digest, hashlib.sha256(b"[]").hexdigest())
-           for stage in ("catalogue", "links")},
+           for stage in ("catalogue", "links", "guided", "refine")},
     }
 
 
@@ -145,7 +147,9 @@ class DiscoverySession:
                 history.reader.as_of if history else None,
                 history.sources if history else (), history.hints if history else (),
                 relation_registrations=(self.arms["review_catalogue"][0], self.arms["review_links"][0])
-                if self.mode == "catalogue" else None,
+                if self.mode in ("catalogue", "guidance") else None,
+                guidance_registrations=(self.arms["review_guided"][0], self.arms["review_refine"][0])
+                if self.mode == "guidance" else None,
             )
             return self._trial
 
@@ -190,11 +194,17 @@ class DiscoverySession:
                         raise PermissionError("Discovery receipt no longer authorized")
                     trace = self._traces.get(SourceReference.from_message(message))
                     if trace is None:
+                        denied = self._trial if self._trial and self._trial.message == message else None
+                        attempts = denied.output.primary_attempts if denied and denied.output.revoked else ()
                         traces[key] = {
                             "complete": False,
                             "reason": "observation_missing",
                             "origin": None,
-                            "attempts": [],
+                            "attempts": [
+                                {**attempt.model_dump(mode="json"), "input_tokens": None, "output_tokens": None,
+                                 "incomplete_reason": None, "rejection_reason": None}
+                                for attempt in attempts
+                            ],
                             "native_calls": 0,
                             "native_hint_calls": 0,
                             "suggestion_count": 0,

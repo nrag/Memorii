@@ -1306,3 +1306,36 @@ when available. Multiple reasons may apply to one rejected row. A null trace
 or null rows means that stage was unavailable. An empty row list means there
 were no parsed proposals. Raw rejected text is never retained. The independent
 controls use the same support prompt as the links they evaluate.
+
+### Direct comparison with relationship guidance
+
+Use `bash evals/source_extraction/run_relationship_discovery.sh --guidance --check`
+for the offline preflight. To make live calls use the same command without
+`--check`. It uses the same local settings and hidden key prompt. The command
+runs all 27 sources directly through the extractor and writes `guidance.json`,
+`controls.json` and `comparison.json` to a fresh private directory. With all
+stages dispatched it costs 272 calls before retries and at most 326 including
+controls. A failed or unnecessary review can reduce this count.
+
+Every message has one primary result and one shared mention catalogue.
+Only the original result can advance history. In `comparison.json` inspect
+`arms.catalogue` for the control and the following independent comparisons.
+
+- `retained` exposes extra exact Stanza occurrences as untyped link choices.
+  `retention` counts newly selectable and omitted slots. Unused slots earn no credit.
+- `guided` uses the original slots and up to 16 unordered suggestions.
+  `endpoints` counts reviewed relationships with both endpoints available,
+  suggested pairs and proposed and bound links. Suggestions never establish a fact.
+- `refined` starts with the screened control. Its `edits` distinguish type
+  changes and predicate edits, including unsupported edits restored to their
+  original labels. Failure to verify leaves the effective view unavailable.
+
+Read `comparisons.screened` for the change on the paired messages. A missing
+view contributes no predictions to full scores. Paired scores use only
+messages available to both sides. A single lost correct row disqualifies a
+gain even if there are more gains elsewhere. The result never switches the
+default. The graph and provisional evidence are measured once, on the original
+paths. `incremental_cost` counts additional requests per variant. Zero-cost
+reuse is explicit. `all_calls` counts shared requests and controls only once.
+A missing token count propagates to the affected total. Control failure or an
+incomplete comparison makes the result inconclusive.

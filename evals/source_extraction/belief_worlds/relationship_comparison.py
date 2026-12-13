@@ -8,7 +8,15 @@ from collections import Counter
 from pathlib import Path
 
 from .context_comparison import _pair, _raw, _total, _traceability
-from .context_run import CATALOGUE_STAGES, CATALOGUE_VIEWS, attempt_cost
+from .context_run import CATALOGUE_STAGES, CATALOGUE_VIEWS, GUIDANCE_ARMS, attempt_cost
+from .guidance_comparison import (
+    check_links,
+    endpoint_diagnostics,
+    measure_variant,
+    validate_precision,
+    validate_primary_cost,
+    validate_projection,
+)
 from .statement_comparison import compare_profiles
 
 
@@ -31,13 +39,7 @@ def _views(report: dict) -> dict:
                 raise ValueError("Missing or unearned candidate view")
             if completed:
                 expected.append(key)
-        if (projection["available"] != expected or list(projection["strict"]["cases"]) != keys
-                or list(projection["per_message_precision"]) != keys
-                or any(projection["precision"][field] != projection["strict"][field]
-                       or projection["strict"][field]["expected"] != raw["strict"][field]["expected"]
-                       for field in ("entities", "relationships"))):
-            raise ValueError("Inconsistent discovery scores")
-        views[name] = {**projection, "available": [key for key in expected if key in raw["available"]]}
+        views[name] = validate_projection(projection, keys, expected, raw)
     return views
 
 
@@ -70,7 +72,10 @@ def _binding_summary(cases: dict[str, dict]) -> dict:
 
 
 def compare_relationships(report: dict, controls: dict) -> dict:
-    result = compare_profiles(("catalogue",), (report,))
+    profile = report["discovery"]["profile"]
+    if profile not in ("catalogue", "guidance"):
+        raise ValueError("Expected a catalogue or guidance experiment")
+    result = compare_profiles((profile,), (report,))
     if result["reasons"] or report["prior"] != "incremental_in_memory":
         raise ValueError("Incompatible discovery receipts " + ", ".join(result["reasons"]))
     shared = report["discovery"]["shared"]
@@ -79,19 +84,31 @@ def compare_relationships(report: dict, controls: dict) -> dict:
             or set(controls["cases"]) != {"en", "es"}):
         raise ValueError("Incompatible verifier controls")
     context = report["context"]
+    variants = context.get("variants", {})
+    if set(variants) != (set(GUIDANCE_ARMS) if profile == "guidance" else set()):
+        raise ValueError("Missing or unexpected guidance arms")
     cases = list(context["cases"].values())
     attempts = [item for case in cases for item in case["attempts"]]
     review_cost = attempt_cost(attempts)
+    extra = [attempt for v in variants.values() for c in v["cases"].values() for attempt in c["attempts"]]
     if (any(attempt_cost([item for item in attempts if item["stage"] == stage]) != context["cost"][stage]
             for stage in CATALOGUE_STAGES)
-            or report["counts"]["review_dispatches"] != review_cost["dispatches"]
+            or report["counts"]["review_dispatches"] != review_cost["dispatches"] + attempt_cost(extra)["dispatches"]
             or attempt_cost([case["attempt"] for case in controls["cases"].values()]) != controls["cost"]):
         raise ValueError("Inconsistent secondary call counts")
     views = _views(report)
-    arm = result["arms"]["catalogue"]
+    validate_precision(views["raw"])
+    validate_primary_cost(report)
+    arm = result["arms"].pop(profile)
+    result["arms"]["catalogue"] = arm
+    for case in cases:
+        check_links(case, case["proposals"].get("expanded"))
     arm["review_cost"] = context["cost"]
     arm["binding"] = _binding_summary(context["cases"])
     arm["all_calls"] = _total([arm["cost"], review_cost])
+    arm["dispatch_bounds"] = {
+        key: bound + review_cost["dispatches"] for key, bound in report["counts"]["primary_attempt_bounds"].items()
+    }
     arm["review_outcomes"] = dict(Counter(a["stage"] + "/" + a["outcome"] for a in attempts))
     arm["review_reasons"] = dict(Counter(a["stage"] + "/" + a["reason"] for a in attempts if a["reason"]))
     arm["binding_rejections"] = dict(Counter(
@@ -103,7 +120,7 @@ def compare_relationships(report: dict, controls: dict) -> dict:
     arm["origins"] = dict(Counter(row["result"]["source_diagnostics"]["origin"] or "unknown"
                                  for row in report["cases"]))
     for field in ("elapsed_p50_ms", "elapsed_p95_ms"):
-        arm["total_" + field] = context[field]
+        (result if variants else arm)["total_" + field] = context[field]
     for name, view in views.items():
         arm[name + "_metrics"] = view["precision"]
         arm[name + "_available"] = len(view["available"])
@@ -131,6 +148,24 @@ def compare_relationships(report: dict, controls: dict) -> dict:
         result["independent_checks_passed"] and result["controls_passed"] and arm["added_links"] > 0
         and all(pair["status"] == "measured" for pair in result["projections"].values())
     ) else "inconclusive"
+    if variants:
+        checks = result["controls_passed"] and result["independent_checks_passed"]
+        arm["endpoints"] = endpoint_diagnostics(context["cases"], views["raw"]["strict"])
+        for name, variant in variants.items():
+            measured = measure_variant(name, variant, context["cases"], views, checks)
+            if name != "refined":
+                measured["binding"] = _binding_summary(variant["cases"])
+            result["arms"][name] = measured
+            if any(pair["status"] != "measured" for pair in measured["comparisons"].values()):
+                result["status"] = "inconclusive"
+        result["all_calls"] = _total([result["all_calls"], attempt_cost(extra)])
+        result["dispatch_bounds"] = {
+            key: bound + controls["cost"]["dispatches"]
+            for key, bound in report["counts"]["live_provider_attempt_bounds"].items()
+        }
+        result["run_id"] = report["discovery"]["run_id"]
+        result["selection_sha256"] = report["discovery"]["selection_sha256"]
+        result["shared_sha256"] = report["discovery"]["shared_sha256"]
     result["decision"] = "keep_control"
     return result
 
@@ -139,8 +174,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     directory = parser.parse_args().directory
+    reports = [directory / f"{p}.json" for p in ("catalogue", "guidance") if (directory / f"{p}.json").is_file()]
+    if len(reports) != 1:
+        parser.error("Expected one extraction report in the comparison directory")
+    report = json.loads(reports[0].read_bytes())
+    if report["discovery"]["profile"] != reports[0].stem:
+        parser.error("Extraction report does not match the selected profile")
     result = compare_relationships(
-        json.loads((directory / "catalogue.json").read_bytes()),
+        report,
         json.loads((directory / "controls.json").read_bytes()),
     )
     print(json.dumps(result, indent=2, ensure_ascii=False))
