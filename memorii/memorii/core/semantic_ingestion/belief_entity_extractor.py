@@ -40,6 +40,7 @@ from memorii.core.semantic_ingestion.belief_entity_conversation_proof import (
     verify_conversation_proof,
 )
 from memorii.core.semantic_ingestion.belief_entity_discovery import (
+    CATALOGUE_MODES,
     CONTEXT_MODES,
     STATEMENT_MODES,
     DiscoveryProfile,
@@ -227,7 +228,8 @@ class BeliefAwareEntityExtractor:
         profile = self._discovery
         if (not profile or not profile.permits_trial or not profile.permits_trial(trial)
                 or (profile.mode == "guidance") != (trial.guidance_registrations is not None)
-                or (profile.mode in ("catalogue", "guidance")) != (trial.relation_registrations is not None)
+                or (profile.mode == "experiments") != (trial.experiment_registrations is not None)
+                or (profile.mode in CATALOGUE_MODES) != (trial.relation_registrations is not None)
                 or not trial.active(profile.registration)):
             return False
         for item in (*trial.sources, trial.message):
@@ -668,6 +670,13 @@ class BeliefAwareEntityExtractor:
                 trace.finish_denied(stage)
                 raise PermissionError("Trial access expired during extraction")
             trial.output.trace = trace
+            if trial.experiment_registrations is not None:
+                from memorii.core.semantic_ingestion.experiment_review import review_mentions
+
+                review_mentions(trial, result, trace)
+                if not current():
+                    trace.finish_denied(stage)
+                    raise PermissionError("Trial access expired during local recovery")
             trace.finish(result)
             trial.review(result, ReviewClient(self._model, self._credentials, current, self._sdk))
             if not current():

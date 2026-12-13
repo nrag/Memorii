@@ -18,7 +18,9 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceReference,
 )
 from memorii.core.semantic_ingestion.belief_entity_discovery import (
+    CATALOGUE_MODES,
     CONTEXT_MODES,
+    EXPERIMENT_STAGES,
     INCREMENTAL_MODES,
     STATEMENT_MODES,
     DiscoveryProfile,
@@ -72,6 +74,9 @@ def implementation_digest() -> str:
             package / "prompts/catalogue_relationships/v1.yaml",
             package / "prompts/guided_relationships/v1.yaml",
             package / "prompts/semantic_refinement/v1.yaml",
+            package / "prompts/mention_typing/v1.yaml",
+            package / "prompts/proposition_frames/v1.yaml",
+            package / "prompts/proposition_links/v1.yaml",
         ],
         "evals": [*evaluator.glob("*.py"), *(evaluator / "belief_worlds").glob("*.py")],
     }
@@ -99,7 +104,7 @@ def prompt_identities() -> dict[str, tuple[str, str]]:
         **{stage: (context_contract(stage).registration_digest, hashlib.sha256(b"[]").hexdigest())
            for stage in ("normalize", "verify")},
         **{"review_" + stage: (relationship_contract(stage).registration_digest, hashlib.sha256(b"[]").hexdigest())
-           for stage in ("catalogue", "links", "guided", "refine")},
+           for stage in ("catalogue", "links", "guided", "refine", *EXPERIMENT_STAGES)},
     }
 
 
@@ -147,9 +152,11 @@ class DiscoverySession:
                 history.reader.as_of if history else None,
                 history.sources if history else (), history.hints if history else (),
                 relation_registrations=(self.arms["review_catalogue"][0], self.arms["review_links"][0])
-                if self.mode in ("catalogue", "guidance") else None,
+                if self.mode in CATALOGUE_MODES else None,
                 guidance_registrations=(self.arms["review_guided"][0], self.arms["review_refine"][0])
                 if self.mode == "guidance" else None,
+                experiment_registrations=(self.arms["review_types"][0], self.arms["review_frames"][0],
+                                          self.arms["review_project"][0]) if self.mode == "experiments" else None,
             )
             return self._trial
 

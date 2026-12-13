@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from time import perf_counter
 from typing import TYPE_CHECKING, TypeVar
@@ -19,7 +19,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     ResolvedStage,
     SourceMessage,
 )
-from memorii.core.semantic_ingestion.belief_entity_discovery import DiscoveryTrace, _usage
+from memorii.core.semantic_ingestion.belief_entity_discovery import EXPERIMENT_STAGES, DiscoveryTrace, _usage
 from memorii.core.semantic_ingestion.context_prompts import (
     SchemaHint,
     Verification,
@@ -44,7 +44,8 @@ from memorii.core.semantic_ingestion.stanza_only_luna_transport import _call_res
 from memorii.core.semantic_ingestion.statement_extraction import MentionSuggestion
 
 if TYPE_CHECKING:
-    from memorii.core.semantic_ingestion.relationship_candidates import Catalogue
+    from memorii.core.semantic_ingestion.relationship_candidates import Catalogue, Discovery
+    from memorii.core.semantic_ingestion.relationship_prompts import Frame
 
 _T = TypeVar("_T")
 
@@ -66,6 +67,7 @@ class ReviewClient:
     credentials: Callable[[], str | None]
     permitted: Callable[[], bool]
     sdk: OpenAIResponsesSdkFactory | None = None
+    require_incomplete_model: bool = False
 
     def request(self, attempt: ReviewAttempt, observation: dict[str, object], bind: Callable[[str], _T]) -> _T | None:
         started = perf_counter()
@@ -83,7 +85,7 @@ class ReviewClient:
             attempt.reason = "credentials"
             return None
         try:
-            relationship_stage = attempt.stage in ("catalogue", "links", "guided", "refine")
+            relationship_stage = attempt.stage in ("catalogue", "links", "guided", "refine", *EXPERIMENT_STAGES)
             renderer = render_relationship if relationship_stage else render_review
             rendered = renderer(attempt.stage, observation)
             factory, sdk_error = _responses_sdk(self.sdk)
@@ -111,6 +113,9 @@ class ReviewClient:
             return None
         status = getattr(response, "status", None)
         if status == "incomplete":
+            if self.require_incomplete_model and attempt.stage == "verify" and getattr(response, "model", None) != self.model:
+                attempt.outcome, attempt.reason = "malformed", "envelope_or_model"
+                return None
             attempt.outcome = "incomplete"
             reason = getattr(getattr(response, "incomplete_details", None), "reason", None)
             attempt.reason = reason if reason in ("max_output_tokens", "content_filter") else "other"
@@ -155,6 +160,8 @@ class TrialOutput:
     sentences: tuple[SyntaxSentence, ...] = ()
     variants: dict[str, TrialOutput] = field(default_factory=dict)
     pairs: tuple[tuple[int, int], ...] = ()
+    frames: tuple[Frame, ...] = ()
+    frame_indices: tuple[int, ...] = ()
     reused_control: bool = False
     revoked: bool = False
     primary_attempts: tuple[DispatchDiagnostic, ...] = ()
@@ -174,14 +181,16 @@ class TrialOutput:
         self.rejections.clear()
         self.decisions = ()
         self.pairs = ()
+        self.frames = ()
+        self.frame_indices = ()
         self.reused_control = False
         for attempt in self.attempts:
             attempt.reason = None
         for variant in self.variants.values():
             variant.revoke()
 
-    def discover_links(self, catalogue: Catalogue, client: ReviewClient) -> None:
-        links, verify = self.attempts[-2:]
+    def discover_links(self, catalogue: Catalogue, client: ReviewClient) -> Discovery | None:
+        links = self.attempts[-2]
         self.binding_trace = catalogue.trace()
         if len(catalogue.slots) < 2:
             links.outcome = "no_candidates"
@@ -193,11 +202,15 @@ class TrialOutput:
                 observation["pairs"] = [{"left": left, "right": right} for left, right in self.pairs]
             discovery = client.request(links, observation, lambda text: catalogue.bind(parse_links(text)))
             if discovery is None:
-                return
-        self.binding_trace = catalogue.trace(discovery.receipts)
+                return None
+        self.screen_discovery(discovery, client)
+        return discovery
+
+    def screen_discovery(self, discovery: Discovery, client: ReviewClient) -> None:
+        self.binding_trace = discovery.catalogue.trace(discovery.receipts)
         self.rejections["links"] = discovery.rejections
         self.views["combined"] = discovery.combined
-        self.verify_changes(client, verify, tuple(row.member_id for row in discovery.new_links),
+        self.verify_changes(client, self.attempts[-1], tuple(row.member_id for row in discovery.new_links),
                             discovery.observation, discovery.screen)
 
     def verify_changes(self, client: ReviewClient, attempt: ReviewAttempt, members: tuple[str, ...],
@@ -233,9 +246,18 @@ class ContextTrial:
     hints: tuple[SchemaHint, ...] = ()
     relation_registrations: tuple[str, str] | None = None
     guidance_registrations: tuple[str, str] | None = None
+    experiment_registrations: tuple[str, str, str] | None = None
     output: TrialOutput = field(default_factory=TrialOutput, init=False)
 
     def __post_init__(self) -> None:
+        if self.experiment_registrations is not None:
+            if self.relation_registrations is None or self.guidance_registrations is not None:
+                raise ValueError("Experiments require the control catalogue and exclude guidance")
+            for name, stages in (("recovery", ("verify", "verify")), ("typing", ("types",)),
+                                 ("propositions", ("frames", "project", "verify"))):
+                self.output.variants[name] = TrialOutput(attempts=[
+                    ReviewAttempt(stage, "dependency_unavailable") for stage in stages
+                ])
         if self.guidance_registrations is not None:
             if self.relation_registrations is None:
                 raise ValueError("Guidance requires the control catalogue")
@@ -253,13 +275,18 @@ class ContextTrial:
         if self.output.revoked or not self.current():
             return False
         try:
-            if self.guidance_registrations is not None:
-                if primary_registration is not None and primary_registration != context_contract("phrases").registration_digest:
-                    return False
-                if self.guidance_registrations != tuple(
-                    relationship_contract(stage).registration_digest for stage in ("guided", "refine")
-                ):
-                    return False
+            if ((self.guidance_registrations is not None or self.experiment_registrations is not None)
+                    and primary_registration is not None
+                    and primary_registration != context_contract("phrases").registration_digest):
+                return False
+            if self.experiment_registrations is not None and self.experiment_registrations != tuple(
+                relationship_contract(stage).registration_digest for stage in EXPERIMENT_STAGES
+            ):
+                return False
+            if self.guidance_registrations is not None and self.guidance_registrations != tuple(
+                relationship_contract(stage).registration_digest for stage in ("guided", "refine")
+            ):
+                return False
             if self.relation_registrations is not None and self.relation_registrations != tuple(
                 relationship_contract(stage).registration_digest for stage in ("catalogue", "links")
             ):
@@ -320,6 +347,8 @@ class ContextTrial:
                 or diagnostics.dispatches[-1].outcome != "accepted"):
             mentions.outcome = "primary_unavailable"
             return
+        if self.experiment_registrations is not None:
+            out.variants["recovery"].views["mentions"] = raw
         try:
             request = prepare_catalogue(self.message, raw, out.suggestions, self.hints)
         except ValueError:
@@ -331,7 +360,13 @@ class ContextTrial:
             return
         out.rejections["catalogue"] = catalogue.rejections
         out.views.update(typed=catalogue.typed, expanded=catalogue.expanded)
-        out.discover_links(catalogue, client)
+        if self.experiment_registrations is not None:
+            client = replace(client, require_incomplete_model=True)
+        discovery = out.discover_links(catalogue, client)
+        if self.experiment_registrations is not None and not out.revoked:
+            from memorii.core.semantic_ingestion.experiment_review import review_experiments
+
+            review_experiments(catalogue, discovery, out, client)
         if self.guidance_registrations is not None and not out.revoked:
             from memorii.core.semantic_ingestion.guidance_review import review_variants
 

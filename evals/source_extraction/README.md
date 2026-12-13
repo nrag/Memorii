@@ -1339,3 +1339,33 @@ paths. `incremental_cost` counts additional requests per variant. Zero-cost
 reuse is explicit. `all_calls` counts shared requests and controls only once.
 A missing token count propagates to the affected total. Control failure or an
 incomplete comparison makes the result inconclusive.
+
+### Compare mention recovery, entity typing and proposition frames
+
+Run `bash evals/source_extraction/run_relationship_discovery.sh --experiments --check`
+with the same local model settings. Drop `--check` for paid requests. The launcher
+accepts an exported key or prompts privately. It uses the direct class for the
+25-message history, then forks that history for each of two continuations.
+It writes `experiments.json`, `controls.json` and `comparison.json` inside a
+fresh private directory. The default model is configurable with
+`MEMORII_EXTRACTION_MODEL`. With one primary attempt and every ordinary stage
+needed, expect 218 requests including two control calls. With primary retries and
+two-part verification on every eligible message the upper bound is 299.
+The arms share one primary and A+B catalogue per eligible message.
+
+- `arms.catalogue` records the unchanged control. Only the original assessed
+  extraction advances history. The provisional graph still uses the control.
+- `arms.recovery.adapter_recovery` compares independently valid literal mentions
+  with actual returned results on adapter failures. `new_screens` compares
+  newly verified links with unscreened candidates. `partial_screens` never count
+  as complete. Reused screens cost no extra calls.
+- `arms.typing.comparisons.typed` measures type edits on the same screened spans
+  and relationships. A null decision leaves the original type intact.
+- `arms.propositions.diagnostics` counts selectable endpoints, pairs together in
+  one validated frame and directed pairs that bound. `new_links_only` excludes
+  inherited links. `verification_change` shows gains and losses when the
+  independent verifier filters those new links. Proposed roles have no gold score.
+
+Full scores use all 27 messages. Paired changes require both views. The run
+reports extra costs separately, charges shared calls once, and never promotes
+a variant. Recovered mentions and verifier opinions have no write authority.

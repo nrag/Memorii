@@ -291,11 +291,12 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
     direct_paths = [
         worlds / name
         for name in ("producer.py", "replay.py", "replay_context.py", "vineyard.py", "incident_scoring.py",
-                     "relationship_comparison.py", "guidance_comparison.py")
+                     "relationship_comparison.py", "guidance_comparison.py", "experiment_comparison.py")
     ] + [
         eval_root / name for name in (
             "test_incident_scoring.py", "test_source_statement_evidence.py", "test_guidance_comparison.py",
             "test_guidance_dispatch.py", "test_relationship_guidance.py", "test_relationship_prompts.py",
+            "test_experiment_candidates.py", "test_experiment_dispatch.py", "test_experiment_comparison.py",
         )
     ]
     for path in direct_paths:

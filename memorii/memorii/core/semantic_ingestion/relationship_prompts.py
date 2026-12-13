@@ -9,7 +9,7 @@ from memorii.core.prompts.registry import PromptRegistry, RegisteredPromptContra
 from memorii.core.prompts.render import PromptRenderer, redact_variables
 from memorii.core.prompts.runtime_manifest import PromptOwner
 from memorii.core.semantic_ingestion.belief_entity_contracts import Modality, Polarity
-from memorii.core.semantic_ingestion.context_prompts import Normalization, _decode
+from memorii.core.semantic_ingestion.context_prompts import EntityNormalization, Normalization, _decode
 
 PAIR_LIMIT = 16
 
@@ -43,12 +43,48 @@ class LinkReply(_Strict):
     relationships: list[Link] = Field(max_length=48)
 
 
+class TypeReply(_Strict):
+    entities: list[EntityNormalization] = Field(max_length=64)
+
+
+class Participant(_Strict):
+    index: int = Field(ge=1, le=64)
+    role: str = Field(min_length=1, max_length=160)
+
+
+class Frame(_Strict):
+    evidence: str = Field(min_length=1, max_length=4096)
+    occurrence: int = Field(ge=1)
+    participants: list[Participant] = Field(min_length=2, max_length=16)
+
+
+class FrameReply(_Strict):
+    frames: list[Frame] = Field(max_length=24)
+
+
+class Projection(_Strict):
+    frame: int = Field(ge=1, le=24)
+    subject: int = Field(ge=1, le=64)
+    object: int = Field(ge=1, le=64)
+    predicate: str = Field(min_length=1, max_length=160)
+    polarity: Polarity
+    modality: Modality
+    attribution: int | None = Field(ge=1, le=64)
+
+
+class ProjectionReply(_Strict):
+    relationships: list[Projection] = Field(max_length=48)
+
+
 def relationship_contract(stage: str) -> RegisteredPromptContract:
     refs = {
         "catalogue": ("mention_catalogue:v1", CatalogueReply),
         "links": ("catalogue_relationships:v1", LinkReply),
         "guided": ("guided_relationships:v1", LinkReply),
         "refine": ("semantic_refinement:v1", Normalization),
+        "types": ("mention_typing:v1", TypeReply),
+        "frames": ("proposition_frames:v1", FrameReply),
+        "project": ("proposition_links:v1", ProjectionReply),
     }
     if stage not in refs:
         raise ValueError("unsupported relationship stage")
@@ -96,9 +132,17 @@ def render_relationship(stage: str, observation: dict[str, object]) -> RenderedP
         raise ValueError("rendered observation changed")
     if stage == "guided":
         _check_pairs(observation["pairs"], _check_positions(observation["mentions"], "occurrence"))
-    elif stage == "refine":
+    elif stage in ("refine", "types"):
         _check_positions(observation["entities"], "occurrence")
-        _check_positions(observation["relationships"], "subject_occurrence", "object_occurrence")
+        if stage == "refine":
+            _check_positions(observation["relationships"], "subject_occurrence", "object_occurrence")
+    elif stage in ("frames", "project"):
+        count = _check_positions(observation["mentions"], "occurrence")
+        if stage == "project":
+            for frame in FrameReply.model_validate({"frames": observation["frames"]}).frames:
+                indices = {item.index for item in frame.participants}
+                if len(indices) != len(frame.participants) or max(indices) > count:
+                    raise ValueError("frame requires distinct catalogue positions")
     return rendered
 
 
@@ -108,3 +152,15 @@ def parse_catalogue(text: str) -> CatalogueReply:
 
 def parse_links(text: str) -> LinkReply:
     return LinkReply.model_validate(_decode(text))
+
+
+def parse_types(text: str) -> TypeReply:
+    return TypeReply.model_validate(_decode(text))
+
+
+def parse_frames(text: str) -> FrameReply:
+    return FrameReply.model_validate(_decode(text))
+
+
+def parse_project(text: str) -> ProjectionReply:
+    return ProjectionReply.model_validate(_decode(text))

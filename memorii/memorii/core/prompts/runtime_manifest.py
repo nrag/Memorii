@@ -199,6 +199,7 @@ def prompt_runtime_registrations() -> dict[str, PromptRuntimeRegistration]:
           for ref in ("source_mention_graph:v1", "source_event_graph:v1", "source_phrase_graph:v1",
                       "contextual_normalization:v1", "contextual_verification:v1",
                       "mention_catalogue:v1", "catalogue_relationships:v1",
-                      "guided_relationships:v1", "semantic_refinement:v1")],
+                      "guided_relationships:v1", "semantic_refinement:v1",
+                      "mention_typing:v1", "proposition_frames:v1", "proposition_links:v1")],
     ]
     return {entry.prompt_ref: entry for entry in entries}

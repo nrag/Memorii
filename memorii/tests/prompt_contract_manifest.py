@@ -630,6 +630,28 @@ PROMPT_CONTRACT_MANIFEST = PromptContractManifest(
                 "context": [],
             }, {"entities": [{"index": 1, "label": None}, {"index": 2, "label": "musical instrument"}],
                 "relationships": [{"index": 1, "label": "tunes", "reverse": False}]}),
+            ("mention_typing:v1", {
+                "source_text": "El prisma dispersa la luz.",
+                "entities": [{"index": 1, "quote": "prisma", "occurrence": 1, "type_label": None},
+                             {"index": 2, "quote": "luz", "occurrence": 1, "type_label": "radiation"}],
+                "context": [],
+            }, {"entities": [{"index": 1, "label": "optical_element"}, {"index": 2, "label": None}]}),
+            ("proposition_frames:v1", {
+                "source_text": "El prisma dispersa la luz.",
+                "mentions": [{"index": 1, "quote": "prisma", "occurrence": 1, "label": None},
+                             {"index": 2, "quote": "luz", "occurrence": 1, "label": "radiation"}],
+                "context": [],
+            }, {"frames": [{"evidence": "El prisma dispersa la luz.", "occurrence": 1,
+                            "participants": [{"index": 1, "role": "disperser"}, {"index": 2, "role": "beam"}]}]}),
+            ("proposition_links:v1", {
+                "source_text": "The tapestry was woven by Ivo.",
+                "mentions": [{"index": 1, "quote": "tapestry", "occurrence": 1, "label": None},
+                             {"index": 2, "quote": "Ivo", "occurrence": 1, "label": None}],
+                "context": [],
+                "frames": [{"evidence": "The tapestry was woven by Ivo.", "occurrence": 1,
+                            "participants": [{"index": 1, "role": "work"}, {"index": 2, "role": "weaver"}]}],
+            }, {"relationships": [{"frame": 1, "subject": 2, "object": 1, "predicate": "wove",
+                                   "polarity": "positive", "modality": "asserted", "attribution": None}]}),
         )],
         PromptContractManifestEntry(
             prompt_ref="promotion_decision:v1",

@@ -32,6 +32,7 @@ from memorii.core.semantic_ingestion.contracts import (
     ProviderMention,
     ProviderSemanticProposal,
 )
+from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph
 
 if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.context_dispatch import ContextTrial
@@ -39,8 +40,11 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.stanza_only_position_graph import PositionBindings
 
 _LOG = logging.getLogger(__name__)
-Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental", "catalogue", "guidance"]
-INCREMENTAL_MODES = ("incremental", "catalogue", "guidance")
+Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental", "catalogue",
+               "guidance", "experiments"]
+CATALOGUE_MODES = ("catalogue", "guidance", "experiments")
+INCREMENTAL_MODES = ("incremental", *CATALOGUE_MODES)
+EXPERIMENT_STAGES = ("types", "frames", "project")
 CONTEXT_MODES = ("phrases", *INCREMENTAL_MODES)
 STATEMENT_MODES = ("expanded", "suggested", "events", *CONTEXT_MODES)
 Origin = Literal["luna", "stanza", "proof", "inference"]
@@ -80,7 +84,7 @@ def statement_selection(original: str, mode: str, registration: str, examples: s
         return original
     if mode == "indexed":
         return selection_digest(original, registration)
-    if mode in ("catalogue", "guidance"):
+    if mode in CATALOGUE_MODES:
         from memorii.core.semantic_ingestion.context_prompts import context_contract
         from memorii.core.semantic_ingestion.relationship_prompts import PAIR_LIMIT, relationship_contract
 
@@ -94,6 +98,11 @@ def statement_selection(original: str, mode: str, registration: str, examples: s
             selection.extend([
                 "relationship_guidance:v1", PAIR_LIMIT,
                 *[relationship_contract(stage).registration_digest for stage in ("guided", "refine")],
+            ])
+        if mode == "experiments":
+            selection.extend([
+                "independent_extraction:v1",
+                *[relationship_contract(stage).registration_digest for stage in EXPERIMENT_STAGES],
             ])
         return sha256(json.dumps(selection, separators=(",", ":")).encode()).hexdigest()
     if mode in CONTEXT_MODES:
@@ -239,6 +248,25 @@ class _NativeRows:
     action_states: tuple[ProviderActionState, ...]
 
 
+@dataclass(frozen=True)
+class _PendingMentions:
+    ordinal: int
+    mentions: tuple[tuple[str, int, str], ...] | None
+
+    @classmethod
+    def from_graph(cls, ordinal: int, graph: _Graph) -> _PendingMentions:
+        # Match the adapter's top-level ID space before retaining any independent fields.
+        identifiers = [
+            *(f"entity:{item.id}" for item in graph.entities),
+            *(f"event-state:{item.id}" for item in graph.entities if item.state != "none"),
+            *(f"relationship:{i}" for i in range(1, len(graph.relationships) + 1)),
+            *(item.id for item in (*graph.action_states, *graph.corrections, *graph.retractions)),
+        ]
+        if len(identifiers) != len(set(identifiers)):
+            return cls(ordinal, None)
+        return cls(ordinal, tuple((item.quote, item.occurrence, item.type) for item in graph.entities))
+
+
 class DiscoveryTrace:
     """All captures are source-local, bounded and explicitly unavailable on observation failure."""
 
@@ -258,6 +286,7 @@ class DiscoveryTrace:
         self._tokens: dict[int, tuple[int | None, int | None]] = {}
         self._attempts: tuple[DispatchDiagnostic, ...] = ()
         self._ordinal = 0
+        self._pending: _PendingMentions | None = None
         self._origin: Origin = "luna"
         self._failure: str | None = None
         self._elapsed = 0.0
@@ -359,6 +388,24 @@ class DiscoveryTrace:
 
     def invalid_response(self, ordinal: int, reason: str) -> None:
         self._rejections[ordinal] = reason
+        if self._profile.mode == "experiments":
+            self._stages["received"] = _Observation("unavailable", reason)
+            self._indices.clear()
+            if reason != "adapter":
+                self._pending = None
+
+    def take_mentions(self, result: ExtractionResult) -> _PendingMentions | None:
+        """Consume candidates only from this source's final rejected adapter dispatch."""
+        pending, self._pending = self._pending, None
+        diagnostics = result.source_diagnostics
+        if (pending is None or self._failure or diagnostics.fallback_attempted or not diagnostics.dispatches
+                or result.source != SourceReference.from_message(self._message) or not self.allowed):
+            return None
+        last = diagnostics.dispatches[-1]
+        if (last.dispatched and last.outcome == "rejected" and last.ordinal == self._ordinal == pending.ordinal
+                and self._rejections.get(last.ordinal) == "adapter"):
+            return pending
+        return None
 
     def usage(self, ordinal: int, response: object) -> None:
         if not self.allowed:
@@ -393,6 +440,8 @@ class DiscoveryTrace:
         self.capture("received", lambda: self._received(graph))
 
     def _received(self, graph: BaseModel) -> None:
+        if self._profile.mode == "experiments" and isinstance(graph, _Graph):
+            self._pending = _PendingMentions.from_graph(self._ordinal, graph)
         data = graph.model_dump(mode="python")
         text = self._message.text
         indexed = self._profile.mode == "indexed"
@@ -518,6 +567,7 @@ class DiscoveryTrace:
 
     def begin(self, ordinal: int) -> None:
         self._ordinal = ordinal
+        self._pending = None
 
     def hint_analysis(self) -> DiscoveryTrace:
         # Keep local generator rows out of the provider trace unless recovery is selected.
@@ -773,6 +823,7 @@ class DiscoveryTrace:
 
     def revoke(self) -> None:
         """Discard semantic material even when this trace was already published."""
+        self._pending = None
         self._failure = "permission_lost"
         self._result_origin = None
         self._stages = {stage: _Observation("unavailable") for stage in _STAGES}
@@ -783,13 +834,31 @@ class DiscoveryTrace:
         self._rejections.clear()
         self._suggestions = 0
 
+    def _redact_rejected(self, result: ExtractionResult) -> None:
+        # Transport can reject just one member, including a group with provider-named children.
+        # Preserve the generated row keys, ancestry, offsets and closed reasons for loss analysis.
+        rejected = {entry.member_id for entry in result.source_diagnostics.members
+                    if entry.stage in ("transport", "binding") and entry.disposition == "rejected"}
+        rejected.update(row.member for stage in ("converted", "bound") for row in self._stages[stage].rows
+                        if row.origin == "luna" and row.kind == "rejection")
+        hidden: set[str] = set()
+        for name in ("received", "converted", "bound"):
+            rows = self._stages[name].rows
+            for i, row in enumerate(rows):
+                if row.origin == "luna" and (row.member in rejected or hidden.intersection(row.parents)):
+                    hidden.add(row.key)
+                    rows[i] = row.model_copy(update={"member": row.key, "label": None})
+
     def finish(self, result: ExtractionResult) -> None:
+        self._pending = None
         if result.source != SourceReference.from_message(self._message):
             raise ValueError("Discovery result source mismatch")
         self._result_origin = result.source_diagnostics.origin
         self._attempts = result.source_diagnostics.dispatches
         self._elapsed = (perf_counter() - self._started) * 1000
         self.capture("returned", lambda: self._returned(result))
+        if self._profile.mode == "experiments":
+            self._redact_rejected(result)
         self._publish(result.source)
 
     def finish_denied(self, source: SourceStage) -> None:

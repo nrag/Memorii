@@ -6,9 +6,12 @@ profile=catalogue
 if [[ ${1:-} == --guidance ]]; then
   profile=guidance
   shift
+elif [[ ${1:-} == --experiments ]]; then
+  profile=experiments
+  shift
 fi
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --check ) ]]; then
-  echo "Usage: bash run_relationship_discovery.sh [--guidance] [--check]" >&2
+  echo "Usage: bash run_relationship_discovery.sh [--guidance | --experiments] [--check]" >&2
   exit 2
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -55,6 +58,8 @@ result=0
 echo "Running $profile with one direct extraction per message and independent reviews."
 if [[ $profile == guidance ]]; then
   echo "Comparing retained mentions, guided links and semantic refinement against the shared control."
+elif [[ $profile == experiments ]]; then
+  echo "Comparing recovery, entity typing and propositions against one shared A+B catalogue."
 fi
 "$python" -W error evals/source_extraction/run_belief_world_evals.py \
   --world vineyard --extract-only --backend live --discovery "$profile" --allow-prior-schema \

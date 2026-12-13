@@ -9,7 +9,10 @@ from memorii.core.semantic_ingestion import context_prompts
 from memorii.core.semantic_ingestion.relationship_prompts import (
     PAIR_LIMIT,
     parse_catalogue,
+    parse_frames,
     parse_links,
+    parse_project,
+    parse_types,
     relationship_contract,
     render_relationship,
 )
@@ -141,3 +144,110 @@ def test_guidance_rejects_duplicate_and_nonfinite_json(parse: Callable[[str], ob
         parse('{"relationships":[{"index":1,"index":2}]}')
     with pytest.raises(ValueError, match="nonfinite JSON number"):
         parse('{"relationships":[{"index":Infinity}]}')
+
+
+@pytest.mark.parametrize(("parse", "key"), [
+    (parse_types, "entities"), (parse_frames, "frames"), (parse_project, "relationships"),
+])
+def test_experiment_replies_require_one_literal_json_object(parse: Callable[[str], object], key: str) -> None:
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        parse(f'{{"{key}":[], "{key}":[]}}')
+    with pytest.raises(ValueError, match="nonfinite JSON number"):
+        parse(f'{{"{key}":[NaN]}}')
+    with pytest.raises(ValidationError):
+        parse(json.dumps({"reply": {key: []}}))
+
+
+def test_experiment_registrations_and_budgets() -> None:
+    refs = {"types": "mention_typing:v1", "frames": "proposition_frames:v1", "project": "proposition_links:v1"}
+    contracts = [relationship_contract(stage) for stage in refs]
+    assert len({contract.registration_digest for contract in contracts}) == 3
+    for contract, ref in zip(contracts, refs.values(), strict=True):
+        assert contract.runtime_registration.prompt_ref == ref
+        assert contract.runtime_registration.owning_adapter == PromptOwner.STANZA_ONLY_LUNA_TRANSPORT
+        assert contract.model_defaults.max_tokens == 3072
+        assert contract.model_defaults.timeout_seconds == 30
+        with pytest.raises(ValueError, match="unsupported"):
+            relationship_contract(ref)
+    assert relationship_contract("frames").input_schema == relationship_contract("links").input_schema
+
+
+def test_types_preserve_fixed_mentions_and_exclude_relationships() -> None:
+    entity = {"index": 1, "quote": "lens", "occurrence": 1, "type_label": None}
+    hint = {"name": "lens", "type_label": "optical element", "predicates": []}
+    observation = {"source_text": "The lens focuses light.", "entities": [entity], "context": [hint]}
+    assert json.loads(render_relationship("types", observation).user) == observation
+    for extra in ({"relationships": []}, {"entities": [{**entity, "index": 2}]},
+                  {"entities": [{**entity, "occurrence": 1.0}]}, {"context": [{**hint, "api_key": "private"}]}):
+        with pytest.raises(ValueError):
+            render_relationship("types", {**observation, **extra})
+    decision = {"index": 1, "label": "optical element"}
+    for label in (None, "optical element"):
+        reply = {"entities": [{**decision, "label": label}]}
+        assert parse_types(json.dumps(reply)).model_dump(mode="json") == reply
+    for invalid in ({"index": 1}, {**decision, "index": True}, {**decision, "index": 1.0},
+                    {**decision, "label": 5}, {**decision, "label": "x" * 161}, {**decision, "quote": "lens"}):
+        with pytest.raises(ValidationError):
+            parse_types(json.dumps({"entities": [invalid]}))
+    for invalid_reply in ({"entities": [decision] * 65}, {"entities": [decision], "relationships": []}):
+        with pytest.raises(ValidationError):
+            parse_types(json.dumps(invalid_reply))
+
+
+def test_frame_to_projection_preserves_catalogue_positions_and_rejects_malformed_inputs() -> None:
+    source = "Paz dice que el prisma no dispersa la luz."
+    mentions = [{"index": i, "quote": quote, "occurrence": 1, "label": None}
+                for i, quote in enumerate(("Paz", "prisma", "luz"), 1)]
+    observation = {"source_text": source, "mentions": mentions, "context": []}
+    assert json.loads(render_relationship("frames", observation).user) == observation
+    participants = [{"index": 2, "role": "disperser"}, {"index": 3, "role": "beam"}, {"index": 1, "role": "speaker"}]
+    frame = {"evidence": source, "occurrence": 1, "participants": participants}
+    frames = parse_frames(json.dumps({"frames": [frame]}))
+    project = {**observation, "frames": [item.model_dump(mode="json") for item in frames.frames]}
+    assert json.loads(render_relationship("project", project).user) == {**observation, "frames": [frame]}
+    for stage, wire in (("frames", observation), ("project", project)):
+        for invalid in ({"index": 1.0}, {"occurrence": 1.0}, {"index": 2}, {"Hidden-Ids": [1]}):
+            with pytest.raises(ValueError):
+                render_relationship(stage, {**wire, "mentions": [{**mentions[0], **invalid}, *mentions[1:]]})
+    with pytest.raises(ValueError):
+        render_relationship("frames", project)
+    with pytest.raises(ValueError):
+        render_relationship("project", observation)
+    for invalid in ({"index": 1.0}, {"index": 4}, {"index": 2}, {"token": "private"}):
+        bad = {**frame, "participants": [*participants[:2], {**participants[2], **invalid}]}
+        with pytest.raises(ValueError):
+            render_relationship("project", {**project, "frames": [bad]})
+
+
+def test_frames_require_literal_shapes_and_bounded_participants() -> None:
+    participant = {"index": 1, "role": "artist"}
+    pair = [participant, {"index": 2, "role": "work"}]
+    frame = {"evidence": "Faye drew the mural.", "occurrence": 1, "participants": pair}
+    assert parse_frames('{"frames":[]}').frames == []
+    for invalid in ({"occurrence": 0}, {"occurrence": 1.0}, {"index": 1},
+                    {"evidence": ""}, {"participants": [participant]}, {"participants": [participant] * 17}):
+        with pytest.raises(ValidationError):
+            parse_frames(json.dumps({"frames": [{**frame, **invalid}]}))
+    for invalid in ({"index": 65}, {"index": 1.0}, {"role": ""}, {"role": "x" * 161}, {"role": 3}, {"id": 1}):
+        with pytest.raises(ValidationError):
+            parse_frames(json.dumps({"frames": [{**frame, "participants": [{**participant, **invalid}, pair[1]]}]}))
+    with pytest.raises(ValidationError):
+        parse_frames(json.dumps({"frames": [frame] * 25}))
+
+
+def test_projection_requires_force_and_frame_and_cannot_rewrite_evidence() -> None:
+    link = {"frame": 1, "subject": 2, "object": 3, "predicate": "dispersa",
+            "polarity": "negative", "modality": "reported", "attribution": 1}
+    reply = {"relationships": [link]}
+    assert parse_project(json.dumps(reply)).model_dump(mode="json") == reply
+    assert parse_project('{"relationships":[]}').relationships == []
+    for field in link:
+        with pytest.raises(ValidationError):
+            parse_project(json.dumps({"relationships": [{k: v for k, v in link.items() if k != field}]}))
+    for invalid in ({"frame": 0}, {"frame": 25}, {"frame": True}, {"frame": 1.0}, {"subject": 0},
+                    {"object": 65}, {"predicate": ""}, {"attribution": 1.0}, {"modality": "suggested"},
+                    {"polarity": "?"}, {"evidence": "another passage"}, {"occurrence": 2}):
+        with pytest.raises(ValidationError):
+            parse_project(json.dumps({"relationships": [{**link, **invalid}]}))
+    with pytest.raises(ValidationError):
+        parse_project(json.dumps({"relationships": [link] * 49}))

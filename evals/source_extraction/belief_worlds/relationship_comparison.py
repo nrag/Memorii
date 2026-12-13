@@ -8,7 +8,14 @@ from collections import Counter
 from pathlib import Path
 
 from .context_comparison import _pair, _raw, _total, _traceability
-from .context_run import CATALOGUE_STAGES, CATALOGUE_VIEWS, GUIDANCE_ARMS, attempt_cost
+from .context_run import (
+    CATALOGUE_STAGES,
+    CATALOGUE_VIEWS,
+    EXPERIMENT_ARMS,
+    GUIDANCE_ARMS,
+    attempt_cost,
+)
+from .experiment_comparison import measure_experiment
 from .guidance_comparison import (
     check_links,
     endpoint_diagnostics,
@@ -73,8 +80,8 @@ def _binding_summary(cases: dict[str, dict]) -> dict:
 
 def compare_relationships(report: dict, controls: dict) -> dict:
     profile = report["discovery"]["profile"]
-    if profile not in ("catalogue", "guidance"):
-        raise ValueError("Expected a catalogue or guidance experiment")
+    if profile not in ("catalogue", "guidance", "experiments"):
+        raise ValueError("Expected a relationship discovery experiment")
     result = compare_profiles((profile,), (report,))
     if result["reasons"] or report["prior"] != "incremental_in_memory":
         raise ValueError("Incompatible discovery receipts " + ", ".join(result["reasons"]))
@@ -85,8 +92,9 @@ def compare_relationships(report: dict, controls: dict) -> dict:
         raise ValueError("Incompatible verifier controls")
     context = report["context"]
     variants = context.get("variants", {})
-    if set(variants) != (set(GUIDANCE_ARMS) if profile == "guidance" else set()):
-        raise ValueError("Missing or unexpected guidance arms")
+    expected_arms = {"catalogue": {}, "guidance": GUIDANCE_ARMS, "experiments": EXPERIMENT_ARMS}
+    if set(variants) != set(expected_arms[profile]):
+        raise ValueError("Missing or unexpected guidance arms or experiments")
     cases = list(context["cases"].values())
     attempts = [item for case in cases for item in case["attempts"]]
     review_cost = attempt_cost(attempts)
@@ -152,8 +160,11 @@ def compare_relationships(report: dict, controls: dict) -> dict:
         checks = result["controls_passed"] and result["independent_checks_passed"]
         arm["endpoints"] = endpoint_diagnostics(context["cases"], views["raw"]["strict"])
         for name, variant in variants.items():
-            measured = measure_variant(name, variant, context["cases"], views, checks)
-            if name != "refined":
+            if profile == "experiments":
+                measured = measure_experiment(name, variant, report, views, checks)
+            else:
+                measured = measure_variant(name, variant, context["cases"], views, checks)
+            if name in ("retained", "guided", "propositions"):
                 measured["binding"] = _binding_summary(variant["cases"])
             result["arms"][name] = measured
             if any(pair["status"] != "measured" for pair in measured["comparisons"].values()):
@@ -174,7 +185,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     directory = parser.parse_args().directory
-    reports = [directory / f"{p}.json" for p in ("catalogue", "guidance") if (directory / f"{p}.json").is_file()]
+    reports = [directory / f"{p}.json" for p in ("catalogue", "guidance", "experiments") if (directory / f"{p}.json").is_file()]
     if len(reports) != 1:
         parser.error("Expected one extraction report in the comparison directory")
     report = json.loads(reports[0].read_bytes())

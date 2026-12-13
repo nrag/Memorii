@@ -47,6 +47,13 @@ def attempt_cost(attempts: list[dict]) -> dict:
     }
 
 
+EXPERIMENT_ARMS = {
+    "recovery": (("verify", "verify"), ("mentions", "screened", "partial")),
+    "typing": (("types",), ("typed",)),
+    "propositions": (("frames", "project", "verify"), ("combined", "screened")),
+}
+
+
 GUIDANCE_ARMS = {
     "retained": (("links", "verify"), ("combined", "screened")),
     "guided": (("guided", "verify"), ("combined", "screened")),
@@ -72,7 +79,7 @@ def _binding(output: TrialOutput) -> dict:
 
 def _cost(cases: dict[str, dict], stages: tuple[str, ...]) -> dict:
     return {stage: attempt_cost([row for case in cases.values() for row in case["attempts"]
-                                 if row["stage"] == stage]) for stage in stages}
+                                 if row["stage"] == stage]) for stage in dict.fromkeys(stages)}
 
 
 @dataclass
@@ -85,12 +92,22 @@ class ContextRun:
     provisional: dict[str, dict] = field(default_factory=dict)
     catalogue: bool = False
     guidance: bool = False
+    experiments: bool = False
 
     def _project(self, labels: dict, messages: dict[str, SourceMessage], outputs: dict[str, TrialOutput],
-                 views: tuple[str, ...]) -> dict:
+                 views: tuple[str, ...], *, new_links_only: bool = False) -> dict:
         projections = {}
         for view in views:
             projected = {key: out.views.get(view, _empty(self.results[key])) for key, out in outputs.items()}
+            if new_links_only:
+                # Use the same approved scorer with exactly the projected suffix, excluding inherited wins.
+                for key, result in projected.items():
+                    if view not in outputs[key].views:
+                        continue
+                    original = self.results[key].relationships
+                    if result.relationships[:len(original)] != original:
+                        raise ValueError("A projection rewrote a source relationship")
+                    projected[key] = result.model_copy(update={"relationships": result.relationships[len(original):]})
             projections[view] = {
                 "available": [key for key, out in outputs.items() if view in out.views],
                 "precision": _measure(labels, messages, projected),
@@ -104,8 +121,9 @@ class ContextRun:
         stages = CATALOGUE_STAGES if self.catalogue else ("normalize", "verify")
         projections = self._project(labels, messages, {k: t.output for k, t in self.trials.items()}, views)
         variants = {}
-        if self.guidance:
-            for arm, (steps, names) in GUIDANCE_ARMS.items():
+        if self.guidance or self.experiments:
+            arms = EXPERIMENT_ARMS if self.experiments else GUIDANCE_ARMS
+            for arm, (steps, names) in arms.items():
                 outputs = {k: t.output.variants[arm] for k, t in self.trials.items()}
                 cases = {k: {**_receipt(out), **_binding(out), "pairs": out.pairs,
                              "reused_control": out.reused_control} for k, out in outputs.items()}
@@ -113,6 +131,13 @@ class ContextRun:
                     "cases": cases, "cost": _cost(cases, steps),
                     "projections": self._project(labels, messages, outputs, names),
                 }
+                if arm == "propositions":
+                    for key, output in outputs.items():
+                        cases[key]["frames"] = [f.model_dump(mode="json") for f in output.frames]
+                        cases[key]["frame_indices"] = output.frame_indices
+                    variants[arm]["new_links_only"] = self._project(
+                        labels, messages, outputs, names, new_links_only=True,
+                    )
         elapsed = [case["elapsed_ms"] for case in self.cases.values()]
         return {
             "cases": self.cases, "projections": projections,
@@ -130,12 +155,13 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
     if (count is None) != (profile is None) or (count is not None and len(messages) != count + 2):
         raise ValueError("Expected an isolated cohort or an opening and two sibling branches")
     guidance = experiment.mode == "guidance"
-    catalogue = guidance or experiment.mode == "catalogue"
-    ttl = timedelta(minutes=7 if guidance else 4 if catalogue else 3)
+    experiments = experiment.mode == "experiments"
+    catalogue = guidance or experiments or experiment.mode == "catalogue"
+    ttl = timedelta(minutes=7 if guidance or experiments else 4 if catalogue else 3)
     opening = DirectHistory(scope, session.clock, profile, snapshot_ttl=ttl) if profile else None
     candidates = ProvisionalGraph(scope, session.extractor.source_processing_is_authorized) if opening else None
     empty = InMemoryBeliefGraph(scope=scope, clock=session.clock, snapshot_lifetime=timedelta(minutes=3))
-    run = ContextRun(catalogue=catalogue, guidance=guidance)
+    run = ContextRun(catalogue=catalogue, guidance=guidance, experiments=experiments)
     for index, (key, message) in enumerate(messages.items()):
         if message.scope != scope:
             raise ValueError("Direct input outside session scope")
@@ -154,7 +180,7 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
         if history and read:
             if output.resolved is None:
                 raise ValueError("Missing direct resolution")
-            if guidance:
+            if guidance or experiments:
                 session.extractor.check_trial_access(trial)
             case["graph"] = history.advance(read, output.resolved, result, session)
             if overlay:
