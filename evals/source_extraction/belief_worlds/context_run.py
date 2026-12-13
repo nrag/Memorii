@@ -25,6 +25,8 @@ from .replay_context import ReplayProfile
 from .reviewed_extraction_scoring import score_reviewed_extraction
 
 VIEWS = ("typed", "normalized", "supported")
+CATALOGUE_VIEWS = ("typed", "expanded", "combined", "screened")
+CATALOGUE_STAGES = ("catalogue", "links", "verify")
 
 
 def per_message_precision(labels: dict, messages: dict[str, SourceMessage],
@@ -53,10 +55,13 @@ class ContextRun:
     opening: ReplayRun | None = None
     branches: dict[str, ReplayRun] = field(default_factory=dict)
     provisional: dict[str, dict] = field(default_factory=dict)
+    catalogue: bool = False
 
     def grade(self, labels: dict, messages: dict[str, SourceMessage]) -> dict:
         projections = {}
-        for view in VIEWS:
+        views = CATALOGUE_VIEWS if self.catalogue else VIEWS
+        stages = CATALOGUE_STAGES if self.catalogue else ("normalize", "verify")
+        for view in views:
             projected = {key: call.output.views.get(view, _empty(self.results[key])) for key, call in self.trials.items()}
             projections[view] = {
                 "available": [key for key, call in self.trials.items() if view in call.output.views],
@@ -69,7 +74,7 @@ class ContextRun:
             "cases": self.cases, "projections": projections,
             "cost": {stage: attempt_cost([row for case in self.cases.values()
                                            for row in case["attempts"] if row["stage"] == stage])
-                     for stage in ("normalize", "verify")},
+                     for stage in stages},
             **({"provisional": self.provisional} if self.provisional else {}),
             "elapsed_p50_ms": _percentile(elapsed, 0.5),
             "elapsed_p95_ms": _percentile(elapsed, 0.95),
@@ -81,10 +86,12 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
     count = experiment.opening_count
     if (count is None) != (profile is None) or (count is not None and len(messages) != count + 2):
         raise ValueError("Expected an isolated cohort or an opening and two sibling branches")
-    opening = DirectHistory(scope, session.clock, profile) if profile else None
+    catalogue = experiment.mode == "catalogue"
+    ttl = timedelta(minutes=4 if catalogue else 3)
+    opening = DirectHistory(scope, session.clock, profile, snapshot_ttl=ttl) if profile else None
     candidates = ProvisionalGraph(scope, session.extractor.source_processing_is_authorized) if opening else None
     empty = InMemoryBeliefGraph(scope=scope, clock=session.clock, snapshot_lifetime=timedelta(minutes=3))
-    run = ContextRun()
+    run = ContextRun(catalogue=catalogue)
     for index, (key, message) in enumerate(messages.items()):
         if message.scope != scope:
             raise ValueError("Direct input outside session scope")
@@ -111,11 +118,16 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
                 raise ValueError("Missing direct resolution")
             case["graph"] = history.advance(read, output.resolved, result, session)
             if overlay:
+                richest = next((view for view in ("combined", "expanded") if view in output.views), "raw")
                 case["provisional"] = {
-                    "source_view": "raw",
+                    "source_view": richest,
                     "prior_candidates": len(possible),
-                    **overlay.advance(message, result, ()),
+                    **overlay.advance(message, output.views.get(richest, result), output.decisions if catalogue else ()),
                 }
+            if catalogue:
+                case["rejections"] = output.rejections
+                case["new_links"] = output.new_links
+                case["binding_trace"] = asdict(output.binding_trace) if output.binding_trace else None
             if branch:
                 name = "question" if index == count else "signed_release"
                 run.branches[name] = ReplayRun(tuple(history.steps), history.graph)

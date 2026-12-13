@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from memorii.core.prompts.models import RenderedPrompt
 from memorii.core.semantic_ingestion.belief_entity_discovery import (
     CONTEXT_MODES,
+    INCREMENTAL_MODES,
     STATEMENT_MODES,
     DiscoveryProfile,
     DiscoveryTrace,
@@ -169,7 +170,7 @@ class StanzaOnlyLunaTransport:
         if (suggestions is not None) != bool(profile and profile.mode in ("suggested", "events", *CONTEXT_MODES)):
             raise ValueError("Unexpected or missing suggestion catalogue")
         self._profile, self._suggestions = profile, suggestions
-        if hints and (profile is None or profile.mode != "incremental"):
+        if hints and (profile is None or profile.mode not in INCREMENTAL_MODES):
             raise ValueError("Prior schema outside incremental trial")
         self._hints = hints
         self._indexed, self._trace = indexed, trace

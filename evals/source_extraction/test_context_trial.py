@@ -36,9 +36,10 @@ from test_belief_aware_extractor import _main
 from test_belief_world_replay import _delivery, _policy
 
 
-def _direct(note, sources, responses, *, opening=None):
+def _direct(note, sources, responses, *, opening=None, mode=None):
     control = ControlledTransport(responses, named_span=note.person)
-    session = DiscoverySession("phrases" if opening is None else "incremental", sources, opening_count=opening)
+    session = DiscoverySession(mode or ("phrases" if opening is None else "incremental"),
+                               sources, opening_count=opening)
     profile = session.bind(SELECTION, "controlled", control.processing_permitted)
     engine = BeliefAwareEntityExtractor(
         extractor=StanzaCandidateExtractor(control.analyze, fingerprints={k: v[1] for k, v in MANIFESTS.items()}),

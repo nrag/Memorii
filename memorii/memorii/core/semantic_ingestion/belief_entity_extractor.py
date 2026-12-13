@@ -283,6 +283,8 @@ class BeliefAwareEntityExtractor:
                 return self._unavailable(message, "source_processing_unauthorized")
             if trace is not None:
                 trace.suggestions(len(suggestions))
+            if context is not None and context.relation_registrations is not None:
+                context.output.suggestions = suggestions
         transport = StanzaOnlyLunaTransport(model=self._model, is_authorized=authorized,
                                             credential_resolver=credentials, sdk_factory=self._sdk,
                                             indexed=indexed, trace=trace, profile=trial, suggestions=suggestions,
@@ -649,6 +651,9 @@ class BeliefAwareEntityExtractor:
             trial.review(result, ReviewClient(self._model, self._credentials, current, self._sdk))
             if not current():
                 trial.output.views.clear()
+                trial.output.binding_trace = None
+                trial.output.new_links = 0
+                trial.output.rejections.clear()
                 trial.output.decisions = ()
                 raise PermissionError("Trial access expired during review")
             trial.output.resolved = resolved

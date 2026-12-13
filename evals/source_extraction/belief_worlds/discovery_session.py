@@ -19,6 +19,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
 )
 from memorii.core.semantic_ingestion.belief_entity_discovery import (
     CONTEXT_MODES,
+    INCREMENTAL_MODES,
     STATEMENT_MODES,
     DiscoveryProfile,
     DiscoveryTrace,
@@ -29,6 +30,7 @@ from memorii.core.semantic_ingestion.belief_entity_discovery import (
 )
 from memorii.core.semantic_ingestion.context_dispatch import ContextTrial
 from memorii.core.semantic_ingestion.context_prompts import context_contract
+from memorii.core.semantic_ingestion.relationship_prompts import relationship_contract
 from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
     luna_graph_contract,
     luna_graph_examples,
@@ -66,6 +68,8 @@ def implementation_digest() -> str:
             package / "prompts/source_phrase_graph/v1.yaml",
             package / "prompts/contextual_normalization/v1.yaml",
             package / "prompts/contextual_verification/v1.yaml",
+            package / "prompts/mention_catalogue/v1.yaml",
+            package / "prompts/catalogue_relationships/v1.yaml",
         ],
         "evals": [*evaluator.glob("*.py"), *(evaluator / "belief_worlds").glob("*.py")],
     }
@@ -92,6 +96,8 @@ def prompt_identities() -> dict[str, tuple[str, str]]:
         **{mode: (context_contract("phrases").registration_digest, examples) for mode in CONTEXT_MODES},
         **{stage: (context_contract(stage).registration_digest, hashlib.sha256(b"[]").hexdigest())
            for stage in ("normalize", "verify")},
+        **{"review_" + stage: (relationship_contract(stage).registration_digest, hashlib.sha256(b"[]").hexdigest())
+           for stage in ("catalogue", "links")},
     }
 
 
@@ -101,7 +107,7 @@ class DiscoverySession:
     def __init__(self, mode: Mode, messages: Mapping[str, SourceMessage], *, opening_count: int | None = None):
         if mode not in ("observe", "indexed", *STATEMENT_MODES):
             raise ValueError("Unknown source discovery profile")
-        if ((mode == "incremental") != (opening_count is not None)
+        if ((mode in INCREMENTAL_MODES) != (opening_count is not None)
                 or opening_count is not None and not 0 <= opening_count <= len(messages)):
             raise ValueError("Incremental mode requires an explicit prior grant")
         self.opening_count = opening_count
@@ -138,6 +144,8 @@ class DiscoverySession:
                 (self.arms["normalize"][0], self.arms["verify"][0]),
                 history.reader.as_of if history else None,
                 history.sources if history else (), history.hints if history else (),
+                relation_registrations=(self.arms["review_catalogue"][0], self.arms["review_links"][0])
+                if self.mode == "catalogue" else None,
             )
             return self._trial
 

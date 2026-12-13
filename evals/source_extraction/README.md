@@ -1265,3 +1265,44 @@ PYTHONPATH=memorii python evals/source_extraction/run_belief_world_jury.py calib
 ```
 
 The three current worlds are development data.
+
+## Direct relationship discovery
+
+Use `bash evals/source_extraction/run_relationship_discovery.sh --check` to validate
+a local Python interpreter, the provider SDK, prompt assets and the English
+Stanza pack without a provider call. Set `PYTHON`, `STANZA_CONFIG`,
+`STANZA_ASSETS` and an existing `REPORT_ROOT` as for the contextual trial.
+The launcher also accepts `TRIAL_DIGEST` for a verified code fingerprint.
+Run the same command without `--check` for the paid trial. Enter the key at
+the hidden prompt if it is not already exported.
+
+The command processes 25 opening messages and two independent continuations.
+It sends each source with bounded, authorized prior schema hints to the configured
+model. Stanza suggests literal spans locally. After a successful primary response,
+the same model can propose catalogue edits, generate links from exact catalogue
+entries and check the new links independently. The maximum is 164 provider calls
+including primary retries and the two bilingual verification controls. An ordinary
+run with all three review stages and no retries uses 110. No candidate graph is
+sent back as prior context.
+
+Each private `direct-relations.*` directory contains `catalogue.json` with
+per-message results and the two graph branches, `controls.json` with support
+controls, and `comparison.json`. Compare `raw`, `typed`, `expanded`, `combined`
+and `screened` on the same primary results. Check availability, precision,
+gains and losses, missing tokens, support errors and independent checks.
+The opening provisional index measures traceable evidence for withheld rows.
+Only the separate strict reconstruction counts confirmed graph rows.
+Use the original `run_contextual_extraction.sh` for the earlier four profiles.
+
+A mention tied to competing identities can participate through a local
+read-only occurrence. Its original identities remain untouched. A used
+occurrence may add an untyped prediction on the same span to the strict precision denominator.
+
+Inspect `arms.catalogue.binding` in `comparison.json`. It counts proposed,
+rejected, bound and read-only links. Each message maps one-based slots to
+zero-based, end-exclusive character offsets. Each parsed row has its
+ordinal, chosen indices, ranges, rejection reasons and accepted review index
+when available. Multiple reasons may apply to one rejected row. A null trace
+or null rows means that stage was unavailable. An empty row list means there
+were no parsed proposals. Raw rejected text is never retained. The independent
+controls use the same support prompt as the links they evaluate.

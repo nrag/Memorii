@@ -54,13 +54,15 @@ class HistoryRead:
 
 
 class DirectHistory:
-    def __init__(self, scope: str, clock: Callable[[], datetime], profile: ReplayProfile) -> None:
+    def __init__(self, scope: str, clock: Callable[[], datetime], profile: ReplayProfile, *,
+                 snapshot_ttl: timedelta = timedelta(minutes=3)) -> None:
+        self.snapshot_ttl = snapshot_ttl
         self.scope, self.clock, self.profile = scope, clock, profile
         self.graph = ReplayGraph(scope=scope)
         self.steps: list[ReplayStep] = []
 
     def fork(self) -> DirectHistory:
-        branch = DirectHistory(self.scope, self.clock, self.profile)
+        branch = DirectHistory(self.scope, self.clock, self.profile, snapshot_ttl=self.snapshot_ttl)
         branch.graph = self.graph
         return branch
 
@@ -72,7 +74,7 @@ class DirectHistory:
             raise ReplayInputError("duplicate_source_envelope")
         if graph.cutoff is not None and message.observed_at < graph.cutoff:
             raise ReplayInputError("out_of_order_source_envelope")
-        reader = _GrantedReader(graph, message, self.clock, profile=self.profile, snapshot_ttl=timedelta(minutes=3))
+        reader = _GrantedReader(graph, message, self.clock, profile=self.profile, snapshot_ttl=self.snapshot_ttl)
         snapshot = reader.open_snapshot(scope=self.scope, as_of=reader.as_of)
         context = reader.context()
         receipts = tuple(d.receipt for d in graph.deliveries)

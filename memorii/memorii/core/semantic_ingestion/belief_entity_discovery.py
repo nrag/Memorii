@@ -38,8 +38,9 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.stanza_only_position_graph import PositionBindings
 
 _LOG = logging.getLogger(__name__)
-Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental"]
-CONTEXT_MODES = ("phrases", "incremental")
+Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental", "catalogue"]
+INCREMENTAL_MODES = ("incremental", "catalogue")
+CONTEXT_MODES = ("phrases", *INCREMENTAL_MODES)
 STATEMENT_MODES = ("expanded", "suggested", "events", *CONTEXT_MODES)
 Origin = Literal["luna", "stanza", "proof", "inference"]
 Range = tuple[int, int]
@@ -78,6 +79,16 @@ def statement_selection(original: str, mode: str, registration: str, examples: s
         return original
     if mode == "indexed":
         return selection_digest(original, registration)
+    if mode == "catalogue":
+        from memorii.core.semantic_ingestion.context_prompts import context_contract
+        from memorii.core.semantic_ingestion.relationship_prompts import relationship_contract
+
+        return sha256(json.dumps([
+            "relationship_discovery:v1", original, mode, statement_ref(mode), registration, examples,
+            *statement_budget(mode), "literal_occurrences:v1", "source_local_catalogue:v1",
+            *[relationship_contract(stage).registration_digest for stage in ("catalogue", "links")],
+            context_contract("verify").registration_digest, 3072, 30,
+        ], separators=(",", ":")).encode()).hexdigest()
     if mode in CONTEXT_MODES:
         from memorii.core.semantic_ingestion.context_prompts import context_contract
 

@@ -197,6 +197,7 @@ def prompt_runtime_registrations() -> dict[str, PromptRuntimeRegistration]:
         *[_registration(ref, PromptOwner.STANZA_ONLY_LUNA_TRANSPORT,
                         semantic_contract=PromptSemanticContract.NONE)
           for ref in ("source_mention_graph:v1", "source_event_graph:v1", "source_phrase_graph:v1",
-                      "contextual_normalization:v1", "contextual_verification:v1")],
+                      "contextual_normalization:v1", "contextual_verification:v1",
+                      "mention_catalogue:v1", "catalogue_relationships:v1")],
     ]
     return {entry.prompt_ref: entry for entry in entries}

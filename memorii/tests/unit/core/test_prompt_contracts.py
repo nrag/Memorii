@@ -68,6 +68,7 @@ from memorii.core.prompts.schema_parity import (
 from memorii.core.semantic_ingestion.belief_entity_meaning_contracts import MeaningComparisons, MeaningRead
 from memorii.core.semantic_ingestion.context_prompts import Normalization, Verification
 from memorii.core.semantic_ingestion.prompt_authority import SemanticPromptProposalEnvelope
+from memorii.core.semantic_ingestion.relationship_prompts import CatalogueReply, LinkReply
 from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph as StanzaOnlyGraphResponse
 from memorii.core.semantic_ingestion.stanza_only_position_graph import _Graph as PositionGraphResponse
 from pydantic import BaseModel, ValidationError
@@ -179,6 +180,8 @@ _OUTPUT_MODELS_BY_REF["source_event_graph:v1"] = StanzaOnlyGraphResponse
 _OUTPUT_MODELS_BY_REF["source_phrase_graph:v1"] = StanzaOnlyGraphResponse
 _OUTPUT_MODELS_BY_REF["contextual_normalization:v1"] = Normalization
 _OUTPUT_MODELS_BY_REF["contextual_verification:v1"] = Verification
+_OUTPUT_MODELS_BY_REF["mention_catalogue:v1"] = CatalogueReply
+_OUTPUT_MODELS_BY_REF["catalogue_relationships:v1"] = LinkReply
 _OUTPUT_MODELS_BY_REF["source_position_graph:v1"] = PositionGraphResponse
 _OUTPUT_MODELS_BY_REF["source_meaning_read:v1"] = MeaningRead
 _OUTPUT_MODELS_BY_REF["source_meaning_compare:v1"] = MeaningComparisons

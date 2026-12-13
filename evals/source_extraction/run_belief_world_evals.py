@@ -94,7 +94,11 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceStage,
     VersionedSlotRule,
 )
-from memorii.core.semantic_ingestion.belief_entity_discovery import CONTEXT_MODES, Mode
+from memorii.core.semantic_ingestion.belief_entity_discovery import (
+    CONTEXT_MODES,
+    INCREMENTAL_MODES,
+    Mode,
+)
 from memorii.core.semantic_ingestion.stanza_luna_fewshot import (
     luna_graph_contract,
     luna_graph_examples,
@@ -498,7 +502,7 @@ def _vineyard_extraction_report(root: Path, settings: RunSettings, credential: s
     if discovery is not None and (trial is not None or discovery not in get_args(Mode)
                                   or (discovery != "observe" and settings.backend != "live")):
         raise ValueError("Incompatible direct discovery selection")
-    execution, release, affiliation = _vineyard_execution(root, settings, credential, replay_graph=discovery == "incremental")
+    execution, release, affiliation = _vineyard_execution(root, settings, credential, replay_graph=discovery in INCREMENTAL_MODES)
     bundle = execution.bundle
     deliveries = (*bundle.deliveries, release)
     from belief_worlds.meaning_trial import run_direct_messages
@@ -513,7 +517,7 @@ def _vineyard_extraction_report(root: Path, settings: RunSettings, credential: s
         from belief_worlds.discovery_session import DiscoverySession
 
         experiment = DiscoverySession(discovery, messages,
-                                      opening_count=bundle.opening_count if discovery == "incremental" else None)
+                                      opening_count=bundle.opening_count if discovery in INCREMENTAL_MODES else None)
     session = execution._session(deliveries, bundle.scope, probe=probe, discovery=experiment)
     contextual = None
     if experiment and discovery in CONTEXT_MODES:
@@ -556,7 +560,7 @@ def _vineyard_extraction_report(root: Path, settings: RunSettings, credential: s
     report = {
         "report_version": 2, "mode": "extraction_only", "entrypoint": "BeliefAwareEntityExtractor.extract",
         "world": VINEYARD_WORLD, "language": bundle.language, "backend": settings.backend, "model": settings.model,
-        "prior": "incremental_in_memory" if discovery == "incremental" else "empty_in_memory",
+        "prior": "incremental_in_memory" if discovery in INCREMENTAL_MODES else "empty_in_memory",
         "identity": {
             "evaluator_and_extractor_sha256": _code_digest(),
             "prefix_sha256": _receipt_digest(bundle.deliveries[:bundle.opening_count]),
@@ -852,8 +856,8 @@ def main(argv: list[str] | None = None) -> int:
         profile = args.discovery[0]
         if profile != "observe" and args.backend != "live":
             parser.error("This discovery profile requires --backend live")
-    if args.allow_prior_schema != (profile == "incremental"):
-        parser.error("--allow-prior-schema and --discovery incremental must be selected together")
+    if args.allow_prior_schema != (profile in INCREMENTAL_MODES):
+        parser.error("--allow-prior-schema requires --discovery incremental or catalogue and vice versa")
     if args.extract_only and args.world != [VINEYARD_WORLD]:
         parser.error("--extract-only currently requires --world vineyard")
     if args.mode != "validate" and args.backend != "controlled" and (args.config is None or args.assets is None):
