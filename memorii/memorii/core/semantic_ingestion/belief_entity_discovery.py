@@ -41,8 +41,8 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 Mode = Literal["observe", "indexed", "expanded", "suggested", "events", "phrases", "incremental", "catalogue",
-               "guidance", "experiments"]
-CATALOGUE_MODES = ("catalogue", "guidance", "experiments")
+               "guidance", "experiments", "grounded"]
+CATALOGUE_MODES = ("catalogue", "guidance", "experiments", "grounded")
 INCREMENTAL_MODES = ("incremental", *CATALOGUE_MODES)
 EXPERIMENT_STAGES = ("types", "frames", "project")
 CONTEXT_MODES = ("phrases", *INCREMENTAL_MODES)
@@ -104,6 +104,8 @@ def statement_selection(original: str, mode: str, registration: str, examples: s
                 "independent_extraction:v1",
                 *[relationship_contract(stage).registration_digest for stage in EXPERIMENT_STAGES],
             ])
+        if mode == "grounded":
+            selection.extend(["grounded_pairs:v1", PAIR_LIMIT, relationship_contract("guided").registration_digest])
         return sha256(json.dumps(selection, separators=(",", ":")).encode()).hexdigest()
     if mode in CONTEXT_MODES:
         from memorii.core.semantic_ingestion.context_prompts import context_contract
@@ -388,7 +390,7 @@ class DiscoveryTrace:
 
     def invalid_response(self, ordinal: int, reason: str) -> None:
         self._rejections[ordinal] = reason
-        if self._profile.mode == "experiments":
+        if self._profile.mode in ("experiments", "grounded"):
             self._stages["received"] = _Observation("unavailable", reason)
             self._indices.clear()
             if reason != "adapter":
@@ -440,7 +442,7 @@ class DiscoveryTrace:
         self.capture("received", lambda: self._received(graph))
 
     def _received(self, graph: BaseModel) -> None:
-        if self._profile.mode == "experiments" and isinstance(graph, _Graph):
+        if self._profile.mode in ("experiments", "grounded") and isinstance(graph, _Graph):
             self._pending = _PendingMentions.from_graph(self._ordinal, graph)
         data = graph.model_dump(mode="python")
         text = self._message.text
@@ -857,7 +859,7 @@ class DiscoveryTrace:
         self._attempts = result.source_diagnostics.dispatches
         self._elapsed = (perf_counter() - self._started) * 1000
         self.capture("returned", lambda: self._returned(result))
-        if self._profile.mode == "experiments":
+        if self._profile.mode in ("experiments", "grounded"):
             self._redact_rejected(result)
         self._publish(result.source)
 

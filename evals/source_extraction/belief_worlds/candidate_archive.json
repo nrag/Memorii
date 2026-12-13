@@ -1,0 +1,8 @@
+{
+  "producer": "251af9b64878eb1a227bf9804de34c0b69c8010f6b6e414bbf00937eb3a570f5",
+  "files": {
+    "experiments.json": "3388dc2496d8356d997c1a479bf8f87bdd941ae95fde15cb08d54fa70d02df35",
+    "controls.json": "c077aa215aa2eefac8da739af3cedd5bad1f592559dfd8d6a1add79f5298a3c9",
+    "comparison.json": "dd485455c9659a6277f494b1a6e3765b671d85ef2ce0c65e7467350d239ab2ee"
+  }
+}

@@ -1369,3 +1369,107 @@ The arms share one primary and A+B catalogue per eligible message.
 Full scores use all 27 messages. Paired changes require both views. The run
 reports extra costs separately, charges shared calls once, and never promotes
 a variant. Recovered mentions and verifier opinions have no write authority.
+
+### Replay screened candidates and review missing pairs
+
+First use the archived A+B experiment directory or a complete direct report
+from the current implementation. The archived bundle must match all three
+digests in `belief_worlds/candidate_archive.json`. Use the project environment
+from the repository root. This command makes zero provider requests.
+
+```bash
+PYTHONPATH="memorii:evals/source_extraction${PYTHONPATH:+:$PYTHONPATH}" \
+  python3 -W error -m belief_worlds.candidate_replay "$INPUT_DIR" \
+  --allow-local-processing --output "$NEW_REPORT"
+```
+
+Choose a new output path. A missing, mixed or modified historical bundle, a
+failed verifier control or a failed independent graph check stops replay.
+Current bundles must reproduce the original comparison. Replay rebuilds the
+catalogue, original slot order, screened links and recovery from the messages
+before loading reviewed labels for strict scoring. The two continuations each
+start from the 25-message opening. The local report contains source text and
+should be kept private.
+
+- `screened_only` measures the original A+B screens. `arms.control` includes
+  full partition recovery and eligible independent mentions. Partial screens
+  never grant additional links.
+- `arms.normalization` scores vocabulary proposals alone. `arms.pairs` scores
+  screened additions alone. `arms.combined` applies both to the same input.
+  Compare the paired counts and losses as well as full scores. An unavailable
+  message gets no full-cohort credit. Missing arms remain unmeasured.
+- `missing_relationships` measures which missing directed relationships could
+  be reviewed within 16 unordered pairs per eligible source. A selected pair
+  earns no relationship credit. Prior experiments have no answers to this request.
+- `cases` records original labels, alternative terminology, the local source
+  evidence and separate verifier advice. `provisional` counts scoped candidates.
+  `canonical` retains original reconstruction. Only the original direct result
+  advances canonical history. No proposed terminology or new links feed back
+  into the provider or into subsequent control messages.
+
+For a fresh opt-in direct comparison, use the same `PYTHON`, `STANZA_CONFIG`,
+`STANZA_ASSETS` and `REPORT_ROOT` as the experiments profile. Run
+`bash evals/source_extraction/run_relationship_discovery.sh --grounded --check`
+for local preflight. Dropping `--check` starts paid calls with one shared primary
+per message, A+B, recovery, and up to one extra pair request and one fresh
+verification per eligible message. With all ordinary stages dispatched once
+this is 164 requests including two controls. The upper bound is 272 with
+three primary attempts and split recovery on every message. The launcher
+writes `grounded.json`, `controls.json`, `comparison.json` and, when checks
+pass, `candidates.json` in a new private directory. Omit `--grounded` to use
+the existing profiles.
+
+### Offline extraction coverage study
+
+From the repository root, set `INPUT_DIR` to the archived experiments directory
+enrolled in `belief_worlds/candidate_archive.json` and `NEW_REPORT` to an unused
+private file. Use the direct-class environment. This command makes no provider
+calls and requires no API key.
+
+```bash
+PYTHONPATH="memorii:evals/source_extraction${PYTHONPATH:+:$PYTHONPATH}" \
+  python3 -W error -m belief_worlds.extraction_coverage "$INPUT_DIR" \
+  --allow-local-processing --output "$NEW_REPORT"
+```
+
+The report contains private source data. Its control is the complete A+B
+plus recovery cohort. It rejects different bundles and incomplete controls.
+Two independent earlier sources must establish the original inventory record
+and a verified link to a participant in an admitted effect. The offline
+comparison scores a copy using that participant's terminology. A repeated
+label cannot establish identity, qualify a type or authorize a new effect.
+The typing table includes each missed occurrence and diagnostic label counts.
+The scorer sees reviewed labels only after predictions freeze.
+
+Discovery compares the original page with up to eight offline pages of
+16 unordered pairs per source. The distance comparator shares the original
+first page and uses the same budget. The denominator counts directed reviewed
+rows, including repeated rows. Recovery-only occurrences without slots
+stay separate. A coverage hit means the pair could be reviewed. No new
+relationships are scored or sent for review.
+
+Admission reports exact original occurrences and recorded effects by delivery.
+Direct links require a qualified member ID and occurrence reference. Signed
+conditions use their recorded version pairs. A missing explicit link leaves
+the provenance join unknown. Reconstruction prerequisites come from the
+post-run evaluation and never flow into extraction. The two incident
+continuations inherit only the opening history.
+
+### Compare local descriptors, targeted discovery and attributed observations
+
+From the repository root with the local Stanza dependencies available, use
+the same enrolled historical input directory, a config that names a local
+Stanza pack, its verified assets directory and a fresh private report path.
+
+```bash
+PYTHONPATH="memorii:evals/source_extraction${PYTHONPATH:+:$PYTHONPATH}" \
+  python3 -W error -m belief_worlds.contextual_extraction "$INPUT_DIR" \
+  --config "$STANZA_CONFIG" --assets "$STANZA_ASSETS" \
+  --allow-local-processing --output "$NEW_REPORT"
+```
+
+The saved provider responses are reused. No provider credential is required.
+The private JSON includes the source quotes, type alternatives, original and
+proposed review ranks, the exact observations readable in each branch and the
+original strict scores. A scheduled pair has no answer until separately
+reviewed. See [the design and development results](../../docs/design/contextual_extraction.md).

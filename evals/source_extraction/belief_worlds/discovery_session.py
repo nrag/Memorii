@@ -157,6 +157,7 @@ class DiscoverySession:
                 if self.mode == "guidance" else None,
                 experiment_registrations=(self.arms["review_types"][0], self.arms["review_frames"][0],
                                           self.arms["review_project"][0]) if self.mode == "experiments" else None,
+                grounded_registration=self.arms["review_guided"][0] if self.mode == "grounded" else None,
             )
             return self._trial
 

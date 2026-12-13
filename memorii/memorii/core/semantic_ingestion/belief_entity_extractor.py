@@ -229,6 +229,7 @@ class BeliefAwareEntityExtractor:
         if (not profile or not profile.permits_trial or not profile.permits_trial(trial)
                 or (profile.mode == "guidance") != (trial.guidance_registrations is not None)
                 or (profile.mode == "experiments") != (trial.experiment_registrations is not None)
+                or (profile.mode == "grounded") != (trial.grounded_registration is not None)
                 or (profile.mode in CATALOGUE_MODES) != (trial.relation_registrations is not None)
                 or not trial.active(profile.registration)):
             return False
@@ -670,7 +671,7 @@ class BeliefAwareEntityExtractor:
                 trace.finish_denied(stage)
                 raise PermissionError("Trial access expired during extraction")
             trial.output.trace = trace
-            if trial.experiment_registrations is not None:
+            if trial.experiment_registrations is not None or trial.grounded_registration is not None:
                 from memorii.core.semantic_ingestion.experiment_review import review_mentions
 
                 review_mentions(trial, result, trace)

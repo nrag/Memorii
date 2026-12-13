@@ -1,0 +1,54 @@
+# Contextual extraction from direct messages
+
+This is an opt-in, in-memory experiment. The problem is how to learn something useful on the first encounter, find likely missing links at a bounded cost and retrieve what a speaker said before there is authority to change the graph. The control is the saved A+B plus recovery result. The previous participant experiment required prior inventory. The previous pair experiment needed 1,933 of 2,397 possible pairs for 49 of 53 opportunities. The consumer correctly withheld 68 opening rows.
+
+## What is allowed to change
+
+The input is a scoped delivery, its screened proposals, its local mention catalogue, the retained occurrence records and a local syntax analysis of exactly that text. Produce three independent views. Keep the original message, raw proposals, qualifications, graph version and scorer immutable. An omitted reviewer answer stays unmeasured. There are no extra calls, storage writes or host adapters. These views can be removed by omitting the replay. Follow the source, candidate and authority boundaries of grounded_candidates.md, extraction_coverage.md and memorii_spec section 16.8.
+
+### First encounter
+
+Use the same normalization and participant copy as the earlier experiment. Only an editable, undisputed occurrence with no earlier inventory match and no conflicting prior correction is eligible. Bind local Stanza analysis by text digest, language and selected analyzer fingerprint. Use the source phrase's common noun head and any contiguous common noun dependents as an open descriptor. Preserve the supporting coordinates and the old label. No entity dictionary, target schema, translations, business roles as types or language-specific sentence patterns. Abstain on names alone, partial tokens, ambiguity or a missing head. Compare the detached proposal through the existing refinement validator. This tests whether noun phrases describe a class. They may instead describe an instance or its purpose. Report additions and regressions separately. A proposal has no identity or verification effect.
+
+### Sparse discovery
+
+Build a bidirectional index from syntax tokens to exact mention occurrences. Offer near neighbors, local syntactic links, co-participants in a screened claim or retained statement, and cross-sentence links through salient occurrences. Restrict fan-out and page sizes. Discard invalid, duplicate and already covered directions using the same occurrence rules as the control. Overlap can schedule a review but cannot prove a link. Group eligible pairs into ordinary review pages with the original one-based slots. Never invent an answer to a request. Report the number of pairs, pages and distinct missing directed rows reachable at each budget. Also show unaddressable rows, additions and losses against the previous queue. Compare with the original control's denominator, even when the new algorithm skips a pair. Exhaustive enumeration belongs only to the offline comparator. Aim for at least 90 percent opportunity coverage at lower cost than the eight-page queue.
+
+### Attributed knowledge
+
+Build a separate queryable graph from exact retained, typed occurrences. Each observation connects its source, authenticated speaker, origin, modality, polarity, ordered roles and exact quotes. A lookup by speaker, role value or occurrence returns the observation and its supporting source. Keep proposed relationships in a distinct review view. Never convert a mention, review vote, witness count or repeated string into identity, cause, release or a canonical assertion.
+
+Confidence is ordinal evidence about the report. Preserve tentative claims, questions, requests, conditions, denials and explicit gaps. Compare only complete aligned claims with explicitly comparable operands. Distinct speakers and distinct origins can reinforce the same content. An opposite assertion on the same operands flags conflicting accounts. No probability or automatic truth selection. Preserve every speaker and re-evaluate support from the visible prefix. Unresolved operands, repetition by one speaker and forwarding cannot create independent corroboration. Reject mismatched, stale or unauthorized input. Check permission again on every read and fork. Append atomically and fork the two continuations from the exact same opening. No continuation can change the other.
+
+### Evidence
+
+Enroll only the historical bundle already verified by the receipt reader. Build and freeze all three views before loading reviewed labels or reconstruction diagnostics. Score all messages with the original strict scorer. Join attributed occurrences to the existing admission audit by delivery and occurrence after scoring. Count previously withheld rows with accessible components separately from verified graph matches. Check branch isolation, exact witness links, late permission denial, unknown vocabulary, invalid spans, reverse directions and bounded discovery on independent synthetic inputs. Keep the control until a separate trial demonstrates transfer and real relationship answers.
+
+## Decision from the saved trial
+
+The direct class replay used all 27 English deliveries and the local Stanza pack. These are development measurements on the cohort used to refine the experiment. The scoring join ran only after each projection was frozen. No reviewed type or predicate is an input to any projection.
+
+| Type view | Correct span and type out of 184 | Gains and losses against the previous participant view |
+| --- | ---: | --- |
+| A+B with recovery | 47 | Control |
+| Previous participant view | 54 | Reference |
+| Noun descriptor | 52 | 2 gained, 4 lost |
+| Complete descriptor with an earlier term or exact role span | 53 | 1 gained, 2 lost |
+| Complete descriptor with an earlier term | 54 | No eligible edits |
+
+Keep descriptors as review suggestions. Exact overlap with a role tells us which phrase bears the role. It does not establish that the phrase is the name of its class. The conservative view has no first-encounter gain. All views found 149 exact mentions. The earlier participant view includes spelling normalization and matches four directed meanings out of 146. One has the exact citation and zero have a qualified exact citation. The original control matched three meanings. No new relationship answers were produced.
+
+The compact queue visits three neighboring occurrences on each side, bounded head and sibling groups, shared evidence, the opening topic and up to two salient participants. The optional continuation extends the neighborhood to five and links up to three clause roots to mentions within two dependency steps of a root. The same cap of eight 16-pair pages per delivery remains. The wider search was added after observing cross-clause and local misses in the compact queue. The compact and expanded estimates require independent validation.
+
+| Request budget per delivery | Previous opportunities | Expanded opportunities | Previous pairs | Expanded pairs |
+| --- | ---: | ---: | ---: | ---: |
+| 1 page | 19 | 22 | 403 | 403 |
+| 2 pages | 34 | 31 | 783 | 783 |
+| 4 pages | 40 | 47 | 1,353 | 1,318 |
+| 8 pages | 49 | 52 | 1,933 | 1,736 |
+
+The compact queue uses 1,487 pairs on 105 pages for 49 hits, losing three earlier hits and gaining three. The expanded queue considers 1,829 distinct pairs out of 2,397, schedules 1,736 on 121 pages and preserves all 49 earlier hits at the largest budget. Prefer the expanded queue for the next independent comparison at that budget. Keep the previous two-page queue if limited to two pages. The remaining eligible miss spans distant sentences. Two more misses have no usable slots. This opportunity count excludes 60 missing-endpoint failures and does not measure correct relationship extraction, actual requests, cost or latency.
+
+The attributed view retrieves 67 direct opening observations from eight speakers. These include 46 single-source reports or denials, 20 questions, requests or conditions and one tentative account. The forward supplies no additional independent observation. Corroboration and conflict require an exact time-qualified statement with a literal key and matching ordered operands in the same language, issuer and source class. They are exercised on synthetic inputs only. Business statements without comparable keys remain separate.
+
+The archived strict opening score remains 21/89. All 68 withheld rows have readable source components, including 66 lacking assertion authority and two also requiring derivation. Readable evidence never changes the score. Each continuation adds one observation. The question remains pending and the signed release remains cleared according to the original consumer. This experiment has no power to issue either decision.

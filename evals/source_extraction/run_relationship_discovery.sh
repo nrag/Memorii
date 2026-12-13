@@ -6,12 +6,15 @@ profile=catalogue
 if [[ ${1:-} == --guidance ]]; then
   profile=guidance
   shift
+elif [[ ${1:-} == --grounded ]]; then
+  profile=grounded
+  shift
 elif [[ ${1:-} == --experiments ]]; then
   profile=experiments
   shift
 fi
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --check ) ]]; then
-  echo "Usage: bash run_relationship_discovery.sh [--guidance | --experiments] [--check]" >&2
+  echo "Usage: bash run_relationship_discovery.sh [--guidance | --experiments | --grounded] [--check]" >&2
   exit 2
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -58,6 +61,8 @@ result=0
 echo "Running $profile with one direct extraction per message and independent reviews."
 if [[ $profile == guidance ]]; then
   echo "Comparing retained mentions, guided links and semantic refinement against the shared control."
+elif [[ $profile == grounded ]]; then
+  echo "Keeping A+B and recovery. Reviewing missing pairs and building a local candidate graph."
 elif [[ $profile == experiments ]]; then
   echo "Comparing recovery, entity typing and propositions against one shared A+B catalogue."
 fi
@@ -78,4 +83,8 @@ unset OPENAI_API_KEY
 "$python" -W error -m belief_worlds.relationship_comparison "$reports" > "$reports/comparison.tmp"
 mv "$reports/comparison.tmp" "$reports/comparison.json"
 echo "Comparison saved to $reports/comparison.json"
+if [[ $profile == grounded && $result -eq 0 ]]; then
+  "$python" -W error -m belief_worlds.candidate_replay "$reports" --allow-local-processing \
+    --output "$reports/candidates.json"
+fi
 exit "$result"

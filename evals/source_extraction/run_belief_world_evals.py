@@ -860,8 +860,10 @@ def main(argv: list[str] | None = None) -> int:
         profile = args.discovery[0]
         if profile != "observe" and args.backend != "live":
             parser.error("This discovery profile requires --backend live")
+        if profile == "grounded" and (args.output is None or args.output.exists() or args.output.is_symlink()):
+            parser.error("Grounded discovery requires a new output path")
     if args.allow_prior_schema != (profile in INCREMENTAL_MODES):
-        parser.error("--allow-prior-schema requires --discovery incremental, catalogue, guidance or experiments and vice versa")
+        parser.error("--allow-prior-schema requires an incremental discovery profile and vice versa")
     if args.extract_only and args.world != [VINEYARD_WORLD]:
         parser.error("--extract-only currently requires --world vineyard")
     if args.mode != "validate" and args.backend != "controlled" and (args.config is None or args.assets is None):

@@ -12,10 +12,11 @@ from .context_run import (
     CATALOGUE_STAGES,
     CATALOGUE_VIEWS,
     EXPERIMENT_ARMS,
+    GROUNDED_ARMS,
     GUIDANCE_ARMS,
     attempt_cost,
 )
-from .experiment_comparison import measure_experiment
+from .experiment_comparison import _check_attempts, measure_experiment
 from .guidance_comparison import (
     check_links,
     endpoint_diagnostics,
@@ -25,6 +26,8 @@ from .guidance_comparison import (
     validate_projection,
 )
 from .statement_comparison import compare_profiles
+
+REPORT_PROFILES = ("catalogue", "guidance", "experiments", "grounded")
 
 
 def _views(report: dict) -> dict:
@@ -78,9 +81,61 @@ def _binding_summary(cases: dict[str, dict]) -> dict:
             "all_rejection_reasons": dict(issues), "bound_using_read_only": used, "cases": traces}
 
 
+def _measure_pairs(variant: dict, recovery: dict, control: dict, views: dict, checks: bool) -> dict:
+    cases = variant["cases"]
+    if (list(cases) != list(recovery["cases"]) or set(variant["projections"]) != {"combined", "screened"}
+            or set(variant["cost"]) != {"guided", "verify"}):
+        raise ValueError("Different pair review cohort or stages")
+    for key, case in cases.items():
+        _check_attempts(case, ("guided", "verify"))
+        baseline = recovery["cases"][key]["proposals"].get("screened")
+        if baseline is None and (case["pairs"] or case["proposals"]):
+            raise ValueError("Pair review lacks a screened baseline")
+        pairs = case["pairs"]
+        trace = case["binding_trace"]
+        original = control[key]["binding_trace"]
+        first, verify = case["attempts"]
+        available = set(case["proposals"])
+        expected = ({"combined"} if first["outcome"] in ("completed", "no_candidates") else set())
+        if verify["outcome"] in ("completed", "no_candidates"):
+            expected.add("screened")
+        if available != expected or (baseline is None and any(a["outcome"] != "dependency_unavailable"
+                                                                  for a in case["attempts"])):
+            raise ValueError("Unearned pair review projection")
+        if trace is not None and (original is None or any(trace[field] != original[field]
+                                                           for field in ("slots", "read_only", "overflow"))):
+            raise ValueError("Pair review changed catalogue slots")
+        if (len(pairs) > 16 or len({tuple(sorted(pair)) for pair in pairs}) != len(pairs)
+                or any(len(pair) != 2 or pair[0] == pair[1] or trace is None
+                       or any(type(i) is not int or not 1 <= i <= len(trace["slots"]) for i in pair)
+                       for pair in pairs)):
+            raise ValueError("Invalid pair shortlist")
+        selected = {tuple(sorted(pair)) for pair in pairs}
+        if trace and trace["rows"] is not None and any(
+                tuple(sorted((row["subject"], row["object"]))) not in selected
+                for row in trace["rows"] if not row["reasons"]):
+            raise ValueError("Pair review bound an unsolicited pair")
+        check_links(case, baseline)
+    attempts = [a for case in cases.values() for a in case["attempts"]]
+    if any(variant["cost"][stage] != attempt_cost([a for a in attempts if a["stage"] == stage])
+           for stage in ("guided", "verify")):
+        raise ValueError("Inconsistent pair review costs")
+    result = {"incremental_cost": attempt_cost(attempts), "stages": variant["cost"],
+              "outcomes": dict(Counter(a["stage"] + "/" + a["outcome"] for a in attempts)),
+              "comparisons": {}, "eligible_gain": False, "checks_passed": checks}
+    for name in ("combined", "screened"):
+        expected = [key for key, case in cases.items() if name in case["proposals"]]
+        projected = validate_projection(variant["projections"][name], list(cases), expected, views["raw"])
+        baseline = recovery["projections"]["screened"]
+        result[name + "_metrics"] = projected["precision"]
+        result[name + "_available"] = len(expected)
+        result["comparisons"][name] = _pair(baseline, projected)
+    return result
+
+
 def compare_relationships(report: dict, controls: dict) -> dict:
     profile = report["discovery"]["profile"]
-    if profile not in ("catalogue", "guidance", "experiments"):
+    if profile not in REPORT_PROFILES:
         raise ValueError("Expected a relationship discovery experiment")
     result = compare_profiles((profile,), (report,))
     if result["reasons"] or report["prior"] != "incremental_in_memory":
@@ -92,7 +147,8 @@ def compare_relationships(report: dict, controls: dict) -> dict:
         raise ValueError("Incompatible verifier controls")
     context = report["context"]
     variants = context.get("variants", {})
-    expected_arms = {"catalogue": {}, "guidance": GUIDANCE_ARMS, "experiments": EXPERIMENT_ARMS}
+    expected_arms = {"catalogue": {}, "guidance": GUIDANCE_ARMS, "experiments": EXPERIMENT_ARMS,
+                     "grounded": GROUNDED_ARMS}
     if set(variants) != set(expected_arms[profile]):
         raise ValueError("Missing or unexpected guidance arms or experiments")
     cases = list(context["cases"].values())
@@ -160,11 +216,13 @@ def compare_relationships(report: dict, controls: dict) -> dict:
         checks = result["controls_passed"] and result["independent_checks_passed"]
         arm["endpoints"] = endpoint_diagnostics(context["cases"], views["raw"]["strict"])
         for name, variant in variants.items():
-            if profile == "experiments":
+            if profile == "grounded" and name == "pairs":
+                measured = _measure_pairs(variant, variants["recovery"], context["cases"], views, checks)
+            elif profile in ("experiments", "grounded"):
                 measured = measure_experiment(name, variant, report, views, checks)
             else:
                 measured = measure_variant(name, variant, context["cases"], views, checks)
-            if name in ("retained", "guided", "propositions"):
+            if name in ("retained", "guided", "propositions", "pairs"):
                 measured["binding"] = _binding_summary(variant["cases"])
             result["arms"][name] = measured
             if any(pair["status"] != "measured" for pair in measured["comparisons"].values()):
@@ -185,7 +243,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     directory = parser.parse_args().directory
-    reports = [directory / f"{p}.json" for p in ("catalogue", "guidance", "experiments") if (directory / f"{p}.json").is_file()]
+    reports = [directory / f"{p}.json" for p in REPORT_PROFILES if (directory / f"{p}.json").is_file()]
     if len(reports) != 1:
         parser.error("Expected one extraction report in the comparison directory")
     report = json.loads(reports[0].read_bytes())

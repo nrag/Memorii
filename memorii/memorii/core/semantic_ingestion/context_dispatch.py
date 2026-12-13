@@ -247,9 +247,17 @@ class ContextTrial:
     relation_registrations: tuple[str, str] | None = None
     guidance_registrations: tuple[str, str] | None = None
     experiment_registrations: tuple[str, str, str] | None = None
+    grounded_registration: str | None = None
     output: TrialOutput = field(default_factory=TrialOutput, init=False)
 
     def __post_init__(self) -> None:
+        if self.grounded_registration is not None:
+            if self.relation_registrations is None or self.guidance_registrations is not None or self.experiment_registrations is not None:
+                raise ValueError("Grounded review requires only the control catalogue")
+            for name, stages in (("recovery", ("verify", "verify")), ("pairs", ("guided", "verify"))):
+                self.output.variants[name] = TrialOutput(attempts=[
+                    ReviewAttempt(stage, "dependency_unavailable") for stage in stages
+                ])
         if self.experiment_registrations is not None:
             if self.relation_registrations is None or self.guidance_registrations is not None:
                 raise ValueError("Experiments require the control catalogue and exclude guidance")
@@ -275,9 +283,11 @@ class ContextTrial:
         if self.output.revoked or not self.current():
             return False
         try:
-            if ((self.guidance_registrations is not None or self.experiment_registrations is not None)
+            if ((self.guidance_registrations is not None or self.experiment_registrations is not None or self.grounded_registration is not None)
                     and primary_registration is not None
                     and primary_registration != context_contract("phrases").registration_digest):
+                return False
+            if self.grounded_registration is not None and self.grounded_registration != relationship_contract("guided").registration_digest:
                 return False
             if self.experiment_registrations is not None and self.experiment_registrations != tuple(
                 relationship_contract(stage).registration_digest for stage in EXPERIMENT_STAGES
@@ -347,7 +357,7 @@ class ContextTrial:
                 or diagnostics.dispatches[-1].outcome != "accepted"):
             mentions.outcome = "primary_unavailable"
             return
-        if self.experiment_registrations is not None:
+        if self.experiment_registrations is not None or self.grounded_registration is not None:
             out.variants["recovery"].views["mentions"] = raw
         try:
             request = prepare_catalogue(self.message, raw, out.suggestions, self.hints)
@@ -360,13 +370,17 @@ class ContextTrial:
             return
         out.rejections["catalogue"] = catalogue.rejections
         out.views.update(typed=catalogue.typed, expanded=catalogue.expanded)
-        if self.experiment_registrations is not None:
+        if self.experiment_registrations is not None or self.grounded_registration is not None:
             client = replace(client, require_incomplete_model=True)
         discovery = out.discover_links(catalogue, client)
         if self.experiment_registrations is not None and not out.revoked:
             from memorii.core.semantic_ingestion.experiment_review import review_experiments
 
             review_experiments(catalogue, discovery, out, client)
+        if self.grounded_registration is not None and not out.revoked:
+            from memorii.core.semantic_ingestion.pair_review import review_pairs
+
+            review_pairs(catalogue, discovery, out, client)
         if self.guidance_registrations is not None and not out.revoked:
             from memorii.core.semantic_ingestion.guidance_review import review_variants
 

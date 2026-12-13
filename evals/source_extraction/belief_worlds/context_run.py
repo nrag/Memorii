@@ -52,6 +52,8 @@ EXPERIMENT_ARMS = {
     "typing": (("types",), ("typed",)),
     "propositions": (("frames", "project", "verify"), ("combined", "screened")),
 }
+GROUNDED_ARMS = {"recovery": EXPERIMENT_ARMS["recovery"],
+                 "pairs": (("guided", "verify"), ("combined", "screened"))}
 
 
 GUIDANCE_ARMS = {
@@ -93,6 +95,7 @@ class ContextRun:
     catalogue: bool = False
     guidance: bool = False
     experiments: bool = False
+    grounded: bool = False
 
     def _project(self, labels: dict, messages: dict[str, SourceMessage], outputs: dict[str, TrialOutput],
                  views: tuple[str, ...], *, new_links_only: bool = False) -> dict:
@@ -121,8 +124,8 @@ class ContextRun:
         stages = CATALOGUE_STAGES if self.catalogue else ("normalize", "verify")
         projections = self._project(labels, messages, {k: t.output for k, t in self.trials.items()}, views)
         variants = {}
-        if self.guidance or self.experiments:
-            arms = EXPERIMENT_ARMS if self.experiments else GUIDANCE_ARMS
+        if self.guidance or self.experiments or self.grounded:
+            arms = GROUNDED_ARMS if self.grounded else EXPERIMENT_ARMS if self.experiments else GUIDANCE_ARMS
             for arm, (steps, names) in arms.items():
                 outputs = {k: t.output.variants[arm] for k, t in self.trials.items()}
                 cases = {k: {**_receipt(out), **_binding(out), "pairs": out.pairs,
@@ -156,12 +159,13 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
         raise ValueError("Expected an isolated cohort or an opening and two sibling branches")
     guidance = experiment.mode == "guidance"
     experiments = experiment.mode == "experiments"
-    catalogue = guidance or experiments or experiment.mode == "catalogue"
-    ttl = timedelta(minutes=7 if guidance or experiments else 4 if catalogue else 3)
+    grounded = experiment.mode == "grounded"
+    catalogue = guidance or experiments or grounded or experiment.mode == "catalogue"
+    ttl = timedelta(minutes=7 if guidance or experiments or grounded else 4 if catalogue else 3)
     opening = DirectHistory(scope, session.clock, profile, snapshot_ttl=ttl) if profile else None
     candidates = ProvisionalGraph(scope, session.extractor.source_processing_is_authorized) if opening else None
     empty = InMemoryBeliefGraph(scope=scope, clock=session.clock, snapshot_lifetime=timedelta(minutes=3))
-    run = ContextRun(catalogue=catalogue, guidance=guidance, experiments=experiments)
+    run = ContextRun(catalogue=catalogue, guidance=guidance, experiments=experiments, grounded=grounded)
     for index, (key, message) in enumerate(messages.items()):
         if message.scope != scope:
             raise ValueError("Direct input outside session scope")
@@ -180,7 +184,7 @@ def run_context(messages: dict[str, SourceMessage], session: ExtractorSession, s
         if history and read:
             if output.resolved is None:
                 raise ValueError("Missing direct resolution")
-            if guidance or experiments:
+            if guidance or experiments or grounded:
                 session.extractor.check_trial_access(trial)
             case["graph"] = history.advance(read, output.resolved, result, session)
             if overlay:
