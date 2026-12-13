@@ -1524,3 +1524,19 @@ saved run. Read `pooled` for the strict comparison across all messages,
 term. Each treatment reports its missing messages and the paired result
 separately from the full score with baseline fallback. The post-score
 `baseline_misses` audit explains how many errors were reachable.
+
+### Compare business class discovery with look-back
+
+Use the same enrolled inputs and a new output file. No model calls are made.
+
+```bash
+PYTHONPATH=memorii:evals/source_extraction python3 -m belief_worlds.type_history \
+  "$INPUT_DIR" "$TYPING_REPORT" --output "$NEW_REPORT"
+```
+
+`arms` compares each view with the original pooled catalogue on 27 messages.
+`lookback_vs_arrival` isolates the incremental effect of revisiting history.
+`events` records each trigger and revision with witnesses. Nested span hints
+are for review only. The two endings have separate comparisons against the
+same opening under `endings_vs_frozen_opening`. `audit` uses annotations only
+after the predictions have been frozen.

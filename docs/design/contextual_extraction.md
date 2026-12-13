@@ -108,3 +108,23 @@ For each treatment compare raw labels, unconditional parent preference and the c
 Using baseline fallback gives 63/149 and 65/149 respectively. The pooled view covers all 27 messages and scores **66/149** against 62/149, gaining four strict matches and losing zero. Three gains are in a single message. Thirty occurrences retain subtypes and one subtype conflict is left unresolved. The scorer still finds 149 of 184 mentions, four of 146 directed meanings, one exact citation and zero qualified exact citations.
 
 Of 87 original misses on exact spans, 13 were protected, 64 lacked the expected term in the earlier catalogue, six had the term available but no corresponding nomination and four were corrected. For this cohort even perfect selection among established terms could reach only 72/149. The target of 90/149 remains unmet. Keep the fixed baseline. Investigate how to acquire independent class definitions for a new domain before tuning selection further. These are exploratory English development results only.
+
+## Business context and look-back
+
+This offline experiment starts from the pooled Experiment C result. It tests whether the organization can supply useful class names before a message arrives, and whether later material warrants revisiting an earlier tentative reading. Both signals produce detached suggestions. They have no effect on identity, qualification, committed memory, or the score recorded at arrival.
+
+Business discovery adds two kinds of evidence to original terminology. A positive reported field can contribute a class declared by the existing record contract. A cited parent class can contribute when the mention is exactly a reported field or participates in a supported direct positive assertion. Require different speakers, sources and origins in the same language and scope. Two descriptions must also name different subtypes on different surfaces. Repeated treatments of one source cannot satisfy this requirement. The catalogue supplies terminology, never proof of the underlying fact.
+
+Look-back recomputes unresolved readings after each delivery from the authorized prefix. Exclude the target origin and same-time records. Never feed a revision back as evidence. Keep already resolved classes and contested members fixed. A conflict between newly eligible classes leaves the original result in place. Record both versions, the trigger message, original citation and contributing sources. Freeze the 25 opening messages before forking either ending. Each ending can produce its own retrospective view. Each contributes just its own answer to the 27-message comparison.
+
+A separate recovery experiment requires an exact declared field absent from the proposals, corroborated by two independent occurrences of the same typed value. It adds only unresolved, non-overlapping proposals through the existing catalogue validator. For nested fields, two exact later occurrences in independent reports can raise a review hint. Such hints never change scored predictions.
+
+| Saved English cohort | Correct types on exact mentions | Gains vs C | Losses vs C |
+| --- | ---: | ---: | ---: |
+| Experiment C on arrival | 66/149 | 0 | 0 |
+| Business discovery on arrival | 67/149 | 1 | 0 |
+| Original vocabulary with look-back | 67/149 | 1 | 0 |
+| Discovery with look-back | 68/149 | 2 | 0 |
+| Including non-overlapping recovery | 68/149 | 2 | 0 |
+
+The two strict improvements were “this correction” as a record and the opening “We” as an organization. Look-back changed 23 proposals relative to business discovery alone. One became correct, eight remained incorrect and 14 were outside exact labeled spans. Of the 83 original typing misses, the expected term was available at arrival for 13, appeared later for four and remained absent for 66. No additional span was recovered. The review hints found the expected nested equipment tag and one shorter-than-expected location. No ending revised a scored opening match. Keep both mechanisms experimental. A better class inventory and independent evidence for the particular referent are needed before automatic updates would be justified.
