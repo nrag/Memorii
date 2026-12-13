@@ -158,6 +158,11 @@ def _role_types() -> dict[str, str]:
 _ROLE_TYPES = _role_types()
 
 
+def declared_operand_type(operand: BusinessRole) -> str | None:
+    """Return only a unique class declared by the record contracts, never a role as a fallback."""
+    return _ROLE_TYPES.get(operand.role)
+
+
 def refine_stanza_types(
     message: SourceMessage, entities: tuple[SourceEntity, ...], items: tuple[SourceEvidence, ...],
     pack: QualificationPack,
@@ -174,7 +179,7 @@ def refine_stanza_types(
             continue
         if item.business_statement is not None:
             for operand in item.business_statement.roles:
-                if (label := _ROLE_TYPES.get(operand.role)) is not None:
+                if (label := declared_operand_type(operand)) is not None:
                     hints[operand.span].add(label)
         for endpoint in item.roles:
             if endpoint.reference is None or not endpoint.role.endswith("_key"):

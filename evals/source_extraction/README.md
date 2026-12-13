@@ -1473,3 +1473,9 @@ The private JSON includes the source quotes, type alternatives, original and
 proposed review ranks, the exact observations readable in each branch and the
 original strict scores. A scheduled pair has no answer until separately
 reviewed. See [the design and development results](../../docs/design/contextual_extraction.md).
+
+The same command compares semantic typing with the participant reference.
+`semantic_vs_participant` separates declared field types, analogous participants
+and the combination. `semantic_evidence` records the exact source and field or
+relation behind each decision. These type proposals stay outside the saved
+provider output, graph updates and subsequent messages.

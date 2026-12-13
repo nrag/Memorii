@@ -20,6 +20,7 @@ from memorii.core.semantic_ingestion.contextual_extraction import (
 )
 from memorii.core.semantic_ingestion.extraction_coverage import PAGE_BUDGETS
 from memorii.core.semantic_ingestion.relationship_prompts import PAIR_LIMIT
+from memorii.core.semantic_ingestion.semantic_typing import SemanticTyping
 from memorii.core.semantic_ingestion.stanza_candidate_extraction import (
     StanzaCandidateExtractor,
 )
@@ -70,10 +71,12 @@ def _snapshot(graph: AttributedObservations) -> dict:
 
 
 def _project_all(receipt: Receipt, base: dict[str, Prediction], trials: dict[str, Trial],
-                 replay: dict, analyzer: StanzaCandidateExtractor, fingerprint: str) -> tuple[dict[str, ContextView], dict]:
+                 replay: dict, analyzer: StanzaCandidateExtractor, fingerprint: str,
+                 ) -> tuple[dict[str, ContextView], dict[str, SemanticTyping], dict]:
     allowed = {i.message.source_id: i.message for i in receipt.inputs}
     opening = AttributedObservations(receipt.inputs[0].message.scope, lambda m: allowed.get(m.source_id) == m)
     views: dict[str, ContextView] = {}
+    semantic: dict[str, SemanticTyping] = {}
 
     def advance(graph: AttributedObservations, item: CandidateInput, trace: dict) -> None:
         message = item.message
@@ -91,6 +94,10 @@ def _project_all(receipt: Receipt, base: dict[str, Prediction], trials: dict[str
         )
         graph.advance(message, trial.control, retained=retained, aliases=item.aliases,
                       recovered=item.recovered, supported=item.supported)
+        excluded = frozenset(r.member for r in trial.reasons if r.reason != "no_prior_name")
+        semantic[key] = graph.semantic_types(
+            message, trial.suggested, excluded=excluded.union(base[key].details["conflicts"]),
+        )
 
     for item, trace in zip(receipt.inputs[:receipt.opening_count], replay["opening"]["trace"], strict=True):
         advance(opening, item, trace)
@@ -99,7 +106,7 @@ def _project_all(receipt: Receipt, base: dict[str, Prediction], trials: dict[str
         branch = opening.fork()
         advance(branch, item, replay["branches"][name]["trace"])
         cuts[name] = _snapshot(branch)
-    return views, cuts
+    return views, semantic, cuts
 
 
 def _discovery(receipt: Receipt, base: dict[str, Prediction], trials: dict[str, Trial],
@@ -184,7 +191,7 @@ def analyze(directory: Path, config: Path, assets: Path) -> dict:
         raise ValueError("A single selected local language pack is required")
     analyzer, specs = _local_analyzer(config.read_bytes(), assets, language)
     manifest, fingerprint = specs[language]
-    views, cuts = _project_all(receipt, base, trials, context["replay"], analyzer, fingerprint)
+    views, semantic, cuts = _project_all(receipt, base, trials, context["replay"], analyzer, fingerprint)
 
     # Reviewed annotations and reconstruction joins start here, after both siblings are frozen.
     root = ROOT / "world_drafts"
@@ -199,10 +206,19 @@ def analyze(directory: Path, config: Path, assets: Path) -> dict:
     control = {k: t.control for k, t in trials.items()}
     previous = {k: t.suggested for k, t in trials.items()}
     scores = score_reviewed_extraction(labels, messages, control)
+    semantic_arms = {
+        "declared": {k: v.declarations for k, v in semantic.items()},
+        "analogy": {k: v.analogies for k, v in semantic.items()},
+        "combined": {k: v.combined for k, v in semantic.items()},
+    }
     return {
         "source_run": receipt.metadata, "decision": "keep_control", "canonical": receipt.canonical,
         "local_syntax": {"language": language, "manifest": manifest, "fingerprint": fingerprint},
         "participant_vs_control": _compare(labels, messages, raw, control, previous),
+        "semantic_vs_participant": {
+            name: _compare(labels, messages, raw, previous, arm) for name, arm in semantic_arms.items()
+        },
+        "semantic_evidence": {k: [asdict(d) for d in v.decisions] for k, v in semantic.items()},
         "descriptor_vs_participant": _compare(labels, messages, raw, previous, {k: v.exploratory for k, v in views.items()}),
         "operand_vs_participant": _compare(labels, messages, raw, previous, {k: v.operand_trial for k, v in views.items()}),
         "witnessed_vs_participant": _compare(labels, messages, raw, previous, {k: v.typed for k, v in views.items()}),

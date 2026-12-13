@@ -14,6 +14,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
     SourceReference,
 )
 from memorii.core.semantic_ingestion.grounded_candidates import AttributedClaim, GroundedCandidates
+from memorii.core.semantic_ingestion.semantic_typing import SemanticTyping, project_semantic_types
 
 Confidence = Literal["non_assertion", "tentative", "single_source", "corroborated", "contested"]
 
@@ -133,6 +134,12 @@ class AttributedObservations:
                 continue
             result.append(_read(row, self._rows))
         return tuple(result)
+
+    def semantic_types(self, message: SourceMessage, reference: ExtractionResult, *,
+                       excluded: frozenset[str] = frozenset()) -> SemanticTyping:
+        self._candidates.lookup(message)
+        retained = tuple(row for row in self._rows if row.source == reference.source)
+        return project_semantic_types(message, reference, self._candidates.layers(), retained, excluded=excluded)
 
     def type_terms(self, message: SourceMessage) -> frozenset[str]:
         self._candidates.lookup(message)

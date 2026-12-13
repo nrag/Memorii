@@ -301,6 +301,7 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
             "test_experiment_candidates.py", "test_experiment_dispatch.py", "test_experiment_comparison.py",
             "test_candidate_replay.py", "test_pair_dispatch.py", "test_pair_comparison.py",
             "test_extraction_coverage.py", "test_admission_audit.py", "test_contextual_extraction.py",
+            "test_semantic_typing.py",
         )
     ]
     for path in direct_paths:

@@ -52,3 +52,23 @@ The compact queue uses 1,487 pairs on 105 pages for 49 hits, losing three earlie
 The attributed view retrieves 67 direct opening observations from eight speakers. These include 46 single-source reports or denials, 20 questions, requests or conditions and one tentative account. The forward supplies no additional independent observation. Corroboration and conflict require an exact time-qualified statement with a literal key and matching ordered operands in the same language, issuer and source class. They are exercised on synthetic inputs only. Business statements without comparable keys remain separate.
 
 The archived strict opening score remains 21/89. All 68 withheld rows have readable source components, including 66 lacking assertion authority and two also requiring derivation. Readable evidence never changes the score. Each continuation adds one observation. The question remains pending and the signed release remains cleared according to the original consumer. This experiment has no power to issue either decision.
+
+## Semantic typing in the direct replay
+
+The final typing comparison starts with the participant view. Keep each source, mention coordinate, identity, graph reference, relationship, evidence record, assessment and qualification fixed. Build detached proposals only for the current delivery's editable mentions with no prior name in the admitted inventory. Skip protected members, conflicting contexts, aliases, recovered-only results, disputed items and relayed sources. Query the same authorized in-memory prefix after the current screened result enters it. Never feed the projected types back into that prefix.
+
+Two independent signals are compared against the same starting result.
+
+1. **Declared field type.** For a retained direct observation with positive polarity, look for a field whose offsets match the entire mention. Ignore questions. Reuse the application record declarations already consulted by Stanza. A role with no unique declared class supplies no label. A field's literal value and its role name cannot become the type just by appearing in the message. This mechanism depends on coverage of the existing business evidence pack. It introduces no new phrase rules or type mappings.
+2. **Analogous participants.** Collect previously supported direct, positive assertions with the same predicate, direction, opposing participant type, language, scope and source class. Compare original proposal types only. Require two earlier distinct participants from different speakers, deliveries and origins. Repeated text, missing support, disputed claims and a role reversal cannot supply that agreement. This is a terminology suggestion, never a new identity link or an independent truth judgment.
+
+The combined projection abstains if evidence disagrees. It applies only the proposed label through the existing refinement validator. The report records the original member, offsets, proposal, decision and witnesses. All projections freeze before opening the reviewed annotations.
+
+| View | Correct exact types | Accuracy on 149 exact mentions | Gains | Losses |
+| --- | ---: | ---: | ---: | ---: |
+| Participant reference | 54 | 36.2% | 0 | 0 |
+| Declared fields | 62 | 41.6% | 8 | 0 |
+| Analogous participants | 54 | 36.2% | 0 | 0 |
+| Combined | 62 | 41.6% | 8 | 0 |
+
+On the 27 saved English messages, six corrected site mentions and two corrected equipment mentions span three distinct surface forms. The combined arm has 62 correct typed mentions out of 184 expected and 363 proposed. Correctly typed recall rose from 29.3% to 33.7% and precision from 14.9% to 17.1%. The other report sections reproduce the prior replay, including strict graph reconstruction and both branches. The analogy arm made no changes on this cohort. Its positive and abstention paths were tested separately with invented examples. There is no evidence yet of improved performance on fresh worlds, live traffic or other languages.
