@@ -72,3 +72,20 @@ The combined projection abstains if evidence disagrees. It applies only the prop
 | Combined | 62 | 41.6% | 8 | 0 |
 
 On the 27 saved English messages, six corrected site mentions and two corrected equipment mentions span three distinct surface forms. The combined arm has 62 correct typed mentions out of 184 expected and 363 proposed. Correctly typed recall rose from 29.3% to 33.7% and precision from 14.9% to 17.1%. The other report sections reproduce the prior replay, including strict graph reconstruction and both branches. The analogy arm made no changes on this cohort. Its positive and abstention paths were tested separately with invented examples. There is no evidence yet of improved performance on fresh worlds, live traffic or other languages.
+
+## Direct Luna classification experiment
+
+Keep the combined 62/149 result frozen. Compare a second look at each exact source occurrence with two independent changes. Each treatment starts from the same type and text. There is no second extraction, new mention, learned vocabulary, graph write or feedback into another treatment.
+
+| Treatment | Proposed relationships | Structured description |
+| --- | --- | --- |
+| Plain review | No | No |
+| A | Yes | No |
+| B | No | Yes |
+| A+B | Yes | Yes |
+
+A supplies the original directed proposals touching a mention on this page, including evidence, attribution, polarity, modality and advisory support. Prior normalization cannot turn a proposal into trusted evidence. B asks for a short description, function and broader class before naming a more precise type. The last two may be unknown. Descriptions are interpretations and stay out of the graph. The two registered prompts share the same examples and open vocabulary. No expected types or private graph identifiers enter a request.
+
+Only direct, unresolved, source-bound occurrences still eligible after the previous projections can change. Keep aliases, contested or recovered results, prior matches, previous semantic decisions and forwarded material fixed. Require a literal citation whose specified occurrence contains the exact mention. This proves location only. The strict scorer still evaluates the proposed meaning. Reject unbound edits individually, preserve abstentions, and exclude messages with incomplete responses from every paired comparison.
+
+For the saved cohort, 74 of 87 wrong or missing types on exact spans can change. Another 30 editable mentions are already correct. The remaining 13 typing misses and 35 missing or overlapping spans are outside this experiment. Evaluate gains and losses against both the frozen result and plain review. Compare A+B with each single change to see whether combining them helps. The development target is at least 90 correct types on 149 exact spans with no losses against the frozen result. Measure usage and latency separately. Transfer and any evolving type catalogue require later independent evidence.

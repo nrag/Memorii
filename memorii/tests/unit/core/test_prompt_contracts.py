@@ -70,6 +70,8 @@ from memorii.core.semantic_ingestion.context_prompts import Normalization, Verif
 from memorii.core.semantic_ingestion.prompt_authority import SemanticPromptProposalEnvelope
 from memorii.core.semantic_ingestion.relationship_prompts import (
     CatalogueReply,
+    CitedTypes,
+    DescribedTypes,
     FrameReply,
     LinkReply,
     ProjectionReply,
@@ -191,6 +193,8 @@ _OUTPUT_MODELS_BY_REF["catalogue_relationships:v1"] = LinkReply
 _OUTPUT_MODELS_BY_REF["guided_relationships:v1"] = LinkReply
 _OUTPUT_MODELS_BY_REF["semantic_refinement:v1"] = Normalization
 _OUTPUT_MODELS_BY_REF["mention_typing:v1"] = TypeReply
+_OUTPUT_MODELS_BY_REF["cited_mention_types:v1"] = CitedTypes
+_OUTPUT_MODELS_BY_REF["described_mention_types:v1"] = DescribedTypes
 _OUTPUT_MODELS_BY_REF["proposition_frames:v1"] = FrameReply
 _OUTPUT_MODELS_BY_REF["proposition_links:v1"] = ProjectionReply
 _OUTPUT_MODELS_BY_REF["source_position_graph:v1"] = PositionGraphResponse

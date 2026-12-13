@@ -75,6 +75,8 @@ def implementation_digest() -> str:
             package / "prompts/guided_relationships/v1.yaml",
             package / "prompts/semantic_refinement/v1.yaml",
             package / "prompts/mention_typing/v1.yaml",
+            package / "prompts/cited_mention_types/v1.yaml",
+            package / "prompts/described_mention_types/v1.yaml",
             package / "prompts/proposition_frames/v1.yaml",
             package / "prompts/proposition_links/v1.yaml",
         ],

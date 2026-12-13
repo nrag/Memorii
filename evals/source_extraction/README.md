@@ -1479,3 +1479,28 @@ The same command compares semantic typing with the participant reference.
 and the combination. `semantic_evidence` records the exact source and field or
 relation behind each decision. These type proposals stay outside the saved
 provider output, graph updates and subsequent messages.
+
+### Compare Luna type reviews on a frozen extraction
+
+Use the directory with the enrolled `experiments.json`, `comparison.json` and
+`controls.json`. The launcher uses the repository virtual environment or
+`python3` and accepts `PYTHON` as an override. It needs no Stanza model files.
+
+```bash
+bash evals/source_extraction/run_type_comparison.sh --check "$INPUT_DIR"
+bash evals/source_extraction/run_type_comparison.sh --live "$INPUT_DIR"
+```
+
+The first command renders every request offline. Only the second sends source
+text and mention proposals to the original Luna model. It uses an exported
+`OPENAI_API_KEY` or prompts privately. The enrolled 27 messages require 130
+requests with no automatic retries. Pages with no links share an identical
+request across treatments. The report counts the dispatch once and marks reuse.
+
+A fresh private sibling directory named `direct-typing.*` receives
+`comparison.json` after each message. The final report records the fixed
+baseline, strict paired results for plain review, relationship context,
+structured descriptions and both together, plus per-mention decisions, prompt
+digests, latency and tokens. Inspect `status`, `compared` and `excluded` first.
+Incomplete comparisons exit unsuccessfully and use the same available subset
+for all contrasts. The original extraction and graph remain unchanged.

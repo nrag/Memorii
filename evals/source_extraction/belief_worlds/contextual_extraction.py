@@ -71,7 +71,7 @@ def _snapshot(graph: AttributedObservations) -> dict:
 
 
 def _project_all(receipt: Receipt, base: dict[str, Prediction], trials: dict[str, Trial],
-                 replay: dict, analyzer: StanzaCandidateExtractor, fingerprint: str,
+                 replay: dict, analyzer: StanzaCandidateExtractor | None, fingerprint: str,
                  ) -> tuple[dict[str, ContextView], dict[str, SemanticTyping], dict]:
     allowed = {i.message.source_id: i.message for i in receipt.inputs}
     opening = AttributedObservations(receipt.inputs[0].message.scope, lambda m: allowed.get(m.source_id) == m)
@@ -85,13 +85,14 @@ def _project_all(receipt: Receipt, base: dict[str, Prediction], trials: dict[str
         if not message.language:
             raise ValueError("Missing local analysis language")
         retained = _retained(item, trace)
-        terms = graph.type_terms(message)
-        analysis = analyzer.extract(text=message.text, language=message.language)
-        views[key] = project_context(
-            message, trial.control, trial.suggested, slots=item.slots, analysis=analysis, fingerprint=fingerprint,
-            prior=trial.reasons, conflicts=frozenset(base[key].details["conflicts"]), aliases=item.aliases,
-            retained=retained, prior_terms=terms,
-        )
+        if analyzer is not None:
+            terms = graph.type_terms(message)
+            analysis = analyzer.extract(text=message.text, language=message.language)
+            views[key] = project_context(
+                message, trial.control, trial.suggested, slots=item.slots, analysis=analysis, fingerprint=fingerprint,
+                prior=trial.reasons, conflicts=frozenset(base[key].details["conflicts"]), aliases=item.aliases,
+                retained=retained, prior_terms=terms,
+            )
         graph.advance(message, trial.control, retained=retained, aliases=item.aliases,
                       recovered=item.recovered, supported=item.supported)
         excluded = frozenset(r.member for r in trial.reasons if r.reason != "no_prior_name")
@@ -175,7 +176,7 @@ def _attribution(cuts: dict, audit: dict) -> dict:
                                                       and row["verdict"] == "missing" for row in rows)}
 
 
-def analyze(directory: Path, config: Path, assets: Path) -> dict:
+def frozen_inputs(directory: Path) -> tuple[Receipt, dict, dict[str, Prediction], dict[str, Trial]]:
     receipt = load_receipt(directory)
     if not receipt.metadata["historical"]:
         raise ValueError("Only the enrolled offline comparison is supported")
@@ -186,6 +187,23 @@ def analyze(directory: Path, config: Path, assets: Path) -> dict:
     context = report["context"]
     base, _ = _predict_all(receipt)
     trials = _freeze(receipt, base, context["replay"]["opening"]["trace"], context["cases"])
+    return receipt, report, base, trials
+
+
+def reviewed_labels(receipt: Receipt) -> dict:
+    root = ROOT / "world_drafts"
+    labels = read_vineyard_extraction_labels({
+        **json.loads((root / "vineyard_equipment_depot.json").read_bytes()),
+        "expected_graph": json.loads((root / "vineyard_expected_graph.json").read_bytes()),
+    }, world_drafts=root)
+    if labels["sha256"] != receipt.labels_digest:
+        raise ValueError("Changed reviewed labels")
+    return labels
+
+
+def analyze(directory: Path, config: Path, assets: Path) -> dict:
+    receipt, report, base, trials = frozen_inputs(directory)
+    context = report["context"]
     language = receipt.inputs[0].message.language
     if not language or any(i.message.language != language for i in receipt.inputs):
         raise ValueError("A single selected local language pack is required")
@@ -194,13 +212,7 @@ def analyze(directory: Path, config: Path, assets: Path) -> dict:
     views, semantic, cuts = _project_all(receipt, base, trials, context["replay"], analyzer, fingerprint)
 
     # Reviewed annotations and reconstruction joins start here, after both siblings are frozen.
-    root = ROOT / "world_drafts"
-    labels = read_vineyard_extraction_labels({
-        **json.loads((root / "vineyard_equipment_depot.json").read_bytes()),
-        "expected_graph": json.loads((root / "vineyard_expected_graph.json").read_bytes()),
-    }, world_drafts=root)
-    if labels["sha256"] != receipt.labels_digest:
-        raise ValueError("Changed reviewed labels")
+    labels = reviewed_labels(receipt)
     messages = {i.message.source_id: i.message for i in receipt.inputs}
     raw = {i.message.source_id: i.raw for i in receipt.inputs}
     control = {k: t.control for k, t in trials.items()}
