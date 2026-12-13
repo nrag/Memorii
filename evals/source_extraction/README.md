@@ -1504,3 +1504,23 @@ structured descriptions and both together, plus per-mention decisions, prompt
 digests, latency and tokens. Inspect `status`, `compared` and `excluded` first.
 Incomplete comparisons exit unsuccessfully and use the same available subset
 for all contrasts. The original extraction and graph remain unchanged.
+
+### Replay the canonical type catalogue offline
+
+Set `INPUT_DIR` to the enrolled extraction directory, `TYPING_REPORT` to the
+saved live type comparison JSON and `NEW_REPORT` to a new private file. From
+the repository root, use the project Python environment.
+
+```bash
+PYTHONPATH=memorii:evals/source_extraction python3 -m belief_worlds.type_catalogue \
+  "$INPUT_DIR" "$TYPING_REPORT" --output "$NEW_REPORT"
+```
+
+No provider credentials or local model files are needed. The registered
+hashes in `belief_worlds/typing_archive.json` bind this experiment to one
+saved run. Read `pooled` for the strict comparison across all messages,
+`resolved_types` for separate canonical and subtype proposals, and
+`vocabulary_before_source` for the two citations supporting each earlier
+term. Each treatment reports its missing messages and the paired result
+separately from the full score with baseline fallback. The post-score
+`baseline_misses` audit explains how many errors were reachable.

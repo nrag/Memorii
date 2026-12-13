@@ -89,3 +89,22 @@ A supplies the original directed proposals touching a mention on this page, incl
 Only direct, unresolved, source-bound occurrences still eligible after the previous projections can change. Keep aliases, contested or recovered results, prior matches, previous semantic decisions and forwarded material fixed. Require a literal citation whose specified occurrence contains the exact mention. This proves location only. The strict scorer still evaluates the proposed meaning. Reject unbound edits individually, preserve abstentions, and exclude messages with incomplete responses from every paired comparison.
 
 For the saved cohort, 74 of 87 wrong or missing types on exact spans can change. Another 30 editable mentions are already correct. The remaining 13 typing misses and 35 missing or overlapping spans are outside this experiment. Evaluate gains and losses against both the frozen result and plain review. Compare A+B with each single change to see whether combining them helps. The development target is at least 90 correct types on 149 exact spans with no losses against the frozen result. Measure usage and latency separately. Transfer and any evolving type catalogue require later independent evidence.
+
+## Experiment C · offline type catalogue
+
+This prototype tests how to choose the canonical class **after** the two saved description treatments. It cannot measure how Luna would respond to a catalogue in its prompt. Replay only the enrolled comparison and original source receipts. Bind each complete reply to the exact member, source span, prior label, page index and citation. An archived rejection stays a no-op. A failed page makes its whole treatment unavailable on that message.
+
+Build a fresh vocabulary for each message from earlier eligible occurrences in the scoped candidate graph. Require two distinct direct sources, speakers and origins in the same language. Exclude the current origin, relays, recovered-only and protected occurrences. Use original entity labels with the existing separator normalization. Predicate names, projected answers, inferred subtypes and reviewed labels never teach the catalogue. Read before advancing. Start each alternative ending from the same opening graph.
+
+Keep accepted label, parent type, description, function and citation as separate proposal fields. An existing matching parent can retain the proposed subtype. Otherwise prefer an established parent, then an established specific label. Retain unseen candidates separately and keep the baseline when neither class has support. The catalogue establishes reusable terminology only. It does not verify that an entity belongs to a class or that two mentions are identical.
+
+For each treatment compare raw labels, unconditional parent preference and the catalogue on identical complete messages. Also preserve a full-cohort fallback comparison with original types on missing treatments. An exploratory pooled view uses all complete alternatives per message. Multiple treatments never count as independent observations. Competing eligible classes preserve the original type. Competing subtypes leave that field blank. The strict scorer sees only the canonical proposal, with no additional mention or alias. There is no separate reviewed subtype key.
+
+| Saved input | Messages | Fixed | Specific | Parent first | Catalogue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Descriptions | 25 | 60/140 | 61/140 | 62/140 | 61/140 |
+| Descriptions with relationships | 26 | 60/145 | 60/145 | 63/145 | 63/145 |
+
+Using baseline fallback gives 63/149 and 65/149 respectively. The pooled view covers all 27 messages and scores **66/149** against 62/149, gaining four strict matches and losing zero. Three gains are in a single message. Thirty occurrences retain subtypes and one subtype conflict is left unresolved. The scorer still finds 149 of 184 mentions, four of 146 directed meanings, one exact citation and zero qualified exact citations.
+
+Of 87 original misses on exact spans, 13 were protected, 64 lacked the expected term in the earlier catalogue, six had the term available but no corresponding nomination and four were corrected. For this cohort even perfect selection among established terms could reach only 72/149. The target of 90/149 remains unmet. Keep the fixed baseline. Investigate how to acquire independent class definitions for a new domain before tuning selection further. These are exploratory English development results only.
