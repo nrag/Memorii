@@ -180,6 +180,42 @@ Rerun the unchanged strict relationship scorer and report both the bound and ind
 
 Advance the in-memory provisional graph in delivery order, fork before the two endings and keep each occurrence local to its source. Evaluate fixed field traversals on graph snapshots only. The probes check positive assertions and required unknowns under the given source and occurrence scope. A missing source is unmeasured. The graph supplies candidate facts, with no new authority to answer real dispatch requests or merge identities. The population prompt operates independently for each message, so these probes do not establish cross-message coreference or autonomous graph reconstruction.
 
+### Offline evidence construction
+
+Preserve every already bound assertion. For incomplete literal citations,
+take the smallest continuous source interval containing the whole original
+quote, the selected owner, the target or literal value and any attributed
+speaker. Recompute the occurrence against the original message. Abstain on a
+conflicting repeated mention, missing or nonliteral seed, invalid coordinates
+or an unrepresentable span. Pass complete proposals through the same typed
+compiler and source checks. The interval preserves the available context.
+It cannot establish a missing predicate, polarity, modality or attribution.
+
+The archived schema trial redacted those semantic choices on rejection.
+Evaluate remaining coordinates separately from strict scores. On complete
+copies, deliberately hide one boundary participant and measure restoration
+through the original binder. Never reuse verifier decisions on altered claims
+or copy reviewed answers into a candidate. See the
+[replay command](../../evals/source_extraction/README.md#replay-schema-citations-offline).
+
+### Paired evidence comparison
+
+The [direct runner](../../evals/source_extraction/README.md#paired-schema-evidence-comparison)
+uses one fresh population reply per source. Keep a private copy of the
+validated proposal rows in their original order. Bind the unedited reply
+through the existing population request. Expand eligible literal citations
+on a separate copy, then bind that copy through the same request. Only the
+evidence and its occurrence may change. Skip an earlier repair that would
+displace an already accepted row during duplicate removal. A saved rejected
+proposal is diagnostic material and has no graph authority.
+
+The primary comparison is the strict bound score on paired sources. Each
+arm has a separate provisional graph and independent question and release
+forks. Identical relationship inputs for a given source share a verifier
+result. Changed batches require fresh verification and can introduce model
+variance in the secondary screened comparison. Failed calls remain visible.
+No new qualification or commit behavior follows from either score.
+
 ## Syntax as optional input
 
 For the [direct syntax comparison](../../evals/source_extraction/README.md#direct-luna-comparison-with-stanza-syntax), replay the same historical E0 separately. Compare a fresh unannotated run with three treatments under one registered prompt. Preserve the original source string. Supply token annotations (E7), predicate and dependent phrases (E8), or both with clause membership and force cues (E9). Use the same Stanza analysis for all treatments. Withhold Stanza's entity and fact proposals, previous predictions and reviewed inputs. Only the original message and the current proposed relationships reach independent verification.

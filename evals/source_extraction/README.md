@@ -1694,6 +1694,71 @@ opening prevents a complete graph score. The command saves partial coverage
 and exits nonzero on missing responses. A complete report describes coverage.
 Read `targets` for accuracy and `cost` for attempts, tokens, time and charges.
 
+### Replay schema citations offline
+
+Run from the recovery checkout with the repository Python environment active.
+
+```sh
+PYTHONPATH=memorii:evals/source_extraction python3 -B -P -m belief_worlds.population_replay
+```
+
+The command uses the saved schema comparison pinned in
+`belief_worlds/population_evidence_archive.json` and the original archive
+tree. Use `--directory` for a local copy. It has no live mode. Each run writes
+a new private `population-evidence.*/comparison.json`. The replay checks all
+original bound and screened scores, scalar scores and branch graphs.
+
+Read `retained` for the strict rebind of surviving proposals. Only these
+rows preserved the model's complete assertions. The `audit` section counts
+source intervals for rejected references. In `cases`, `reference` is the
+one-based proposal position before schema filtering. Offsets are half-open
+Unicode character ranges in the original source. The pair, attribution and
+exact interval flags compare windows against missing reviewed relationships
+after construction. None of these flags grants semantic credit.
+
+The `controlled_clipping` section measures a different question. It removes
+one participant at the edge of an accepted quote where possible and reruns
+the same binder before and after repair. The control retains the original
+semantic choices, including mistakes. Use it to test the mechanism, never
+as an estimate of live improvement.
+
+### Paired schema evidence comparison
+
+Run from the extraction checkout with the original Vineyard archive tree.
+The launcher locates the shared Python environment. It uses
+`OPENROUTER_API_KEY` or prompts privately in the terminal.
+
+```sh
+bash evals/source_extraction/run_population_pair.sh --live
+```
+
+Omit `--live` to preflight both binders and the frozen inputs with zero
+calls. The live run uses 27 shared Luna extractions. It checks nonempty
+relationship batches separately whenever they differ, with at most 54
+verifier calls and no retries. The reviewed schema and typed mentions
+are supplied to both arms. The original single-arm runner is unchanged.
+
+The runner prints the unique report path under
+`/private/tmp/memorii-vineyard-replay/population-pair-live.*/comparison.json`.
+Use `--directory` for a different copy of the archive tree. Private reports
+save the complete validated proposal rows, including subsequently rejected
+rows, before sending any verifier requests for that source. Keep these
+reports local. The report excludes HTTP envelopes and malformed replies.
+
+- Compare `arms.original` with `arms.expanded` on the same fresh replies.
+  Each includes the original strict stage scores, scalar scores and both
+  graph views. The historical controls remain separate.
+- For each message, `shared.reply` holds the typed proposals. Both sides
+  reference the same checksum. Apply `shared.edits` by one-based ordinal
+  within references or values. `shared.conflicts` identifies skipped
+  repairs that would displace accepted rows.
+- Inspect `paired.bound` first. Relationship and citation gains and losses
+  use zero-based reviewed row positions. `paired.scalars` uses the same
+  convention. `paired.screened` excludes missed verifier results.
+- Use top-level `cost`, `by_stage` and `attempts` for actual call counts.
+  A partial run saves the available data and exits nonzero. A complete
+  run means all required observations were available, regardless of score.
+
 ### Direct model comparison through OpenRouter
 
 Run this from the extraction checkout with the existing Vineyard replay
