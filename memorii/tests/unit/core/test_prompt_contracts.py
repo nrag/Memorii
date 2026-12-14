@@ -72,10 +72,12 @@ from memorii.core.semantic_ingestion.relationship_prompts import (
     CatalogueReply,
     CitationReply,
     CitedTypes,
+    ContextualTypingReply,
     DescribedTypes,
     FlatGraph,
     FrameReply,
     LinkReply,
+    ParticipantDiscoveryReply,
     PopulationReply,
     ProjectionReply,
     SituationGraph,
@@ -205,6 +207,8 @@ _OUTPUT_MODELS_BY_REF["domain_vocabulary:v1"] = Vocabulary
 _OUTPUT_MODELS_BY_REF["direct_flat_graph:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["syntax_flat_graph:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["schema_population:v1"] = PopulationReply
+_OUTPUT_MODELS_BY_REF["participant_discovery:v1"] = ParticipantDiscoveryReply
+_OUTPUT_MODELS_BY_REF["contextual_typing:v1"] = ContextualTypingReply
 _OUTPUT_MODELS_BY_REF["direct_situations:v1"] = SituationGraph
 _OUTPUT_MODELS_BY_REF["prior_graph_extraction:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["relationship_citations:v1"] = CitationReply
@@ -921,6 +925,41 @@ def test_schema_population_rejects_invalid_indices_and_normalizations() -> None:
         invalid[rows][0][key] = value
         with pytest.raises(ValidationError):
             PopulationReply.model_validate(invalid)
+
+
+@pytest.mark.parametrize("stage", ["participant_discovery", "contextual_typing"])
+def test_participant_and_contextual_contracts_reject_invalid_inputs(stage: str) -> None:
+    entry = prompt_contract_manifest_by_ref()[f"{stage}:v1"]
+    observation = entry.render_variables()["observation"]
+    assert json.loads(render_relationship(stage, observation).user) == observation
+    with pytest.raises(ValueError):
+        render_relationship(stage, {**observation, "oracle_expected": "SECRET_SHOULD_NOT_RENDER"})
+    if stage == "contextual_typing":
+        for rows, key, value in (("mentions", "index", 1.0), ("mentions", "occurrence", 1.0),
+                                 ("classes", "index", 2)):
+            invalid = deepcopy(observation)
+            invalid[rows][0][key] = value
+            with pytest.raises(ValueError):
+                render_relationship(stage, invalid)
+        invalid = deepcopy(observation)
+        invalid["classes"].append({"index": 2, "name": "animal", "fields": [], "references": []})
+        with pytest.raises(ValueError):
+            render_relationship(stage, invalid)
+
+
+def test_participant_and_contextual_outputs_are_strict() -> None:
+    discovery = prompt_contract_manifest_by_ref()["participant_discovery:v1"].fake_valid_output
+    for key, value in (("occurrence", 0), ("occurrence", 1.0), ("quote", "")):
+        invalid = deepcopy(discovery)
+        invalid["propositions"][0]["participants"][0][key] = value
+        with pytest.raises(ValidationError):
+            ParticipantDiscoveryReply.model_validate(invalid)
+    typing = prompt_contract_manifest_by_ref()["contextual_typing:v1"].fake_valid_output
+    for key, value in (("index", 17), ("choice", 513), ("occurrence", True)):
+        invalid = deepcopy(typing)
+        invalid["decisions"][0][key] = value
+        with pytest.raises(ValidationError):
+            ContextualTypingReply.model_validate(invalid)
 
 
 @pytest.mark.parametrize("ref", PromptRegistry(prompt_root=PROMPT_ROOT).list_prompt_refs())

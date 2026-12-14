@@ -683,6 +683,16 @@ PROMPT_CONTRACT_MANIFEST = PromptContractManifest(
                             "evidence": "Echoes in three movements", "occurrence": 1,
                             "polarity": "positive", "modality": "asserted", "attribution": None}],
             }),
+            ("participant_discovery:v1", {"source_text": "Iris composed Echoes."}, {
+                "propositions": [{"evidence": "Iris composed Echoes", "occurrence": 1,
+                                  "participants": [{"quote": "Iris", "occurrence": 1,
+                                                    "role": "composer", "label": "person"}]}],
+            }),
+            ("contextual_typing:v1", {
+                "source_text": "Iris composed Echoes.",
+                "mentions": [{"index": 1, "quote": "Iris", "occurrence": 1, "contexts": []}],
+                "classes": [{"index": 1, "name": "person", "fields": ["name: text"], "references": []}],
+            }, {"decisions": [{"index": 1, "choice": 1, "evidence": "Iris composed Echoes", "occurrence": 1}]}),
             ("direct_situations:v1", {"domain": "Chamber music", "source_text": "Hola.", "vocabulary": None},
              {"mentions": [], "situations": []}),
             ("prior_graph_extraction:v1", {"domain": "Chamber music", "source_text": "Hola.",

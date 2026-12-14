@@ -216,6 +216,36 @@ result. Changed batches require fresh verification and can introduce model
 variance in the secondary screened comparison. Failed calls remain visible.
 No new qualification or commit behavior follows from either score.
 
+## Proposition participants and contextual typing
+
+This direct training experiment isolates source occurrence discovery from
+classification. The input is one message at a time. Keep the retained
+historical comparator intact, including its original history effects.
+Discovery receives only the source. Each proposition names its literal
+evidence and local participants. Allow overlapping and nested spans and
+keep distinct occurrences of identical text. A role belongs to a
+proposition. Collapse repeated references to one source span, retaining
+role evidence and withholding a provisional type when proposed types
+conflict. Never merge referents or infer a committed claim in this trial.
+
+Independently present the distinct retained occurrences, in source order,
+to the contextual classifier. For the combined treatment reuse exactly the
+discovery response, with accepted roles and their source quotes as optional
+hints. Neither typing input contains the earlier proposed classes.
+Use the same value-free supervised business schema and prompt in both
+treatments. Each page requires a complete permutation of local decisions.
+Select a declared class with a literal supporting quote containing the
+occurrence, or abstain. A rejected citation leaves the mention untyped.
+Do not splice together partial pages. Log exclusions and paired comparisons.
+
+The offline proxy groups source-bound participants of archived proposals
+and also keeps isolated spans repeated across views. A unique candidate
+class supported by a prior name or unambiguous directed schema field
+supplies a proxy decision. These outputs are correlated. They cannot
+measure a new model's discovery or typing. Keep the same strict scorer
+and report endpoint availability separately from relationship quality.
+See [the direct runner](../../evals/source_extraction/README.md#direct-participant-discovery-and-contextual-typing).
+
 ## Syntax as optional input
 
 For the [direct syntax comparison](../../evals/source_extraction/README.md#direct-luna-comparison-with-stanza-syntax), replay the same historical E0 separately. Compare a fresh unannotated run with three treatments under one registered prompt. Preserve the original source string. Supply token annotations (E7), predicate and dependent phrases (E8), or both with clause membership and force cues (E9). Use the same Stanza analysis for all treatments. Withhold Stanza's entity and fact proposals, previous predictions and reviewed inputs. Only the original message and the current proposed relationships reach independent verification.

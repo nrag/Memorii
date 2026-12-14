@@ -1656,6 +1656,60 @@ The `paired` comparisons use shared successful messages and list exclusions.
 Historical E0 uses earlier prompts, so compare E5 against E6 for the effect
 of changing prior history.
 
+### Direct participant discovery and contextual typing
+
+The selected baseline is the `typing` arm. It keeps the historical E0
+occurrences and uses only the grounded contextual class choices. The
+other arms remain available for comparison. To reproduce the baseline
+from the private archive without model calls, run this from the extraction
+checkout with the shared environment activated.
+
+```bash
+PYTHONPATH="$PWD/memorii:$PWD/evals/source_extraction" python3 -B -P -m belief_worlds.contextual_archive
+```
+
+The frozen report covers 27 messages, 149 exact mentions, 131 exactly
+typed mentions and 73 complete typed endpoint pairs. Endpoint coverage
+measures whether a link is possible. It gives no credit for a predicate.
+
+From the extraction worktree, run the offline archive controls with
+`bash evals/source_extraction/run_participant_typing.sh`. Add `--live` for
+the new Luna comparison through OpenRouter. The launcher uses the shared
+virtual environment, accepts a private `OPENROUTER_API_KEY` or prompts with
+echo disabled. It writes a new private report under
+`/private/tmp/memorii-vineyard-replay/participant-typing-live.*/comparison.json`
+and prints the exact path. Use the same archive root as the completion trial.
+
+| Report key | Occurrences | Class predictions |
+| --- | --- | --- |
+| retained | Frozen E0 | Original E0 predictions |
+| discovery | Source-only propositions, including nested participants | Open labels from that response |
+| typing | Distinct E0 spans with prior labels removed | Schema choices from the original text |
+| combined | Same discovery response, with cited role suggestions | Same typing prompt and schema |
+
+Discovery runs once on each of 27 messages. Independent typing takes
+33 requests on the pinned spans. Combined typing takes one more request
+per group of up to 16 discovered spans within each source. The schema
+is the supervised value-free definition used by the population trial.
+No reviewed occurrence, instance type or answer is sent. An unavailable
+discovery excludes the combined source. An unavailable typing page
+excludes that arm for that source. Compare the shared messages in
+`common` and the per-source differences in `paired`. The combined path
+reuses discovery, so add discovery and combined dispatches to get its
+standalone cost. A partial report exits nonzero.
+
+Use the strict mention and typing metrics. The endpoint counts show how
+many reviewed links have both ends available. New arms make no relationship
+predictions. Ignore the generic scorer's empty relationship results for
+these arms. Discovery and typing details include participant evidence
+coordinates, rejected bindings and abstentions. No qualification, storage
+or host integration runs.
+
+Offline mode exercises the same binders on proxies built from archived
+retained, flat and joint predictions. It measures the reuse of those
+proposals only. It never requests credentials or evaluates the new model
+prompts. The controlled test substitutes the HTTP response only.
+
 ### Direct schema population with Luna
 
 Run the following command from the extraction checkout. The operator enters

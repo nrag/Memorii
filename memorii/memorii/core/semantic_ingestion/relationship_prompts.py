@@ -161,6 +161,34 @@ class PopulationReply(_Strict):
     values: list[FieldValue] = Field(max_length=48)
 
 
+class DiscoveredParticipant(_Strict):
+    quote: str = Field(min_length=1, max_length=1024)
+    occurrence: int = Field(ge=1)
+    role: str = Field(min_length=1, max_length=160)
+    label: str | None = Field(min_length=1, max_length=160)
+
+
+class DiscoveredProposition(_Strict):
+    evidence: str = Field(min_length=1, max_length=4096)
+    occurrence: int = Field(ge=1)
+    participants: list[DiscoveredParticipant] = Field(min_length=1, max_length=16)
+
+
+class ParticipantDiscoveryReply(_Strict):
+    propositions: list[DiscoveredProposition] = Field(max_length=24)
+
+
+class ContextualTypingDecision(_Strict):
+    index: int = Field(ge=1, le=16)
+    choice: int | None = Field(ge=1, le=512)
+    evidence: str | None = Field(min_length=1, max_length=4096)
+    occurrence: int | None = Field(ge=1)
+
+
+class ContextualTypingReply(_Strict):
+    decisions: list[ContextualTypingDecision] = Field(min_length=1, max_length=16)
+
+
 class ScalarSlot(CitedSlot):
     field: _Name
     value: str = Field(min_length=1, max_length=1024)
@@ -211,6 +239,8 @@ def relationship_contract(stage: str) -> RegisteredPromptContract:
         "with_history": ("prior_graph_extraction:v1", FlatGraph),
         "syntax": ("syntax_flat_graph:v1", FlatGraph),
         "populate": ("schema_population:v1", PopulationReply),
+        "participant_discovery": ("participant_discovery:v1", ParticipantDiscoveryReply),
+        "contextual_typing": ("contextual_typing:v1", ContextualTypingReply),
         "vocabulary": ("domain_vocabulary:v1", Vocabulary),
         "flat": ("direct_flat_graph:v1", FlatGraph),
         "joint": ("direct_situations:v1", SituationGraph),
@@ -268,7 +298,16 @@ def render_relationship(stage: str, observation: dict[str, object]) -> RenderedP
     rendered = PromptRenderer().render(contract=contract, variables=variables)
     if _decode(rendered.user) != observation:
         raise ValueError("rendered observation changed")
-    if stage == "guided":
+    if stage == "contextual_typing":
+        _check_positions(observation["mentions"], "occurrence")
+        classes = observation["classes"]
+        if not isinstance(classes, list):
+            raise ValueError("Expected an indexed class list")
+        _check_positions(classes)
+        names = [row["name"] for row in classes]
+        if names != sorted(names) or len(names) != len({name.casefold() for name in names}):
+            raise ValueError("classes must have unique sorted names")
+    elif stage == "guided":
         _check_pairs(observation["pairs"], _check_positions(observation["mentions"], "occurrence"))
     elif stage == "populate":
         _check_positions(observation["mentions"], "occurrence")

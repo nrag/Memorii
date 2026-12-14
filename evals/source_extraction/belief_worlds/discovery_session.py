@@ -84,6 +84,8 @@ def implementation_digest() -> str:
             package / "prompts/prior_graph_extraction/v1.yaml",
             package / "prompts/syntax_flat_graph/v1.yaml",
             package / "prompts/schema_population/v1.yaml",
+            package / "prompts/participant_discovery/v1.yaml",
+            package / "prompts/contextual_typing/v1.yaml",
             package / "prompts/proposition_frames/v1.yaml",
             package / "prompts/proposition_links/v1.yaml",
         ],
