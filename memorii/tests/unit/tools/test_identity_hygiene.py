@@ -298,7 +298,7 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
                      "offline_evidence.py", "offline_alignment.py", "diagnostic_archive.py",
                      "diagnostic_history.py", "diagnostic_inputs.py", "diagnostic_requests.py",
                      "diagnostic_runner.py", "syntax_annotations.py", "syntax_comparison.py",
-                     "model_comparison.py", "extraction_openrouter.py")
+                     "model_comparison.py", "extraction_openrouter.py", "population_trial.py", "population_graph.py")
     ] + [
         eval_root / name for name in (
             "test_incident_scoring.py", "test_source_statement_evidence.py", "test_guidance_comparison.py",
@@ -312,6 +312,7 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
             "test_direct_diagnostics.py",
             "test_syntax_comparison.py",
             "test_model_comparison.py",
+            "test_schema_population.py",
         )
     ]
     for path in direct_paths:

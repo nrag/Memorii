@@ -1656,6 +1656,44 @@ The `paired` comparisons use shared successful messages and list exclusions.
 Historical E0 uses earlier prompts, so compare E5 against E6 for the effect
 of changing prior history.
 
+### Direct schema population with Luna
+
+Run the following command from the extraction checkout. The operator enters
+the OpenRouter key privately if `OPENROUTER_API_KEY` is unset.
+
+```sh
+bash evals/source_extraction/run_schema_population.sh --live
+```
+
+Omit `--live` for a zero-call preflight. The command checks the same archived
+E0 inputs and the pinned OpenRouter Luna E2 comparison in
+`/private/tmp/memorii-vineyard-replay`. Use `--directory` to point to a copy
+of that archive tree. Budget 27 population requests and at most 27 advisory
+relationship checks. The two branches start from the same 25 opening inputs.
+Each request uses only the current message, its time, reviewed typed mentions
+and definitions for their owner types. The field catalogue is fixed in
+`belief_worlds/equipment_rental_schema.json`. It contains no instance values.
+
+The private report is `population-live.*/comparison.json`. Compare
+`comparison.bound` with the saved assisted control first. Both have the typed
+mentions supplied. Count entity metrics as inputs only. Inspect `binding`
+and each case for rejected rows. `scalars` measures exact typed property
+values with owner, attribution, polarity and modality. Exact source quotes
+are counted separately. Neither normalized values nor bound relationships
+are committed. `verification` measures relationship losses from the fixed
+second call. Scalar proposals receive source binding only.
+
+`graph` contains the provisional opening and two independent continuations,
+including source citations and answers to 26 graph-only questions. Twelve
+clearance checks include four of those probes and eight separate checks
+for unsupported assertions. The extra checks never inflate answer accuracy.
+An unexpected affirmative answer on any guarded path fails the clearance
+target. `screened_graph`
+uses the surviving relationships and the same scalar proposals. An incomplete
+opening prevents a complete graph score. The command saves partial coverage
+and exits nonzero on missing responses. A complete report describes coverage.
+Read `targets` for accuracy and `cost` for attempts, tokens, time and charges.
+
 ### Direct model comparison through OpenRouter
 
 Run this from the extraction checkout with the existing Vineyard replay

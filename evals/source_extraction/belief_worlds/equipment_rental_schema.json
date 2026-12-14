@@ -1,0 +1,408 @@
+{
+  "objects": {
+    "access_point": {
+      "references": {
+        "part_of": ["organization"],
+        "provides_access_to": ["organization"]
+      },
+      "values": {
+        "access_description": "text"
+      }
+    },
+    "booking": {
+      "references": {
+        "booked_for": ["organization"],
+        "books_delivery": ["delivery"],
+        "designated_access_point": ["access_point"],
+        "dispatch_text_recipient": ["person"],
+        "has_current_revision": ["booking_revision"],
+        "has_revision": ["booking_revision"],
+        "reserves": ["equipment"]
+      },
+      "values": {
+        "booking_number": "text",
+        "changed_by_this_revision": "boolean",
+        "equipment_tag": "text",
+        "scheduled_delivery_at": "date_time",
+        "scheduled_delivery_time": "local_time"
+      }
+    },
+    "booking_revision": {
+      "references": {
+        "reschedules_delivery": ["delivery"],
+        "reserves": ["equipment"],
+        "supersedes": ["booking_revision"]
+      },
+      "values": {
+        "effective_from": "date_time",
+        "revision_number": "integer",
+        "scheduled_delivery_at": "date_time"
+      }
+    },
+    "clearance_inquiry": {
+      "references": {
+        "concerns": ["equipment"],
+        "supports_update_to": ["team"]
+      },
+      "values": {}
+    },
+    "contact_record": {
+      "references": {},
+      "values": {}
+    },
+    "delivery": {
+      "references": {
+        "concerns_equipment": ["equipment"],
+        "delivered": ["equipment"],
+        "delivered_to": ["organization"],
+        "delivers": ["equipment"],
+        "delivers_to": ["organization"],
+        "departed_from": ["site"],
+        "dispatch_text_requested_for": ["person"],
+        "requested_access_point": ["access_point"],
+        "transports": ["equipment"],
+        "used_access_point": ["access_point"],
+        "uses_access_point": ["access_point"]
+      },
+      "values": {
+        "access_point_at_location": "text",
+        "arrival_confirmed": "boolean",
+        "date": "date",
+        "equipment_serial_number": "text",
+        "estimated_arrival_time": "local_time",
+        "location": "text",
+        "post_loading_checklist": "checklist",
+        "post_unloading_check": "checklist",
+        "pre_loading_checklist": "checklist",
+        "pre_unloading_check": "checklist",
+        "scheduled_delivery_at": "date_time",
+        "signature_time": "local_time",
+        "signed_by": "text",
+        "status": "text"
+      }
+    },
+    "delivery_change_request": {
+      "references": {
+        "concerns": ["equipment"],
+        "requests_change_to": ["delivery"],
+        "retains_access_point": ["access_point"]
+      },
+      "values": {
+        "previous_delivery_time": "local_time",
+        "requested_delivery_time": "local_time"
+      }
+    },
+    "delivery_route": {
+      "references": {
+        "for_delivery": ["delivery"],
+        "recorded_on": ["record_system"],
+        "routes": ["equipment"],
+        "serves_delivery_to": ["organization"],
+        "uses_access_point": ["access_point"]
+      },
+      "values": {
+        "correction_status": "text"
+      }
+    },
+    "equipment": {
+      "references": {
+        "loaned_at": ["site"],
+        "owned_by": ["organization"]
+      },
+      "values": {
+        "equipment_type": "text",
+        "parking_location": "text",
+        "rated_capacity_tons": "integer",
+        "serial_number": "text",
+        "tag_number": "text"
+      }
+    },
+    "equipment_category": {
+      "references": {},
+      "values": {}
+    },
+    "equipment_part": {
+      "references": {
+        "fitted_on": ["equipment"],
+        "part_of": ["equipment"],
+        "serial_reference_on": ["job_card"]
+      },
+      "values": {
+        "fitted_serial": "text"
+      }
+    },
+    "event": {
+      "references": {},
+      "values": {
+        "rescheduled_period": "text"
+      }
+    },
+    "fleet": {
+      "references": {
+        "has_inventory_at": ["site"],
+        "includes_equipment_category": ["equipment_category"]
+      },
+      "values": {
+        "count_as_of": "date_time"
+      }
+    },
+    "inspection": {
+      "references": {
+        "checks": ["equipment"],
+        "conducted_at": [
+          "work_area",
+          "site"
+        ],
+        "follows_up_on": ["observation"],
+        "performed_by": ["person"],
+        "relates_to": ["issue_ticket"],
+        "verified_against": ["job_card"]
+      },
+      "values": {
+        "completion_status": "text",
+        "fittings_condition": "text",
+        "hose_condition": "text",
+        "inspection_time": "local_time",
+        "serial_match_status": "text"
+      }
+    },
+    "inspection_request": {
+      "references": {
+        "investigates": ["observation"],
+        "requested_of": ["person"]
+      },
+      "values": {}
+    },
+    "issue_ticket": {
+      "references": {
+        "authored_by": ["person"],
+        "forwarded_to": ["team"]
+      },
+      "values": {
+        "asset_tag": "text",
+        "cause_entered_by_inspector": "boolean",
+        "equipment_serial_number": "text",
+        "notes_and_observations": "text",
+        "observed_at": "date_time",
+        "opened_at": "date_time",
+        "original_message_id": "text"
+      }
+    },
+    "job_card": {
+      "references": {
+        "applies_to": ["equipment"],
+        "provides_serial_reference_for": ["equipment_part"]
+      },
+      "values": {
+        "job_card_number": "text",
+        "latch_serial_match_verified": "boolean",
+        "required_latch_serial": "text",
+        "serial_match_status": "text",
+        "serial_number": "text",
+        "serial_verified_at": "date_time"
+      }
+    },
+    "load_request": {
+      "references": {
+        "identifies_equipment_by_tag": ["equipment"]
+      },
+      "values": {
+        "customer_name": "text",
+        "machine_tag": "text"
+      }
+    },
+    "loan_agreement": {
+      "references": {
+        "borrower": ["organization"],
+        "covers_equipment_type": ["equipment_category"],
+        "lender": ["organization"]
+      },
+      "values": {
+        "billing_basis": "text",
+        "equipment_serial_number": "text",
+        "equipment_type": "text",
+        "payment_due_days_after_statement": "integer",
+        "statement_frequency": "text"
+      }
+    },
+    "maintenance_event": {
+      "references": {
+        "installed": ["equipment_part"],
+        "performed_by": ["role"],
+        "performed_by_supplier": ["organization"]
+      },
+      "values": {
+        "completion_status": "text",
+        "performed_on": "date"
+      }
+    },
+    "observation": {
+      "references": {
+        "concerns_equipment": ["equipment"],
+        "observed_at": ["work_area"],
+        "observed_by": ["person"],
+        "observed_under": ["equipment_part"],
+        "relates_to_issue_ticket": ["issue_ticket"]
+      },
+      "values": {
+        "cause_determined_by_inspector": "boolean",
+        "drip_witnessed_by_reporter": "boolean",
+        "suspected_cause": "text",
+        "visual_check_criterion": "text",
+        "visual_check_result": "text"
+      }
+    },
+    "organization": {
+      "references": {
+        "issues": ["record_type"],
+        "operates_from": ["site"],
+        "owns": ["equipment_category"],
+        "requests_default_access_point": ["access_point"],
+        "serves_customer": ["organization"],
+        "supplies": ["equipment_category"],
+        "tracks_returns_on": ["record_type"]
+      },
+      "values": {
+        "active_customer_account_count": "integer",
+        "annual_average_weekly_delivery_stops": "text",
+        "customer_rank_by_account_size": "integer",
+        "planned_harvest_crew_count": "integer",
+        "planned_peak_duration_weeks": "integer",
+        "planned_peak_weekly_delivery_stops": "integer",
+        "service_area": "text",
+        "typical_weekly_delivery_stops": "text",
+        "year_round_employee_count": "integer"
+      }
+    },
+    "person": {
+      "references": {
+        "authors": ["record_type"],
+        "awaits_reply_from": ["person"],
+        "can_consult": ["record_type"],
+        "checks_fitted_serial_of": ["equipment_part"],
+        "handles_accounts_for": ["organization"],
+        "is_invoice_contact_for": ["organization"],
+        "listed_on": ["record_system"],
+        "plans_departure_text_to": ["person"],
+        "resolves": ["issue_ticket"],
+        "reviewing": ["job_card"],
+        "same_person_as": ["person"],
+        "signed": ["record"],
+        "signs_outbound_release_for": ["site"],
+        "works_at": [
+          "site",
+          "work_area"
+        ]
+      },
+      "values": {
+        "handles_invoice_questions": "boolean",
+        "radio_handle": "text",
+        "role": "text",
+        "staff_badge_id": "text",
+        "vendor_badge_id": "text"
+      }
+    },
+    "planning_record": {
+      "references": {
+        "describes_delivery_capacity_for": ["organization"]
+      },
+      "values": {}
+    },
+    "record": {
+      "references": {
+        "documents_delivery": ["delivery"],
+        "nearly_sent_to": ["person"],
+        "targets_revision": ["booking_revision"]
+      },
+      "values": {}
+    },
+    "record_system": {
+      "references": {
+        "preserves_prior_revision": ["booking_revision"],
+        "shows": ["booking"]
+      },
+      "values": {}
+    },
+    "record_type": {
+      "references": {
+        "bills_under": ["loan_agreement"]
+      },
+      "values": {
+        "tracked_activity": "text"
+      }
+    },
+    "region": {
+      "references": {},
+      "values": {
+        "located_in": "text"
+      }
+    },
+    "release_authorization": {
+      "references": {
+        "required_signer_for_staging": ["person"]
+      },
+      "values": {}
+    },
+    "release_record": {
+      "references": {
+        "applies_only_to": ["equipment"],
+        "authorizes": ["delivery"],
+        "recorded_on": [
+          "record_type",
+          "job_card"
+        ],
+        "signed_by": ["person"]
+      },
+      "values": {
+        "serial_number": "text",
+        "signature_status": "text",
+        "signed_at": "date_time"
+      }
+    },
+    "role": {
+      "references": {
+        "has_route_instruction_for": ["access_point"],
+        "recorded_reference_serial_on": ["job_card"]
+      },
+      "values": {}
+    },
+    "site": {
+      "references": {
+        "rents_out": ["equipment_category"],
+        "repairs": ["equipment_category"],
+        "serves": ["region"],
+        "uses_for_outbound_release": ["record_type"]
+      },
+      "values": {
+        "physical_rental_unit_count": "integer",
+        "service_area": "text",
+        "supplier_owned_rental_unit_count": "integer"
+      }
+    },
+    "staging_task": {
+      "references": {
+        "depends_on_release": ["release_authorization"],
+        "offered_by": ["person"],
+        "prepares": ["equipment"],
+        "prepares_for_delivery": ["delivery"]
+      },
+      "values": {
+        "actual_staged_at": "date_time",
+        "delivery_run_time": "local_time",
+        "status": "text"
+      }
+    },
+    "supplier_category": {
+      "references": {},
+      "values": {}
+    },
+    "team": {
+      "references": {},
+      "values": {}
+    },
+    "work_area": {
+      "references": {},
+      "values": {}
+    }
+  }
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -111,6 +112,8 @@ SITUATION_STAGES = ("vocabulary", "flat", "joint")
 DIAGNOSTIC_STAGES = ("cite", "with_history")
 _Name = Annotated[str, Field(min_length=1, max_length=160)]
 _Index = Annotated[int, Field(ge=1, le=64)]
+_FieldIndex = Annotated[int, Field(ge=1, le=512)]
+_LiteralText = Annotated[str, Field(min_length=1, max_length=1024)]
 
 
 class Concept(_Strict):
@@ -137,6 +140,25 @@ class CitedSlot(_Strict):
     polarity: Polarity
     modality: Modality
     attribution: _Index | None
+
+
+class FieldReference(CitedSlot):
+    owner: _Index
+    slot: _FieldIndex
+    target: _Index
+
+
+class FieldValue(CitedSlot):
+    owner: _Index
+    slot: _FieldIndex
+    value: _LiteralText
+    value_occurrence: int = Field(ge=1)
+    normalized: _LiteralText | int | bool | None
+
+
+class PopulationReply(_Strict):
+    references: list[FieldReference] = Field(max_length=48)
+    values: list[FieldValue] = Field(max_length=48)
 
 
 class ScalarSlot(CitedSlot):
@@ -188,6 +210,7 @@ def relationship_contract(stage: str) -> RegisteredPromptContract:
         "cite": ("relationship_citations:v1", CitationReply),
         "with_history": ("prior_graph_extraction:v1", FlatGraph),
         "syntax": ("syntax_flat_graph:v1", FlatGraph),
+        "populate": ("schema_population:v1", PopulationReply),
         "vocabulary": ("domain_vocabulary:v1", Vocabulary),
         "flat": ("direct_flat_graph:v1", FlatGraph),
         "joint": ("direct_situations:v1", SituationGraph),
@@ -247,6 +270,13 @@ def render_relationship(stage: str, observation: dict[str, object]) -> RenderedP
         raise ValueError("rendered observation changed")
     if stage == "guided":
         _check_pairs(observation["pairs"], _check_positions(observation["mentions"], "occurrence"))
+    elif stage == "populate":
+        _check_positions(observation["mentions"], "occurrence")
+        _check_positions(observation["fields"])
+        # JSON Schema's date-time checker is an optional dependency.
+        observed_at = observation["observed_at"]
+        if not isinstance(observed_at, str) or datetime.fromisoformat(observed_at).utcoffset() is None:
+            raise ValueError("observation time must include its offset")
     elif stage in ("refine", "types", *TYPE_REVIEW_STAGES):
         _check_positions(observation["entities"], "occurrence")
         if stage == "refine" or stage in TYPE_REVIEW_STAGES:

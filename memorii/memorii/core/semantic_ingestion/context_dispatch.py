@@ -90,7 +90,7 @@ class ReviewClient:
         try:
             relationship_stage = attempt.stage in (
                 "catalogue", "links", "guided", "refine", *EXPERIMENT_STAGES, *TYPE_REVIEW_STAGES,
-                *SITUATION_STAGES, *DIAGNOSTIC_STAGES, "syntax",
+                *SITUATION_STAGES, *DIAGNOSTIC_STAGES, "syntax", "populate",
             )
             renderer = render_relationship if relationship_stage else render_review
             rendered = renderer(attempt.stage, observation)

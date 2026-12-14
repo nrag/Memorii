@@ -83,6 +83,7 @@ def implementation_digest() -> str:
             package / "prompts/relationship_citations/v1.yaml",
             package / "prompts/prior_graph_extraction/v1.yaml",
             package / "prompts/syntax_flat_graph/v1.yaml",
+            package / "prompts/schema_population/v1.yaml",
             package / "prompts/proposition_frames/v1.yaml",
             package / "prompts/proposition_links/v1.yaml",
         ],

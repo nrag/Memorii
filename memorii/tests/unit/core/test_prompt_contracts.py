@@ -76,10 +76,12 @@ from memorii.core.semantic_ingestion.relationship_prompts import (
     FlatGraph,
     FrameReply,
     LinkReply,
+    PopulationReply,
     ProjectionReply,
     SituationGraph,
     TypeReply,
     Vocabulary,
+    render_relationship,
 )
 from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph as StanzaOnlyGraphResponse
 from memorii.core.semantic_ingestion.stanza_only_position_graph import _Graph as PositionGraphResponse
@@ -202,6 +204,7 @@ _OUTPUT_MODELS_BY_REF["described_mention_types:v1"] = DescribedTypes
 _OUTPUT_MODELS_BY_REF["domain_vocabulary:v1"] = Vocabulary
 _OUTPUT_MODELS_BY_REF["direct_flat_graph:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["syntax_flat_graph:v1"] = FlatGraph
+_OUTPUT_MODELS_BY_REF["schema_population:v1"] = PopulationReply
 _OUTPUT_MODELS_BY_REF["direct_situations:v1"] = SituationGraph
 _OUTPUT_MODELS_BY_REF["prior_graph_extraction:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["relationship_citations:v1"] = CitationReply
@@ -880,6 +883,44 @@ def test_prompt_renderer_rejects_unexpected_and_wrongly_typed_inputs() -> None:
         PromptRenderer().render(contract=contract, variables=unexpected)
     with pytest.raises(ValueError, match="is not of type 'string'"):
         PromptRenderer().render(contract=contract, variables=wrong_type)
+
+
+def test_schema_population_requires_typed_mentions_and_unambiguous_fields() -> None:
+    entry = prompt_contract_manifest_by_ref()["schema_population:v1"]
+    observation = entry.render_variables()["observation"]
+    rendered = render_relationship("populate", observation)
+    assert rendered.prompt_ref == entry.prompt_ref
+    assert json.loads(rendered.user) == observation
+    with pytest.raises(ValueError):
+        render_relationship("populate", {**observation, "observed_at": "2026-02-30T10:00:00Z"})
+    for rows, position, key, value in (
+        ("mentions", 0, "label", ""),
+        ("mentions", 0, "occurrence", 1.0),
+        ("fields", 0, "index", 2),
+        ("fields", 0, "targets", []),
+        ("fields", 1, "targets", ["person"]),
+        ("fields", 1, "scalar", "unknown"),
+    ):
+        invalid = entry.render_variables()["observation"]
+        invalid[rows][position][key] = value
+        with pytest.raises(ValueError):
+            render_relationship("populate", invalid)
+
+
+def test_schema_population_rejects_invalid_indices_and_normalizations() -> None:
+    entry = prompt_contract_manifest_by_ref()["schema_population:v1"]
+    for rows, key, value in (
+        ("references", "owner", True),
+        ("references", "slot", 513),
+        ("references", "target", 0),
+        ("values", "slot", 2.0),
+        ("values", "value_occurrence", 0),
+        ("values", "normalized", 3.0),
+    ):
+        invalid = deepcopy(entry.fake_valid_output)
+        invalid[rows][0][key] = value
+        with pytest.raises(ValidationError):
+            PopulationReply.model_validate(invalid)
 
 
 @pytest.mark.parametrize("ref", PromptRegistry(prompt_root=PROMPT_ROOT).list_prompt_refs())
