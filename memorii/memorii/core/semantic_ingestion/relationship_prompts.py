@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from memorii.core.prompts.models import RenderedPrompt
@@ -105,8 +107,90 @@ class ProjectionReply(_Strict):
     relationships: list[Projection] = Field(max_length=48)
 
 
+SITUATION_STAGES = ("vocabulary", "flat", "joint")
+DIAGNOSTIC_STAGES = ("cite", "with_history")
+_Name = Annotated[str, Field(min_length=1, max_length=160)]
+_Index = Annotated[int, Field(ge=1, le=64)]
+
+
+class Concept(_Strict):
+    name: _Name
+    meaning: _Name
+    fields: list[_Name] = Field(max_length=8)
+
+
+class DirectedRole(_Strict):
+    subject: _Name
+    predicate: _Name
+    object: _Name
+    meaning: _Name
+
+
+class Vocabulary(_Strict):
+    concepts: list[Concept] = Field(min_length=1, max_length=32)
+    roles: list[DirectedRole] = Field(min_length=1, max_length=48)
+
+
+class CitedSlot(_Strict):
+    evidence: str = Field(min_length=1, max_length=4096)
+    occurrence: int = Field(ge=1)
+    polarity: Polarity
+    modality: Modality
+    attribution: _Index | None
+
+
+class ScalarSlot(CitedSlot):
+    field: _Name
+    value: str = Field(min_length=1, max_length=1024)
+    value_occurrence: int = Field(ge=1)
+
+
+class FlatProperty(ScalarSlot):
+    subject: _Index
+
+
+class FlatGraph(_Strict):
+    mentions: list[CatalogueMention] = Field(max_length=64)
+    relationships: list[Link] = Field(max_length=48)
+    properties: list[FlatProperty] = Field(max_length=48)
+
+
+class SelectedCitation(_Strict):
+    index: int = Field(ge=1, le=48)
+    evidence: str = Field(min_length=1, max_length=4096)
+    occurrence: int = Field(ge=1)
+    anchor: str = Field(min_length=1, max_length=4096)
+
+
+class CitationReply(_Strict):
+    citations: list[SelectedCitation] = Field(max_length=48)
+
+
+class SituationRole(CitedSlot):
+    participant: _Index
+    predicate: _Name
+    reverse: bool
+
+
+class Situation(_Strict):
+    focus: _Index
+    roles: list[SituationRole] = Field(max_length=48)
+    properties: list[ScalarSlot] = Field(max_length=48)
+
+
+class SituationGraph(_Strict):
+    mentions: list[CatalogueMention] = Field(max_length=64)
+    situations: list[Situation] = Field(max_length=48)
+
+
 def relationship_contract(stage: str) -> RegisteredPromptContract:
     refs = {
+        "cite": ("relationship_citations:v1", CitationReply),
+        "with_history": ("prior_graph_extraction:v1", FlatGraph),
+        "syntax": ("syntax_flat_graph:v1", FlatGraph),
+        "vocabulary": ("domain_vocabulary:v1", Vocabulary),
+        "flat": ("direct_flat_graph:v1", FlatGraph),
+        "joint": ("direct_situations:v1", SituationGraph),
         "catalogue": ("mention_catalogue:v1", CatalogueReply),
         "links": ("catalogue_relationships:v1", LinkReply),
         "guided": ("guided_relationships:v1", LinkReply),

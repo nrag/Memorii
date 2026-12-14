@@ -33,6 +33,8 @@ from memorii.core.semantic_ingestion.luna_project_assertion_transport import _co
 from memorii.core.semantic_ingestion.openai_responses_project_assertions import OpenAIResponsesSdkFactory
 from memorii.core.semantic_ingestion.relationship_evidence import BindingTrace
 from memorii.core.semantic_ingestion.relationship_prompts import (
+    DIAGNOSTIC_STAGES,
+    SITUATION_STAGES,
     TYPE_REVIEW_STAGES,
     Link,
     LinkReply,
@@ -88,6 +90,7 @@ class ReviewClient:
         try:
             relationship_stage = attempt.stage in (
                 "catalogue", "links", "guided", "refine", *EXPERIMENT_STAGES, *TYPE_REVIEW_STAGES,
+                *SITUATION_STAGES, *DIAGNOSTIC_STAGES, "syntax",
             )
             renderer = render_relationship if relationship_stage else render_review
             rendered = renderer(attempt.stage, observation)

@@ -128,3 +128,50 @@ A separate recovery experiment requires an exact declared field absent from the 
 | Including non-overlapping recovery | 68/149 | 2 | 0 |
 
 The two strict improvements were “this correction” as a record and the opening “We” as an organization. Look-back changed 23 proposals relative to business discovery alone. One became correct, eight remained incorrect and 14 were outside exact labeled spans. Of the 83 original typing misses, the expected term was available at arrival for 13, appeared later for four and remained absent for 66. No additional span was recovered. The review hints found the expected nested equipment tag and one shorter-than-expected location. No ending revised a scored opening match. Keep both mechanisms experimental. A better class inventory and independent evidence for the particular referent are needed before automatic updates would be justified.
+
+## Independent vocabulary and joint extraction trial
+
+This Level 1 trial changes how proposals are formed. It measures each message independently. The earlier retrospective catalogue used prior messages, so its scores are historical context only.
+
+| Direct arm | Vocabulary from a separate domain-only call | Representation |
+| --- | --- | --- |
+| Control | No | Flat mentions, directed links and properties |
+| Schema (A) | Yes | Same flat output |
+| Joint (B) | No | Situations with a focus, participant roles and properties |
+| Combined | Yes | Same situation output |
+
+The model proposes one vocabulary before extraction. It sees only the operator's general business description. Check that every proposed role references declared concepts. Freeze and fingerprint the result. Both guided arms get identical advice. All four arms see the same description and current source, can introduce new terminology and have identical budgets. No proposed schema term establishes a fact. Rotate the order of the arms by message.
+
+Each situation uses a source mention as its focus. A directed role connects the focus and a participant, retaining polarity, force, attribution and its own citation. Reverse roles swap the operands. Scalar fields bind to an owner and a literal value separately. Preserve one-based positions through rejected mentions, accept overlapping spans and reject claims with incomplete coverage. Both representations pass through the existing catalogue binder and independent verifier. Empty link sets require no verifier call.
+
+Score the exact same messages across arms at each stage. Compare added and lost matches as well as precision and recall. The existing strict scorer grades mentions, types, directed meanings and citations. Properties are diagnostic only. A verifier's support is distinct from qualification. The trial cannot write graph state, change the extractor default or establish performance in another language or world.
+
+## Offline replay of the saved proposals
+
+Use the same 25 opening messages with two isolated continuations. Reproduce the retained retrospective baseline separately from the four direct arms. Freeze all predictions before comparing them to reviewed annotations. The following experiments use the source text and stored proposals only.
+
+1. Learn candidate terminology from earlier unguided messages in the same scope and language. Require two distinct origins and speakers. Count repeated samples of a source once. Restrict reuse to unresolved mentions with one corroborated type for the full surface. Require supported, direct, positive assertions to propose reusable directed roles.
+2. Normalize spelling separators with the existing term function. Evaluate accepting close word-vector neighbors separately. A similarity ranking can suggest items for review without establishing identity, equivalent meanings or the status of a claim.
+3. Build literal evidence from the original participants and attribution. Compare a single-sentence dependency path against the smallest continuous interval covering the participants and any retained claim. Abstain on unresolved references and ambiguous occurrences. Test reconstruction by hiding original citations on already bound links. Rejected rows retain offsets only, so measure their overlap with reviewed evidence independently of the strict scores.
+
+The retained view stayed at 68 exact typed mentions and four directed meanings. The four newer direct arms gained five to eleven typed mentions from history and spelling, with no additional relationships. Accepting similarity suggestions lost one correct type on the retained view. Of 397 rejected proposals across the four arms, only 18 had reviewed participant and attribution coordinates. Four reconstructed windows also matched the reviewed citation. These observations favor improving how the extractor selects participants before further work on citation boundaries. No trial changed qualification or the baseline.
+
+## Controlled inputs for direct diagnosis
+
+The training-only diagnostic preserves the historical E0 comparator and asks six different questions. E1 supplies exact source spans without types. E2 provides typed spans and an empty pair list. E3 adds only the unordered pairs, deduplicated and sorted by source position. Report proposed direction and meaning before binding separately from strict scores. E4 fixes the semantic claim, including attribution and force, but requires the producer to find a literal citation and predicate anchor. A separate offline control supplies the reviewed citation and uses it as the widest available anchor. Source qualification and advisory verification are independent.
+
+E5 and E6 receive the same graph input format. E5 receives prior reviewed mentions, equality of earlier referents, directed relationships, inference markers and assertion status. E6 receives strictly source-bound proposals from earlier E6 messages. A repeated name does not merge local references. Both graphs are provisional inputs. The question and the signed release fork the same opening. Each result must cite the current message, even when a previous message helped disambiguate an occurrence. No current label, reference key or future answer is an input to these two arms.
+
+The direct runner records the original score denominators, a digest of each intervention input, stage-specific coverage, binding failures, verifier decisions, local qualification reasons, model attempts and missing readings. Report only the quantities the intervention actually predicts. Never use assisted outputs as an end-to-end accuracy measurement. See the [operator instructions](../../evals/source_extraction/README.md#e0-through-e6-direct-extraction-diagnostics).
+
+## Direct model comparison
+
+The [model comparison](../../evals/source_extraction/README.md#direct-model-comparison-through-openrouter) changes the extraction model within each of two fixed tasks. The syntax control measures unaided discovery. E2 asks whether a model can find the relationship given the correct spans and types. The prompts differ between tasks, so a gap between them alone cannot establish the effect of better spans. Only compare models on shared successful sources within a task. Historical E0 remains a separate pinned reference.
+
+Each candidate uses the same gateway settings and output budget. For portability, the gateway describes schema bounds in field descriptions for every model. The original typed parser still enforces them, followed by evidence binding and source validation. The primary comparison uses bound proposals. A separate pass always uses the same Luna verifier and measures which proposals survive. No verifier decision grants write authority.
+
+## Syntax as optional input
+
+For the [direct syntax comparison](../../evals/source_extraction/README.md#direct-luna-comparison-with-stanza-syntax), replay the same historical E0 separately. Compare a fresh unannotated run with three treatments under one registered prompt. Preserve the original source string. Supply token annotations (E7), predicate and dependent phrases (E8), or both with clause membership and force cues (E9). Use the same Stanza analysis for all treatments. Withhold Stanza's entity and fact proposals, previous predictions and reviewed inputs. Only the original message and the current proposed relationships reach independent verification.
+
+The grouping uses dependency paths and the parser's universal parts of speech. Each root and verbal governor anchors a possible clause. Keep the parser's own role names, including subtypes and repeated dependents. Show discontinuous phrases as separate fragments. A grammatical subject can differ from a semantic actor, and an auxiliary can have several readings. Neither a grouping nor a morphological feature supplies independent evidence. Preserve the direct binder, verifier, qualification boundary and scoring rules. Compare common successful inputs at each stage and record every exclusion.

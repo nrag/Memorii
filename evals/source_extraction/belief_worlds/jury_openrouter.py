@@ -1,4 +1,4 @@
-"""Single-attempt OpenRouter transport for synthetic world judge requests."""
+"""Single-attempt OpenRouter transport for synthetic world evaluations."""
 
 from __future__ import annotations
 
@@ -25,7 +25,10 @@ class OpenRouter:
         self._opener = opener if opener is not None else build_opener(_NoRedirect())
 
     def __call__(self, seat: Seat) -> Reply:
-        request = Request(_ENDPOINT, data=seat.request_bytes, headers={
+        return self.post(seat.request_bytes)
+
+    def post(self, request_bytes: bytes) -> Reply:
+        request = Request(_ENDPOINT, data=request_bytes, headers={
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }, method="POST")

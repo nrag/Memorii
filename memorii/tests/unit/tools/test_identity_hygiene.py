@@ -293,7 +293,12 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
         for name in ("producer.py", "replay.py", "replay_context.py", "vineyard.py", "incident_scoring.py",
                      "relationship_comparison.py", "guidance_comparison.py", "experiment_comparison.py",
                      "candidate_inputs.py", "candidate_replay.py", "extraction_coverage.py", "admission_audit.py",
-                     "contextual_extraction.py", "type_comparison.py", "type_catalogue.py", "type_history.py")
+                     "contextual_extraction.py", "type_comparison.py", "type_catalogue.py", "type_history.py",
+                     "situation_comparison.py", "offline_comparison.py", "offline_schema.py",
+                     "offline_evidence.py", "offline_alignment.py", "diagnostic_archive.py",
+                     "diagnostic_history.py", "diagnostic_inputs.py", "diagnostic_requests.py",
+                     "diagnostic_runner.py", "syntax_annotations.py", "syntax_comparison.py",
+                     "model_comparison.py", "extraction_openrouter.py")
     ] + [
         eval_root / name for name in (
             "test_incident_scoring.py", "test_source_statement_evidence.py", "test_guidance_comparison.py",
@@ -302,6 +307,11 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
             "test_candidate_replay.py", "test_pair_dispatch.py", "test_pair_comparison.py",
             "test_extraction_coverage.py", "test_admission_audit.py", "test_contextual_extraction.py",
             "test_semantic_typing.py", "test_type_comparison.py", "test_type_catalogue.py", "test_type_history.py",
+            "test_situation_comparison.py",
+            "test_offline_comparison.py",
+            "test_direct_diagnostics.py",
+            "test_syntax_comparison.py",
+            "test_model_comparison.py",
         )
     ]
     for path in direct_paths:

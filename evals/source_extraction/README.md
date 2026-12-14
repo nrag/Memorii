@@ -1540,3 +1540,219 @@ PYTHONPATH=memorii:evals/source_extraction python3 -m belief_worlds.type_history
 are for review only. The two endings have separate comparisons against the
 same opening under `endings_vs_frozen_opening`. `audit` uses annotations only
 after the predictions have been frozen.
+
+### Direct schema and situation comparison
+
+Run from the extraction checkout. Supply a short, non-sensitive business
+description. For a local preflight replace `--live` with `--check`.
+
+```sh
+./evals/source_extraction/run_situation_comparison.sh --live \
+  --domain "Agricultural machinery rental and field service"
+```
+
+The launcher uses the shared checkout's virtual environment by default.
+It reads `OPENAI_API_KEY` or prompts privately. The default model is
+`gpt-6-luna`. Override it with `--model`. The paid run sends the description
+once for vocabulary preparation, then makes 108 extraction requests and
+up to 108 independent verification requests. No automatic retries.
+
+All four arms call `SituationExtractor.extract` directly on every English
+training message, including both independent continuations. Each call uses
+the same business description and one source text. There is no history,
+prior graph, Stanza, agent or storage dependency. The control is a fresh
+flat graph extraction. Compare `schema` against control for A, `joint`
+against control for B, then `combined` against all three.
+
+The run prints a new private report path under
+`/private/tmp/memorii-vineyard-replay/direct-situations.*/comparison.json`.
+Use `--directory` to change the parent. The runner checkpoints each arm.
+Compare `stages.bound` and `stages.screened` for strict scores before and
+after verification. Check the paired source lists first. A partial run
+reports exclusions and exits with a failure. `cases` contains bound rows,
+rejections, role group sizes and verifier decisions. `vocabulary_coverage`
+measures exact name overlap after extraction. `by_arm` separates shared
+preparation cost from each arm. No proposal becomes a qualified memory.
+
+### Offline replay of schema, terminology and evidence
+
+From the extraction checkout, use the local Python environment with the
+existing Stanza assets. This reads the frozen training receipts, checks
+the earlier scores and creates a new report. No provider key is needed.
+
+```sh
+base=/private/tmp/memorii-vineyard-replay
+out=$(mktemp -d "$base/offline.XXXXXXXX")
+PYTHONPATH="$PWD/memorii:$PWD/evals/source_extraction:$base/native-deps" \
+  "$HOME/Code/Memorii/Memorii/.venv/bin/python" -B -P \
+  -m belief_worlds.offline_comparison \
+  --directory "$base/direct-relations.wUkCzQyd" \
+  --typing "$base/direct-typing.9f671lc_/comparison.json" \
+  --situations "$base/direct-situations.wa536zyf/comparison.json" \
+  --config "$base/english-stanza.json" \
+  --assets /private/tmp/memorii-multilingual-assets --output "$out/comparison.json"
+```
+
+`projections.previous.reference` is the retained retrospective baseline.
+Each view reports strict gains and losses for earlier vocabulary, spelling
+normalization and their combination. `neighbor_diagnostic` simulates
+accepting similarity suggestions. `audit` joins reviewed labels only after
+all predictions are frozen. Under `evidence`, masked rows measure recovery
+of the original quote. A coordinate match on a rejected row cannot establish
+its predicate or assertion status. No diagnostic feeds back into extraction.
+
+### E0 through E6 direct extraction diagnostics
+
+Use the extraction worktree and the same local receipt directory used by
+the offline replay. With no arguments the following command checks the
+archives, reproduces E0, tests citation binding and qualification on
+reviewed inputs and renders every prompt without contacting the provider.
+
+```sh
+bash evals/source_extraction/run_extraction_diagnostics.sh
+```
+
+Add `--live` to run E1 through E6 on the training messages. The runner uses
+the saved model and business description. Supply the OpenAI key through
+the existing environment or enter it at the hidden terminal prompt.
+The maximum is 162 extraction calls and 135 independent checks. Empty
+relationship sets skip verification. There are no automatic retries.
+Pass `--directory` to relocate the parent containing the saved runs.
+The command prints a fresh private directory and checkpoints its
+`comparison.json` after each message.
+
+| Arm | Supplied input in addition to current text | Measure |
+| --- | --- | --- |
+| E0 | Frozen direct outputs, retained and flat controls | Original strict results |
+| E1 | Reviewed occurrences with type labels removed | Correct typing |
+| E2 | Reviewed occurrences and types | Directed discovery |
+| E3 | E2 plus unique unordered pairs | Direction and meaning |
+| E4 | Reviewed claims including direction, modality, polarity and attribution | Citation selection and independent local fact qualification |
+| E5 | Prior reviewed graph | Extraction with an ideal prefix |
+| E6 | Prior source-bound E6 proposals | Extraction with an evolving candidate graph |
+
+Only compare measured outputs. The generic strict score also describes
+supplied inputs. For example the E4 relationship names are given to the
+model. Their correctness is not a discovery score. E2 and E3 share one
+prompt. Pairs are hints, so extra proposals still count against precision.
+`before_binding` measures whether a response proposed the participants
+and meaning before checking the quote. The normal strict score is unchanged.
+
+The separate offline E4 control supplies even the reviewed quote and uses
+the whole assertion as a predicate anchor because no narrower anchor was
+annotated. The live E4 arm must select its own quote and anchor. The
+independent verifier only screens proposals. Source qualification uses the
+existing direct fact rule pack and reports its own reasons. Neither grants
+authority to write memory.
+
+E5 and E6 use the same prompt and separate, read-only snapshots. The two
+continuations each see exactly the 25 opening messages. E5 exposes earlier
+reviewed mentions, directed roles and local referent numbers. E6 exposes
+its own earlier bound proposals, including uncertainty, before advisory
+verification. Separate local references remain distinct. A failed E6
+opening extraction excludes dependent messages. The offline saved-flat
+history is used only to exercise graph assembly and prompt rendering.
+The `paired` comparisons use shared successful messages and list exclusions.
+Historical E0 uses earlier prompts, so compare E5 against E6 for the effect
+of changing prior history.
+
+### Direct model comparison through OpenRouter
+
+Run this from the extraction checkout with the existing Vineyard replay
+archives in `/private/tmp/memorii-vineyard-replay`.
+
+```sh
+bash evals/source_extraction/run_model_comparison.sh --live
+```
+
+Enter the OpenRouter key at the hidden Terminal prompt. If
+`OPENROUTER_API_KEY` is exported, the launcher uses it automatically.
+Omit `--live` to verify the pinned historical E0 and render both inputs
+for all 27 messages without credentials or network requests.
+
+The direct class runs GPT-6 Luna, GPT-6 Sol and Claude Sonnet 5 on each task.
+
+| Task | Information supplied | What to compare |
+| --- | --- | --- |
+| Current | Message and domain, with the syntax control set to null | Spans, types, directed relationships and evidence |
+| E2 | Message and reviewed typed mentions, with no suggested pairs | Directed relationships and evidence given those mentions |
+
+Budget 162 extraction calls and up to 162 separate Luna verification calls.
+The verifier sees only the original message and proposed relationships.
+Each model uses low reasoning effort for extraction and the same 3,072-token
+output cap. The verifier uses effort `none`. OpenRouter has provider fallbacks
+disabled and the runner does not retry calls.
+
+The private `models-live.*/comparison.json` report includes `common` scores
+for messages all three models completed in each task, `paired` differences
+from the new Luna run and `verification` losses. Compare `bound` first, then
+`screened`. The E2 entity fields are inputs. Only the current task measures
+entity extraction. `by_arm` separates extraction and verification calls,
+tokens, latency and reported cost. Missing charges remain unknown. A partial
+comparison exits with an error and retains coverage and attempt reasons.
+
+### Direct Luna comparison with Stanza syntax
+
+From the extraction checkout run the following command for the 25 opening
+messages and two separate continuations.
+
+```sh
+bash evals/source_extraction/run_syntax_comparison.sh --live
+```
+
+Omit `--live` to reproduce saved E0 and render all 108 inputs offline.
+The live command reads the existing key from the environment or asks for
+it privately in Terminal. It uses the archived model and domain, with no
+automatic retries. Budget 108 extraction calls and up to 108 independent
+verification calls. A source with no bound links skips the verifier.
+
+| Arm | Supplied in addition to the original message and common business description |
+| --- | --- |
+| control | No parser information |
+| E7 | Token offsets, parts of speech, dependency heads and morphological features |
+| E8 | Compact groups of predicates and dependent phrases with native grammatical roles |
+| E9 | Both views plus likely clause boundaries, auxiliary words, polarity, mood and voice cues |
+
+E0 is an additional historical reference. Compare each treatment with
+the fresh control to isolate the effect of syntax. The control and three
+treatments share a prompt and use the same direct class, output schema,
+source binder, independent verifier and strict scorer. Input order rotates
+by message. There is no prior graph or reviewed vocabulary in the requests.
+
+The default directory is `/private/tmp/memorii-vineyard-replay`. The runner
+checks the saved E0 receipts and `english-stanza.json` there and loads local
+assets from `/private/tmp/memorii-multilingual-assets`. Use `--directory`
+and `--assets` for different locations, and `MEMORII_NATIVE_DEPS` for the
+local dependencies directory. Each run prints its own private
+`syntax-<mode>.<suffix>/comparison.json` path and checkpoints after each
+message. Inspect `stages` for scores, `paired` for control comparisons,
+`verification` for losses on shared messages, `parser` for syntax and
+preparation time, and `by_arm` for provider costs. Missing responses
+produce explicit exclusions and an unsuccessful exit. A verifier judgment
+never qualifies a fact.
+
+### Offline occurrence, predicate, qualification and restart trials
+
+Run from the extraction checkout with the same saved reports and installed
+Stanza assets. This entrypoint has no live option.
+
+```sh
+base=/private/tmp/memorii-vineyard-replay
+PYTHONPATH="$PWD/memorii:$PWD/evals/source_extraction:$base/native-deps" \
+  "$HOME/Code/Memorii/Memorii/.venv/bin/python" -B -P \
+  -m belief_worlds.repair_replay --directory "$base" --assets /private/tmp/memorii-multilingual-assets
+```
+
+The command creates a new private directory and prints its report path.
+`stages.E0` reproduces the saved comparator. `mentions` tests overlapping
+occurrences. `selective` also requires a local boundary signal and an
+exact, untrimmed model span. `meanings` tests predicate normalization and missing roles.
+`combined` runs the latter on selective spans. Each comparison includes
+per-message changes under the original strict scorer.
+
+`qualification` contains separate literal role checks on E0 and combined
+output. A matching dependency parse cannot authorize a write. The existing
+source qualifier retains authority. `recovery.E6` restores the archived
+prefix and reconstructs the blocked request. `controlled_flat_replay`
+tests a failure and retry on complete saved predictions. This rehearsal
+cannot supply an absent response to the history-dependent prompt.

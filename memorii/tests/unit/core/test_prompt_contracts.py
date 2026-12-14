@@ -70,12 +70,16 @@ from memorii.core.semantic_ingestion.context_prompts import Normalization, Verif
 from memorii.core.semantic_ingestion.prompt_authority import SemanticPromptProposalEnvelope
 from memorii.core.semantic_ingestion.relationship_prompts import (
     CatalogueReply,
+    CitationReply,
     CitedTypes,
     DescribedTypes,
+    FlatGraph,
     FrameReply,
     LinkReply,
     ProjectionReply,
+    SituationGraph,
     TypeReply,
+    Vocabulary,
 )
 from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph as StanzaOnlyGraphResponse
 from memorii.core.semantic_ingestion.stanza_only_position_graph import _Graph as PositionGraphResponse
@@ -195,6 +199,12 @@ _OUTPUT_MODELS_BY_REF["semantic_refinement:v1"] = Normalization
 _OUTPUT_MODELS_BY_REF["mention_typing:v1"] = TypeReply
 _OUTPUT_MODELS_BY_REF["cited_mention_types:v1"] = CitedTypes
 _OUTPUT_MODELS_BY_REF["described_mention_types:v1"] = DescribedTypes
+_OUTPUT_MODELS_BY_REF["domain_vocabulary:v1"] = Vocabulary
+_OUTPUT_MODELS_BY_REF["direct_flat_graph:v1"] = FlatGraph
+_OUTPUT_MODELS_BY_REF["syntax_flat_graph:v1"] = FlatGraph
+_OUTPUT_MODELS_BY_REF["direct_situations:v1"] = SituationGraph
+_OUTPUT_MODELS_BY_REF["prior_graph_extraction:v1"] = FlatGraph
+_OUTPUT_MODELS_BY_REF["relationship_citations:v1"] = CitationReply
 _OUTPUT_MODELS_BY_REF["proposition_frames:v1"] = FrameReply
 _OUTPUT_MODELS_BY_REF["proposition_links:v1"] = ProjectionReply
 _OUTPUT_MODELS_BY_REF["source_position_graph:v1"] = PositionGraphResponse
