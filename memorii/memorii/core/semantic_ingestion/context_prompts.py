@@ -14,6 +14,8 @@ from memorii.core.prompts.runtime_manifest import PromptOwner
 from memorii.core.semantic_ingestion.stanza_luna_fewshot_adapter import _Graph
 from memorii.core.semantic_ingestion.statement_extraction import MentionSuggestion, _check_catalogue
 
+VERIFICATION_STAGES = ("verify", "verify_typed")
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -76,6 +78,7 @@ def context_contract(stage: str) -> RegisteredPromptContract:
         "phrases": ("source_phrase_graph:v1", _Graph),
         "normalize": ("contextual_normalization:v1", Normalization),
         "verify": ("contextual_verification:v1", Verification),
+        "verify_typed": ("schema_verification:v1", Verification),
     }
     if stage not in refs:
         raise ValueError("unsupported contextual stage")
@@ -109,9 +112,22 @@ def render_phrases(source: str, suggestions: tuple[MentionSuggestion, ...],
 
 
 def render_review(stage: str, observation: dict[str, object]) -> RenderedPrompt:
-    if stage not in ("normalize", "verify"):
+    if stage not in ("normalize", *VERIFICATION_STAGES):
         raise ValueError("unsupported review stage")
-    return _render(stage, observation)
+    rendered = _render(stage, observation)
+    if stage == "verify_typed":
+        rows = observation["relationships"]
+        if not isinstance(rows, list):
+            raise ValueError("expected typed relationships")
+        ordinals = ("index", "subject_occurrence", "object_occurrence")
+        for index, row in enumerate(rows, 1):
+            definition = row["definition"]
+            if row["index"] != index or any(type(row[key]) is not int for key in ordinals):
+                raise ValueError("invalid review index or occurrence")
+            if (row["subject_type"] != definition["owner_type"] or row["predicate"] != definition["name"]
+                    or row["object_type"] not in definition["targets"]):
+                raise ValueError("relationship does not match its directed field")
+    return rendered
 
 
 def _decode(text: str) -> object:

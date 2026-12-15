@@ -1656,6 +1656,268 @@ The `paired` comparisons use shared successful messages and list exclusions.
 Historical E0 uses earlier prompts, so compare E5 against E6 for the effect
 of changing prior history.
 
+### Direct occurrence comparison
+
+From the extraction worktree, use the first command for the offline comparison
+and the second for the optional live supplement. Both require the saved
+training archives and the pinned `object-population-live.fuw87q00/comparison.json`
+under `/private/tmp/memorii-vineyard-replay`.
+
+```bash
+bash evals/source_extraction/run_object_comparison.sh --preserve-mentions
+bash evals/source_extraction/run_object_comparison.sh --preserve-mentions --live
+```
+
+| Arm | What is scored |
+| --- | --- |
+| `baseline` | Frozen P4-A results. |
+| `representatives` | Grouped joint relationships plus the separate grouped scalar pass. |
+| `occurrences` | The same A+C outputs with every original typed occurrence restored. |
+| `broad` | The saved combined outputs, including all grouped supplemental answers, on the same full catalogue. |
+| `constrained` | A+C plus open fields whose literal endpoints share a predicted proposition. |
+
+Each case has a `representatives.groups` receipt with full-catalogue indices
+and `literal_positions` in representative order. The graph scorer requires
+one unambiguous starting entity in the evaluated view. A repeated mention
+can make a question unavailable on the full catalogue.
+
+Offline, the constrained arm filters previously proposed supplemental links.
+It cannot propose new links for restored aliases. Its report stops before
+screening. Live, only the narrowed field pages and changed verification batches
+go to Luna via OpenRouter. The original grouping, joint predictions and scalar
+pass stay frozen. Costs include only new requests and their retries. The script
+uses an exported `OPENROUTER_API_KEY` or prompts privately. Append
+`--resume /absolute/path/to/comparison.json` to resume that exact trial.
+Omit `--live` to preview a live checkpoint without sending anything.
+
+### Standard extraction metrics
+
+The direct comparison prints precision and recall for each measured stage.
+The JSON stores the same results under `arms.<arm>.standard_metrics.<stage>`.
+Each row covers only the messages measured for that arm and stage. An
+undefined rate appears as `n/a` in the terminal and `null` in JSON.
+
+| Metric | Match rule |
+| --- | --- |
+| Entities | Exact source occurrence and type. Mentions also report span-only performance. |
+| Relationships | Both exact occurrences in the right direction, the predicate, modality, polarity and attribution. Citation equality is tracked separately. |
+| One end | A proposed relationship has the right meaning and exactly one correct endpoint in its proper role. Match remaining proposals and expected edges one-to-one within a message, excluding full hits. This earns no credit. |
+| Properties | Correct owner, field, value, modality, polarity and attribution. |
+| Only one present | Just one of the two expected occurrences was extracted, even if no relationship was proposed. This measures mention coverage separately. |
+
+### Independent relationship review
+
+Run from the extraction worktree. This opt-in trial uses the same 27 training
+messages and the preceding archives, including the pinned comparison and
+progress journal in `occurrence-population-live.lhxeltxw`. The first command
+is offline. The second sends the new field and review requests through
+OpenRouter. Use the private key prompt or an exported `OPENROUTER_API_KEY`.
+
+```bash
+bash evals/source_extraction/run_object_comparison.sh --relationship-review
+bash evals/source_extraction/run_object_comparison.sh --relationship-review --live
+```
+
+Each comparison uses the full original typed catalogue. In this mode
+`baseline` is A+C, `control` is P4-A and `prior_supplement` is the previous
+constrained A+B+C. All three must reproduce their archived scores.
+
+| Independent treatment | What changes |
+| --- | --- |
+| `entity_pairs` | Ask about one literal witness per distinct, unbound directed object field. Keep the standard full verifier batch. |
+| `small_batches` | Review the original A+C links in order, up to three per request. |
+| `single_claim` | Review one A+C link per request. |
+| `typed` | Review the original full A+C batch with the predicted endpoint types and schema declaration. |
+
+The offline pair result filters earlier answers. It measures the effect
+of removing proposals and cannot predict new model responses. Inspect
+`selection` for per-source witnesses and `request_plan` for changed calls.
+Unchanged batches reuse their full decision record. Offline scores for new
+arms end at evidence binding. A live screen requires every page for a
+source. Only exact duplicate requests share a receipt. Costs include new
+dispatches and retries, excluding the historical trials. Append
+`--resume /absolute/path/to/comparison.json` to the live command to recover
+from interruption. Omit `--live` to preview a live checkpoint without sending.
+
+### Direct object and field comparison
+
+Run from the extraction worktree. The first command binds saved training
+outputs locally. The second uses Luna via OpenRouter for new decisions.
+An interactive terminal prompts privately if `OPENROUTER_API_KEY` is unset.
+
+```bash
+bash evals/source_extraction/run_object_comparison.sh
+bash evals/source_extraction/run_object_comparison.sh --live
+```
+
+Both use the pinned completed referent comparison and earlier discovery
+archives in `/private/tmp/memorii-vineyard-replay`. The offline run also
+requires the pinned proposition mapping report. Each trial prints a new
+directory under that root and writes `comparison.json`. Live trials journal
+each dispatch beside it. To resume after an interruption, append
+`--resume /absolute/path/to/comparison.json` to the live command. Omitting
+`--live` on resume previews the remaining work without dispatch. A failed
+or interrupted send still counts towards its three attempts.
+
+| Report arm | Treatment |
+| --- | --- |
+| `baseline` | Frozen P4-A selected occurrences, joint proposals and independent verdicts. |
+| `objects` | Ask for cited groups of same-type occurrences. Repopulate changed catalogues. |
+| `relationships` | Retain the joint extraction and examine every still-open compatible owner, field and target. |
+| `properties` | Preserve the joint links. Independently populate just the scalar fields. |
+| `combined` | Use the grouped catalogue, supplemental relationship questions and separate scalar pass. |
+
+The direct comparison uses 25 opening messages and two independent endings.
+The extraction inputs are predicted source occurrences and the caller's schema.
+Consult `cases` for original occurrences, grouping decisions and alias indices,
+question pages, scalar exclusions, evidence repairs and verdicts. New calls
+are shared by identical request and binding. The cost total counts dispatches
+once. Per-arm costs overlap. Historical costs are excluded.
+
+Offline, nested same-type spans within one proposition stand in for the
+grouping prompt. The earlier field examination supplies available answers.
+The completed incremental mapping arm supplies independent candidate values.
+These proxies can measure what already exists in the archives. They cannot
+predict new model decisions. Compare `repaired` across all offline arms.
+The historical `screened` result is in `frozen_comparison`. Live runs add
+`screened` to each arm. Only relationships receive independent verification.
+Missing pages or verdicts exclude the affected result. Check `paired` for
+the messages measured in common and graph coverage before reporting accuracy.
+
+### Direct proposition mapping
+
+Run these commands from the extraction worktree. The first replays the archived
+proposals offline. The second requests fresh Luna mapping and independent link
+verification through OpenRouter. It uses the existing private shell setting
+`OPENROUTER_API_KEY` or a hidden terminal prompt.
+
+```bash
+bash evals/source_extraction/run_proposition_comparison.sh
+bash evals/source_extraction/run_proposition_comparison.sh --live
+```
+
+Both commands require the pinned local training archives under
+`/private/tmp/memorii-vineyard-replay`, including the completed resumed referent
+comparison. Both reuse the 27 source-only discovery records and the selected
+typed candidates. The new report calls the source-only proposition mapper
+`baseline` and the history-aware mapper `incremental`. The four earlier results
+are separate under `frozen_comparison`. Historical calls incur no new charges.
+The offline mapper can assign existing field proposals to their source
+propositions. Only the live command can generate new field decisions.
+
+The incremental arm reads its own provisional prefix before each message.
+Both continuations start from the same 25 opening messages. The live prefix
+contains local mentions and independently supported link proposals. Offline
+prefixes use repaired proposals and have no independent verdicts. Check
+`dispositions`, `identity_proposals`, `value_occurrence_edits`, and each stage's
+losses in `cases`. Each arm reports proposal coverage, scored values, directed
+relationships, graph coverage and original attempt costs. An unresolved
+proposition or an identity suggestion adds no verified fact.
+
+Use the printed path for each new private `comparison.json`. Preview a live
+checkpoint by appending `--resume /path/to/comparison.json` to the offline
+command. Append the same option to the live command to continue. Keep the
+adjacent `progress.json` with it. The launcher revalidates completed decisions
+before dispatching missing calls. A failed opening prevents incremental
+descendants from being scored. A partial report exits unsuccessfully.
+
+### Direct referent selection and field examination
+
+Run `bash evals/source_extraction/run_referent_comparison.sh` in the extraction
+worktree to replay the pinned training archives offline. Add `--live` for
+fresh direct Luna decisions via OpenRouter. The launcher reads the private
+`OPENROUTER_API_KEY` or asks with echo disabled. It writes a new private
+`comparison.json` under `/private/tmp/memorii-vineyard-replay/referent-fields-*/`.
+Use the path printed by that run. No agent, persistent graph or production writes.
+
+The four arms share the frozen discovery and contextual typing inputs. The baseline
+uses ordinary population. Referents selects and optionally refines literal anchors.
+Fields examines every compatible owner and reference field on the baseline
+catalogue. Combined examines the selected catalogue. Within each catalogue the two
+arms share scalar proposals. Field examination replaces the ordinary links, so its
+answers cannot see earlier relationship predictions. Cost reports count each
+physical request once and give separate standalone totals per arm. Fresh decisions,
+population, and screening incur charges. Historical input generation is excluded.
+
+Without `--live` or `--resume`, selector choices come from source agreement with incumbent
+priority. Field answers come from compatible saved predictions on the same message.
+An empty historical field has no observed support. It supplies no negative claim.
+This measures replay compatibility only. Live answers need every decision on
+each page and the same citation repair and evidence validation as the baseline.
+Read the per-stage exclusions before comparing paired scores. A partial result
+exits unsuccessfully with the available report preserved.
+
+#### Recovering a direct comparison
+
+Use the original command again with `--resume /path/to/comparison.json`.
+Without `--live`, this revalidates the receipts and writes a separate preview
+without requesting a key. Add `--live` to run only missing decisions and the
+downstream work they unlock. A fresh run without `--resume` starts over.
+
+For a comparison made before checkpoints existed, include
+`--sha256 <original-report-digest>` with the original path on every attempt.
+The digest must come from the verified run. The original stays intact and
+the continuation uses `resumed/progress.json` and `resumed/comparison.json`
+beside it. For new trials, keep `progress.json` beside the report. Resume
+rejects changes to the checkpoint, inputs or trial implementation. A historical
+verification contains only accepted verdicts. Reuse requires an exact match
+to the original claim set, bindings and member IDs. New checkpoints keep
+validated structured decisions, including the verifier checks.
+
+The three-attempt budget includes historical failures and interrupted sends.
+Unknown delivery counts conservatively. Malformed answers and transient
+transport failures can retry automatically. A fresh HTTP 400 is reported
+without immediately sending the same request again. Fix access problems
+before retrying a stopped run. Do not delete the journal to reset attempts.
+Each completed large page stays intact. Remaining pages have at most 12
+questions and inherit prior attempts for those questions. A missing page
+still excludes the entire set of field decisions for that message.
+
+Compare `recovery.new_cost` with `recovery.prior_cost`. Cumulative usage can
+be unknown if a provider did not return token counts. Inspect
+`recovery.page_outcomes` by page size and policy. Retried questions are a
+selected sample, so these totals cannot establish a causal accuracy gain.
+The separate `partial_graph` diagnostic skips missing messages and forks
+the available opening for each branch. Only `graph` counts for strict scoring.
+
+### Direct population from predicted contextual mentions
+
+From the extraction worktree, run `bash evals/source_extraction/run_contextual_population.sh`
+to replay the saved training inputs. Add `--live` to make fresh Luna
+population and verification calls through OpenRouter with a hidden key
+prompt or the private `OPENROUTER_API_KEY` environment variable. The
+launcher prints the private report location under
+`/private/tmp/memorii-vineyard-replay/contextual-population-live.*/comparison.json`.
+It requires the local archives used by the contextual typing baseline.
+
+The report separates four fixed mention sets, with no new discovery
+or typing calls. The baseline retains E0 and contextual type decisions.
+Boundaries adds grounded alternatives also located by the archived flat and
+grouped extractions. Filtered removes untyped proposals and unsupported
+outer phrases enclosing another typed occurrence. Combined applies both
+edits. No treatment replaces a baseline class with an alternative's label.
+Compare the mention and endpoint tables before population. Only typed
+occurrences enter the field catalogue. Identical inputs within a message
+share a single reply. Identical bound claims and types share one verifier
+vote across catalogues within that message. Each graph applies the vote
+independently. Total cost counts each request once.
+The standalone arm totals overlap.
+
+**Offline** measures how many old proposals can still bind. Those proposals
+originally saw reviewed mentions. Only exact source, occurrence, class,
+field and participant mappings survive. No model prediction or verifier
+decision is made. Treat these graph answers as a compatibility check.
+
+**Live** sends only the message, observed time, predicted typed occurrences
+and applicable schema definitions. Each reply goes through the original
+binder and the same binder after deterministic citation repair. Only
+repaired relationships go to the independent verifier. Properties remain
+unverified. Each graph uses its own local positions. Only a scoring copy
+maps properties to reviewed positions by exact typed occurrence.
+Unavailable calls exclude the affected views and produce a nonzero exit.
+A valid empty catalogue is scored as empty. Compare paired rows and inspect
+graph coverage alongside correct answers. No host or storage is involved.
+
 ### Direct participant discovery and contextual typing
 
 The selected baseline is the `typing` arm. It keeps the historical E0
@@ -1709,6 +1971,35 @@ Offline mode exercises the same binders on proxies built from archived
 retained, flat and joint predictions. It measures the reuse of those
 proposals only. It never requests credentials or evaluates the new model
 prompts. The controlled test substitutes the HTTP response only.
+
+### Direct relationship completion
+
+Run from the extraction checkout with the local Vineyard archives available.
+
+```bash
+bash evals/source_extraction/run_relationship_completion.sh --live
+```
+
+The live command prompts privately for an OpenRouter key if
+`OPENROUTER_API_KEY` is unset. It replays the pinned repaired arm on all
+27 sources. No new initial extraction is billed. It sends 34 completion
+requests for the uncovered pairs and up to two fresh advisory screens per
+source. Identical graphs share a screen. One source has no remaining
+eligible pairs and still participates in scoring. Neither speech framing
+nor scalar normalization is applied. These are direct-class calls on the
+supplied schema and typed occurrences.
+
+Without `--live`, the offline proxy intersects earlier bound proposals with
+the same offered pairs. All other choices abstain. This exercises the
+binder and scorer without predicting how the new prompt performs.
+The runner checks the paired, syntax and offline proxy archive hashes.
+It writes a private `comparison.json` beneath
+`/private/tmp/memorii-vineyard-replay/relationship-completion-{mode}.*/`.
+Use `paired.bound` and `paired.screened` for common-source comparisons.
+Read `page_results`, `attempts` and `cases` for omissions and rejection
+reasons. The archive proxy has no screening stage. A malformed page
+excludes the entire source from the treatment. An incomplete live cohort
+returns a nonzero exit code with the available measurements saved.
 
 ### Direct schema population with Luna
 
@@ -1812,6 +2103,34 @@ reports local. The report excludes HTTP envelopes and malformed replies.
 - Use top-level `cost`, `by_stage` and `attempts` for actual call counts.
   A partial run saves the available data and exits nonzero. A complete
   run means all required observations were available, regardless of score.
+
+### Offline verification, speaker scope and property normalization
+
+Use the extraction checkout, local Stanza assets and original private archive
+tree. With the project Python environment active, run
+
+```sh
+PYTHONPATH=memorii:evals/source_extraction python3 -B -P -m belief_worlds.population_diagnostics
+```
+
+The command accepts `--directory` for the archive tree and `--assets` for
+the parser packs. It has no live option. The saved comparison is pinned in
+`belief_worlds/population_pair_archive.json`. Keep the new private
+`population-semantics.*/comparison.json` local. All measurements use the
+original supplied typed mentions and schema.
+
+- Both saved binders, screened projections, original graph snapshots and
+  strict scores must reproduce before any experiment.
+- `arms.expanded` is the deterministic citation control. Compare `voice`,
+  `display` and `combined` before screening. The `changes` lists use zero-based
+  reviewed rows. The `edits` ledger indexes surviving bound claims from one.
+- `verification.abstention` compares the archived supported subset with
+  withholding original claims whose speaker or force is disputed. It cannot
+  add claims. Malformed batches remain excluded. The isolated verifier
+  requests have no new votes. The per-claim match diagnostics do not
+  replace the strict scorer's one-to-one aggregate matching.
+- Formatting an existing value can change exact graph answers without
+  discovering a new fact.
 
 ### Direct model comparison through OpenRouter
 

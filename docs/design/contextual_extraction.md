@@ -216,6 +216,51 @@ result. Changed batches require fresh verification and can introduce model
 variance in the secondary screened comparison. Failed calls remain visible.
 No new qualification or commit behavior follows from either score.
 
+### Missing relationship completion
+
+Freeze the repaired arm of the paired trial. The [direct completion experiment](../../evals/source_extraction/README.md#direct-relationship-completion)
+offers directed pairs of distinct typed occurrences for which no relationship
+survived binding. Derive every compatible field from the supplied schema.
+Group by clause and owner using the archived parser output only to order
+requests. Include cross-clause options. Exclude reviewed links, scalar
+answers and graph probes from every request. Each page can contain at most
+16 pairs. Require one choice or abstention per pair. An ambiguous choice
+must abstain. This experiment cannot revise a covered pair or add multiple
+predicates for one pair.
+
+Rebind source evidence using the same deterministic repair, then rebind
+the append-only union and preserve all control relationships and values.
+Exclude an incomplete source from paired scoring and preserve its receipts.
+Do not fill missing screens. Only identical batches share fresh verification.
+Keep earlier archived proposals in a separate offline proxy. They cannot
+establish accuracy of the completion prompt. No graph update leaves the
+provisional evaluator.
+
+### Offline review of paired proposals
+
+The [offline comparison](../../evals/source_extraction/README.md#offline-verification-speaker-scope-and-property-normalization)
+starts with the surviving, expanded proposals. Reproduce both archived
+bindings and scores before applying any intervention. Keep semantic edits
+detached from the underlying evidence trial. Rebind through the same schema
+and source checks. No edit is qualified, persisted or given a historical vote.
+
+1. Prepare single-claim requests using the same registered verification
+   rubric, complete source and exact bound operands. Bind the route to the
+   batch, member and input. Validate every response before reassembling a
+   screen. Offline, measure only the effect of withholding previously
+   supported claims whose speech frame is disputed. Preserve missing batches.
+2. Separate the attested sender from an embedded speaker. Consider an
+   unquoted singular first-person pronoun as the sender only when the
+   envelope agrees. Retain reports, quoted claims and all original polarity.
+   For a forward, require one exact earlier message with the same origin
+   and scope and a unique named byline matching that sender. Keep the
+   complete original citation when expanding it to cover the byline.
+   Only the opening prefix is available to either ending.
+3. Use declared scalar kinds, original literal evidence, the local parser
+   and locale metadata. Restrict capitalization to isolated descriptive
+   terms. Require literal agreement for clock presentation. Preserve raw
+   values and avoid guessing years, identifiers, units or named entities.
+
 ## Proposition participants and contextual typing
 
 This direct training experiment isolates source occurrence discovery from
@@ -245,6 +290,152 @@ supplies a proxy decision. These outputs are correlated. They cannot
 measure a new model's discovery or typing. Keep the same strict scorer
 and report endpoint availability separately from relationship quality.
 See [the direct runner](../../evals/source_extraction/README.md#direct-participant-discovery-and-contextual-typing).
+
+## Direct comparison of referents and reference fields
+
+Compare the retained contextual catalogue and a selected catalogue with ordinary
+schema population and with explicit owner-field examination. Reuse frozen
+predictions, never reviewed occurrences, to form candidates. Group overlapping
+source intervals and include their original proposition roles. Allow a selected
+occurrence to enclose its anchor or lie within it, preserving its supplied type.
+Keep distinct nested referents. Require a selection or discard for every input.
+Untyped occurrences are measured in the original catalogue but cannot supply a
+typed alternative. This measures selection among proposed types, with local
+boundary refinement. It does not resolve identities across messages.
+
+Compile fields from the provided schema for each typed owner. Omit scalars and
+unreachable fields from the relationship questions. A question presents every
+distinct compatible target. Require one or more cited answers, explicit insufficient
+evidence, or inapplicability. Preserve polarity, modality and attribution. Reject
+incomplete pages and never splice a partial field set into ordinary population.
+Rebind through the original compiler and evidence repair. Share scalar proposals
+within a catalogue. Keep the original independent verifier and strict scoring.
+
+The [offline and live commands](../../evals/source_extraction/README.md#direct-referent-selection-and-field-examination)
+separate archival projections from new provider decisions. Provisional answers
+require a unique graph starting point. Additional co-referent spans can make a
+query ambiguous even if all the earlier edges survive.
+
+The direct comparison journals each request before transport and replaces the
+reservation with its outcome. A restart counts any uncertain send against
+the same three-attempt limit. Recheck source, model, schema, prompt and
+candidate identities before reusing validated outputs. Old verifier decisions
+are projections tied to their original, pinned graph. New decisions pass the
+full verifier. Keep accepted pages and split only unfinished work into groups
+of at most twelve questions, preserving each owner's complete target list.
+A separate diagnostic can replay available messages across gaps, while the
+strict graph still requires the full opening history.
+
+## Proposition mapping with a provisional prefix
+
+The direct prototype freezes the source-only participant discovery receipts and
+predicted typed occurrences for the training cohort. Both treatments reconcile
+corroborated, unambiguous nested spans. The incremental treatment can also use
+earlier predicted typed occurrences from its own scoped graph. Match candidates
+are ranked using source overlap and earlier involvement in proposed relationships.
+Identical names do not merge occurrences. Identity hypotheses retain both
+occurrence coordinates separately from structural facts. They can affect candidate
+ordering on later reads. No previous object can fill a current field directly.
+
+The mapper consumes current source text, literal propositions with their roles,
+the available typed current mentions and schema slots, an anonymous speaker
+index, and at most 64 anonymized earlier candidates. It must account for every
+proposition with one or more field proposals or one abstention. Each reference
+must have a participant in the proposition. A scalar requires a literal value
+in the proposition. The value can refer back to an earlier owner within the
+message. An incorrect occurrence ordinal can be repaired only for an unambiguous
+literal inside the cited evidence. Decimal substrings of larger integers are
+ineligible. Preserve the original and repaired ordinals. Reapply the existing
+source binder, evidence repair, and independent link verifier. A disposition
+does not grant a qualification. Scalar results and identity proposals remain
+unverified. A gap in the opening blocks further incremental processing. Each
+alternative ending gets a fresh fork of the same opening prefix.
+
+The original strict measures continue to score individual source occurrences
+and provisional graph questions. They cannot establish canonical cross-message
+identity accuracy. Use the separate proposal and prefix receipts for inspecting
+cross-source decisions. See the [direct comparison](../../evals/source_extraction/README.md#direct-proposition-mapping).
+
+## Object and field interventions on predicted occurrences
+
+The [direct comparison](../../evals/source_extraction/README.md#direct-object-and-field-comparison)
+keeps the selected source-local referents and their joint population as the
+historical control. Three independent interventions and their combination
+use the same schema, evidence binder, verifier and strict scoring. No reviewed
+occurrence, expected value or question enters an extraction request.
+
+The grouping prompt can nominate one existing representative and a disjoint
+set of same-type aliases. A verbatim current-source quote must cover the
+specified occurrences. Preserve the full input catalogue and group receipt.
+Unlisted occurrences remain distinct. Populate the representative catalogue
+afresh when it changes. This procedure tests provisional within-message
+identity. No earlier evidence or permanent merge is authorized.
+
+The relationship pass enumerates the compatible directed targets of each
+owner and field, removing only the exact triples already bound after repair.
+Keep remaining siblings together and require a disposition for every open
+question. Retain the original proposals. Withhold the treatment on incomplete
+pages or excess reference count. The scalar pass sees just the source, time,
+typed catalogue and scalar slot definitions. It replaces the joint values.
+Require a literal value within the cited evidence and remap the slot to its
+full schema definition before ordinary source binding.
+
+An unchanged ordered relationship batch with the same source evidence, types
+and verifier input can reuse its original verdicts. Changed batches require
+the existing independent verifier. Group and scalar outputs remain provisional.
+The offline rehearsal has no new model decisions. It can project earlier
+proposals only on matching typed occurrences and fields. A missing operand
+is an explicit loss. Materialize both continuation graphs on separate forks.
+
+### Literal occurrences alongside grouped objects
+
+The optional [occurrence comparison](../../evals/source_extraction/README.md#direct-occurrence-comparison)
+separates a provisional object from each source span that describes it.
+Rebind the complete grouped joint prediction and the independent scalar
+prediction against their shared catalogue. Retain the group receipt and
+one-based positions. Restore operands on the full catalogue only by exact
+quote, occurrence, type and field definition, including any attribution.
+Each prediction keeps its selected occurrence. Never copy a relationship or
+value to the other members. Compare graph answers separately on representative
+and literal views with the same unique-start requirement.
+
+For supplemental questions, begin with all literal occurrences. Require both
+endpoints of a missing typed triple inside one predicted proposition. Record
+the qualifying proof ordinals and require the proposed citation to overlap
+such a proof before applying normal evidence binding. This limits which
+questions are asked. It does not establish meaning, identity or support.
+Cross-proposition references can be lost. Keep existing joint links intact.
+Only an unchanged ordered verification input can reuse recorded decisions.
+Offline projections cannot measure the response to a new question or the
+verifier's decision on a changed batch.
+
+### Independent relationship review
+
+The [direct comparison](../../evals/source_extraction/README.md#independent-relationship-review)
+uses the full literal A+C population as the reference and P4-A as the frozen
+control. All arms retain the same typed mentions. The three interventions
+are independent.
+
+1. Use the validated, source-local groups as provisional identities for
+   supplemental question selection only. Exclude self-pairs and already bound
+   object-field-target triples. Retain one eligible witness per remaining
+   triple, preferring fewer aliases and then catalogue order. Record both
+   identities and literal positions. Never transfer evidence between aliases.
+   A mistaken grouping can still suppress a correct question. The ordinary
+   full-batch verifier sees the rebound links.
+2. Split only the original A+C review into contiguous pages of three or one.
+   Keep every claim, citation, speaker, source occurrence and direction
+   unchanged. Check each local index exactly once and restore the global
+   order before applying the parent screen. Withhold the entire source on
+   any missing or invalid page.
+3. Keep the full A+C batch intact and add its proposed endpoint types and
+   the caller's exact directed field declaration. Schema compatibility is
+   context only. The same source-support checks and output contract apply.
+
+Render all requests offline. Reuse archived decisions only for an unchanged
+ordered batch under the original prompt. A shifted claim or a new prompt
+needs a new decision. Never combine votes across treatments. Neither an
+archived candidate nor a positive review commits a fact.
 
 ## Syntax as optional input
 

@@ -5,7 +5,9 @@ import re
 from copy import deepcopy
 from inspect import signature
 from pathlib import Path
+from types import SimpleNamespace
 from typing import get_args
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -66,20 +68,33 @@ from memorii.core.prompts.schema_parity import (
     assert_supported_json_schema,
 )
 from memorii.core.semantic_ingestion.belief_entity_meaning_contracts import MeaningComparisons, MeaningRead
-from memorii.core.semantic_ingestion.context_prompts import Normalization, Verification
+from memorii.core.semantic_ingestion.context_dispatch import ReviewAttempt, ReviewClient
+from memorii.core.semantic_ingestion.context_prompts import (
+    Normalization,
+    Verification,
+    context_contract,
+    parse_verification,
+    render_review,
+)
+from memorii.core.semantic_ingestion.context_review import validate_decisions
 from memorii.core.semantic_ingestion.prompt_authority import SemanticPromptProposalEnvelope
 from memorii.core.semantic_ingestion.relationship_prompts import (
     CatalogueReply,
     CitationReply,
     CitedTypes,
+    CompletionReply,
     ContextualTypingReply,
     DescribedTypes,
+    FieldExaminationReply,
     FlatGraph,
     FrameReply,
     LinkReply,
+    MentionGroupingReply,
     ParticipantDiscoveryReply,
     PopulationReply,
     ProjectionReply,
+    PropositionMappingReply,
+    ReferentReply,
     SituationGraph,
     TypeReply,
     Vocabulary,
@@ -196,6 +211,7 @@ _OUTPUT_MODELS_BY_REF["source_event_graph:v1"] = StanzaOnlyGraphResponse
 _OUTPUT_MODELS_BY_REF["source_phrase_graph:v1"] = StanzaOnlyGraphResponse
 _OUTPUT_MODELS_BY_REF["contextual_normalization:v1"] = Normalization
 _OUTPUT_MODELS_BY_REF["contextual_verification:v1"] = Verification
+_OUTPUT_MODELS_BY_REF["schema_verification:v1"] = Verification
 _OUTPUT_MODELS_BY_REF["mention_catalogue:v1"] = CatalogueReply
 _OUTPUT_MODELS_BY_REF["catalogue_relationships:v1"] = LinkReply
 _OUTPUT_MODELS_BY_REF["guided_relationships:v1"] = LinkReply
@@ -207,8 +223,13 @@ _OUTPUT_MODELS_BY_REF["domain_vocabulary:v1"] = Vocabulary
 _OUTPUT_MODELS_BY_REF["direct_flat_graph:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["syntax_flat_graph:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["schema_population:v1"] = PopulationReply
+_OUTPUT_MODELS_BY_REF["proposition_mapping:v1"] = PropositionMappingReply
+_OUTPUT_MODELS_BY_REF["relationship_completion:v1"] = CompletionReply
 _OUTPUT_MODELS_BY_REF["participant_discovery:v1"] = ParticipantDiscoveryReply
 _OUTPUT_MODELS_BY_REF["contextual_typing:v1"] = ContextualTypingReply
+_OUTPUT_MODELS_BY_REF["referent_selection:v1"] = ReferentReply
+_OUTPUT_MODELS_BY_REF["mention_grouping:v1"] = MentionGroupingReply
+_OUTPUT_MODELS_BY_REF["field_examination:v1"] = FieldExaminationReply
 _OUTPUT_MODELS_BY_REF["direct_situations:v1"] = SituationGraph
 _OUTPUT_MODELS_BY_REF["prior_graph_extraction:v1"] = FlatGraph
 _OUTPUT_MODELS_BY_REF["relationship_citations:v1"] = CitationReply
@@ -927,6 +948,139 @@ def test_schema_population_rejects_invalid_indices_and_normalizations() -> None:
             PopulationReply.model_validate(invalid)
 
 
+def test_schema_verification_extends_only_the_relationship_context() -> None:
+    entry = prompt_contract_manifest_by_ref()["schema_verification:v1"]
+    observation = entry.render_variables()["observation"]
+    rendered = render_review("verify_typed", observation)
+    assert rendered.prompt_ref == entry.prompt_ref
+    assert json.loads(rendered.user) == observation
+    control = context_contract("verify")
+    assert rendered.expected_output_schema == control.output_schema
+    assert rendered.system.startswith(control.system_template)
+    with pytest.raises(ValueError):
+        render_review("verify", observation)
+    plain = deepcopy(observation)
+    for key in ("subject_type", "object_type", "definition"):
+        del plain["relationships"][0][key]
+    assert json.loads(render_review("verify", plain).user) == plain
+    with pytest.raises(ValueError):
+        render_review("verify_typed", plain)
+
+    for mutate in (
+        lambda row: row.update(index=2),
+        lambda row: row.update(object_occurrence=1.0),
+        lambda row: row.pop("subject_type"),
+        lambda row: row.pop("object_type"),
+        lambda row: row.pop("definition"),
+        lambda row: row.update(subject_type="person"),
+        lambda row: row.update(object_type="piece"),
+        lambda row: row["definition"].update(name="performs"),
+        lambda row: row["definition"].update(targets=[]),
+        lambda row: row["definition"].update(targets=["person", "person"]),
+        lambda row: row["definition"].update(value="Iris"),
+        lambda row: row["definition"].update(oracle_expected="ORACLE_EXPECTED_SHOULD_NOT_RENDER"),
+        lambda row: row["definition"].update(api_key="SECRET_SHOULD_NOT_RENDER"),
+    ):
+        invalid = deepcopy(observation)
+        mutate(invalid["relationships"][0])
+        with pytest.raises(ValueError):
+            render_review("verify_typed", invalid)
+
+
+def test_schema_verification_dispatch_preserves_decision_checks() -> None:
+    entry = prompt_contract_manifest_by_ref()["schema_verification:v1"]
+    observation = entry.render_variables()["observation"]
+    sdk = Mock()
+    create = sdk.return_value.responses.create
+    client = ReviewClient("offline", lambda: "test-only", lambda: True, sdk, require_incomplete_model=True)
+
+    def bind(text: str) -> Verification:
+        answer = parse_verification(text)
+        validate_decisions(answer, (observation["relationships"][0]["evidence"],))
+        return answer
+
+    for change, reason in (
+        ({}, None),
+        ({"evidence": "Echoes"}, "binding/review_evidence"),
+        ({"direction": False}, "binding/review_support"),
+        ({"conflict": True}, "binding/review_support"),
+        ({"identity": "private"}, "schema/decisions/1/identity/bool_type"),
+    ):
+        reply = deepcopy(entry.fake_valid_output)
+        reply["decisions"][0].update(change)
+        create.return_value = SimpleNamespace(model="offline", status="completed", output_text=json.dumps(reply))
+        attempt = ReviewAttempt("verify_typed")
+        result = client.request(attempt, observation, bind)
+        assert attempt.dispatched and attempt.reason == reason
+        assert attempt.outcome == ("completed" if reason is None else "malformed")
+        assert (result is not None) == (reason is None)
+    request = create.call_args.kwargs
+    assert request["input"][0]["content"] == context_contract("verify_typed").system_template
+    assert json.loads(request["input"][-1]["content"][0]["text"]) == observation
+    assert request["text"]["format"]["schema"] == context_contract("verify").output_schema
+
+    create.return_value = SimpleNamespace(model="different", status="incomplete")
+    attempt = ReviewAttempt("verify_typed")
+    assert client.request(attempt, observation, bind) is None
+    assert (attempt.outcome, attempt.reason) == ("malformed", "envelope_or_model")
+
+
+def test_proposition_mapping_validates_nested_observations() -> None:
+    entry = prompt_contract_manifest_by_ref()["proposition_mapping:v1"]
+    observation = entry.render_variables()["observation"]
+    rendered = render_relationship("map_propositions", observation)
+    assert rendered.prompt_ref == entry.prompt_ref
+    assert json.loads(rendered.user) == observation
+    empty_history = {**observation, "prior": []}
+    assert json.loads(render_relationship("map_propositions", empty_history).user) == empty_history
+    for mutate in (
+        lambda o: o.update(speaker=1.0),
+        lambda o: o.update(observed_at="2026-02-30T10:00:00Z"),
+        lambda o: o["mentions"][0].update(occurrence=1.0),
+        lambda o: o["fields"][0].update(index=2),
+        lambda o: o["fields"][0].update(targets=[]),
+        lambda o: o.update(propositions=[]),
+        lambda o: o["propositions"][0].update(index=2),
+        lambda o: o["propositions"][0].update(occurrence=1.0),
+        lambda o: o["propositions"][0]["participants"][0].update(occurrence=1.0),
+        lambda o: o["propositions"][0]["participants"][0].update(role=""),
+        lambda o: o["propositions"][0]["participants"][0].update(label="person"),
+        lambda o: o["propositions"][0]["participants"][0].update(api_key="SECRET_SHOULD_NOT_RENDER"),
+        lambda o: o["prior"][0].update(index=2),
+        lambda o: o["prior"][0].update(speaker=1.0),
+        lambda o: o["prior"][0].update(predicates=["composed_by"] * 13),
+        lambda o: o["prior"][0].update(oracle_expected="ORACLE_EXPECTED_SHOULD_NOT_RENDER"),
+    ):
+        invalid = deepcopy(observation)
+        mutate(invalid)
+        with pytest.raises(ValueError):
+            render_relationship("map_propositions", invalid)
+
+
+def test_proposition_mapping_requires_strict_indexed_outputs() -> None:
+    valid = prompt_contract_manifest_by_ref()["proposition_mapping:v1"].fake_valid_output
+    assert PropositionMappingReply.model_validate(valid).model_dump() == valid
+    for rows, key, value in (
+        ("references", "proposition", 25),
+        ("references", "owner", True),
+        ("values", "proposition", 1.0),
+        ("values", "normalized", 3.0),
+        ("unresolved", "proposition", 0),
+        ("unresolved", "reason", "other"),
+        ("identities", "mention", 65),
+        ("identities", "prior", True),
+        ("identities", "evidence", ""),
+        ("identities", "occurrence", 0),
+    ):
+        invalid = deepcopy(valid)
+        invalid[rows][0][key] = value
+        with pytest.raises(ValidationError):
+            PropositionMappingReply.model_validate(invalid)
+    for rows, limit in (("references", 48), ("values", 48), ("unresolved", 24), ("identities", 64)):
+        with pytest.raises(ValidationError):
+            PropositionMappingReply.model_validate({**valid, rows: valid[rows] * (limit + 1)})
+
+
 @pytest.mark.parametrize("stage", ["participant_discovery", "contextual_typing"])
 def test_participant_and_contextual_contracts_reject_invalid_inputs(stage: str) -> None:
     entry = prompt_contract_manifest_by_ref()[f"{stage}:v1"]
@@ -960,6 +1114,32 @@ def test_participant_and_contextual_outputs_are_strict() -> None:
         invalid["decisions"][0][key] = value
         with pytest.raises(ValidationError):
             ContextualTypingReply.model_validate(invalid)
+
+
+def test_relationship_completion_validates_observation_and_output() -> None:
+    entry = prompt_contract_manifest_by_ref()["relationship_completion:v1"]
+    observation = entry.render_variables()["observation"]
+    assert json.loads(render_relationship("complete_links", observation).user) == observation
+    for mutate in (
+        lambda o: o["pairs"][0].update(owner=2.0),
+        lambda o: o["pairs"][0].update(target=2),
+        lambda o: o["pairs"][0].update(target=3),
+        lambda o: o["pairs"][0].update(fields=[]),
+        lambda o: o["pairs"][0]["fields"].append({"slot": 3, "name": "other"}),
+        lambda o: o["pairs"].append({**o["pairs"][0], "index": 2}),
+        lambda o: o.update(oracle_expected="SECRET_SHOULD_NOT_RENDER"),
+    ):
+        invalid = deepcopy(observation)
+        mutate(invalid)
+        with pytest.raises(ValueError):
+            render_relationship("complete_links", invalid)
+    for key, value in (("pair", True), ("pair", 17), ("slot", 513), ("occurrence", 1.0)):
+        invalid = deepcopy(entry.fake_valid_output)
+        invalid["references"][0][key] = value
+        with pytest.raises(ValidationError):
+            CompletionReply.model_validate(invalid)
+    with pytest.raises(ValidationError):
+        CompletionReply.model_validate({"references": [], "abstain": [0]})
 
 
 @pytest.mark.parametrize("ref", PromptRegistry(prompt_root=PROMPT_ROOT).list_prompt_refs())

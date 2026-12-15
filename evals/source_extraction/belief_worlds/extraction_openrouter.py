@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
@@ -130,6 +131,7 @@ class Gateway:
     effort: str
     opener: OpenerDirector | None = field(default=None, repr=False)
     receipts: list[dict] = field(default_factory=list)
+    before_send: Callable[[dict], None] | None = field(default=None, repr=False)
 
     def __call__(self, *, api_key: str, timeout: float, max_retries: int) -> Client:
         if max_retries != 0:
@@ -147,8 +149,10 @@ class Endpoint:
         payload = _body(model.slug, self.gateway.effort, kwargs)
         receipt: dict = {"model": model.slug, "effort": self.gateway.effort,
                          "request_sha256": sha256(payload).hexdigest(), "max_tokens": kwargs["max_output_tokens"]}
+        if self.gateway.before_send is not None:
+            self.gateway.before_send(receipt)
         self.gateway.receipts.append(receipt)
-        reply = self.router.post(payload)
+        reply = self.router.post(payload, diagnostics=receipt)
         if reply.error or reply.body is None:
             receipt["error"] = reply.error or "missing_body"
             return Response(model.slug, "failed", Usage(None, None))

@@ -81,12 +81,12 @@ def _extract(request: DirectDiagnostic, schema: BusinessSchema, session: Session
 
 
 def _screen(results: dict[str, Result], request: DirectDiagnostic, session: Session, gateway: Gateway,
-            report: dict, screened: Views, path: Path) -> bool:
+            report: dict, screened: Views, path: Path, *, arms: tuple[str, str] = ARMS) -> bool:
     source = request.message.source_id
     case = report["cases"][source]
     # A changed batch must never inherit a decision, even for an overlapping member ID.
-    shared = results["original"].view == results["expanded"].view
-    for arm in ARMS:
+    shared = results[arms[0]].view == results[arms[1]].view
+    for arm in arms:
         graph = results[arm].discovery
         if graph is None:
             raise ValueError("Expected bound schema relationships")
@@ -96,7 +96,7 @@ def _screen(results: dict[str, Result], request: DirectDiagnostic, session: Sess
                                tuple(r.member_id for r in graph.new_links), graph.observation, graph.screen)
         owner = "shared" if shared else arm
         stop = _record_call(report, check, gateway, owner, source)
-        for side in (ARMS if shared else (arm,)):
+        for side in (arms if shared else (arm,)):
             case[side].update(verification=check.outcome, verification_owner=owner)
             if "screened" in outcome.views:
                 screened[side][source] = outcome.views["screened"]

@@ -299,7 +299,10 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
                      "diagnostic_history.py", "diagnostic_inputs.py", "diagnostic_requests.py",
                      "diagnostic_runner.py", "syntax_annotations.py", "syntax_comparison.py",
                      "model_comparison.py", "extraction_openrouter.py", "population_trial.py", "population_graph.py",
-                     "population_evidence.py", "population_replay.py", "population_binding.py", "population_pair.py")
+                     "population_evidence.py", "population_replay.py", "population_binding.py", "population_pair.py",
+                     "population_verification.py", "population_semantics.py", "population_diagnostics.py",
+                     "relationship_completion.py", "completion_comparison.py",
+                     "object_comparison.py", "object_population.py", "object_archive.py", "object_trial.py")
     ] + [
         eval_root / name for name in (
             "test_incident_scoring.py", "test_source_statement_evidence.py", "test_guidance_comparison.py",
@@ -318,6 +321,11 @@ def test_vineyard_python_rejects_planning_names_and_protocol_fields(
             "test_population_replay.py",
             "test_population_binding.py",
             "test_population_pair.py",
+            "test_population_verification.py",
+            "test_population_semantics.py",
+            "test_relationship_completion.py",
+            "test_mention_grouping.py",
+            "test_object_population.py",
         )
     ]
     for path in direct_paths:

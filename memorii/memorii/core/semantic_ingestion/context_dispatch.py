@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from json import JSONDecodeError
 from time import perf_counter
 from typing import TYPE_CHECKING, TypeVar
 
@@ -21,6 +22,7 @@ from memorii.core.semantic_ingestion.belief_entity_contracts import (
 )
 from memorii.core.semantic_ingestion.belief_entity_discovery import EXPERIMENT_STAGES, DiscoveryTrace, _usage
 from memorii.core.semantic_ingestion.context_prompts import (
+    VERIFICATION_STAGES,
     SchemaHint,
     Verification,
     context_contract,
@@ -51,6 +53,53 @@ if TYPE_CHECKING:
     from memorii.core.semantic_ingestion.relationship_prompts import Frame
 
 _T = TypeVar("_T")
+
+_DIAGNOSTIC_STAGES = (
+    "select_referents", "group_mentions", "populate", "examine_fields", "map_propositions", *VERIFICATION_STAGES,
+)
+_REPLY_FIELDS = frozenset({
+    "answers", "insufficient", "inapplicable", "question", "target", "attribution", "occurrence",
+    "evidence", "polarity", "modality", "selections", "discard", "quote", "references", "values",
+    "owner", "slot", "value", "value_occurrence", "normalized", "decisions", "index", "verdict",
+    "grounding", "direction", "meaning", "force", "identity", "temporal", "conflict",
+    "proposition", "unresolved", "reason", "identities", "mention", "prior",
+    "groups", "representative", "aliases",
+})
+
+
+def _schema_reason(error: ValidationError) -> str:
+    issue = error.errors(include_input=False, include_context=False, include_url=False)[0]
+    # Never log a supplied extra key, raw validation message or model-generated value.
+    path = [str(k + 1) if isinstance(k, int) else k if k in _REPLY_FIELDS else "unknown"
+            for k in issue["loc"]]
+    return "/".join(["schema", *path, issue["type"]])
+
+
+def _binding_reason(error: ValueError | TypeError) -> str:
+    from memorii.core.semantic_ingestion.referent_fields import FieldDecisionError
+
+    if isinstance(error, FieldDecisionError):
+        return error.code
+    if isinstance(error, JSONDecodeError):
+        return f"json/line/{error.lineno}/column/{error.colno}"
+    codes = {
+        "duplicate JSON key": "duplicate_json_key",
+        "nonfinite JSON number": "nonfinite_json_number",
+        "review indices must bind every candidate exactly once": "review_coverage",
+        "verification evidence does not match bound claim": "review_evidence",
+        "inconsistent support decision": "review_support",
+        "Every source candidate needs one decision": "selection_coverage",
+        "Refinement must stay at its source occurrence": "selection_occurrence",
+        "Duplicate selected occurrence": "selection_duplicate",
+        "Unknown group member": "group_index",
+        "Repeated group member": "group_duplicate",
+        "Group members require the same type": "group_type",
+        "Group evidence must cover every occurrence": "group_evidence",
+        "Citation repair changed proposal semantics": "repair_semantics",
+        "Citation repair changed an accepted proposal": "repair_accepted",
+        "Citation repair displaced an accepted proposal": "repair_displaced",
+    }
+    return "binding/" + codes.get(str(error), "type" if isinstance(error, TypeError) else "invalid")
 
 
 @dataclass
@@ -90,8 +139,9 @@ class ReviewClient:
         try:
             relationship_stage = attempt.stage in (
                 "catalogue", "links", "guided", "refine", *EXPERIMENT_STAGES, *TYPE_REVIEW_STAGES,
-                *SITUATION_STAGES, *DIAGNOSTIC_STAGES, "syntax", "populate",
-                "participant_discovery", "contextual_typing",
+                *SITUATION_STAGES, *DIAGNOSTIC_STAGES, "syntax", "populate", "complete_links",
+                "participant_discovery", "contextual_typing", "map_propositions",
+                "select_referents", "group_mentions", "examine_fields",
             )
             renderer = render_relationship if relationship_stage else render_review
             rendered = renderer(attempt.stage, observation)
@@ -120,7 +170,8 @@ class ReviewClient:
             return None
         status = getattr(response, "status", None)
         if status == "incomplete":
-            if self.require_incomplete_model and attempt.stage == "verify" and getattr(response, "model", None) != self.model:
+            if (self.require_incomplete_model and attempt.stage in VERIFICATION_STAGES
+                    and getattr(response, "model", None) != self.model):
                 attempt.outcome, attempt.reason = "malformed", "envelope_or_model"
                 return None
             attempt.outcome = "incomplete"
@@ -138,6 +189,8 @@ class ReviewClient:
             value = bind(output[0])
         except ValidationError as error:
             attempt.outcome, attempt.reason = "malformed", "schema_or_binding"
+            if attempt.stage in _DIAGNOSTIC_STAGES:
+                attempt.reason = _schema_reason(error)
             if attempt.stage in ("links", "guided"):
                 # Report only a known schema field and row position. Never serialize provider input.
                 location = error.errors(include_input=False, include_context=False)[0]["loc"]
@@ -146,8 +199,10 @@ class ReviewClient:
                         and location[2] in Link.model_fields):
                     attempt.reason = f"invalid_link_schema/{location[1] + 1}/{location[2]}"
             return None
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as error:
             attempt.outcome, attempt.reason = "malformed", "schema_or_binding"
+            if attempt.stage in _DIAGNOSTIC_STAGES:
+                attempt.reason = _binding_reason(error)
             return None
         attempt.outcome = "completed"
         return value

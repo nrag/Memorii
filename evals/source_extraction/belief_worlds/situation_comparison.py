@@ -22,7 +22,10 @@ from memorii.core.semantic_ingestion.context_dispatch import (
     ReviewClient,
     TrialOutput,
 )
-from memorii.core.semantic_ingestion.context_prompts import context_contract
+from memorii.core.semantic_ingestion.context_prompts import (
+    VERIFICATION_STAGES,
+    context_contract,
+)
 from memorii.core.semantic_ingestion.openai_responses_project_assertions import (
     OpenAIResponsesSdkFactory,
 )
@@ -92,7 +95,7 @@ class Session:
         )
 
         def active() -> bool:
-            contract = context_contract(stage) if stage == "verify" else relationship_contract(stage)
+            contract = context_contract(stage) if stage in VERIFICATION_STAGES else relationship_contract(stage)
             return contract.registration_digest == self.registrations[stage] and (
                 message is None or (permit is not None and permit.applies(message, self.model, datetime.now(UTC)))
             )
