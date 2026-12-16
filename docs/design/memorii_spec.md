@@ -161,6 +161,12 @@ Used for:
 - grounding,
 - provenance.
 
+For message-backed questions, authorized original messages are independently
+searchable evidence. Extraction can improve discovery. A missed entity, rejected
+relationship or absent embedding must never erase an otherwise eligible source.
+The source proves what was recorded. The speaker's assertion may still be wrong.
+See section 10.6 for the opt-in target and its limits.
+
 ---
 
 ### 6.2 Semantic Memory
@@ -490,6 +496,29 @@ Query:
 - semantic memory,
 - user memory,
 - possibly episodic analogies.
+
+### 10.6 Retrieval-first answers from messages
+
+For a question about recorded interactions, the planner should find a set of
+original messages sufficient to check the answer. Ingestion preserves the
+source. Retrieval assembles evidence. The reader accounts for conflicts,
+uncertainty and citations. These are three independently measurable operations.
+
+For the opt-in [retrieval-first design](retrieval_first_memory.md), the planner
+must bind scope and time before searching, combine lexical and optional semantic
+or metadata candidates, follow authorized links and keep evidence dependencies
+visible through selection. It returns a bounded, attributable packet or a typed
+shortfall. Relevance alone cannot establish identity, truth, permission or
+completion. A missing graph answer stays missing in the structured channel.
+
+This refines the answer-user-query policy. It leaves routing, mandatory
+context, the other intents and all six domain owners intact. Resuming work
+still requires the execution state and its separate solver frontier. An
+answer or suggested action has no write or execution authority.
+
+The linked design specifies a trial, with three policy decisions deliberately
+open. Existing clients keep their current read contracts until separately
+implemented and enabled.
 
 ---
 

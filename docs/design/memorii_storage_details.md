@@ -37,6 +37,22 @@ The retrieval planner MUST be able to:
 * prioritize verbatim evidence for grounding
 * combine transcript retrieval with higher-level abstractions
 
+1.4 Search projections for message evidence
+
+The [retrieval-first design](retrieval_first_memory.md) specifies an opt-in
+source read. The admitted verbatim record and its receipt remain canonical.
+Index terms, token vectors, extracted annotations and links are replaceable
+projections, keyed to exact source versions. A successful authorized read must
+cover eligible commits at its captured revision through lexical search even
+while projections lag, or explicitly report unavailability. Admission never
+depends on a search database, extraction or a remote model.
+
+Apply the same access, suppression, provenance and time boundaries to indexing,
+statistics, expansion and release. Internal records retain their visibility.
+PostgreSQL is a trial search backend behind the directory or equivalent
+registry. The local path must work without it. No secondary index becomes a
+second transaction authority or a reason to change the event log.
+
 ⸻
 
 2. Scoped Retrieval Model

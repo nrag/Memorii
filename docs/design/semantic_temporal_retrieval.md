@@ -80,6 +80,22 @@ uncontrolled wall-clock read.
 text adapter over that decision; it does not reimplement ranking, temporal
 filtering, lifecycle filtering, or continuation selection.
 
+## Message evidence alongside temporal decisions
+
+The opt-in [retrieval-first design](retrieval_first_memory.md) permits
+searching authorized messages to explain what was said. The recorded
+knowledge cut limits which sources and derived signals may participate.
+Effective time limits applicability of claims. A due date or appointment
+inside a message has its own interval. A later correction cannot influence
+an earlier knowledge cut, even through expansion, ranking or corpus statistics.
+Current permissions and suppression always apply.
+
+The same constraints survive every rewrite and follow-up. A structured
+ambiguity, unsupported query or explicit miss cannot trigger a less constrained
+answer. Independently requested message evidence may describe a report with
+attribution. It cannot repair the structured result or promote the report.
+Keep the existing analyzer, anchor, graph and lifecycle rules intact.
+
 ## Reporting Contract
 
 Runtime reports distinguish `execution_source` from `provider_health`.
