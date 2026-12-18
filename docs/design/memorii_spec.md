@@ -505,10 +505,22 @@ source. Retrieval assembles evidence. The reader accounts for conflicts,
 uncertainty and citations. These are three independently measurable operations.
 
 For the opt-in [retrieval-first design](retrieval_first_memory.md), the planner
-must bind scope and time before searching, combine lexical and optional semantic
-or metadata candidates, follow authorized links and keep evidence dependencies
-visible through selection. It returns a bounded, attributable packet or a typed
-shortfall. Relevance alone cannot establish identity, truth, permission or
+must bind scope and time before searching. The original message is authoritative
+evidence of what was recorded. It remains directly searchable and citable
+even when extraction yields no qualifying mentions or an index is unavailable.
+Where processing is authorized, build and search both the contextual Q&A
+index and the independent high-confidence entity index as standard parts of
+retrieval. Both point back to originals.
+Neither can supply an answer, a citation, a verified identity or a memory write.
+
+Combine lexical and optional semantic or metadata candidates. Support bounded
+iterative search and cross-message expansion within the same scope and time
+cut. Keep evidence dependencies visible through selection. Distinguish the
+sources available to the planner from the smaller selection sent to the
+reader. Check the available originals for an unmet need before issuing a
+focused follow-up. Reconsider the original and follow-up results together.
+The planner returns a bounded, attributable packet or a typed shortfall.
+Relevance alone cannot establish identity, truth, permission or
 completion. A missing graph answer stays missing in the structured channel.
 
 This refines the answer-user-query policy. It leaves routing, mandatory

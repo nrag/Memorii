@@ -42,7 +42,12 @@ The retrieval planner MUST be able to:
 The [retrieval-first design](retrieval_first_memory.md) specifies an opt-in
 source read. The admitted verbatim record and its receipt remain canonical.
 Index terms, token vectors, extracted annotations and links are replaceable
-projections, keyed to exact source versions. A successful authorized read must
+projections, keyed to exact source versions. Keep contextual question and
+answer pairs and high-confidence entity mentions in separate, independently
+discardable channels wherever their processing is authorized. Bind each
+entry to its original occurrence and the full set of source versions used
+to produce it. Invalidate dependent projections and statistics when any
+input becomes ineligible. A successful authorized read must
 cover eligible commits at its captured revision through lexical search even
 while projections lag, or explicitly report unavailability. Admission never
 depends on a search database, extraction or a remote model.

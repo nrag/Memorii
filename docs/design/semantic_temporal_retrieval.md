@@ -90,6 +90,13 @@ inside a message has its own interval. A later correction cannot influence
 an earlier knowledge cut, even through expansion, ranking or corpus statistics.
 Current permissions and suppression always apply.
 
+For contextual Q&A and entity hints, check the version and availability of
+every input at the requested cut, including context the generator read but
+did not cite. An old message cannot carry a name supplied only by a later
+message into an earlier view. A correction can leave the earlier message
+searchable as history. Retire the superseded hint from current ranking and
+follow the correction to the original evidence.
+
 The same constraints survive every rewrite and follow-up. A structured
 ambiguity, unsupported query or explicit miss cannot trigger a less constrained
 answer. Independently requested message evidence may describe a report with
