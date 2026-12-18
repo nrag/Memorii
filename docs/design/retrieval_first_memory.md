@@ -8,8 +8,10 @@ owner still decides whether the assertion can be treated as true or acted on.
 
 This is the detailed contract for [the specification, section 10.6](memorii_spec.md)
 and [storage, section 1.4](memorii_storage_details.md). Current interfaces keep
-their behavior. The trial is opt-in and disabled until implemented and separately
-authorized. Three choices about the reader's context remain open. The system
+their behavior. The managed operator has a deterministic opt-in search.
+The synthetic direct classes also exercise learned channels and the reader.
+[Retrieval ownership](message_retrieval_ownership.md) describes their boundaries.
+Three choices about the reader's context remain open. The system
 must be able to run comparisons without deciding them for users.
 
 ## What belongs in the architecture
@@ -489,9 +491,9 @@ excluded. Never migrate a retained record by reinterpreting its permission.
 The synthetic adapter is evaluation-only and cannot be selected through a
 host request. Only this adapter exercises the model comparisons in this design.
 
-### Proposed operator binding
+### Managed operator binding
 
-The following is **proposed wiring**. All existing methods and routes keep
+The private operator uses the following binding. Existing methods and routes keep
 their contracts.
 
 1. At `RuntimeSidecar.for_managed_installation`, the operator explicitly
@@ -504,7 +506,7 @@ their contracts.
    or removal invalidating every outstanding permit. Require exact enrollment.
    No legacy grant factory, bypass mode or general service fallback.
 2. Confine this entry to an operator-owned, one-request instance of the
-   managed sidecar in the local operator process. The proposed
+   managed sidecar in the local operator process. The
    `memorii-operator runtime-source search` action consumes the existing
    installation owner capability and exact enrollment credential via protected
    local inputs, never through the query, arguments containing secrets or
@@ -513,7 +515,7 @@ their contracts.
    to match the authenticated enrollment principal. Keep the owner proof in
    process. Supply the validated request itself as the only permitted request
    to this instance. No public listener or new host HTTP route. An ordinary
-   native bearer alone cannot enter. The proposed operator-only handler binds
+   native bearer alone cannot enter. The operator-only handler binds
    the request bytes, owner capability, profile and enrollment to one invocation.
    Call `NativeSourceService.search` with the native credential, validated
    request and installed profile inside that invocation. Never accept a

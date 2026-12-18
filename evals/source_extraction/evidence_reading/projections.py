@@ -14,14 +14,13 @@ from memorii.core.prompts.render import PromptRenderer
 from memorii.core.prompts.runtime_manifest import PromptOwner, PromptSemanticContract, _registration
 from memorii.core.retrieval.message_records import (
     Index,
-    Mention,
+    MentionProposal,
     Message,
-    Occurrence,
-    Pair,
-    Projection,
+    PairProposal,
     ProjectionPolicy,
     prefix,
     publish,
+    qualify_proposals,
 )
 
 from .attempts import Journal
@@ -80,14 +79,6 @@ def _parse(raw: bytes) -> Output:
     return Output.model_validate_json(raw)
 
 
-def _spot(m: Message, quote: str) -> Occurrence:
-    original, phrase = m.text.encode(), quote.encode()
-    start = original.find(phrase)
-    if start != original.rfind(phrase):
-        start = -1
-    return Occurrence(start, start + len(phrase), quote)
-
-
 def _visible(m: Message) -> dict[str, str | None]:
     return dict(
         source=m.source_id,
@@ -105,7 +96,6 @@ def build(messages: tuple[Message, ...], policy: ProjectionPolicy, journal: Jour
     rows = []
     for i, m in enumerate(messages):
         prior = messages[max(0, i - 10) : i]
-        versions = {s.source_id: s.version for s in prior}
         visible = {"current": _visible(m), "context": [_visible(s) for s in prior]}
         req = PromptRenderer().render(contract=contract, variables={"observation": visible})
         if json.loads(req.user) != visible:
@@ -115,14 +105,11 @@ def build(messages: tuple[Message, ...], policy: ProjectionPolicy, journal: Jour
         if raw is None:
             return None
         reply = _parse(raw)
-        pairs = tuple(
-            Pair(_spot(m, p.quote), p.question, p.answer, tuple(versions.get(k, "") for k in p.context))
-            for p in reply.pairs
+        row = qualify_proposals(
+            m, prior,
+            tuple(PairProposal(p.quote, p.question, p.answer, p.context) for p in reply.pairs),
+            tuple(MentionProposal(e.quote, e.category, e.confidence) for e in reply.entities),
+            population,
         )
-        mentions = tuple(
-            Mention(_spot(m, e.quote), e.category, e.confidence / 100)
-            for e in reply.entities
-            if 0 <= e.confidence <= 100
-        )
-        rows.append(Projection(m.version, population, tuple(versions.values()), (), m.retained_at, pairs, mentions))
+        rows.append(row)
     return publish(policy, messages, tuple(rows))

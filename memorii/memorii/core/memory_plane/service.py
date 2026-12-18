@@ -503,7 +503,8 @@ class MemoryPlaneService:
         query_class = classify_prefetch_query(query)
         intent = _intent_for_query_class(query_class)
         plan = self._planner.build_plan(
-            intent=intent, scope=RetrievalScope(task_id=task_id), include_raw_transcript=True
+            intent=intent, scope=RetrievalScope(session_id=session_id, task_id=task_id, user_id=user_id),
+            include_raw_transcript=True,
         )
         planned_domains = {query_spec.domain for query_spec in plan.queries}
         pool = {

@@ -24,12 +24,10 @@ from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.provider.runtime_source_authority import IndeterminateRuntimeSource, classify_runtime_source
 from memorii.core.retrieval.evidence_selection import InsufficientBudget
 from memorii.core.retrieval.message_search import Message, search_native
-from memorii.core.retrieval.planner import RetrievalPlanner
-from memorii.core.retrieval.query_plans import make_query
+from memorii.core.retrieval.planner import MessagePlan, RetrievalPlanner
 from memorii.core.storage_administration.revoked_identity_view import RefreshingRevokedIdentityView, RevokedIdentityView
 from memorii.core.storage_administration.service import StorageAdministrationError, StorageAdministrationService
-from memorii.domain.enums import MemoryDomain
-from memorii.domain.retrieval import RetrievalIntent, RetrievalScope
+from memorii.domain.retrieval import RetrievalScope
 from memorii.stores.sqlite.native_receipts import native_recall_candidates
 from memorii.stores.sqlite.partition import VerificationCookie
 
@@ -49,6 +47,7 @@ class SearchCoverage:
     reference_time: datetime
     next_boundary: datetime
     observations: tuple[bytes, ...]
+    plan: MessagePlan
 
     def require_current(self, cut: SearchCut | None) -> None:
         now = datetime.now(UTC)
@@ -114,13 +113,7 @@ def capture_search(
     scope = RetrievalScope(
         task_id=request.task_id, session_id=profile.source.session_id, agent_id=profile.agent_id,
     )
-    intent = RetrievalIntent.ANSWER_WITH_USER_CONTEXT
-    plan = RetrievalPlanner().build_plan(
-        intent=intent, scope=scope, include_raw_transcript=True, include_candidates=False,
-    )
-    transcript = [query for query in plan.queries if query.domain == MemoryDomain.TRANSCRIPT]
-    if plan.intent != intent or transcript != [make_query(MemoryDomain.TRANSCRIPT, scope, require_raw_transcript=True)]:
-        raise ValueError("no exact transcript search plan")
+    plan = RetrievalPlanner().message_plan(request.query, scope, profile.limits())
     namespace = managed_receipt_namespace(
         installation_id=publication.installation_id, repository_id=publication.repository_id,
         generation_id=publication.data_generation_id, principal=grant.principal, client_namespace=grant.client_namespace,
@@ -185,7 +178,7 @@ def capture_search(
                     raise ValueError("conflicting native source versions")
         finally:
             connection.set_progress_handler(None, 0)
-    coverage = SearchCoverage(cut, now, next_boundary, tuple(receipts))
+    coverage = SearchCoverage(cut, now, next_boundary, tuple(receipts), plan)
     return coverage, tuple(reversed(originals.values()))
 
 
@@ -195,6 +188,8 @@ def assemble_search(
     require_time(invocation.deadline)
     versions = {message.source_id: message.version for message in originals}
     profile = invocation.profile
+    if coverage.plan.question != invocation.request.query or coverage.plan.limits != profile.limits():
+        raise ValueError("native search plan changed")
     snapshot = token_hex(16)
 
     def render(messages: tuple[Message, ...], limitations: tuple[str, ...]) -> bytes:
@@ -209,6 +204,7 @@ def assemble_search(
 
     result = search_native(
         invocation.request.query, originals, reference_time=coverage.reference_time, limits=profile.limits(), fits=fits,
+        parts=coverage.plan.parts,
     )
     require_time(invocation.deadline)
     candidates = set(result.candidates)

@@ -185,3 +185,100 @@ def test_similar_words_cannot_disqualify_an_unlinked_original():
         rerank=lambda query, candidates: {"0": 1.0, "1": 0.9, "2": 0.2, "3": 0.1}
     )
     assert linked.exchanges == (("isolation", "1", "3"),)
+
+
+def test_similarity_alone_leaves_a_gap_but_never_overruns_capacity():
+    docs = (Message("a", "cobalt code", NOW), Message("b", "cobalt resolved", NOW))
+    queries = []
+
+    def nearest(query, rows):
+        queries.append(query)
+        return {"a": 0.99}
+
+    def focus(needs, gaps, visible):
+        assert gaps == (0,) and visible == docs[:1]
+        return FollowUp(0, "cobalt", "cobalt", "a")
+
+    result = search(
+        docs, "resolution?", scorer=nearest, planner=focus, limits=replace(LIMITS, hops=0),
+    )
+    assert queries == ["resolution?", "cobalt"]
+    assert result.rounds[0].admitted == ("b",)
+    assert result.messages == docs
+    queries.clear()
+    full = search(
+        docs, "resolution?", scorer=nearest, planner=focus,
+        limits=replace(LIMITS, hops=0, messages=1, candidates=1),
+    )
+    assert queries == ["resolution?"] and not full.rounds
+    assert full.limitations[-2:] == ("incomplete_support", "follow_up_exhausted")
+
+
+def test_reranked_sources_survive_diversity_and_incidental_reply_but_not_required_revision():
+    docs = tuple(Message(k, text, NOW) for k, text in (
+        ("first", "cargo ready"), ("second", "cargo verified"), ("third", "cargo extra paperwork"),
+    ))
+    scores = {"first": 1.0, "second": 0.96, "third": 0.1}
+
+    def lookup(link):
+        return search(
+            docs, "cargo extra paperwork?", links=(Link("third", "first", link),),
+            limits=replace(LIMITS, messages=2), rerank=lambda *_: scores,
+        )
+
+    assert lookup("reply").messages == docs[:2]
+    assert lookup("revision").messages == (docs[0], docs[2])
+
+
+@pytest.mark.parametrize("query", ["cargo", "cargo paperwork?"])
+@pytest.mark.parametrize("first,second", [(1.0, 0.96), (0.8, 1.0)])
+def test_admitted_revision_precedes_redundant_literal_or_term_hits(query, first, second):
+    docs = tuple(Message(str(i), text, NOW) for i, text in enumerate(
+        ("cargo ready", "cargo paperwork", "cargo cancelled"),
+    ))
+
+    def choose(mode, size):
+        return search_synthetic(
+            query, docs, reference_time=NOW, mode=mode, limits=replace(LIMITS, messages=size),
+            links=(Link("2", "0", "revision"),), rerank=lambda *_: {"0": first, "1": second, "2": 0.55},
+        )
+
+    assert choose("ranked", 2).messages == docs[:2]
+    for mode in ("joint", "complete", "isolate"):
+        selected = choose(mode, 2)
+        assert selected.messages == (docs[0], docs[2])
+        assert "incomplete_support" not in selected.limitations
+        single = choose(mode, 1)
+        if single.messages == docs[:1]:
+            assert "incomplete_support" in single.limitations
+
+
+def test_revision_chain_respects_the_byte_limit_and_independent_needs():
+    docs = tuple(Message(str(i), text, NOW) for i, text in enumerate(
+        ("cargo ready", "cargo paperwork", "cargo cancelled", "cargo rebooked", "cargo delay"),
+    ))
+    scores = {"0": 0.95, "1": 1.0, "2": 0.2, "3": 0.1, "4": 0.9}
+
+    def choose(budget, rewrites=()):
+        return search(
+            docs, "cargo", limits=replace(LIMITS, messages=3, text_bytes=budget), rewrites=rewrites,
+            links=(Link("2", "0", "revision"), Link("3", "2", "revision")), rerank=lambda *_: scores,
+        )
+
+    chain = (docs[0], docs[2], docs[3])
+    size = sum(len(m.text.encode()) for m in chain)
+    assert choose(size).messages == chain
+    limited = choose(size - 1)
+    assert "incomplete_support" in limited.limitations
+    assert sum(len(m.text.encode()) for m in limited.messages) < size
+    distinct = choose(500, ("paperwork",))
+    assert docs[1] in distinct.messages and "incomplete_support" in distinct.limitations
+
+
+def test_uncovered_question_part_beats_reranker_preference():
+    docs = (Message("a", "central quay", NOW), Message("b", "central station", NOW), Message("c", "rail", NOW))
+    outcome = search(
+        docs, "central?", rewrites=("rail?",), limits=replace(LIMITS, messages=2),
+        rerank=lambda *_: {"a": 1.0, "b": 0.99, "c": 0.01},
+    )
+    assert outcome.messages == (docs[0], docs[2])

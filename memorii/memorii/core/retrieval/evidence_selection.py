@@ -85,12 +85,15 @@ def select(
     needs: int,
     limits: SearchLimits,
     mode: SelectionMode,
+    *,
+    reranked: bool = False,
 ) -> Selection:
     if mode not in ("ranked", "joint", "complete", "isolate"):
         raise ValueError("Unknown selection policy")
     by_need: dict[str, set[int]] = defaultdict(set)
     for h in hits:
-        if h.need >= 0 and h.source_id in scores:
+        # A nearest-neighbor list exists even when no source mentions the subject.
+        if h.need >= 0 and h.source_id in scores and h.channel != "semantic":
             by_need[h.source_id].add(h.need)
     missing = set(range(needs)).difference(*(by_need[i] for i in scores))
     neighbors: dict[str, set[str]] = defaultdict(set)
@@ -123,6 +126,13 @@ def select(
     pending = set(range(needs))
     covered: set[str] = set()
     scale = max((abs(value) for value in scores.values()), default=0.0) or 1.0
+    leaders: set[str] = set()
+    if reranked:
+        for key in sorted(scores, key=lambda i: (-scores[i], i)):
+            if sizes[key] <= space:
+                leaders.add(key)
+            if len(leaders) == 2:
+                break
     while len(chosen) < limits.messages:
         available = [i for i in scores if i not in chosen and sizes[i] <= space]
         if not available:
@@ -137,7 +147,7 @@ def select(
             bridge = sum(scores[n] / scale for n in sorted(neighbors[i]))
             context = min(2, len(corroborates[i].intersection(chosen)))
             utility = scores[i] / scale + 0.5 * bridge + 0.16 * gain + 0.45 * min(2, connected) + 0.12 * context
-            return -new, 0, -utility, i
+            return -new, int(i not in leaders), -utility, i
 
         best = min(available, key=priority)
         chosen.append(best)
@@ -148,33 +158,64 @@ def select(
         raise InsufficientBudget("A complete source does not fit")
 
     exchanges: list[tuple[str, str, str]] = []
-    protected = {x for edge in links if edge.kind == "revision" for x in (edge.to_id, edge.from_id)}
-    protected.update(h.source_id for h in hits if h.channel == "literal")
-    # Preserve real dependencies, including separately supported competing contexts.
+    revisions = {x for edge in links if edge.kind == "revision" for x in (edge.to_id, edge.from_id)}
+    protected = revisions | {h.source_id for h in hits if h.channel == "literal"}
+
+    # Close revisions over the whole packet, including a parent selected last.
+    # Each successful round adds a protected revision. Never drop a distinct
+    # question part or borrow a source from outside the admitted pool.
+    def close_revisions() -> None:
+        nonlocal space
+        kept = set(chosen)
+        while missing_revisions := {v for i in kept for v in latest[i] if v in scores and v not in kept}:
+            for new in sorted(missing_revisions, key=lambda i: (-scores[i], i)):
+                after = kept | {new}
+                freed = space
+                removals: list[str] = []
+                for old in sorted(kept - revisions, key=lambda i: (scores[i], i)):
+                    if len(after) <= limits.messages and freed >= sizes[new]:
+                        break
+                    remaining = after - {old}
+                    if by_need[old].difference(*(by_need[i] for i in remaining)):
+                        continue
+                    after = remaining
+                    freed += sizes[old]
+                    removals.append(old)
+                if len(after) > limits.messages or freed < sizes[new]:
+                    continue
+                for old in removals:
+                    chosen.remove(old)
+                    exchanges.append(("revision", old, new))
+                chosen.append(new)
+                space = freed - sizes[new]
+                kept = after
+                break
+            else:
+                break
 
     def exchange(reason: str) -> None:
         nonlocal space
         kept = set(chosen)
-        required = set().union(*(latest[i] for i in kept))
-        # Completion considers bridges, then missing successors. Isolation needs
+        # Completion considers bridges and replies. Isolation needs
         # positive evidence of an alternative context, not simply a missing link.
         options = [
             i
             for i in scores
             if i not in kept and (neighbors[i] & kept or (reason == "isolation" and corroborates[i] & kept))
         ]
-        options.sort(key=lambda i: (i not in required, -len(neighbors[i] & kept), -scores[i], i))
+        options.sort(key=lambda i: (-len(neighbors[i] & kept), -scores[i], i))
         for new in options:
             attached = neighbors[new] & kept
             if (
                 reason == "completion"
                 and len(attached) < 2
-                and new not in required
                 and not any(edge.from_id == new and edge.to_id in attached and edge.kind == "reply" for edge in links)
             ):
                 continue
             for old in sorted(chosen, key=lambda i: (scores[i], i)):
                 if old in protected or old in attached or sizes[new] > space + sizes[old]:
+                    continue
+                if old in leaders and reason == "completion":
                     continue
                 if reason == "isolation" and (
                     # A shared phrase can invite another read, but cannot show
@@ -189,7 +230,7 @@ def select(
                     neighbors[old] & kept
                     or by_need[old].difference(*(by_need[i] for i in after))
                     or matched[old].difference(*(matched[i] for i in after))
-                    or any(latest[i] - after for i in after if not latest[i] - kept)
+                    or latest[new] - after
                 ):
                     continue
                 chosen[chosen.index(old)] = new
@@ -197,6 +238,8 @@ def select(
                 exchanges.append((reason, old, new))
                 return
 
+    if mode != "ranked":
+        close_revisions()
     if mode in ("complete", "isolate"):
         exchange("completion")
     if mode == "isolate":

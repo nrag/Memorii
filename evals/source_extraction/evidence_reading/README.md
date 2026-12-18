@@ -13,6 +13,9 @@ Record alternative proofs to avoid penalizing a different valid retrieval.
 There is no requirement to enumerate all people, objects or edges. Use
 mention-level annotations separately to diagnose missed or misleading hits.
 
+For the historical 30 questions use the [frozen retrieval replay](../vineyard_replay/README.md).
+It measures evidence selection independently of a reader or live provider.
+
 ## Direct comparison
 
 Run from the checkout root with the project Python environment active.

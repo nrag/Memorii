@@ -75,10 +75,11 @@ Provider integrations accept an explicit `reference_time`; a clock can also be
 injected for deterministic runs. Retrieval therefore does not depend on an
 uncontrolled wall-clock read.
 
-`ProviderMemoryService.retrieve_evolution_decision(...)` exposes the structured
-`ProductionRetrievalDecision` for machine consumers. `prefetch(...)` is only a
-text adapter over that decision; it does not reimplement ranking, temporal
-filtering, lifecycle filtering, or continuation selection.
+With the standalone evolution service supplied, the provider can expose a
+`ProductionRetrievalDecision` through `retrieve_evolution_decision(...)`.
+The standard governed provider leaves this service unavailable. Its prefetch
+can still assemble scoped memory and work state. It skips the evolution
+channel. Neither path silently invokes [message search](message_retrieval_ownership.md).
 
 ## Message evidence alongside temporal decisions
 

@@ -141,6 +141,61 @@ class Mention:
 
 
 @dataclass(frozen=True)
+class PairProposal:
+    quote: str
+    question: str
+    answer: str
+    context: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class MentionProposal:
+    quote: str
+    proposed_type: str
+    confidence: int
+
+
+def qualify_proposals(
+    message: Message, context: tuple[Message, ...], pairs: tuple[PairProposal, ...],
+    mentions: tuple[MentionProposal, ...], population: str,
+) -> Projection:
+    """Qualify independent discovery proposals against original bytes and visible context."""
+    versions = {item.source_id: item.version for item in context}
+
+    def occurrence(quote: str) -> Occurrence | None:
+        if not text(quote):
+            return None
+        original, phrase = message.text.encode(), quote.encode()
+        start = original.find(phrase)
+        if start < 0 or start != original.rfind(phrase):
+            return None
+        return Occurrence(start, start + len(phrase), quote)
+
+    accepted_pairs: list[Pair] = []
+    accepted_mentions: list[Mention] = []
+    rejected = 0
+    for proposal in pairs:
+        span = occurrence(proposal.quote)
+        if (span is None or not text(proposal.question) or not text(proposal.answer)
+                or len(set(proposal.context)) != len(proposal.context)
+                or any(not text(ref) or ref not in versions for ref in proposal.context)):
+            rejected += 1
+            continue
+        accepted_pairs.append(Pair(span, proposal.question, proposal.answer, tuple(versions[ref] for ref in proposal.context)))
+    for proposal in mentions:
+        span = occurrence(proposal.quote)
+        if (span is None or not text(proposal.proposed_type) or type(proposal.confidence) is not int
+                or not 0 <= proposal.confidence <= 100):
+            rejected += 1
+            continue
+        accepted_mentions.append(Mention(span, proposal.proposed_type, proposal.confidence / 100))
+    return Projection(
+        message.version, population, tuple(versions.values()), (), message.retained_at,
+        tuple(accepted_pairs), tuple(accepted_mentions), rejected,
+    )
+
+
+@dataclass(frozen=True)
 class Projection:
     """The generator adapter binds inputs independently of the model's cited references."""
 
@@ -151,6 +206,11 @@ class Projection:
     recorded_at: datetime
     pairs: tuple[Pair, ...]
     mentions: tuple[Mention, ...]
+    rejection_count: int = 0
+
+    def __post_init__(self) -> None:
+        if type(self.rejection_count) is not int or self.rejection_count < 0:
+            raise ValueError("Invalid projection rejection count")
 
 
 @dataclass(frozen=True)
@@ -194,6 +254,7 @@ def verified_hints(
     result: dict[str, Hints] = {}
     dropped = 0
     for i, (m, row) in enumerate(zip(messages, index.rows, strict=True)):
+        dropped += row.rejection_count
         parents = set(row.context_versions)
         dependencies = parents.union(row.upstream_versions)
         valid = (

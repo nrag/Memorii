@@ -2,21 +2,17 @@
 
 ## Status
 
-This document describes the runtime memory evolution implementation as it exists now. It is not a future-only architecture note.
+The standard `build_provider_memory_service_from_env(...)` composition uses
+governed source admission. It does not install the standalone
+`MemoryEvolutionService`. Its structured evolution accessor reports
+unavailability. Calling `reconcile_memory_evolution()` processes capability
+monitoring and pending clarifications before reconciling governed ingestion.
+Recovery remains with that coordinator.
 
-Runtime memory evolution is part of the standard `ProviderMemoryService` composition. Provider ingestion durably records an evolution operation and projects eligible source observations without requiring an enablement flag.
-
-`build_provider_memory_service_from_env(...)` is the production composition root. It
-selects extraction and promotion providers from one environment snapshot, constructs
-the dependency-injected service, and reconciles recoverable evolution operations.
-Direct `ProviderMemoryService(...)` construction remains deterministic for explicit
-embedding and tests; it does not read process configuration.
-
-The production composition runs one recovery cycle at startup. Hosts with long-lived
-shared stores should also schedule `reconcile_memory_evolution()` periodically; active
-leased operations are skipped, while expired leases and retryable failures are reclaimed.
-Durable operation records contain bounded failure categories and sanitized messages.
-Full exception details remain operational logs and are not written into canonical memory.
+The standalone graph pipeline below remains available independently.
+The provider evolution test harness explicitly supplies that service.
+[Message search](message_retrieval_ownership.md) has no authority to start
+graph projection, reconcile ingestion or promote a solver result.
 
 ## Purpose
 
@@ -40,7 +36,7 @@ Raw observations remain the source of truth. Derived graph state is a projection
 
 ## Current Entry Points
 
-Runtime evolution is part of the standard `ProviderMemoryService` composition.
+Availability of the structured graph operation depends on the composition.
 
 Current provider entry points:
 
@@ -65,10 +61,9 @@ Important current behavior:
 - Mutating provider entry points require a stable caller-supplied operation ID. Replayed
   deliveries reuse their durable operation result instead of duplicating source events or
   projections.
-- Provider transcript/source IDs are passed through the recoverable evolution coordinator to
-  `MemoryEvolutionService.evolve_source_ids(...)` by default. Operations and projections are
-  committed transactionally to the configured memory-plane store. They survive a process restart
-  only when that store is persistent; the default standalone composition remains in-memory.
+- Standalone callers can project admitted sources through
+  `MemoryEvolutionService.evolve_source_ids(...)`. Durable graph recovery requires
+  a persistent store. A message lookup cannot substitute for a structured write.
 - The latest evolution result is available through `ProviderMemoryService.last_memory_evolution_result()`.
 - Provider prefetch currently returns memory context plus work-state summaries. It does not yet default to graph-grounded current truth retrieval.
 

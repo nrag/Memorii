@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import asdict, dataclass, replace
 from time import monotonic
 
@@ -19,6 +18,8 @@ from memorii.core.retrieval.message_search import (
     SearchResult,
     search_synthetic,
 )
+from memorii.core.retrieval.planner import MessagePlan, RetrievalPlanner, split_question
+from memorii.domain.retrieval import RetrievalScope
 
 from .attempts import Journal
 from .projections import build, registration
@@ -83,13 +84,6 @@ def snapshot(case: Case) -> Snapshot:
     )
 
 
-def split_question(question: str) -> tuple[str, ...]:
-    parts = tuple(s.strip() for s in re.split(r"(?<=[?？])\s+", question) if s.strip())
-    if not parts:
-        raise ValueError("Empty question")
-    return parts
-
-
 @dataclass(frozen=True)
 class Prediction:
     arm: str
@@ -118,19 +112,21 @@ class DirectComparison:
         self._builds: dict[str, Index | None] = {}
 
     def preflight(self, case: Case) -> Snapshot:
+        return self._preflight(case)[0]
+
+    def _preflight(self, case: Case) -> tuple[Snapshot, MessagePlan]:
         limits = self.experiment.limits
-        if not case.question.strip() or len(case.question.encode()) > limits.query_bytes:
-            raise ValueError("Invalid question or query byte limit")
+        plan = RetrievalPlanner().message_plan(case.question, RetrievalScope(task_id=case.scope), limits)
         if len(case.messages) > limits.scan or not case.messages:
             raise ValueError("Synthetic history exceeds scan bounds")
-        return snapshot(case)
+        return snapshot(case), plan
 
     def evaluate(
         self, case: Case, *, scorer: Scorer | None = None, rerank: Scorer | None = None
     ) -> tuple[Prediction, ...]:
-        snap = self.preflight(case)
+        snap, plan = self._preflight(case)
         settings = self.experiment
-        parts = split_question(case.question)
+        parts = plan.parts
         policy = None
         index = None
         if settings.projections:
@@ -202,11 +198,12 @@ class DirectComparison:
                     rerank=rerank,
                 )
             result = shared[key]
-            predictions.append(self.read(case, snap, name, mode, result, monotonic() - start))
+            predictions.append(self.read(case, snap, name, mode, result, monotonic() - start, parts=parts))
         return tuple(predictions)
 
     def read(
-        self, case: Case, snap: Snapshot, name: str, mode: Mode, result: SearchResult, retrieval_seconds: float
+        self, case: Case, snap: Snapshot, name: str, mode: Mode, result: SearchResult, retrieval_seconds: float,
+        *, parts: tuple[str, ...] | None = None,
     ) -> Prediction:
         reading = None
         start = monotonic()
@@ -227,7 +224,7 @@ class DirectComparison:
                 messages=result.messages,
                 links=result.links,
                 language=case.language,
-                parts=split_question(case.question),
+                parts=parts if parts is not None else split_question(case.question),
                 mode=mode,
                 limitations=result.limitations,
             )

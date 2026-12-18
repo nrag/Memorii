@@ -24,7 +24,7 @@ from .grading import Assessment, control, freeze, paths, required_packet, score,
 def implementation() -> str:
     package = Path(__file__).parent
     core = package.parents[2] / "memorii/memorii/core/retrieval"
-    inputs = [core / name for name in ("message_records.py", "message_search.py", "evidence_selection.py")]
+    inputs = [core / name for name in ("message_records.py", "message_search.py", "evidence_selection.py", "planner.py", "intents.py", "query_plans.py")]
     for folder in (package, package.parent / "grounded_reader"):
         inputs.extend(sorted(p for p in folder.rglob("*.py") if not p.name.startswith("test_")))
         inputs.extend(sorted(folder.rglob("*.yaml")))

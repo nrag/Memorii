@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -15,6 +14,7 @@ from .message_records import Hints, Index, ProjectionPolicy, text, utc, verified
 from .message_records import Link as Link
 from .message_records import Message as Message
 from .message_records import SearchLimits as SearchLimits
+from .planner import split_question
 
 
 @dataclass(frozen=True)
@@ -257,10 +257,12 @@ def _search(
             except (OSError, ValueError):
                 optional_failed = True
                 rerank = None
-        result = select(ranking, tuple(hits), rows, links, len(needs), limits, mode)
-        if not result.gaps or len(pool) == limits.candidates:
+        result = select(
+            ranking, tuple(hits), rows, links, len(needs), limits, mode, reranked=rerank is not None,
+        )
+        if not result.gaps:
             break
-        if len(attempts) >= limits.follow_ups:
+        if len(pool) == limits.candidates or len(attempts) >= limits.follow_ups:
             exhausted = True
             break
         proposal = planner(tuple(needs), result.gaps, tuple(rows[key] for key in _ordered(pool)))
@@ -338,8 +340,10 @@ def search_native(
     reference_time: datetime,
     limits: SearchLimits,
     fits: Callable[[tuple[Message, ...], tuple[str, ...]], bool] | None = None,
+    parts: tuple[str, ...] | None = None,
 ) -> SearchResult:
-    parts = tuple(s.strip() for s in re.split(r"(?<=[?？])\s+", query) if s.strip())
+    if parts is None:
+        parts = split_question(query)
     result = _search(
         query,
         messages,
