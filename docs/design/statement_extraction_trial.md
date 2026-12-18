@@ -13,7 +13,7 @@ Run separate fresh sessions on the same 27 authorized, ordered English developme
 | suggested | source_mention_graph:v1 | 3072 | 30 s | Add local occurrence suggestions and instructions |
 | events | source_event_graph:v1 | 3072 | 30 s | Add event reconstruction instructions only |
 
-Count the timeout as a joint budget change. A response at the cap alone does not prove truncation. Record the SDK incomplete reason when available under a closed classification. Keep dispatched counts, confirmed and uncertain journal bounds and token usage distinct. No automatic retries for incomplete responses. Worst case 324 dispatches across four arms, normally 108. No SDK retries, background storage, extra provider passes, parallel requests or cached answers. Never initiate live calls in offline verification.
+Count the timeout as a joint budget change. A response at the cap alone does not prove truncation. Record the SDK incomplete reason when available under a closed classification. Keep dispatched counts, confirmed and uncertain journal bounds and token usage distinct. No automatic retries for incomplete responses. Worst case 324 dispatches across four arms, normally 108. Set both `background` and `store` to `false` in the extraction request. No SDK retries, extra provider passes, parallel requests or cached answers. Never initiate live calls in offline verification.
 
 ## Source and authorization
 

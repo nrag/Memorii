@@ -64,12 +64,28 @@ class OpenRouter:
         obj = body.get("error") if isinstance(body, dict) else None
         if not isinstance(obj, dict):
             return
+        # An upstream error may be nested under a numeric gateway code.
+        # Extract the same fixed vocabulary at either level. Never persist raw.
+        metadata = obj.get("metadata")
+        upstream = metadata.get("raw") if isinstance(metadata, dict) else None
+        if isinstance(upstream, str):
+            try:
+                upstream = json.loads(upstream)
+            except (ValueError, RecursionError):
+                upstream = None
+        if isinstance(upstream, dict):
+            upstream = upstream.get("error", upstream)
         for key, allowed in {
             "code": ("invalid_request_error", "invalid_json_schema", "unsupported_parameter",
-                     "context_length_exceeded", "rate_limit_exceeded", "invalid_value"),
-            "type": ("invalid_request_error", "server_error", "rate_limit_error"),
+                     "context_length_exceeded", "rate_limit_exceeded", "invalid_value",
+                     "content_filter", "content_policy_violation", "invalid_prompt",
+                     "unsupported_value", "invalid_model", "invalid_request"),
+            "type": ("invalid_request_error", "server_error", "rate_limit_error",
+                     "permission_error", "authentication_error", "moderation_error"),
             "param": ("response_format", "response_format.json_schema", "max_tokens", "messages",
                       "model", "reasoning", "reasoning.effort", "provider"),
         }.items():
             if obj.get(key) in allowed:
                 diagnostics["error_" + key] = obj[key]
+            elif isinstance(upstream, dict) and upstream.get(key) in allowed:
+                diagnostics["error_" + key] = upstream[key]

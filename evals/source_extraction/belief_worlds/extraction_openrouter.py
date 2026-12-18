@@ -111,14 +111,33 @@ def _response(model: Model, body: dict, receipt: dict) -> Response:
     choice = choices[0]
     reason = choice.get("finish_reason")
     if reason in ("length", "content_filter"):
-        return Response(model.slug, "incomplete", counts, incomplete_details=Incomplete(
-            "max_output_tokens" if reason == "length" else "content_filter",
-        ))
+        receipt["incomplete_reason"] = "max_output_tokens" if reason == "length" else "content_filter"
+        return Response(model.slug, "incomplete", counts,
+                        incomplete_details=Incomplete(receipt["incomplete_reason"]))
     message = choice.get("message")
     if (reason != "stop" or choice.get("error") is not None or not isinstance(message, dict)
             or message.get("role") != "assistant" or message.get("refusal") or message.get("tool_calls")
             or not isinstance(message.get("content"), str) or not message["content"].strip()):
         receipt["error"] = "unexpected_completion"
+        if reason == "refusal" or (isinstance(message, dict) and message.get("refusal")):
+            issue = "refusal"
+        elif reason == "tool_calls" or (isinstance(message, dict) and message.get("tool_calls")):
+            issue = "tool_calls"
+        elif reason == "error" or choice.get("error") is not None:
+            issue = "provider_error"
+        elif reason != "stop":
+            issue = "unexpected_finish"
+        elif message is None:
+            issue = "missing_message"
+        elif not isinstance(message, dict):
+            issue = "invalid_message"
+        elif message.get("role") != "assistant":
+            issue = "wrong_role"
+        elif message.get("content") is None or isinstance(message.get("content"), str):
+            issue = "empty_content"
+        else:
+            issue = "invalid_content"
+        receipt["completion_issue"] = issue
         return Response(model.slug, "failed", counts)
     return Response(model.slug, "completed", counts, message["content"])
 
@@ -144,9 +163,15 @@ class Endpoint:
     gateway: Gateway
     router: OpenRouter = field(repr=False)
 
+    def payload(self, kwargs: dict) -> bytes:
+        return _body(self.gateway.model.slug, self.gateway.effort, kwargs)
+
+    def decode(self, kwargs: dict, body: dict, receipt: dict) -> Response:
+        return _response(self.gateway.model, body, receipt)
+
     def create(self, **kwargs: Any) -> Response:
         model = self.gateway.model
-        payload = _body(model.slug, self.gateway.effort, kwargs)
+        payload = self.payload(kwargs)
         receipt: dict = {"model": model.slug, "effort": self.gateway.effort,
                          "request_sha256": sha256(payload).hexdigest(), "max_tokens": kwargs["max_output_tokens"]}
         if self.gateway.before_send is not None:
@@ -156,7 +181,7 @@ class Endpoint:
         if reply.error or reply.body is None:
             receipt["error"] = reply.error or "missing_body"
             return Response(model.slug, "failed", Usage(None, None))
-        return _response(model, reply.body, receipt)
+        return self.decode(kwargs, reply.body, receipt)
 
 
 @dataclass(frozen=True)

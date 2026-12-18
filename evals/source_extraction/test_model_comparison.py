@@ -12,6 +12,7 @@ from belief_worlds import model_comparison as trial
 from belief_worlds.diagnostic_archive import Cohort, score
 from belief_worlds.diagnostic_inputs import strict_sources
 from belief_worlds.extraction_openrouter import MODELS, _response, portable_schema
+from belief_worlds.jury_openrouter import OpenRouter
 from belief_worlds.situation_comparison import _labels, _messages
 
 
@@ -154,6 +155,25 @@ def test_mismatched_refused_and_truncated_responses_fail_closed():
     assert _response(MODELS["luna"], body, {}).status == "failed"
     assert _response(model, {**body, "choices": [choice, choice]}, {}).status == "failed"
     choice["message"]["refusal"] = "refused"
-    assert _response(model, body, {}).status == "failed"
+    refused = {}
+    assert _response(model, body, refused).status == "failed"
+    assert refused["completion_issue"] == "refusal"
+    assert "refused" not in json.dumps(refused)
     choice["finish_reason"] = "length"
-    assert _response(model, body, {}).status == "incomplete"
+    truncated = {}
+    assert _response(model, body, truncated).status == "incomplete"
+    assert truncated["incomplete_reason"] == "max_output_tokens"
+
+
+@pytest.mark.parametrize("encoded", [False, True])
+def test_gateway_diagnostics_keep_only_known_error_fields(encoded):
+    upstream = {"error": {"code": "invalid_json_schema", "param": "private detail", "type": "server_error"}}
+    metadata = {"raw": json.dumps(upstream) if encoded else upstream}
+    body = {"error": {"code": 400, "type": "invalid_request_error", "metadata": metadata}}
+    opener = Mock()
+    opener.open.side_effect = HTTPError("url", 400, "private detail", Message(), BytesIO(json.dumps(body).encode()))
+    diagnostics = {}
+    reply = OpenRouter("controlled", opener=opener).post(b"{}", diagnostics=diagnostics)
+    assert reply.error == "http_400"
+    assert diagnostics == {"error_code": "invalid_json_schema", "error_type": "invalid_request_error"}
+    assert opener.open.call_count == 1
