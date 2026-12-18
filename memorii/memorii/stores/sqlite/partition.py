@@ -522,6 +522,10 @@ class PartitionDataRepository:
         transaction_guard: Callable[[sqlite3.Connection], None] | None = None,
         protected_storage_root: Path | None = None,
     ) -> None:
+        from memorii.core.memory_plane.file_lock import acquisition_deadline
+
+        if acquisition_deadline() is not None:
+            busy_timeout_ms = 0
         self._database_path = Path(database_path)
         if protected_storage_root is not None:
             if not require_existing:

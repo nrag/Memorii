@@ -58,6 +58,14 @@ from memorii.core.harness_state.native_memory_preferences import (
 )
 from memorii.core.harness_state.native_memory_recall import NativeMemoryRecallRequest, read_native_memory_in_fence
 from memorii.core.harness_state.native_preference_authority import NativePreferenceAuthority
+from memorii.core.harness_state.native_search import NativeSearchAssembly, SearchCoverage, SearchCut, search_cut
+from memorii.core.harness_state.native_search_socket import (
+    FailureStatus,
+    NativeSearchRequest,
+    OperatorSearch,
+    send_failure,
+    send_frame,
+)
 from memorii.core.harness_state.native_sources import (
     NativeSourceCaptureRequest,
     NativeSourceRecallRequest,
@@ -81,6 +89,9 @@ from memorii.core.persistence.runtime_api import ManagedRuntimeCommandService, R
 from memorii.core.persistence.runtime_contracts import OperationOrigin, RuntimeCommandRequest
 from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.persistence.writeback_decisions import WritebackDecisionRequest
+from memorii.core.provider.runtime_source_authority import RuntimeSourceAuthorityError
+from memorii.core.retrieval.message_search import InsufficientBudget
+from memorii.core.storage_administration.operator import OperatorError, require_owner_capability
 from memorii.core.storage_administration.recovery_authority import RecoveryAuthorityError
 from memorii.core.storage_administration.revoked_identity_view import (
     RevokedIdentityServingGate,
@@ -144,7 +155,7 @@ class ManagedHostIntakeBinding:
 
 _ReleaseRequest = (
     SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | ConsolidationReadRequest
-    | RuntimeCommandRequest | WritebackDecisionRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest
+    | RuntimeCommandRequest | WritebackDecisionRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest | NativeSearchRequest
 )
 
 
@@ -155,7 +166,7 @@ class NativePreferenceRecall(BaseModel):
 
 
 def _is_live_native_request(request: _ReleaseRequest) -> bool:
-    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest) or (
+    return isinstance(request, SidecarRequest | NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest | NativeSearchRequest) or (
         isinstance(request, RuntimeCommandRequest) and request.kind == "resume_task"
     )
 
@@ -173,6 +184,7 @@ class _ReleaseAuthority:
     custody_seal: str | None
     memory_grant: NativeMemoryGrant | None = None
     preference: NativePreferenceRead | None = None
+    search: SearchCut | None = None
 
     def advanced_publication_only(self, previous: _ReleaseAuthority) -> bool:
         return (
@@ -191,6 +203,7 @@ class _SocketReleasePermit:
     authority: _ReleaseAuthority
     payload_digest: bytes
     deadline: float
+    coverage: SearchCoverage | None = None
 
 
 def _suppression_coordinates(administration: StorageAdministrationService) -> tuple[tuple[int, ...], ...]:
@@ -293,6 +306,7 @@ class RuntimeSidecar:
             administration.require_unregistered_recovery()
         self._repository = repository
         self._native_sources = native_sources
+        self._operator_search: OperatorSearch | None = None
         self._credentials = credentials
         self._grant_factory = grant_factory
         self._enrollment = enrollment
@@ -373,6 +387,7 @@ class RuntimeSidecar:
         enrollment: ManagedHostEnrollment | None = None,
         live_recovery: LiveRecoveryAuthority | None = None,
         preference_topics: NativePreferenceTopicResolver | None = None,
+        operator_search: OperatorSearch | None = None,
     ) -> RuntimeSidecar:
         """Bind installed admission to control grants, separately from reads."""
         from memorii.core.harness_state.managed_ingress import authenticated_host_commands
@@ -381,6 +396,13 @@ class RuntimeSidecar:
             raise ValueError("managed sidecar requires exactly one read authority binding")
         if live_recovery is not None and enrollment is None:
             raise StorageAdministrationError("live recovery requires exact native enrollment")
+        if operator_search is not None:
+            if (
+                enrollment is None or enrollment._administration is not administration
+                or credentials is not enrollment.credentials or preference_topics is not None
+            ):
+                raise HostEnrollmentError("denied: operator search requires exact native enrollment")
+            require_owner_capability(administration, operator_search.capability)
         credentials.verify_permissions()
 
         def managed_binding(secret: str) -> ManagedHostIntakeBinding | None:
@@ -390,7 +412,7 @@ class RuntimeSidecar:
                 spool, authenticated_host_commands(administration, credentials, secret),
             )
 
-        return cls(
+        sidecar = cls(
             RuntimeStateRepository(administration.partition()),
             credentials=credentials,
             grant_factory=grant_factory,
@@ -406,17 +428,55 @@ class RuntimeSidecar:
             administration=administration,
             native_sources=NativeSourceService(
                 administration, credentials, spool, grant_factory, enrollment=enrollment,
-                live_recovery=live_recovery,
+                live_recovery=live_recovery, operator_search=operator_search,
             ),
             enrollment=enrollment,
             live_recovery=live_recovery,
             preference_topics=preference_topics,
         )
+        sidecar._operator_search = operator_search
+        return sidecar
+
+    def handle_operator_search(self, secret: str) -> bool:
+        """Deliver once to the pinned private peer. No payload is returned to a host."""
+        invocation = self._operator_search
+        sources = self._native_sources
+        if invocation is None or sources is None:
+            raise HostEnrollmentError("denied: operator search not installed")
+        invocation.consume()
+
+        def assemble() -> NativeSearchAssembly | tuple[int, bytes]:
+            try:
+                with self._custody_lease(blocking=False):
+                    return sources.search(secret, invocation.request, invocation.profile)
+            except InsufficientBudget:
+                return 413, b""
+            except (RuntimeCommandError, RuntimeSourceAuthorityError, ConsumerDeliveryError):
+                return 503, b""
+
+        status, payload, permit = self.prepare_socket_response(
+            invocation.request, secret=secret, assemble=assemble, mutates=False,
+        )
+        if permit is None:
+            failure: FailureStatus = "unavailable"
+            if status in (401, 403):
+                failure = "denied"
+            elif status == 413:
+                failure = "insufficient_budget"
+            send_failure(invocation.peer, failure, invocation.deadline)
+            return False
+        if sha256(payload).digest() != permit.payload_digest:
+            raise StorageAdministrationError("invalid operator response binding")
+        send_frame(
+            invocation.peer, payload, deadline=permit.deadline, guard=lambda: self.socket_release(permit, secret),
+            chunk_size=_SOCKET_RELEASE_CHUNK_BYTES,
+        )
+        return True
 
     def handle_native_source_request(
         self, *, capture: bool, bearer_token: str | None, origin: str | None, body: bytes, host: str | None,
     ) -> tuple[int, bytes]:
-        if origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
+        if self._operator_search is not None or origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
             return _error(403, "denied", None)
         if not bearer_token:
             return _error(401, "unauthenticated", None)
@@ -444,6 +504,8 @@ class RuntimeSidecar:
             return _error(503, "unavailable", None)
 
     def _principal_for(self, secret: str) -> str | None:
+        if self._operator_search is not None:
+            return None
         if isinstance(self._credentials, SidecarCredentialStore):
             try:
                 return self._credentials.principal_for(secret)
@@ -454,7 +516,7 @@ class RuntimeSidecar:
     def handle_native_memory_request(
         self, *, bearer_token: str | None, origin: str | None, body: bytes, host: str | None, preference: bool = False,
     ) -> tuple[int, bytes]:
-        if origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
+        if self._operator_search is not None or origin is not None or host not in (None, "127.0.0.1", "localhost", "::1"):
             return _error(403, "denied", None)
         if not bearer_token:
             return _error(401, "unauthenticated", None)
@@ -571,9 +633,12 @@ class RuntimeSidecar:
             raise StorageAdministrationError("protected socket authority is unavailable")
         if self._live_recovery is not None and not _is_live_native_request(request):
             raise StorageAdministrationError("live recovery serves enrolled native requests only")
+        search = self._operator_search
+        if (search is not None and request is not search.request) or (search is None and isinstance(request, NativeSearchRequest)):
+            raise HostEnrollmentError("denied: operator request unavailable")
         with (
             self._custody_lease(blocking=False) as seal,
-            administration.publication_release_context() as verified,
+            administration.publication_release_context(deadline=search.deadline if search else None) as verified,
         ):
             if self._live_recovery is None:
                 administration.require_unregistered_recovery()
@@ -592,7 +657,7 @@ class RuntimeSidecar:
         state, finalized = verified
         task_id = request.task_id
         source = request.source if isinstance(
-            request, NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest,
+            request, NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest | NativeSearchRequest,
         ) else None
         if state.mode == "bypass":
             raise StorageAdministrationError("protected socket authority is unavailable")
@@ -600,7 +665,7 @@ class RuntimeSidecar:
             raise HostEnrollmentError("protected task authority is unavailable")
         grant = None
         if isinstance(
-            request, SidecarRequest | NativeSourceRecallRequest | ConsolidationReadRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest,
+            request, SidecarRequest | NativeSourceRecallRequest | ConsolidationReadRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest | NativeSearchRequest,
         ):
             grant = self._state_grant(
                 secret=secret, principal=issued.principal, task_id=request.task_id, verified=verified, source=source,
@@ -621,7 +686,19 @@ class RuntimeSidecar:
             memory_grant = None
             preference = None
             scoped_epoch = None
-            if isinstance(request, NativeMemoryRecallRequest):
+            cut = None
+            if isinstance(request, NativeSearchRequest):
+                search = self._operator_search
+                if (
+                    search is None or command is None or grant is None or grant.principal != command.principal
+                    or not grant.authorizes(request.task_id) or issued.principal != command.principal
+                    or issued.credential_id != command.credential_id
+                ):
+                    raise HostEnrollmentError("denied: operator search is unavailable")
+                search.require_current(administration, command, finalized)
+                with self._repository.partition.transaction(write=False) as connection:
+                    cut = search_cut(connection, self._repository, search, state, finalized)
+            elif isinstance(request, NativeMemoryRecallRequest):
                 if self._native_memory is None or registry is None:
                     raise StorageAdministrationError("native semantic recall is not available")
                 memory_grant = self._native_memory.resolve_in_fence(issued, request.task_id, request.source, state, finalized)
@@ -648,7 +725,7 @@ class RuntimeSidecar:
                 yield _ReleaseAuthority(
                     issued, task_id, source, grant, command, state, finalized,
                     _suppression_coordinates(administration), seal, memory_grant,
-                    preference,
+                    preference, cut,
                 )
 
     def _socket_command_authority(
@@ -669,7 +746,7 @@ class RuntimeSidecar:
             return grants.resolve_writeback_in_verified_context(
                 credential=credential, request=request, state=state, finalized=finalized,
             )
-        if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest):
+        if isinstance(request, NativeSourceCaptureRequest | NativeSourceRecallRequest | NativeMemoryRecallRequest | NativePreferenceReadRequest | NativeSearchRequest):
             request = RuntimeCommandRequest(
                 kind="record_observation", task_id=request.task_id, operation_id="native-source-authorization",
                 expected_revision=0, source_digest="0" * 64,
@@ -688,12 +765,17 @@ class RuntimeSidecar:
         raise StorageAdministrationError("protected response release timed out")
 
     def prepare_socket_response(
-        self, request: _ReleaseRequest, *, secret: str, assemble: Callable[[], tuple[int, bytes]], mutates: bool,
+        self, request: _ReleaseRequest, *, secret: str,
+        assemble: Callable[[], tuple[int, bytes] | NativeSearchAssembly], mutates: bool,
     ) -> tuple[int, bytes, _SocketReleasePermit | None]:
         """Bind a successful assembly to the authority under which it ran."""
         if self._live_recovery is not None and not _is_live_native_request(request):
             return (*_error(503, "unsupported_configuration", None), None)
         deadline = monotonic() + _SOCKET_RELEASE_SECONDS
+        if isinstance(request, NativeSearchRequest):
+            if self._operator_search is None or mutates or self._operator_search.request is not request:
+                return (*_error(403, "denied", None), None)
+            deadline = min(deadline, self._operator_search.deadline)
         started = monotonic()
         traced = (
             os.environ.get("MEMORII_RECALL_TIMING") == "1"
@@ -711,7 +793,16 @@ class RuntimeSidecar:
         try:
             before = self._sample_socket_authority(request, secret, deadline)
             trace("authority-before")
-            status, payload = assemble()
+            assembled = assemble()
+            coverage = None
+            if isinstance(assembled, NativeSearchAssembly):
+                if not isinstance(request, NativeSearchRequest):
+                    return (*_error(403, "denied", None), None)
+                status, payload, coverage = 200, assembled.payload, assembled.coverage
+            else:
+                status, payload = assembled
+                if status == 200 and isinstance(request, NativeSearchRequest):
+                    return (*_error(503, "unavailable", None), None)
             trace("assembled", status)
             if status != 200:
                 return status, payload, None
@@ -730,10 +821,12 @@ class RuntimeSidecar:
                     trace("publication-advanced", 503)
                     return (*_error(503, "unavailable", None), None)
                 return (*_error(403, "denied", None), None)
-            return status, payload, _SocketReleasePermit(request, after, sha256(payload).digest(), deadline)
+            if coverage is not None:
+                coverage.require_current(after.search)
+            return status, payload, _SocketReleasePermit(request, after, sha256(payload).digest(), deadline, coverage)
         except CredentialError:
             return (*_error(401, "unauthenticated", None), None)
-        except (GrantRegistryError, HostCommandAuthorityError, HostEnrollmentError):
+        except (GrantRegistryError, HostCommandAuthorityError, HostEnrollmentError, OperatorError):
             return (*_error(403, "denied", None), None)
         except (OSError, StorageAdministrationError, ConfirmedPreferenceUnavailable, ValidationError, ValueError, sqlite3.DatabaseError):
             trace("unavailable", 503)
@@ -749,6 +842,10 @@ class RuntimeSidecar:
                 raise _StaleNativeResponse("protected response data must be sampled again")
             if authority != permit.authority or monotonic() >= permit.deadline:
                 raise HostEnrollmentError("protected response release is no longer authorized")
+            if isinstance(permit.request, NativeSearchRequest):
+                if permit.coverage is None:
+                    raise StorageAdministrationError("missing operator search coverage")
+                permit.coverage.require_current(authority.search)
             yield
 
     def handle_state_request(
@@ -1099,6 +1196,8 @@ def _release_request(path: str, body: bytes) -> _ReleaseRequest:
 
 def build_sidecar_handler(sidecar: RuntimeSidecar) -> type[BaseHTTPRequestHandler]:
     """HTTP handler bound to one sidecar instance."""
+    if sidecar._operator_search is not None:
+        raise HostEnrollmentError("denied: an operator search cannot serve HTTP")
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802 - http.server API

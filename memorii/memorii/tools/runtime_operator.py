@@ -14,8 +14,9 @@ import logging
 import sqlite3
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
@@ -35,6 +36,7 @@ from memorii.tools.historical_replay_cli import (
 )
 
 if TYPE_CHECKING:
+    from memorii.core.harness_state.native_search_socket import SearchConfiguration
     from memorii.core.semantic_ingestion.preference_topic import PinnedNativePreferenceTopic
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
     from memorii.core.storage_administration.operator import OwnerCapability, StorageAdministrationOperator
@@ -86,6 +88,7 @@ def main(
     semantic_recovery: ReplacementSemanticConfiguration | None = None,
 ) -> int:
     """Run the operator with optional independently verified deployment material."""
+    started = monotonic()
     parser = SafeArgumentParser(
         prog="memorii-operator",
         description="Owner-only operator controls over one installation.",
@@ -279,6 +282,17 @@ def main(
     export_entry.add_argument("--coordinate-file", type=Path, required=True)
     export_entry.add_argument("--output-file", type=Path, required=True)
 
+    source = commands.add_parser("runtime-source", help="Read enrolled originals on one private operator connection")
+    search = source.add_subparsers(dest="source_command", required=True).add_parser(
+        "search", help="Perform one deterministic local search", allow_abbrev=False,
+    )
+    search.add_argument("--credential-file", type=Path, required=True, help="Owner-only native enrollment credential")
+    search.add_argument("--profile-file", type=Path, required=True, help="Private local search profile for that enrollment")
+    search.add_argument("--request-file", type=Path, required=True, help="Private JSON request with task, source and query")
+    search.add_argument("--response-fd", type=int, required=True, help="Inherited endpoint of the operator's Unix socketpair")
+    _recovery_media(search, required=False)
+    add_historical_replay_options(search)
+
     source_grant = commands.add_parser("runtime-source-grant", help="Manage durable provider source release")
     source_grant_sub = source_grant.add_subparsers(dest="source_grant_command", required=True)
     source_grant_issue = source_grant_sub.add_parser(
@@ -430,6 +444,38 @@ def main(
     common.add_argument("--capability-file", type=Path, help="Owner-only file with the 64-character hex digest")
 
     arguments = parser.parse_args(argv)
+    search = None
+    with ExitStack() as resources:
+        if arguments.command == "runtime-source":
+            import os
+            import stat
+
+            from memorii.core.harness_state.native_search_socket import SearchConfiguration
+            from memorii.core.memory_plane.file_lock import bounded_acquisitions
+            from memorii.core.storage_administration.service import StorageAdministrationError
+
+            try:
+                fd = arguments.response_fd
+                if not 3 <= fd < 1 << 31 or not stat.S_ISSOCK(os.fstat(fd).st_mode):
+                    _LOGGER.error("denied: private operator socketpair required")
+                    return 3
+                search = SearchConfiguration.load(arguments.profile_file, started=started)
+            except ValueError:
+                _LOGGER.error("invalid_request: operator input is invalid")
+                return 2
+            except (OSError, StorageAdministrationError):
+                _LOGGER.error("unavailable: operator search could not be opened")
+                return 3
+            resources.enter_context(bounded_acquisitions(search.deadline))
+        return _dispatch(
+            parser, arguments, historical_replay=historical_replay, semantic_recovery=semantic_recovery, search=search,
+        )
+
+
+def _dispatch(
+    parser: ArgumentParser, arguments: Namespace, *, historical_replay: HistoricalReplayConfiguration | None,
+    semantic_recovery: ReplacementSemanticConfiguration | None, search: SearchConfiguration | None,
+) -> int:
 
     from memorii.core.storage_administration.operator import (
         ModeChangeRequest,
@@ -502,11 +548,11 @@ def main(
             return _run_native_memory_operator(
                 arguments, administration, require_capability(), historical_replay=historical_replay,
             )
-        if arguments.command in {"init", "serve"} or (
+        if arguments.command in {"init", "serve", "runtime-source"} or (
             arguments.command == "runtime-grant" and arguments.grant_command == "enroll-native"
         ):
             return _run_native_operator(
-                arguments, administration, require_capability, historical_replay=historical_replay,
+                arguments, administration, require_capability, historical_replay=historical_replay, search=search,
             )
         if arguments.command == "status":
             print(operator.status(backup_archive=arguments.backup_archive).model_dump_json())
@@ -1436,6 +1482,7 @@ def _open_live_recovery(
 def _run_native_operator(
     arguments: Namespace, administration: StorageAdministrationService,
     require_capability: Callable[[], OwnerCapability], *, historical_replay: HistoricalReplayConfiguration | None,
+    search: SearchConfiguration | None,
 ) -> int:
     import threading
     from dataclasses import asdict
@@ -1443,6 +1490,7 @@ def _run_native_operator(
 
     from memorii.core.harness_state.consumer import ConsumerDeliveryError
     from memorii.core.harness_state.credentials import CredentialError
+    from memorii.core.harness_state.grant_registry import GrantRegistryError
     from memorii.core.harness_state.managed_enrollment import (
         HostEnrollmentError,
         HostEnrollmentRequest,
@@ -1487,11 +1535,28 @@ def _run_native_operator(
         return 0
     capability = require_capability()
     require_owner_capability(administration, capability)
-    if arguments.command == "serve":
-        if not 0 <= arguments.port < 65_536:
+    if arguments.command in {"serve", "runtime-source"}:
+        if arguments.command == "serve" and not 0 <= arguments.port < 65_536:
             raise _CliError("invalid_request: sidecar port is invalid", exit_status=2)
         try:
-            with managed_spool_lease(administration):
+            with ExitStack() as inputs, managed_spool_lease(administration):
+                invocation = None
+                secret = ""
+                if arguments.command == "runtime-source":
+                    import os
+                    import socket
+
+                    from memorii.core.harness_state.native_search_socket import MAX_FRAME, OperatorSearch
+
+                    if search is None:
+                        raise _CliError("unavailable: missing operator search configuration")
+                    peer = inputs.enter_context(socket.socket(fileno=os.dup(arguments.response_fd)))
+                    invocation = OperatorSearch.bind(
+                        capability, search, read_private_file(arguments.request_file, limit=MAX_FRAME + 1), peer,
+                    )
+                    secret = read_private_file(arguments.credential_file, limit=1025).decode("ascii")
+                    if not 0 < len(secret) <= 1024:
+                        raise _CliError("denied: native credential unavailable")
                 live = _open_live_recovery(arguments, administration, capability, historical_replay=historical_replay)
                 with (nullcontext() if live is None else live.lease()), administration.verified_operation_context() as (state, finalized):
                     if live is not None:
@@ -1506,14 +1571,16 @@ def _run_native_operator(
                     spool = open_managed_spool(administration)
                 enrollment = ManagedHostEnrollment(administration)
                 preference_topic = (
-                    None if arguments.native_preference_topic_file is None else
+                    None if invocation is not None or arguments.native_preference_topic_file is None else
                     _open_native_preference_topic(administration, arguments.native_preference_topic_file, live_recovery=live)
                 )
                 sidecar = RuntimeSidecar.for_managed_installation(
                     administration, credentials=enrollment.credentials, enrollment=enrollment, spool=spool,
                     live_recovery=live,
-                    preference_topics=preference_topic,
+                    preference_topics=preference_topic, operator_search=invocation,
                 )
+                if invocation is not None:
+                    return 0 if sidecar.handle_operator_search(secret) else 3
                 processing = (
                     run_native_processing(
                         administration, capability=capability, spool=spool, publication=finalized, live_recovery=live,
@@ -1538,6 +1605,8 @@ def _run_native_operator(
                         server.server_close()
         except ConsumerDeliveryError as exc:
             raise _CliError(f"{diagnostic_code(exc)}: managed intake store is unavailable") from exc
+        except (CredentialError, GrantRegistryError, HostEnrollmentError, HostCommandAuthorityError) as exc:
+            raise _CliError("denied: installed native authority unavailable") from exc
     try:
         request = HostEnrollmentRequest(
             operation_id=arguments.operation_id, principal=arguments.principal,

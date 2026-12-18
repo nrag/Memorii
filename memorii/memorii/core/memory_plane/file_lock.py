@@ -5,13 +5,31 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
+from time import monotonic
 from typing import BinaryIO, Protocol, cast
 
 from memorii.stores.sqlite.private_storage import open_private_lock
 
 _WINDOWS = os.name == "nt"
+_ACQUISITION_DEADLINE: ContextVar[float | None] = ContextVar("storage_acquisition_deadline", default=None)
+
+
+@contextmanager
+def bounded_acquisitions(deadline: float) -> Iterator[None]:
+    """Deny lock contention within a time-limited operation, including nested owners."""
+    prior = _ACQUISITION_DEADLINE.get()
+    token = _ACQUISITION_DEADLINE.set(deadline if prior is None else min(deadline, prior))
+    try:
+        yield
+    finally:
+        _ACQUISITION_DEADLINE.reset(token)
+
+
+def acquisition_deadline() -> float | None:
+    return _ACQUISITION_DEADLINE.get()
 
 
 class _WindowsLockApi(Protocol):
@@ -27,6 +45,11 @@ class _WindowsLockApi(Protocol):
 @contextmanager
 def locked_file(path: Path, *, exclusive: bool, private: bool = False, blocking: bool = True) -> Iterator[None]:
     """Hold a process-level advisory lock for the duration of the context."""
+    deadline = acquisition_deadline()
+    if deadline is not None:
+        if monotonic() >= deadline:
+            raise TimeoutError("storage acquisition deadline expired")
+        blocking = False
     with (open_private_lock(path) if private else path.open("a+b")) as handle:
         _acquire(handle, exclusive=exclusive, blocking=blocking)
         try:

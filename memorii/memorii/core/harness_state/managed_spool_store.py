@@ -23,6 +23,7 @@ from memorii.core.harness_state.consumer import (
     operation_key,
     parse_managed_intake,
 )
+from memorii.core.memory_plane.file_lock import acquisition_deadline
 from memorii.core.persistence.runtime_contracts import OperationOrigin, OperationOriginCoordinate, RuntimeCommandReceipt
 from memorii.stores.sqlite.private_storage import prepare_private_sqlite
 
@@ -192,7 +193,8 @@ class SqliteManagedSpool:
     def _open(self) -> Iterator[sqlite3.Connection]:
         prepare_private_sqlite(self.path, require_existing=True)
         uri = self.path.absolute().as_uri() + "?mode=rw"
-        with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=5.0)) as connection:
+        timeout = 5.0 if acquisition_deadline() is None else 0.0
+        with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=timeout)) as connection:
             identity = connection.execute("SELECT store_id FROM spool_identity WHERE singleton = 1").fetchone()
             if identity != (self.store_id,) or connection.execute("PRAGMA user_version").fetchone() != (1,):
                 raise ConsumerDeliveryError("integrity_error: registered managed spool has the wrong identity or format")

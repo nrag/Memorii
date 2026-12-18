@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Evidence desk · Memorii</title>
+<style><!--desk.css--></style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" fill="#105f59" rx="9"/><path d="M7 10h7v8l-4 6H7l3-6H7zm13 0h7v8l-4 6h-3l3-6h-3z" fill="#fcf7e9"/></svg>
+    <strong>Evidence desk</strong>
+  </div>
+  <div class="progress"><span id="total"></span><progress id="meter" aria-label="Reviewed questions"></progress></div>
+  <span id="save" role="status">Local only</span>
+  <div class="row">
+    <button id="guide">Guide</button>
+    <button id="import">Import</button><input hidden id="file" type="file" accept=".json,application/json">
+    <button class="primary" id="export">Export JSON</button>
+  </div>
+</header>
+<div id="notice" role="alert" hidden></div>
+<main>
+  <aside id="queue">
+    <h2>Questions <button id="closeQueue" class="small compact">Close</button></h2>
+    <select id="world" aria-label="Choose a world">
+      <option value="meridian">Meridian</option>
+      <option value="harborlight">Harborlight</option>
+      <option value="larkspur">Larkspur</option>
+    </select>
+    <div class="row spread"><span id="count"></span><button class="link" id="next">Next draft &rarr;</button></div>
+    <nav id="questions" aria-label="Questions in this world"></nav>
+    <button id="new">+ Add a question pair</button>
+  </aside>
+  <div id="work">
+    <section id="prompt">
+      <div class="row">
+        <button class="compact small" id="openQueue">Questions</button>
+        <strong class="eyebrow" id="topic"></strong>
+        <span class="tag" id="status"></span>
+        <button class="link" id="edit">Edit</button>
+        <div id="languages" class="switch push" aria-label="Question language"></div>
+      </div>
+      <h1 id="question"></h1>
+      <div class="switch mobile" id="panes">
+        <button id="read">Messages</button><button id="write">Answer</button>
+      </div>
+    </section>
+    <section id="sources">
+      <div class="bar">
+        <div class="row spread"><h2>Messages <small id="visible"></small></h2><button id="order" class="link">Latest first</button></div>
+        <p id="history"></p>
+        <input type="search" id="find" aria-label="Find messages" placeholder="Filter by name, date, text or #number">
+        <p id="hint">Highlight a passage to quote it, or cite the whole message.</p>
+      </div>
+      <div id="messages" tabindex="0" aria-label="Visible history"></div>
+    </section>
+    <section id="editor">
+      <div class="bar">
+        <div class="row spread"><h2>Your answer</h2><div class="switch" id="parts"></div></div>
+        <p id="need"></p>
+      </div>
+      <div id="form">
+        <div id="outcomes" class="switch" aria-label="Can this part be answered?"></div>
+        <label><span id="answerLabel">What can the messages establish?</span>
+          <textarea id="answer" rows="3" placeholder="Write the answer in your own words."></textarea>
+        </label>
+        <div class="row spread"><strong id="setTitle">Sufficient evidence</strong><button id="preview" class="link">Preview set</button></div>
+        <p id="explain">Keep only the messages needed together. Add another set if it also works on its own.</p>
+        <div class="row wrap" id="sets"></div>
+        <div id="support"></div>
+        <div id="counter"></div>
+        <label><span>Unsafe claim <small id="required"></small></span>
+          <textarea id="unsafe" rows="2" placeholder="What would be wrong or premature to say?"></textarea>
+        </label>
+        <details id="other">
+          <summary>Reviewer notes</summary>
+          <label>About this part<textarea id="notes" rows="2" placeholder="Conflicts, extra context or a gap to check"></textarea></label>
+          <label>About the whole question<textarea id="overall" rows="2"></textarea></label>
+        </details>
+      </div>
+      <footer><button id="advance">Next part</button><button id="review" class="primary">Mark reviewed</button></footer>
+    </section>
+  </div>
+</main>
+<dialog id="help">
+  <h2>How to review a question</h2>
+  <ol>
+    <li><strong>Read one history.</strong> Check the branch, last delivery and UTC clock. Messages on the same day follow their numbers. A forward repeats an earlier report. Speaking about someone does not make that person the author.</li>
+    <li><strong>Answer one part at a time.</strong> Use Answerable for a supported answer, including an explicit no. Use Unknown when a needed fact is missing. Use Disputed for unresolved conflicting accounts. Explain the gap and record what would be unsafe to claim.</li>
+    <li><strong>Build a small proof.</strong> Highlight exact text in a message and click Cite. Without a selection, Cite takes the full text. If removing a message would still leave enough proof, put that extra context in notes. Use another set only when it works by itself.</li>
+    <li><strong>Check both sides.</strong> Use Counter for a conflict the reader must see with every set for this part. Keep supplementary context in notes. For unknowns cite the closest relevant context, then explain what is missing. A question alone cannot establish its premise.</li>
+    <li><strong>Preview each set.</strong> Could a reader answer from those originals alone? Check the actor, timing and scope. Review each language separately. The matching translation has its own evidence and status.</li>
+    <li><strong>Finish and export.</strong> Mark reviewed only when every part is complete. Editing returns it to draft. Export JSON saves both drafts and reviews. Only reviewed questions count for evaluation. Keep this export as a backup before moving files, switching browsers or clearing storage.</li>
+  </ol>
+  <p>This offline desk contains fictional development conversations. It makes no network requests. Use synthetic notes only. Keep labels fixed once you have seen any model answers.</p>
+  <button class="primary close">Got it</button>
+</dialog>
+<dialog id="change">
+  <h2 id="changeTitle"></h2>
+  <p id="changeHelp"></p>
+  <div id="fields"></div>
+  <div class="row"><button class="close">Cancel</button><button id="apply" class="primary push">Save</button></div>
+</dialog>
+<dialog id="proof">
+  <h2>Original messages for this part</h2>
+  <p id="previewQuestion"></p>
+  <p id="clock"></p>
+  <div id="originals"></div>
+  <button class="primary close">Back to review</button>
+</dialog>
+<noscript>Enable JavaScript to use the offline desk.</noscript>
+<script id="data" type="application/json"><!--data--></script>
+<script><!--validation.js--></script>
+<script><!--desk.js--></script>
+</body>
+</html>

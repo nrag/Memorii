@@ -47,6 +47,7 @@ from memorii.core.persistence.runtime_repository import RuntimeStateRepository
 from memorii.core.provider.models import ProviderEvent, ProviderOperation
 from memorii.core.provider.runtime_source_authority import (
     RuntimeSourceAuthorityError,
+    RuntimeSourceEvidence,
     RuntimeSourceTaskBinding,
     resolve_runtime_source,
 )
@@ -60,6 +61,8 @@ from memorii.core.storage_administration.service import (
 from memorii.stores.sqlite.native_receipts import has_native_receipt_indexes, native_recall_candidates
 
 if TYPE_CHECKING:
+    from memorii.core.harness_state.native_search import NativeSearchAssembly
+    from memorii.core.harness_state.native_search_socket import NativeSearchProfile, NativeSearchRequest, OperatorSearch
     from memorii.core.storage_administration.live_recovery import LiveRecoveryAuthority
 
 _OBSERVATION_PREFIX = "native-source:"
@@ -200,6 +203,12 @@ def resolve_enrolled_runtime_source(
         )
     except RuntimeSourceAuthorityError as exc:
         raise _denied() from exc
+    return admission_receipt(binding, evidence)
+
+
+def admission_receipt(
+    binding: RuntimeSourceTaskBinding, evidence: RuntimeSourceEvidence,
+) -> RuntimeSourceAdmissionReceipt:
     return RuntimeSourceAdmissionReceipt(
         task_id=binding.runtime_task_id, source_id=evidence.source_ref.source_id,
         source_record_digest=evidence.source_ref.source_digest, provider_source_digest=evidence.source_digest,
@@ -215,6 +224,7 @@ class NativeSourceService:
         spool: ManagedRuntimeSpool, read_grant: Callable[[str], RuntimeReadGrant] | None,
         *, enrollment: ManagedHostEnrollment | None = None,
         live_recovery: LiveRecoveryAuthority | None = None,
+        operator_search: OperatorSearch | None = None,
     ) -> None:
         self._administration = administration
         self._credentials = credentials
@@ -223,6 +233,7 @@ class NativeSourceService:
         self._read_grant = read_grant
         self._enrollment = enrollment
         self._live_recovery = live_recovery
+        self._operator_search = operator_search
         self._control = administration.installation_root / "control"
         self._grant_epochs = GrantEpochRegistry(self._control / "grants")
         self._revoked = RefreshingRevokedIdentityView(self._control)
@@ -386,6 +397,37 @@ class NativeSourceService:
             raise _denied()
         return task.version
 
+    def search(
+        self, secret: str, request: NativeSearchRequest, profile: NativeSearchProfile,
+    ) -> NativeSearchAssembly:
+        """Consume one owner installation, capture under the fence and rank outside it."""
+        from memorii.core.harness_state.native_search import assemble_search, capture_search
+
+        invocation = self._operator_search
+        if (
+            invocation is None or request is not invocation.request or profile is not invocation.profile
+            or self._enrollment is None or self._read_grant is not None
+        ):
+            raise _denied()
+        self._operator_search = None
+        administration = self._administration
+        with administration.verified_operation_context() as (state, finalized):
+            if self._live_recovery is None:
+                administration.require_unregistered_recovery()
+            else:
+                self._live_recovery.validate_in_fence(state, finalized)
+            grant = self._authorize(secret, request, state, finalized)
+            invocation.require_current(administration, grant, finalized)
+            read = self._resolve_read_grant(request, grant, state, finalized)
+            self._grant_epochs.require_current(read.grant_id, read.epoch)
+            if state.mode != "active" or read.principal != grant.principal or not read.authorizes(request.task_id):
+                raise _denied()
+            coverage, originals = capture_search(
+                administration, self._spool, invocation, grant, state, finalized, self._revoked,
+                expires_at=read.expires_at,
+            )
+        return assemble_search(invocation, coverage, originals)
+
     def recall(self, secret: str, request: NativeSourceRecallRequest) -> NativeSourceRecall:
         administration = self._administration
         with administration.verified_operation_context() as (state, finalized):
@@ -460,7 +502,7 @@ class NativeSourceService:
                 raise _denied() from exc
 
     def _resolve_read_grant(
-        self, request: NativeSourceRecallRequest, grant: ResolvedHostCommandAuthority,
+        self, request: NativeSourceRequest, grant: ResolvedHostCommandAuthority,
         state: InstallationControlState, finalized: RuntimePublicationState,
     ) -> RuntimeReadGrant:
         if self._enrollment is not None:

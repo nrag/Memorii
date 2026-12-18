@@ -21,7 +21,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from memorii.core.memory_plane.file_lock import locked_file
+from memorii.core.memory_plane.file_lock import acquisition_deadline, locked_file
 from memorii.core.persistence.contracts import (
     RUNTIME_CONTROL_JOURNAL_SIGNATURE_PURPOSE,
     InstallationControlJournalEntry,
@@ -148,9 +148,10 @@ class ControlDatabase:
         self._thread_lock = threading.RLock()
         self._transaction_deadline: ContextVar[float | None] = ContextVar("control_transaction_deadline", default=None)
         self._journal_verifier = journal_verifier
+        timeout_ms = _BUSY_TIMEOUT_MS if acquisition_deadline() is None else 0
         self._connection = sqlite3.connect(
             path,
-            timeout=_BUSY_TIMEOUT_MS / 1000,
+            timeout=timeout_ms / 1000,
             isolation_level=None,
             check_same_thread=False,
         )
@@ -158,7 +159,7 @@ class ControlDatabase:
         self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute("PRAGMA synchronous = FULL")
         self._connection.execute("PRAGMA foreign_keys = ON")
-        self._connection.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+        self._connection.execute(f"PRAGMA busy_timeout = {timeout_ms}")
         self._initialize_schema()
 
     def close(self) -> None:
@@ -187,6 +188,9 @@ class ControlDatabase:
     @contextmanager
     def transaction(self, *, write: bool) -> Iterator[sqlite3.Connection]:
         deadline = self._transaction_deadline.get()
+        operation = acquisition_deadline()
+        if operation is not None:
+            deadline = operation if deadline is None else min(deadline, operation)
         if deadline is not None and monotonic() >= deadline:
             raise TimeoutError("control transaction exceeded the release deadline")
         if not self._thread_lock.acquire(blocking=deadline is None):
