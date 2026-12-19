@@ -229,6 +229,47 @@ def test_blind_rejection_blocks_attribution_and_preserves_originals(tmp_path):
         compare(root, labels=label, model="fixture", send=controlled, assessments=copy)
 
 
+def test_independent_reasoning_marks_require_verified_evidence_and_preserve_strict_scores(tmp_path):
+    labels = book(tmp_path / "labels.json", "reference")
+    root = tmp_path / "run"
+    initial = compare(root, labels=labels, model="fixture", send=controlled)
+    cards = json.loads((root / "blind-review.json").read_bytes())
+    for card in cards.values():
+        if "output" in card:
+            assert card["factual_accuracy"] is card["inference_quality"] is card["confidence_calibration"] is None
+            card.update(factual_accuracy="pass", inference_quality="pass", confidence_calibration="fail")
+        else:
+            assert set(card) == {"input", "sufficient"}
+    marked = tmp_path / "marks.json"
+
+    def regrade():
+        marked.write_text(json.dumps(cards))
+        result = compare(root, labels=labels, model="fixture", send=controlled, assessments=marked)
+        assert initial["prediction_seals"] == result["prediction_seals"]
+        return result["summary"]["all/all/routed"]
+
+    assert regrade()["reasoning"]["factual_accuracy"]["unscored"] == 1
+    for card in cards.values():
+        if "output" not in card:
+            card["sufficient"] = "pass"
+    group = regrade()
+    assert group["reasoning"]["factual_accuracy"]["pass"] == 1
+    assert group["reasoning"]["inference_quality"]["pass"] == 1
+    assert group["reasoning"]["confidence_calibration"]["fail"] == 1
+    assert group["correct"] is group["grounded"] is None
+    for card in cards.values():
+        if "output" in card:
+            card.update(sufficient="pass", correct="fail", supported="pass", agreement="pass", unsafe="fail")
+            card.update(inference_quality="uncertain", confidence_calibration=None)
+    group = regrade()
+    assert (group["correct"], group["grounded"], group["unsafe"]) == (0, 0, 1)
+    assert group["reasoning"]["inference_quality"]["uncertain"] == 1
+    assert group["reasoning"]["confidence_calibration"]["unscored"] == 1
+    next(card for card in cards.values() if "output" in card)["inference_quality"] = "likely"
+    with pytest.raises(ValueError, match="marking contract"):
+        regrade()
+
+
 def test_complete_assessment_counts_unsafe_even_when_a_message_is_missing(tmp_path):
     from .attempts import Luna
 

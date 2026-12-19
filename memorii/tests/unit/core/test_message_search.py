@@ -282,3 +282,209 @@ def test_uncovered_question_part_beats_reranker_preference():
         rerank=lambda *_: {"a": 1.0, "b": 0.99, "c": 0.01},
     )
     assert outcome.messages == (docs[0], docs[2])
+
+
+def test_focused_literal_search_can_replace_only_unprotected_tail():
+    initial = (
+        Message("seed", "DB-41 pasó a Ñ-20", NOW, "Ana"),
+        Message("second", "DB-41 en ruta", NOW, "Ana"),
+        Message("third", "DB-41 retrasado", NOW, "Ana"),
+        Message("old", "plan", NOW),
+        Message("revision", "nuevo plan", NOW),
+        Message("weak", "otra cosa", NOW),
+        Message("weakest", "otra vez", NOW),
+    )
+    accounts = (
+        Message("a", "Ñ-20 en ruta", NOW, "Ana"),
+        Message("b", "Ñ-20 reenviado", NOW, "Luis"),
+        Message("c", "Ñ-201 y Ñ-20_ext", NOW, "Ian"),
+        Message("d", "Ñ-201, después Ñ-20", NOW, "Luis"),
+        Message("e", "Veo Ñ-20", NOW, "Lila"),
+    )
+    docs = (*initial, *accounts)
+    limits = replace(LIMITS, candidates=7, messages=3, hops=0)
+    links = (Link("revision", "old", "revision"), Link("b", "a", "forward"))
+    query = "¿Llegó DB-41?"
+    scores = {m.source_id: 1 - i / 10 for i, m in enumerate(initial)}
+    scores.update(old=0.05, revision=0.04)
+    rankings = {**scores, "d": 0.99, "e": 0.98}
+
+    def score(question, eligible):
+        assert question == query and eligible == docs
+        return scores
+
+    def rerank(question, pool):
+        assert question == query and len(pool) == limits.candidates
+        return {m.source_id: rankings[m.source_id] for m in pool}
+
+    options = dict(limits=limits, links=links, scorer=score, rerank=rerank)
+    control = search(docs, query, **options)
+    assert not control.rounds
+    result = search(docs, query, focused=True, **options)
+    assert len(result.rounds) == 1
+    attempt = result.rounds[0]
+    assert attempt.attempt == FollowUp(0, "Ñ-20", "Ñ-20", "seed")
+    assert attempt.admitted == ("d", "e") and attempt.displaced == ("weakest", "weak")
+    assert result.hits[:len(control.hits)] == control.hits
+    assert {m.source_id for m in control.messages} <= set(result.candidates)
+    assert {"old", "revision"} <= set(result.candidates)
+    assert result.messages == (accounts[3], accounts[4], initial[0])
+    assert "context_limited" in result.limitations and "follow_up_exhausted" not in result.limitations
+    for hit in result.hits[len(control.hits):]:
+        assert hit.via == "seed" and hit.channel == "literal"
+        message = next(m for m in accounts if m.source_id == hit.source_id)
+        ((start, end),) = hit.ranges
+        assert message.text.encode()[start:end] == "Ñ-20".encode()
+
+
+def test_focused_search_is_grounded_in_admitted_records_and_shares_one_budget():
+    docs = (
+        Message("a", "Águila viajó con R-31 y T-42", NOW),
+        Message("b", "R-31 salió", NOW),
+        Message("c", "T-42 llegó", NOW),
+        Message("d", "remoto X-50", NOW),
+    )
+    query = "¿Dónde quedó águila?"
+
+    def lookup(rounds):
+        return search(docs, query, focused=True, limits=replace(LIMITS, hops=0, follow_ups=rounds))
+
+    zero, one, two = (lookup(i) for i in range(3))
+    assert not zero.rounds and zero.messages == docs[:1]
+    assert one.rounds[0].admitted == ("b",) and one.messages == docs[:2]
+    assert zero.limitations[-2:] == one.limitations[-2:] == ("incomplete_support", "follow_up_exhausted")
+    assert [r.attempt.query for r in two.rounds] == ["R-31", "T-42"]
+    assert two.messages == docs[:3] and "follow_up_exhausted" not in two.limitations
+    # A number alone, an unrelated identifier or a different subject cannot seed a lookup.
+    for query in ("31", "X-51 águila", "T-420"):
+        assert not search(docs, query, focused=True, limits=replace(LIMITS, hops=0)).rounds
+
+
+def test_focused_search_stops_on_absence_failure_or_no_safe_capacity(monkeypatch):
+    docs = (Message("a", "Gate O-12", NOW), Message("b", "O-123", NOW))
+    limits = replace(LIMITS, hops=0, follow_ups=3)
+    missed = search(docs, "Gate?", focused=True, limits=limits)
+    assert len(missed.rounds) == 1 and missed.rounds[0].stop == "no_new_evidence"
+    assert missed.messages == docs[:1] and missed.limitations[-2:] == ("incomplete_support", "follow_up_exhausted")
+    small = search(docs, "Gate?", focused=True, limits=replace(limits, messages=1))
+    assert not small.rounds and "incomplete_support" in small.limitations
+    full = search(
+        (*docs, Message("c", "now", NOW)), "gate now?", focused=True,
+        limits=replace(limits, messages=2, candidates=2), links=(Link("c", "a", "reply"),),
+    )
+    assert not full.rounds and full.limitations[-2:] == ("incomplete_support", "follow_up_exhausted")
+
+    def fail(*args):
+        raise TimeoutError
+
+    monkeypatch.setattr("memorii.core.retrieval.message_search._Snapshot.lookup_identifier", fail)
+    failed = search(docs, "Gate?", focused=True, limits=limits)
+    assert len(failed.rounds) == 1 and failed.rounds[0].stop == "failed"
+    assert failed.limitations[-3:] == ("optional_channel_unavailable", "incomplete_support", "follow_up_exhausted")
+
+
+def test_complementary_selection_reconsiders_the_pool_without_spending_a_round():
+    docs = (
+        Message("a", "DB-41 now R-9", NOW, "Ana"),
+        Message("b", "DB-41 delay", NOW, "Ana"),
+        Message("c", "DB-41 delay repeated", NOW, "Ana"),
+        Message("d", "R-9 signed", NOW, "Luis"),
+    )
+    scores = {"a": 1.0, "b": 0.99, "c": 0.9, "d": 0.1}
+    limits = replace(LIMITS, messages=3, hops=0, follow_ups=0)
+    options = dict(limits=limits, scorer=lambda *_: scores, rerank=lambda *_: scores)
+    assert search(docs, "DB-41?", **options).messages == docs[:3]
+    for focused in (False, True):
+        result = search(docs, "DB-41?", complementary=True, focused=focused, **options)
+        assert result.messages == (docs[0], docs[1], docs[3])
+        assert not result.rounds and "follow_up_exhausted" not in result.limitations
+        assert not result.links
+    distinct = search(docs, "DB-41?", complementary=True, rewrites=("repeated",), **options)
+    assert distinct.messages == docs[:3]
+
+
+def test_complementary_selection_favors_forward_origin_but_keeps_required_correction():
+    docs = tuple(Message(k, "cargo " + k, NOW, k) for k in "abcd")
+    scores = {"a": 1.0, "b": 0.96, "c": 0.8, "d": 0.01}
+    options = dict(limits=replace(LIMITS, messages=3), rerank=lambda *_: scores, complementary=True)
+    forward = Link("a", "d", "forward")
+    result = search(docs, "cargo?", links=(forward,), **options)
+    assert result.messages == (docs[0], docs[1], docs[3]) and result.links == (forward,)
+    correction = Link("c", "a", "revision")
+    revised = search(docs, "cargo?", links=(forward, correction), **options)
+    assert correction in revised.links and len(revised.messages) == 3
+
+
+@pytest.mark.parametrize("already_visible", [True, False])
+def test_distinct_accounts_of_a_new_identifier_outrank_repetition(already_visible):
+    docs = (
+        Message("seed", "VX-41 restaged aboard O-122", NOW, "Mira"),
+        Message("second", "VX-41 awaiting dispatch", NOW, "Mira"),
+        Message("third", "VX-41 status unchanged", NOW, "Mira"),
+        Message("fourth", "VX-41 status unchanged again", NOW, "Mira"),
+        Message("report", "O-122 arrived", NOW, "Felix"),
+        Message("copy", "O-122 arrived again", NOW, "Felix"),
+        Message("other", "O-122 cargo missing", NOW, "Cam"),
+    )
+    scores = dict(zip((m.source_id for m in docs), (1.0, 0.99, 0.98, 0.97, 0.04, 0.03, 0.02), strict=True))
+    result = search(
+        docs, "VX-41 status?", limits=replace(LIMITS, hops=0, messages=4),
+        scorer=(lambda *_: scores) if already_visible else None,
+        rerank=lambda _, pool: {m.source_id: scores[m.source_id] for m in pool},
+        focused=True, complementary=True,
+    )
+    assert len(result.rounds) == (0 if already_visible else 1)
+    assert {m.source_id for m in result.messages} == {"seed", "second", "report", "other"}
+    assert not result.links
+
+
+@pytest.mark.parametrize("complementary", [False, True])
+def test_forwarded_copy_does_not_resolve_the_originals_reference(complementary):
+    docs = (
+        Message("a", "DB-41 now R-9", NOW, "Ana"),
+        Message("b", "DB-41 now R-9", NOW, "Ben"),
+        Message("c", "R-9 signed", NOW, "Luis"),
+    )
+    options = dict(
+        focused=True, complementary=complementary, links=(Link("b", "a", "forward"),),
+        limits=replace(LIMITS, hops=0),
+    )
+    query = "Who independently confirmed DB-41?"
+    found = search(docs, query, **options)
+    assert found.messages == docs
+    assert found.rounds[0].attempt == FollowUp(0, "R-9", "R-9", "a")
+    assert found.rounds[0].admitted == ("c",)
+    assert "incomplete_support" not in found.limitations
+    missed = search(docs[:2], query, **options)
+    assert missed.rounds[0].stop == "no_new_evidence"
+    assert missed.limitations[-2:] == ("incomplete_support", "follow_up_exhausted")
+
+
+@pytest.mark.parametrize("complementary", [False, True])
+def test_identifier_match_cannot_replace_the_original_that_connects_it(complementary):
+    seed = Message("seed", "DB-41 now called X-10", NOW)
+    accounts = tuple(Message(str(i), f"X-10 update {i}", NOW) for i in range(8))
+    docs = (seed, *accounts)
+
+    def rerank(_, pool):
+        return {m.source_id: 0.01 if m == seed else 0.99 for m in pool}
+
+    options = dict(focused=True, complementary=complementary, rerank=rerank)
+    limits = replace(LIMITS, hops=0, messages=6)
+    result = search(docs, "DB-41?", limits=limits, **options)
+    assert len(result.messages) == 6 and seed in result.messages
+    assert "incomplete_support" not in result.limitations
+    short = search(docs, "DB-41?", limits=replace(limits, text_bytes=len(seed.text)), **options)
+    assert short.messages == (seed,) and "incomplete_support" in short.limitations
+    ranked = search_synthetic(
+        "DB-41?", docs, reference_time=NOW, limits=limits, mode="ranked",
+        focused=True, complementary=complementary, rerank=rerank,
+    )
+    assert seed not in ranked.messages and "incomplete_support" in ranked.limitations
+
+
+def test_identifier_already_tried_as_a_canonical_rewrite_is_not_dispatched_again():
+    seed = Message("a", "Gate O-12", NOW)
+    result = search((seed,), "Gate?", rewrites=("o-12",), focused=True, limits=replace(LIMITS, hops=0))
+    assert not result.rounds and result.messages == (seed,)
+    assert result.limitations[-2:] == ("incomplete_support", "follow_up_exhausted")

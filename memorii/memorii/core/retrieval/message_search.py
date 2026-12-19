@@ -8,7 +8,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from .evidence_selection import Hit, Postings, SelectionMode, normalize, select, spans, tokens
+from .evidence_selection import (
+    Hit,
+    Postings,
+    SelectionMode,
+    identifiers,
+    introduced_identifiers,
+    normalize,
+    select,
+    spans,
+    tokens,
+)
 from .evidence_selection import InsufficientBudget as InsufficientBudget
 from .message_records import Hints, Index, ProjectionPolicy, text, utc, verified_hints
 from .message_records import Link as Link
@@ -30,6 +40,7 @@ class Round:
     attempt: FollowUp
     admitted: tuple[str, ...]
     stop: str
+    displaced: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -104,6 +115,27 @@ class _Snapshot:
                 out.append(Hit(key, name, rank, ranking[key], need, ranges))
         return tuple(out)
 
+    def lookup_identifier(self, proposal: FollowUp) -> tuple[Hit, ...]:
+        """Charged literal route. Neither approximate scores nor substrings can admit a record."""
+        seed = proposal.source_id
+        if seed is None or proposal.query != proposal.anchor or proposal.anchor not in identifiers(self.rows[seed].text):
+            raise ValueError("Unbound identifier")
+        seen = {self.rows[seed].speaker, None}
+        matches = []
+        for key in sorted(self.rows):
+            message = self.rows[key]
+            if key == seed or (offset := identifiers(message.text).get(proposal.anchor)) is None:
+                continue
+            start = len(message.text[:offset].encode())
+            if any(kind == "forward_parent" for kind, _ in self.edges[key]):
+                continue
+            matches.append((message.speaker in seen, key, start))
+            seen.add(message.speaker)
+        return tuple(
+            Hit(key, "literal", rank, 1.0, proposal.need, ((start, start + len(proposal.anchor.encode())),), via=seed)
+            for rank, (_, key, start) in enumerate(sorted(matches), 1)
+        )
+
     def connected(self, key: str) -> list[tuple[str, str]]:
         direct = sorted(self.edges[key], key=lambda x: (not x[0].startswith("revision"), x))
         content = self.lexical.terms.get(key, {})
@@ -168,6 +200,55 @@ def _canonical(query: str) -> str:
     return " ".join(normalize(query).split())
 
 
+def _identifier_gap(
+    query: str, visible: tuple[Message, ...], selected: tuple[str, ...], links: tuple[Link, ...],
+) -> tuple[FollowUp | None, bool]:
+    """Separate unavailable evidence from an admitted account omitted by the packet limit."""
+    forwarded = {edge.from_id for edge in links if edge.kind == "forward"}
+    originals = tuple(m for m in visible if m.source_id not in forwarded)
+    accounts: dict[str, set[str]] = defaultdict(set)
+    for message in originals:
+        for code in identifiers(message.text):
+            accounts[code].add(message.source_id)
+    omitted = False
+    for key, codes in introduced_identifiers(query, originals).items():
+        if key not in selected:
+            continue
+        for code in codes:
+            others = accounts[code] - {key}
+            if not others:
+                return FollowUp(0, code, code, key), omitted
+            omitted |= others.isdisjoint(selected)
+    return None, omitted
+
+
+def _replaceable(
+    ranking: dict[str, float], selected: tuple[str, ...], hits: list[Hit], links: tuple[Link, ...],
+) -> list[str]:
+    """Preserve the packet, dependencies, exact hits and a witness for every covered need."""
+    protected = set(selected)
+    for edge in links:
+        if edge.kind == "revision" or edge.from_id in selected or edge.to_id in selected:
+            protected.update((edge.from_id, edge.to_id))
+    support: dict[str, set[int]] = defaultdict(set)
+    for hit in hits:
+        if hit.source_id not in ranking:
+            continue
+        if hit.channel == "literal":
+            protected.add(hit.source_id)
+            if hit.via is not None:
+                protected.add(hit.via)
+        if hit.covers_need:
+            support[hit.source_id].add(hit.need)
+    ordered = _ordered(ranking)
+    covered = set().union(*(support[i] for i in selected))
+    for key in ordered:
+        if support[key] - covered:
+            protected.add(key)
+            covered.update(support[key])
+    return [key for key in reversed(ordered) if key not in protected]
+
+
 def _search(
     query: str,
     messages: tuple[Message, ...],
@@ -182,7 +263,11 @@ def _search(
     planner: Planner,
     scorer: Scorer | None,
     rerank: Scorer | None,
+    focused: bool = False,
+    complementary: bool = False,
 ) -> SearchResult:
+    if type(focused) is not bool or type(complementary) is not bool:
+        raise ValueError("Invalid synthetic search policy")
     if not text(query) or len(query.encode()) > limits.query_bytes or not utc(reference_time):
         raise ValueError("Invalid request or cut")
     if len(messages) > limits.scan:
@@ -259,13 +344,24 @@ def _search(
                 rerank = None
         result = select(
             ranking, tuple(hits), rows, links, len(needs), limits, mode, reranked=rerank is not None,
+            complementary_question=query if complementary else None, focused=focused,
         )
-        if not result.gaps:
+        reference = None
+        if focused:
+            visible = tuple(rows[i] for i in _ordered(ranking))
+            reference, omitted = _identifier_gap(query, visible, result.selected, links)
+            if omitted:
+                result = replace(result, incomplete=True)
+        if not result.gaps and reference is None:
             break
-        if len(pool) == limits.candidates or len(attempts) >= limits.follow_ups:
+        if reference is not None and limits.messages < 2:
+            result = replace(result, incomplete=True)
+            break
+        tail_ids = _replaceable(ranking, result.selected, hits, links) if reference is not None else []
+        if (len(pool) == limits.candidates and not tail_ids) or len(attempts) >= limits.follow_ups:
             exhausted = True
             break
-        proposal = planner(tuple(needs), result.gaps, tuple(rows[key] for key in _ordered(pool)))
+        proposal = reference or planner(tuple(needs), result.gaps, tuple(rows[key] for key in _ordered(pool)))
         if proposal is None:
             break
         anchor = _canonical(proposal.anchor)
@@ -275,7 +371,7 @@ def _search(
         )
         if (
             type(proposal.need) is not int
-            or proposal.need not in result.gaps
+            or proposal.need not in ((0,) if reference is not None else result.gaps)
             or not anchor
             or proposal.anchor not in origin
             or proposal.anchor not in proposal.query
@@ -285,12 +381,16 @@ def _search(
             or not tokens(proposal.query) <= tokens(origin) | tokens(query)
         ):
             optional_failed = True
+            exhausted = reference is not None
             break
         anchors.add((proposal.need, anchor))
         tried.add(key)
         attempts.append(Round(proposal, (), "attempted"))
         try:
-            more = snapshot.rank(proposal.query, proposal.need, scorer)
+            more = (
+                snapshot.lookup_identifier(proposal)
+                if reference is not None else snapshot.rank(proposal.query, proposal.need, scorer)
+            )
         except (ValueError, OSError):
             optional_failed = True
             exhausted = True
@@ -300,10 +400,14 @@ def _search(
         # Rediscovering the seed is not evidence for the missing connection.
         more = tuple(h for h in more if h.source_id not in previous)
         hits.extend(more)
+        displaced = tuple(tail_ids[:max(0, len(more) + len(pool) - limits.candidates)])
+        for old in displaced:
+            del pool[old]
+        clipped |= bool(displaced)
         clipped |= _admit(more, pool, limits.candidates)
         added = tuple(sorted(pool.keys() - previous))
-        seeds = added
-        attempts[-1] = Round(proposal, added, "admitted" if added else "no_new_evidence")
+        seeds = added if reference is None else ()
+        attempts[-1] = Round(proposal, added, "admitted" if added else "no_new_evidence", displaced)
         if not added:
             exhausted = True
             break
@@ -414,6 +518,8 @@ def search_synthetic(
     planner: Planner = _focus,
     scorer: Scorer | None = None,
     rerank: Scorer | None = None,
+    focused: bool = False,
+    complementary: bool = False,
 ) -> SearchResult:
     """Evaluation only. The enrolled operator has no way to select this binding."""
     return _search(
@@ -429,4 +535,6 @@ def search_synthetic(
         planner=planner,
         scorer=scorer,
         rerank=rerank,
+        focused=focused,
+        complementary=complementary,
     )

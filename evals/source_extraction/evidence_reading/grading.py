@@ -66,6 +66,7 @@ def control(run: DirectComparison, review: Review, frozen: Frozen) -> Prediction
 
 
 Mark = Literal["pass", "fail", "uncertain"]
+REASONING_DIMENSIONS = ("factual_accuracy", "inference_quality", "confidence_calibration")
 
 
 class Assessment(BaseModel):
@@ -170,6 +171,13 @@ def summarize(rows: list[dict]) -> dict:
                 reviewed = readings and all(m["correct"] is not None for m in counts)
                 groups[f"{field}/{value}/{arm}"] = dict(
                     questions=len(items),
+                    reasoning={
+                        name: {
+                            mark or "unscored": sum(m["reasoning"][name] == mark for m in counts)
+                            for mark in ("pass", "fail", "uncertain", None)
+                        }
+                        for name in REASONING_DIMENSIONS
+                    },
                     indeterminate=uncertain,
                     candidate_sets=None if uncertain else sum(m["candidates"]["complete"] for m in counts),
                     packet_sets=None if uncertain else sum(m["selection"]["complete"] for m in counts),

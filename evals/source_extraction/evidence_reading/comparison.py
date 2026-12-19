@@ -7,9 +7,13 @@ from time import monotonic
 
 from evidence_labeling import Case
 from grounded_reader import Mode, Reader, Reading
-
 from memorii.core.retrieval.evidence_selection import SelectionMode
-from memorii.core.retrieval.message_records import Index, ProjectionPolicy, digest, publish
+from memorii.core.retrieval.message_records import (
+    Index,
+    ProjectionPolicy,
+    digest,
+    publish,
+)
 from memorii.core.retrieval.message_search import (
     Link,
     Message,
@@ -105,6 +109,21 @@ def _ablate(index: Index | None, snap: Snapshot, arm: str) -> Index | None:
     return publish(index.policy, snap.messages, rows)
 
 
+def _cached(fn: Scorer | None) -> Scorer | None:
+    # A scoring cache belongs to one question and its exact authorized snapshot.
+    if fn is None:
+        return None
+    cache: dict[tuple[str, tuple[Message, ...]], dict[str, float]] = {}
+
+    def score(question: str, rows: tuple[Message, ...]) -> dict[str, float]:
+        key = (question, rows)
+        if key not in cache:
+            cache[key] = fn(question, rows)
+        return cache[key]
+
+    return score
+
+
 class DirectComparison:
     def __init__(self, experiment: Experiment, journal: Journal | None = None):
         self.experiment = experiment
@@ -121,12 +140,8 @@ class DirectComparison:
             raise ValueError("Synthetic history exceeds scan bounds")
         return snapshot(case), plan
 
-    def evaluate(
-        self, case: Case, *, scorer: Scorer | None = None, rerank: Scorer | None = None
-    ) -> tuple[Prediction, ...]:
-        snap, plan = self._preflight(case)
+    def _discovery(self, case: Case, snap: Snapshot) -> tuple[ProjectionPolicy | None, Index | None]:
         settings = self.experiment
-        parts = plan.parts
         policy = None
         index = None
         if settings.projections:
@@ -145,6 +160,55 @@ class DirectComparison:
             if snap.capture not in self._builds:
                 self._builds[snap.capture] = build(snap.messages, policy, self.journal)
             index = self._builds[snap.capture]
+        return policy, index
+
+    def retrieval_trials(
+        self, case: Case, *, scorer: Scorer | None = None, rerank: Scorer | None = None
+    ) -> tuple[Prediction, ...]:
+        """Cross the two opt-in search policies with actual six and twelve message packets."""
+        snap, plan = self._preflight(case)
+        policy, index = self._discovery(case, snap)
+        limits = self.experiment.limits
+        if limits.messages != 6 or limits.candidates < 12:
+            raise ValueError("Expected a six-message baseline and room for twelve")
+        parts = plan.parts
+        score, rank = _cached(scorer), _cached(rerank)
+        rows = []
+        for focused, complementary, name in (
+            (False, False, "baseline"),
+            (True, False, "focused"),
+            (False, True, "complementary"),
+            (True, True, "combined"),
+        ):
+            for count in (6, 12):
+                start = monotonic()
+                result = search_synthetic(
+                    case.question,
+                    snap.messages,
+                    reference_time=case.clock,
+                    links=snap.links,
+                    rewrites=parts[: limits.rewrites] if len(parts) > 1 else (),
+                    limits=replace(limits, messages=count),
+                    mode="isolate",
+                    policy=policy,
+                    index=index,
+                    scorer=score,
+                    rerank=rank,
+                    focused=focused,
+                    complementary=complementary,
+                )
+                if "optional_channel_unavailable" in result.limitations:
+                    raise ValueError("Degraded retrieval cannot be compared")
+                rows.append(Prediction(f"{name}_{count}", result, None, monotonic() - start, 0.0))
+        return tuple(rows)
+
+    def evaluate(
+        self, case: Case, *, scorer: Scorer | None = None, rerank: Scorer | None = None
+    ) -> tuple[Prediction, ...]:
+        snap, plan = self._preflight(case)
+        settings = self.experiment
+        parts = plan.parts
+        policy, index = self._discovery(case, snap)
         predictions = []
         arms: list[tuple[str, SelectionMode, Mode]] = [("transcript", "ranked", "draft")]
         if settings.projections:
@@ -163,22 +227,7 @@ class DirectComparison:
         )
         shared: dict[str, SearchResult] = {}
 
-        # Within one snapshot the query and original versions fully determine
-        # local model scores. Never share provider outputs across cases here.
-        def cached(fn: Scorer | None) -> Scorer | None:
-            if fn is None:
-                return None
-            cache: dict[tuple[str, tuple[Message, ...]], dict[str, float]] = {}
-
-            def score(question: str, rows: tuple[Message, ...]) -> dict[str, float]:
-                key = (question, rows)
-                if key not in cache:
-                    cache[key] = fn(question, rows)
-                return cache[key]
-
-            return score
-
-        scorer, rerank = cached(scorer), cached(rerank)
+        scorer, rerank = _cached(scorer), _cached(rerank)
         for name, selection, mode in arms:
             start = monotonic()
             control = name in ("transcript", "raw")

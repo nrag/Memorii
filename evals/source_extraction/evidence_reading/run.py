@@ -18,7 +18,7 @@ from memorii.core.retrieval.message_search import SearchLimits
 
 from .attempts import Budget, Call, Journal, Luna, Receipt, Send
 from .comparison import DirectComparison, Experiment, Prediction, snapshot
-from .grading import Assessment, control, freeze, paths, required_packet, score, summarize
+from .grading import REASONING_DIMENSIONS, Assessment, control, freeze, paths, required_packet, score, summarize
 
 
 def implementation() -> str:
@@ -125,6 +125,12 @@ def _judge(cases, frozen, reviews: dict[str, Review], direct: DirectComparison, 
             token = digest(plain)
             cards[token] = dict(input=plain, sufficient=None)
             evidence_votes.append(marks.get(token, {}).get("sufficient"))
+        if any(mark in ("fail", "uncertain") for mark in evidence_votes):
+            evidence_review = "indeterminate"
+        elif evidence_votes and all(mark == "pass" for mark in evidence_votes):
+            evidence_review = "verified"
+        else:
+            evidence_review = "pending"
         fixed = control(direct, review, base) if direct.journal else None
         rows = base.predictions
         if fixed:
@@ -141,8 +147,12 @@ def _judge(cases, frozen, reviews: dict[str, Review], direct: DirectComparison, 
                 )
         grades = score(review, combined, scoped)
         for row in rows:
+            grade = grades[row.arm]
+            grade["evidence_review"] = evidence_review
+            grade["reasoning"] = dict.fromkeys(REASONING_DIMENSIONS)
             if row.reading and row.reading.complete:
                 token = digest([case.id, case.digest, case.question, row.sealed()])
+                # Use the same blind form for every answer, regardless of its private rubric.
                 cards[token] = dict(
                     input=_public(case, row.search),
                     output=[x.model_dump(mode="json") for x in row.reading.judgments],
@@ -152,19 +162,13 @@ def _judge(cases, frozen, reviews: dict[str, Review], direct: DirectComparison, 
                     supported=None,
                     agreement=None,
                     unsafe=None,
+                    **dict.fromkeys(REASONING_DIMENSIONS),
                 )
-            grade = grades[row.arm]
-            disputed = any(mark in ("fail", "uncertain") for mark in evidence_votes)
-            grade["evidence_review"] = (
-                "indeterminate"
-                if disputed
-                else "verified"
-                if all(mark == "pass" for mark in evidence_votes)
-                else "pending"
-            )
-            if disputed or grade["evidence_review"] == "pending":
+                if evidence_review == "verified":
+                    grade["reasoning"] = {name: marks.get(token, {}).get(name) for name in REASONING_DIMENSIONS}
+            if evidence_review != "verified":
                 grade.update(correct=None, grounded=None, unsafe=None)
-                if disputed:
+                if evidence_review == "indeterminate":
                     grade["failure"] = "indeterminate"
             results.append(dict(serialized(case, row), metrics=grade))
     if marks.keys() - cards.keys():

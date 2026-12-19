@@ -33,6 +33,21 @@ questions enter a labeled comparison. A preview uses all the draft questions.
 Each run gets its own private folder. Retain it for an exact resume. A changed
 workbook, question, configuration or implementation needs a fresh folder.
 
+On macOS the optional `--live --keychain` combination reads a dedicated
+OpenRouter item directly into the runner. Set it up once in your own Terminal
+using the command below. Keep `-w` last so macOS prompts for hidden input.
+Never include the key in a command, a chat message or a report.
+
+```sh
+/usr/bin/security add-generic-password -a "$(/usr/bin/id -un)" -s memorii.evals.openrouter -l "Memorii evaluation — OpenRouter" -w
+```
+
+Use a dedicated key with a provider spending limit. To rotate it, repeat
+the setup command with `-U` before `-w`. The explicit Keychain mode ignores
+the environment key and fails if the item is unavailable. Neither the key
+nor a copy in the process environment is needed by the Docker workers.
+This setting schedules no future runs.
+
 | Mode | What runs | What the result establishes |
 | --- | --- | --- |
 | Default | Local retrieval, seven rows per question. No model projections or reader | Inspect candidates and selected texts. Several rows deliberately reuse a packet |
@@ -80,6 +95,80 @@ retrying any incomplete comparison.
    pass means safe and fail means unsafe. Repeat the exact command with
    `--assessments path/to/completed-copy.json`. Pending or disputed evidence
    can withhold credit. Report indeterminate cases alongside scored ones.
+
+Each complete answer also has three independent, optional marks. Use
+`pass`, `fail` or `uncertain` for each, leaving inapplicable marks null.
+
+| Mark | What earns credit |
+| --- | --- |
+| `factual_accuracy` | The answer attributes observations to the right speakers, objects and times. |
+| `inference_quality` | The conclusion follows from the available evidence. Give credit for a defensible working estimate or an explained decision to defer when reports conflict. |
+| `confidence_calibration` | The wording distinguishes an inference from a confirmed fact. Silence at a cutoff cannot establish assent or rejection. |
+
+For example, a reader can identify the right dates and a plausible working
+date while overstating agreement. Those marks would be pass, pass and fail.
+The `reasoning` counts in each summary group separate passes, failures,
+uncertainty and unscored answers. Unverified evidence withholds all three
+marks. These diagnostics leave strict correctness, safety and grounding
+unchanged. Reviewers still assess those separately.
+
+## Paired offline retrieval
+
+Use a completed synthetic Postgres run and its unchanged approved workbook.
+Run from the repository root with the project Python environment active.
+Choose a new output directory. This command reads a private copy of the prior
+journal, checks its original identity, revalidates discovery proposals and
+starts the isolated local Postgres and model workers. Missing receipts or
+unavailable scoring channels stop the comparison. No provider key is used.
+
+```sh
+PYTHONPATH=memorii:evals/source_extraction python3 -m evidence_reading.retrieval_trials \
+  --source "$PRIOR_RUN" --labels "$APPROVED_WORKBOOK" --out "$NEW_FOLDER"
+```
+
+`DirectComparison.retrieval_trials` compares the existing routed search,
+focused identifier lookup, complementary selection, and both together.
+Each policy actually selects six and twelve whole originals within 24,000
+bytes and 24 candidates. The reader stays off. The original question and
+rewrites, validated indexes and local model versions are shared. Timings
+include cache reuse and cannot be compared as independent latency samples.
+
+- The experimental lookup can spend one shared follow-up on a literal
+  identifier introduced by a selected original when no other original
+  in the candidate pool carries it. It uses mixed letter/digit tokens
+  with exact spelling. It cannot resolve arbitrary names or numeric-only
+  references. Forwarded copies cannot close this gap. A full pool permits
+  replacement of expendable tail records within the same cap. Inspect
+  `rounds` for the anchor, source, admitted IDs and displaced IDs.
+- The selector reconsiders admitted originals, including accounts by
+  different speakers, forward origins and revisions. Similarity and a
+  shared identifier are discovery clues only. They confer no authority.
+- Inspect `baseline_changes` before comparing to the historical run. A
+  nonempty list means the old six-message ranking or packet differed.
+  Compare baseline sizes to isolate packet size. With focused search
+  enabled, the size and selector can also affect the next search.
+- The evaluator freezes all eight predictions before scoring. Use
+  `metrics.candidates` to diagnose discovery and `metrics.selection` to
+  diagnose the final packet. The counts in `summary` refer to these
+  stages only. A null reader score carries no answer-quality conclusion.
+
+### Reviewing the evidence contract
+
+Keep the approved evidence sets and strict score frozen. Independently
+review each public question and its history, including alternative endings.
+Mark as mandatory every source needed to identify the subject, establish
+the requested facts, preserve a material conflict, or show the difference
+between a report and a confirmation. Retain both authors when the question
+asks about agreement or independent confirmation. An earlier version is
+essential for a change-over-time question. An unresolved question requires
+an explicit cutoff and a check for contrary evidence.
+
+Record extra background separately, including policies or earlier reports
+needed only for a longer explanation. If the reader actually relies on that
+extra claim, require evidence for it. Treat alternative proofs as complete
+sets, without combining fragments from different histories. Never pass these
+role proposals to discovery, ranking or the reader. Changes to the approved
+workbook require a separate review and a fresh evaluation identity.
 
 ## Installed local search
 
