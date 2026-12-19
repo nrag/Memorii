@@ -34,17 +34,22 @@ SCHEMAS: dict[Stage, type[Reply]] = {
 }
 
 
-@lru_cache
-def prompt(stage: Stage) -> RegisteredPromptContract:
-    ref = f"message_{stage}:v1"
+@lru_cache(typed=True)
+def prompt(stage: Stage, *, evidence_aware: bool = False) -> RegisteredPromptContract:
+    if type(evidence_aware) is not bool:
+        raise ValueError("Invalid reader prompt selection")
+    version = "v2" if evidence_aware and stage in ("draft", "passages") else "v1"
+    ref = f"message_{stage}:{version}"
     owner = PromptOwner.MEANING_PROBE
     registration = _registration(ref, owner, semantic_contract=PromptSemanticContract.NONE)
     registry = PromptRegistry(prompt_root=Path(__file__).parent / "prompts", registrations={ref: registration})
     return registry.load(ref, owner=owner, output_model=SCHEMAS[stage])
 
 
-def render(stage: Stage, visible: Observation, upstream: tuple[str, ...]) -> Request:
-    contract = prompt(stage)
+def render(
+    stage: Stage, visible: Observation, upstream: tuple[str, ...], *, evidence_aware: bool = False,
+) -> Request:
+    contract = prompt(stage, evidence_aware=evidence_aware)
     variables = Input(observation=visible).model_dump(mode="json")
     rendered = PromptRenderer().render(contract=contract, variables=variables)
     if json.loads(rendered.user) != variables["observation"]:
@@ -66,7 +71,10 @@ def _unsupported_number(_: str) -> None:
 def decode(request: Request, raw: bytes) -> Reply:
     """Validate before receipting a response. Proof semantics are checked per claim separately."""
     schema = SCHEMAS[request.stage]
-    if request.schema is not schema or request.registration_digest != prompt(request.stage).registration_digest:
+    # Both profiles share schemas. Bind the response to the exact registered text too.
+    visible = Observation.model_validate_json(request.user)
+    variant = request.registration_digest != prompt(request.stage).registration_digest
+    if request != render(request.stage, visible, request.upstream, evidence_aware=variant):
         raise ValueError("Changed registration")
     if not isinstance(raw, bytes):
         raise ValueError("Expected UTF-8 response bytes")
@@ -80,7 +88,6 @@ def decode(request: Request, raw: bytes) -> Reply:
         parsed = schema.model_validate_json(raw)
     except (ValueError, RecursionError) as exc:
         raise ValueError("Invalid response structure") from exc
-    visible = Observation.model_validate_json(request.user)
     if isinstance(parsed, Drafts):
         expected = len(visible.statements) if visible.statements else len(parsed.claims)
         for item in parsed.claims:

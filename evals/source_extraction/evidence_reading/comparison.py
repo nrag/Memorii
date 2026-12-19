@@ -15,6 +15,7 @@ from memorii.core.retrieval.message_records import (
     publish,
 )
 from memorii.core.retrieval.message_search import (
+    IdentifierGap,
     Link,
     Message,
     Scorer,
@@ -250,23 +251,23 @@ class DirectComparison:
             predictions.append(self.read(case, snap, name, mode, result, monotonic() - start, parts=parts))
         return tuple(predictions)
 
+    def reader_scope(self, case: Case, snap: Snapshot, result: SearchResult) -> str:
+        return digest([
+            snap.capture, case.question, asdict(self.experiment), [m.version for m in result.messages],
+            [asdict(e) for e in result.links], result.limitations,
+        ])
+
     def read(
         self, case: Case, snap: Snapshot, name: str, mode: Mode, result: SearchResult, retrieval_seconds: float,
-        *, parts: tuple[str, ...] | None = None,
+        *, parts: tuple[str, ...] | None = None, identifier_gaps: tuple[IdentifierGap, ...] = (),
+        evidence_aware: bool = False,
     ) -> Prediction:
         reading = None
         start = monotonic()
         if self.journal is not None:
-            scope = digest(
-                [
-                    snap.capture,
-                    case.question,
-                    asdict(self.experiment),
-                    [m.version for m in result.messages],
-                    [asdict(e) for e in result.links],
-                    result.limitations,
-                ]
-            )
+            scope = self.reader_scope(case, snap, result)
+            if identifier_gaps or evidence_aware:
+                scope = digest([scope, evidence_aware, [asdict(gap) for gap in identifier_gaps]])
             reading = Reader(self.journal.reader(scope)).read(
                 question=case.question,
                 reference_time=case.clock,
@@ -276,5 +277,7 @@ class DirectComparison:
                 parts=parts if parts is not None else split_question(case.question),
                 mode=mode,
                 limitations=result.limitations,
+                identifier_gaps=identifier_gaps,
+                evidence_aware=evidence_aware,
             )
         return Prediction(name, result, reading, retrieval_seconds, monotonic() - start)

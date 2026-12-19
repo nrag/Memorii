@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -200,25 +200,41 @@ def _canonical(query: str) -> str:
     return " ".join(normalize(query).split())
 
 
-def _identifier_gap(
+@dataclass(frozen=True)
+class IdentifierGap:
+    source_id: str
+    identifier: str
+    in_pool: bool
+
+
+def identifier_gaps(
     query: str, visible: tuple[Message, ...], selected: tuple[str, ...], links: tuple[Link, ...],
-) -> tuple[FollowUp | None, bool]:
-    """Separate unavailable evidence from an admitted account omitted by the packet limit."""
+) -> Iterator[IdentifierGap]:
+    """Report every dangling literal bridge in the chosen originals, in rank order."""
     forwarded = {edge.from_id for edge in links if edge.kind == "forward"}
     originals = tuple(m for m in visible if m.source_id not in forwarded)
     accounts: dict[str, set[str]] = defaultdict(set)
     for message in originals:
         for code in identifiers(message.text):
             accounts[code].add(message.source_id)
-    omitted = False
     for key, codes in introduced_identifiers(query, originals).items():
         if key not in selected:
             continue
         for code in codes:
             others = accounts[code] - {key}
-            if not others:
-                return FollowUp(0, code, code, key), omitted
-            omitted |= others.isdisjoint(selected)
+            if others.isdisjoint(selected):
+                yield IdentifierGap(key, code, bool(others))
+
+
+def _identifier_gap(
+    query: str, visible: tuple[Message, ...], selected: tuple[str, ...], links: tuple[Link, ...],
+) -> tuple[FollowUp | None, bool]:
+    # Discovery spends its shared budget on the first unavailable bridge only.
+    omitted = False
+    for gap in identifier_gaps(query, visible, selected, links):
+        if not gap.in_pool:
+            return FollowUp(0, gap.identifier, gap.identifier, gap.source_id), omitted
+        omitted = True
     return None, omitted
 
 

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable
 from datetime import datetime
 from typing import TypeVar
 
+from memorii.core.retrieval.evidence_selection import identifiers
 from memorii.core.retrieval.message_records import Link, Message, text, utc
+from memorii.core.retrieval.message_search import IdentifierGap
 
 from . import proofs, time_checks
 from .models import (
@@ -39,6 +42,44 @@ class _Incomplete(Exception):
     """A requested batch was unavailable. It cannot be interpreted as an abstention."""
 
 
+def _depends_on_gap(claim: Judgment, packet: Observation, gaps: tuple[IdentifierGap, ...]) -> bool:
+    # A forwarded copy cannot escape a missing dependency on the original.
+    used = set(claim.sources)
+    inherited: set[str] = set()
+    for msg in reversed(packet.messages):
+        if msg.source_id in used:
+            inherited.update(e.to_id for e in packet.links if e.kind == "forward" and e.from_id == msg.source_id)
+            used.update(inherited)
+    fields = (packet.parts[claim.part - 1], claim.statement, claim.explanation,
+              *(p.premise for p in claim.passages), *(p.quote for p in claim.passages))
+    codes = {code.casefold() for value in fields for code in identifiers(value)}
+    for gap in gaps:
+        if gap.source_id in inherited or gap.identifier.casefold() in codes:
+            return True
+        if gap.source_id not in used:
+            continue
+        # Only exclude material outside complete quoted sentences. A clipped
+        # fragment may depend on its surrounding identifier or qualification.
+        text = next(m.text for m in packet.messages if m.source_id == gap.source_id)
+        boundaries = {0, len(text.encode())}
+        for boundary in re.finditer(r"(?<=[.!?。！？])\s+", text):
+            boundaries.update(len(text[:i].encode()) for i in boundary.span())
+        if any(
+            p.start not in boundaries or p.end not in boundaries
+            for p in claim.passages if p.source == gap.source_id
+        ):
+            return True
+    return False
+
+
+def _conflicts(claims: tuple[Judgment, ...]) -> set[int]:
+    polarity: dict[str, set[Verdict]] = {}
+    for claim in claims:
+        if claim.verdict != "unresolved":
+            polarity.setdefault(claim.statement.strip(), set()).add(claim.verdict)
+    return {c.ordinal for c in claims if len(polarity.get(c.statement.strip(), ())) > 1}
+
+
 def _original(message: Message, reference_time: datetime) -> Original:
     if message.retained_at > reference_time:
         raise ValueError("Message after cut")
@@ -57,10 +98,11 @@ class Reader:
         self, *, question: str, reference_time: datetime, messages: tuple[Message, ...],
         links: tuple[Link, ...] = (), statements: tuple[str, ...] = (), parts: tuple[str, ...] = (),
         mode: Mode = "routed", language: str | None = None, limitations: tuple[str, ...] = (),
+        identifier_gaps: tuple[IdentifierGap, ...] = (), evidence_aware: bool = False,
     ) -> Reading:
         if mode not in ("draft", "reviewed", "routed", "all") or not text(question) or not utc(reference_time):
             raise ValueError("Invalid reader inputs")
-        if not all(isinstance(x, tuple) for x in (messages, links, statements, parts, limitations)):
+        if not all(isinstance(x, tuple) for x in (messages, links, statements, parts, limitations, identifier_gaps)):
             raise ValueError("Expected frozen reader inputs")
         parts = parts or statements or (question,)
         if (
@@ -81,19 +123,30 @@ class Reader:
             for link in links
         ):
             raise ValueError("Invalid original or navigation")
+        incomplete = "incomplete_support" in limitations
+        if type(evidence_aware) is not bool or (identifier_gaps and not incomplete):
+            raise ValueError("Invalid support policy")
+        if any(
+            not isinstance(gap, IdentifierGap) or gap.source_id not in order
+            or gap.identifier not in identifiers(messages[order[gap.source_id]].text)
+            or type(gap.in_pool) is not bool
+            for gap in identifier_gaps
+        ):
+            raise ValueError("Unbound packet dependency")
         packet = Observation(
             question=question, reference_time=reference_time.isoformat(), language=language,
             messages=tuple(_original(m, reference_time) for m in messages),
             links=tuple(Navigation(from_id=e.from_id, to_id=e.to_id, kind=e.kind) for e in links),
             parts=parts, statements=statements, claims=(), candidates=(),
         )
-        return _Run(self._transport, mode).run(packet, "incomplete_support" in limitations)
+        return _Run(self._transport, mode, evidence_aware).run(packet, incomplete, identifier_gaps)
 
 
 class _Run:
-    def __init__(self, transport: Transport, mode: Mode):
+    def __init__(self, transport: Transport, mode: Mode, evidence_aware: bool):
         self.transport = transport
         self.mode = mode
+        self.evidence_aware = evidence_aware
         self.upstream: tuple[str, ...] = ()
         self.checks: list[Check] = []
         self.routes: tuple[Route, ...] = ()
@@ -107,7 +160,9 @@ class _Run:
         self, stage: Stage, packet: Observation, response: type[_Result], *, parents: tuple[str, ...] | None = None,
     ) -> _Result:
         try:
-            request = render(stage, packet, self.upstream if parents is None else parents)
+            request = render(
+                stage, packet, self.upstream if parents is None else parents, evidence_aware=self.evidence_aware,
+            )
         except ValueError as exc:
             raise _Incomplete(f"{stage}_withheld") from exc
         try:
@@ -125,7 +180,7 @@ class _Run:
         self.upstream += (hashlib.sha256(raw).hexdigest(),)
         return batch
 
-    def run(self, packet: Observation, incomplete_support: bool) -> Reading:
+    def run(self, packet: Observation, incomplete_support: bool, dependencies: tuple[IdentifierGap, ...]) -> Reading:
         try:
             draft = self.call("draft", packet, Drafts)
             visible = {m.source_id for m in packet.messages}
@@ -150,7 +205,14 @@ class _Run:
                 complete=False, failure=str(exc), judgments=(), uncovered=packet.parts,
                 routes=self.routes, checks=tuple(self.checks),
             )
-        answers = tuple(self.final(c, incomplete_support) for c in packet.claims)
+        conflicts = _conflicts(packet.claims) if self.evidence_aware else set()
+        answers = tuple(
+            self.final(
+                c, incomplete_support and (not dependencies or _depends_on_gap(c, packet, dependencies)),
+                c.ordinal in conflicts,
+            )
+            for c in packet.claims
+        )
         covered = {c.part for c in answers}
         return Reading(
             complete=True, failure=None, judgments=answers,
@@ -281,12 +343,14 @@ class _Run:
             updated.append(chosen)
         return packet.model_copy(update={"claims": tuple(updated)})
 
-    def final(self, old: Judgment, incomplete_support: bool) -> Judgment:
+    def final(self, old: Judgment, incomplete_support: bool, conflict: bool) -> Judgment:
         reason = ""
         if not old.passages:
             reason = "No verified citation chain."
         elif old.ordinal in self.uncertain_clock:
             reason = "Time roles or applicable deadlines remain unresolved."
+        elif conflict:
+            reason = "Conflicting verdicts on the same statement."
         elif incomplete_support:
             reason = "The packet omits required support."
         elif old.ordinal in self.corroboration and old.ordinal not in self.locked:

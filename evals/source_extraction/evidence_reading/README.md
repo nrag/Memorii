@@ -170,6 +170,44 @@ sets, without combining fragments from different histories. Never pass these
 role proposals to discovery, ranking or the reader. Changes to the approved
 workbook require a separate review and a fresh evaluation identity.
 
+## Read the same twelve ranked originals
+
+The direct reader comparison accepts the earlier focused Qwen3 twelve-message
+run directory, including its original manifest, predictions and journal.
+Use the run digest from the original comparison and the SHA-256 of its
+ungraded predictions. Keep the approved bilingual workbook fixed. Use a fresh
+output directory for each profile. A changed version or mismatched packet
+stops before the provider is constructed.
+
+```sh
+PYTHONPATH=memorii:evals/source_extraction python3 -m evidence_reading.ranked_reader \
+  --source "$RANKED_RUN" --labels "$APPROVED_WORKBOOK" --run "$RANKED_RUN_DIGEST" \
+  --predictions "$PREDICTIONS_SHA256" --out "$OUT"
+```
+
+Without flags the experiment reads a private copy of the original receipts.
+It verifies the exact sealed prediction, then reuses the same requests to
+isolate the final support check. Two receipt reads per successful request
+are expected. There are no new provider calls. After verifying that replay,
+add `--live` with a different output directory for new evidence-aware
+drafts and passage proposals using the dedicated macOS Keychain entry.
+Only the selected originals and visible links go to the model. Reusing the
+same live command and directory resumes the same journal.
+
+The trial keeps the first twelve results from the frozen 24-candidate order
+and renders them chronologically. Inspect `manifest.json` for dangling
+identifiers recalculated on that packet. A missing connection can block a
+claim using it, including through a forward. Unattributed gaps stay global.
+An unrelated sentence can be excluded when the quoted sentences have
+complete boundaries. Clipped quotations keep the conservative check.
+Opposite definite verdicts on identical statements are withheld. Original
+review, clock, quotation and source checks still apply. Every answer remains
+provisional pending independent assessment.
+
+Compare `metrics.selection` and `metrics.citations` separately. Withheld
+judgments can retain valid passages. The unchanged scorer leaves correctness
+unset until assessed. This trial does not re-run retrieval or charge its cost.
+
 ## Installed local search
 
 The separate operator path returns a packet only. It requires an initialized
