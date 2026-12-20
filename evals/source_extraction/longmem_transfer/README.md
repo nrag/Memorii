@@ -4,6 +4,31 @@ Use this opt-in experiment in the extraction worktree. The input is the pinned
 public S file from [the holdout protocol](../evidence_holdout.md). No internal
 labels, prompt examples, storage writes or agent adapters are needed.
 
+## Persistent PostgreSQL offline checks
+
+Use a dedicated network-isolated pgvector PostgreSQL 16 container with a
+named data volume, local trust and loopback-only listening. From the repo
+root set `PYTHONPATH=memorii:evals/source_extraction`. The first two commands
+are one-time setup on an empty database. The remaining checks use committed
+tables across independent sessions.
+
+```sh
+dir=evals/source_extraction/longmem_transfer
+python3 -m longmem_transfer.corpus "$DATA" "$DB"
+docker exec -i "$DB" psql -X -U postgres -v ON_ERROR_STOP=1 < "$dir/channels.sql"
+bash "$dir/corpus_models.sh" "$DB" index 352
+docker restart "$DB"
+python3 -m longmem_transfer.check_corpus "$DATA" "$DB"
+docker exec -i "$DB" psql -X -U postgres -v ON_ERROR_STOP=1 < "$dir/check_channels.sql"
+python3 -c 'import json,sys,pathlib; from longmem_transfer.retrieve import dataset; print(json.dumps(dataset(pathlib.Path(sys.argv[1]))[352]["question"]))' "$DATA" | bash "$dir/corpus_models.sh" "$DB" read 352
+```
+
+The index command accepts multiple zero-based history positions. Each
+history commits independently. The smoke check uses a small history with
+both populations. The controlled hint transaction rolls back. These checks
+measure database plumbing only. They do not generate live hints or issue
+answer grades. The existing direct run below still builds temporary indexes.
+
 ## Standard direct run
 
 Use a private new output directory, the pinned public dataset, the Docker
