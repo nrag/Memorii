@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from memorii.core.retrieval.conversation_search import fuse, rank_windows, windows
 from memorii.core.retrieval.indexed_search import (
     Turn,
     expand,
@@ -79,3 +80,35 @@ def test_unranked_neighbor_can_close_one_bridge_and_open_another():
     assert final.messages == (first.message, follow.message)
     assert [g.identifier for g in final.gaps] == ["F3"]
     assert final.limitations == ("incomplete_support",)
+
+
+def test_interleaved_windows_and_best_rank_only():
+    turns = tuple(Turn(message(i), str(i % 2), i // 2) for i in range(8))
+    population = windows(turns, NOW)
+    assert [w.members for w in population] == [
+        ("000", "002", "004"),
+        ("004", "006"),
+        ("001", "003", "005"),
+        ("005", "007"),
+    ]
+    scores = {w.document.source_id: 1 / i for i, w in enumerate(population, 1)}
+    ranked = rank_windows(population, "question", scores)
+    combined = fuse({"007": 1.0}, ranked)
+    assert combined["004"] == combined["000"] == 1 / 11
+    assert combined["007"] == 1 / 11 + 1 / 14
+    with pytest.raises(ValueError):
+        windows(turns + (turns[-1],), NOW)
+
+
+def test_window_depth_and_rank_contract():
+    population = windows(tuple(Turn(message(i), "one", i) for i in range(27)), NOW)
+    assert len(population) == 13
+    scores = {w.document.source_id: 1 / i for i, w in enumerate(population[:12], 1)}
+    assert len(rank_windows(population, "query", scores).members) == 12
+    key = population[0].document.source_id
+    for value in (True, float("nan"), 0.5, 0.0):
+        with pytest.raises(ValueError):
+            rank_windows(population, "query", {**scores, key: value})
+    scores["unbound"] = scores.pop(key)
+    with pytest.raises(ValueError):
+        rank_windows(population, "query", scores)

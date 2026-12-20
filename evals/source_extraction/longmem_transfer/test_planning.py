@@ -14,7 +14,7 @@ from .indexed import IndexedReader
 from .planning import plan
 from .retrieve import eligible
 from .standard import Dispatch, manifest
-from .test_indexed import respond
+from .test_indexed import respond, window_stub
 from .test_transfer import sample, stub
 
 
@@ -30,7 +30,7 @@ def proposal(**updates):
     }
 
 
-def example():
+def example(*, separate_payment=False):
     row = sample()
     row["question"] = "What is the approved total?"
     row["haystack_sessions"][2] = []
@@ -42,6 +42,10 @@ def example():
         ],
         {"role": "user", "content": "Final payment reached thirty."},
     ]
+    if separate_payment:
+        # Keep the empty follow-up fixture independent of the final window.
+        row["haystack_dates"][2] = row["haystack_dates"][1]
+        row["haystack_sessions"][2] = [row["haystack_sessions"][1].pop()]
     return history(row)
 
 
@@ -82,7 +86,7 @@ def test_full_pool_one_grounded_search_then_rerank(tmp_path):
     with Journal(
         tmp_path / "calls", run="fixture", model="fixture", budget=BUDGET, send=send
     ) as journal:
-        result = IndexedReader(journal, backend).retrieve(public)
+        result = IndexedReader(journal, backend, window_stub).retrieve(public)
         p = result.packet
         assert p.planning == "admitted"
         (step,) = p.seed.rounds
@@ -108,11 +112,10 @@ def test_full_pool_one_grounded_search_then_rerank(tmp_path):
 def test_selected_semantic_distractor_does_not_resolve_gap(tmp_path):
     row = sample()
     row["question"] = "What is the approved total?"
-    row["haystack_sessions"][2] = []
-    row["haystack_sessions"][1] = [
-        {"role": "user", "content": "Approved under Cedar."},
-        {"role": "assistant", "content": "Lunch tomorrow."},
-    ]
+    # A same-session pair would already surface the distractor before planning.
+    row["haystack_dates"][2] = row["haystack_dates"][1]
+    row["haystack_sessions"][1] = [{"role": "user", "content": "Approved under Cedar."}]
+    row["haystack_sessions"][2] = [{"role": "assistant", "content": "Lunch tomorrow."}]
     public = history(row)
 
     def backend(operation, query, rows):
@@ -128,7 +131,7 @@ def test_selected_semantic_distractor_does_not_resolve_gap(tmp_path):
     with Journal(
         tmp_path / "calls", run="fixture", model="fixture", budget=BUDGET, send=send
     ) as journal:
-        packet = IndexedReader(journal, backend).retrieve(public).packet
+        packet = IndexedReader(journal, backend, window_stub).retrieve(public).packet
         assert packet.planning == "admitted" and not packet.gaps
         assert len(packet.seed.messages) == 2
         assert packet.limitations == ("incomplete_support", "follow_up_exhausted")
@@ -154,7 +157,7 @@ def test_support_outside_top_twelve_suppresses_search(tmp_path):
     with Journal(
         tmp_path / "log", run="fixture", model="fixture", budget=BUDGET, send=send
     ) as journal:
-        p = IndexedReader(journal, backend).retrieve(public).packet
+        p = IndexedReader(journal, backend, window_stub).retrieve(public).packet
         assert p.planning == "satisfied" and not p.seed.rounds
         assert scores == [public.question]
 
@@ -195,7 +198,7 @@ def test_no_search_when_unbound(tmp_path, updates, expected):
     with Journal(
         tmp_path / "log", run="fixture", model="fixture", budget=BUDGET, send=send
     ) as journal:
-        result = IndexedReader(journal, backend).retrieve(public)
+        result = IndexedReader(journal, backend, window_stub).retrieve(public)
         assert result.packet.planning == expected
         assert result.packet.seed.messages and not result.packet.seed.rounds
         assert searches == [public.question]
@@ -254,7 +257,7 @@ def test_terra_run_plans_with_luna_and_reuses_only_exact_pool(tmp_path, monkeypa
 
 @pytest.mark.parametrize("failure", ["score", "rerank", "empty", "malformed"])
 def test_failure_preserves_initial_selection(tmp_path, failure):
-    public = example()
+    public = example(separate_payment=True)
     events = []
 
     def backend(operation, query, rows):
@@ -280,7 +283,7 @@ def test_failure_preserves_initial_selection(tmp_path, failure):
     with Journal(
         tmp_path / "log", run="fixture", model="fixture", budget=BUDGET, send=send
     ) as journal:
-        p = IndexedReader(journal, backend).retrieve(public).packet
+        p = IndexedReader(journal, backend, window_stub).retrieve(public).packet
         assert p.seed.messages == eligible(public)[:12]
         assert len(p.seed.rounds) == int(failure != "malformed")
         if failure == "malformed":

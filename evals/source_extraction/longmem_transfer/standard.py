@@ -14,7 +14,7 @@ from evidence_holdout import history
 from evidence_reading.__main__ import _keychain_secret
 from evidence_reading.attempts import Budget, Call, Journal, Luna, Receipt
 from evidence_reading.run import BUDGET, write
-from memorii.core.retrieval import indexed_search
+from memorii.core.retrieval import conversation_search, indexed_search
 from memorii.core.retrieval.message_records import digest
 
 from .compare import evaluate
@@ -76,6 +76,7 @@ class Dispatch:
 def manifest(reader: str) -> dict:
     inputs = [
         Path(indexed_search.__file__),
+        Path(conversation_search.__file__),
         Path(extraction_openrouter.__file__),
         Path(jury_openrouter.__file__),
         *sorted(ROOT.glob("*.py")),
@@ -100,7 +101,13 @@ def manifest(reader: str) -> dict:
         "planner": asdict(MODELS["luna"]),
         "reader": asdict(READERS[reader]),
         "grader": asdict(MODELS["luna"]),
-        "indexes": ["qa", "entities"],
+        "indexes": ["qa", "entities", "conversation"],
+        "conversation": {
+            "width": conversation_search.WIDTH,
+            "stride": conversation_search.STRIDE,
+            "depth": conversation_search.DEPTH,
+            "offset": conversation_search.OFFSET,
+        },
         "cutoff": 0.95,
         "max_messages": 32,
         "max_bytes": 24000,
@@ -161,8 +168,8 @@ def run(data: Path, out: Path, dispatch: Dispatch, cap: float) -> None:
             raise RuntimeError(journal.stopped)
         results = []
         try:
-            with models() as invoke:
-                direct = IndexedReader(journal, invoke)
+            with models() as invoke, models() as window_backend:
+                direct = IndexedReader(journal, invoke, window_backend)
                 for i, row in enumerate(rows):
                     item = collect_one(direct, row, out, i)
                     sealed(out / f"assessment-{i:03d}.json", item)

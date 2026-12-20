@@ -65,6 +65,41 @@ access to later messages. Validate index-only hits, independent empty and
 rejected hints, interleaved conversations, truncation, clock cuts, reader
 isolation, provider failure and replay before claiming local readiness.
 
+### Conversation discovery before reranking
+
+Standard direct retrieval searches conversations by default, independently
+of individual message matches. IndexedReader uses the same authorized,
+clock-filtered, validated turns as message search. Group by trusted
+conversation in first appearance order, preserving turn order. Take three
+visible turns at a time, advance by two and include a final pair. Skip
+singletons, already indexed as messages. Join original texts with newlines.
+Bind each temporary window ID to its conversation, ordered positions and
+original versions. Do not infer reply edges or index generated text here.
+
+For each question build a separate temporary population through a second
+local models session using the same PostgreSQL BM25 and ColBERTv2 MaxSim
+fusion as message search. Reuse both sessions across questions, rebuilding
+populations per snapshot. No extra provider calls. Search both populations
+for each original query, part and accepted Luna follow-up. Require exactly
+min(12, window count) distinct visible window IDs scored once each with
+reciprocal ranks 1 through that count. Project them onto original IDs.
+Give each member only its best window rank
+per query. Combine reciprocal ranks (offset ten) with the independent message
+backend ranking, breaking ties by source ID. Feed that union to the existing
+semantic candidate input before admission, alongside the unchanged literal,
+metadata, lexical, Q&A and entity channels. Window membership cannot satisfy
+an evidence requirement. Rerank only originals. Preserve the 24 candidate,
+12 seed and 32 expanded message limits and original-only citation checks.
+
+Record the window count and ordered hit membership by query ordinal, without
+text, in the retrieval record. Validate membership against the same snapshot
+on replay. Bind the channel and its implementation to the run manifest.
+Skip window backend requests for zero windows. Reject incomplete builds,
+unknown IDs and missing or invalid rankings for nonempty windows. Stop or mark
+retrieval degraded and withhold grading on failure. Never reuse another
+question's windows. This trial adds local compute and memory. Measure answer
+quality separately from the ability to recover a missed original.
+
 ### One planned follow-up in standard direct retrieval
 
 After the initial Qwen3 ranking and before conversation expansion, the

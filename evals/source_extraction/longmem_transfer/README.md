@@ -13,6 +13,14 @@ entry. A full run can generate one discovery request per eligible turn for
 each history, plus planning, reading, grading and retries. Previous reader-only cost
 estimates do not cover this work.
 
+Conversation search runs by default in a second local Docker scoring session.
+It uses more memory and CPU but adds no provider requests. PostgreSQL BM25
+and ColBERTv2 search overlapping three-turn windows within each conversation
+(stride two, including a final pair). Each message contributes at most once
+per window ranking. Qwen3, Luna and the grader see only original messages.
+The search record's `conversation` entry lists the number of windows and
+ranked member IDs for each search in order. Singletons use message search.
+
 Luna checks the initial ranked originals once per eligible question, including
 when Terra reads. It can request one grounded follow-up using the same indexes.
 Identifier searches share this allowance. Qwen3 reranks the combined pool

@@ -29,7 +29,7 @@ from memorii.core.retrieval.message_search import (
     identifier_gaps,
     search_synthetic,
 )
-from memorii.core.retrieval.planner import RetrievalPlanner
+from memorii.core.retrieval.planner import RetrievalPlanner, split_question
 from memorii.domain.retrieval import RetrievalScope
 
 from .evidence_selection import select, tokens
@@ -260,6 +260,17 @@ def expand(
     return IndexedPacket(seed, messages, tuple(limitations), gaps, qa_sources, entity_sources, planning)
 
 
+_LIMITS = SearchLimits(1024, 4096, 24, 12, 24000, 2, 1, 4)
+
+
+def search_queries(query: str) -> tuple[str, ...]:
+    """Ordered unique queries used for planning and replay."""
+    unique = {_canonical(query): query}
+    for part in split_question(query)[: _LIMITS.rewrites]:
+        unique.setdefault(_canonical(part), part)
+    return tuple(unique.values())
+
+
 def search_indexed(
     query: str,
     turns: tuple[Turn, ...],
@@ -275,7 +286,7 @@ def search_indexed(
     if policy.cutoff < 0.95:
         raise ValueError("Entity confidence cutoff must be at least 0.95")
     messages = tuple(t.message for t in turns)
-    limits = SearchLimits(1024, 4096, 24, 12, 24000, 2, 1, 4)
+    limits = _LIMITS
     plan = RetrievalPlanner().message_plan(query, RetrievalScope(task_id=policy.scope), limits)
     qa_sources = entity_sources = 0
     hints = {}
@@ -306,9 +317,6 @@ def search_indexed(
     if messages and "optional_channel_unavailable" not in seed.limitations:
         # The initial scan cannot spend the planner's round on a literal lookup.
         seed = replace(seed, limitations=tuple(f for f in seed.limitations if f != "follow_up_exhausted"))
-        needs = {_canonical(query): query}
-        for part in plan.parts[: limits.rewrites]:
-            needs.setdefault(_canonical(part), part)
         snapshot = _Snapshot({m.source_id: m for m in messages}, hints, (), True, limits)
-        seed, status = _follow_up(seed, tuple(needs.values()), snapshot, planner, scorer, rerank)
+        seed, status = _follow_up(seed, search_queries(query), snapshot, planner, scorer, rerank)
     return expand(turns, seed, query, qa_sources=qa_sources, entity_sources=entity_sources, planning=status)

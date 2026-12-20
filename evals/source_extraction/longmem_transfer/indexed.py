@@ -10,11 +10,13 @@ from evidence_holdout import History
 from evidence_reading.attempts import Journal, Luna
 from evidence_reading.projections import build, registration
 from grounded_reader import Reader, Reading
+from memorii.core.retrieval import conversation_search as conversations
 from memorii.core.retrieval.indexed_search import (
     IndexedPacket,
     Turn,
     expand,
     search_indexed,
+    search_queries,
     validate_turns,
 )
 from memorii.core.retrieval.message_records import (
@@ -89,6 +91,8 @@ def discover(
 class Retrieval:
     capture_id: str
     packet: IndexedPacket
+    window_count: int
+    rankings: tuple[conversations.WindowRanking, ...]
 
     def verify(self, public: History) -> tuple[Message, ...]:
         turns = capture(public)
@@ -113,12 +117,35 @@ class Retrieval:
             "semantic",
         } <= set(p.seed.channels):
             raise ValueError("Incomplete retrieval cannot be graded")
+        population = conversations.windows(turns, stamp(public.clock))
+        by_members = {w.members: w.document.source_id for w in population}
+        queries = search_queries(public.question) + tuple(
+            r.attempt.query for r in p.seed.rounds
+        )
+        if not population:
+            queries = ()
+        if self.window_count != len(population) or len(queries) != len(self.rankings):
+            raise ValueError("Incomplete conversation search")
+        for query, ranking in zip(queries, self.rankings, strict=True):
+            scores = {
+                by_members[group]: 1.0 / rank
+                for rank, group in enumerate(ranking.members, 1)
+                if group in by_members
+            }
+            if conversations.rank_windows(population, query, scores) != ranking:
+                raise ValueError("Changed conversation ranking")
         return p.messages
 
     def record(self) -> dict:
         p = self.packet
         return {
             "snapshot": self.capture_id,
+            "conversation": {
+                "windows": self.window_count,
+                "rankings": [
+                    [list(group) for group in r.members] for r in self.rankings
+                ],
+            },
             "planning": p.planning,
             "follow_ups": [
                 {
@@ -130,7 +157,8 @@ class Retrieval:
                 }
                 for r in p.seed.rounds
             ],
-            "channels": list(p.seed.channels),
+            "channels": list(p.seed.channels)
+            + (["conversation"] if self.rankings else []),
             "discarded": p.seed.discarded,
             "qa_sources": p.qa_sources,
             "entity_sources": p.entity_sources,
@@ -143,9 +171,10 @@ class Retrieval:
 
 
 class IndexedReader:
-    def __init__(self, journal: Journal, backend: Backend):
+    def __init__(self, journal: Journal, backend: Backend, window_backend: Backend):
         self.journal = journal
         self.backend = backend
+        self.window_backend = window_backend
 
     def retrieve(self, public: History) -> Retrieval:
         turns = capture(public)
@@ -164,6 +193,13 @@ class IndexedReader:
             count = self.backend("build", "", tuple(t.message for t in turns))
             if type(count) is not int or count < len(turns):
                 raise ValueError("Incomplete original index")
+        population = conversations.windows(turns, stamp(public.clock))
+        documents = tuple(w.document for w in population)
+        rankings: list[conversations.WindowRanking] = []
+        if documents:
+            chunks = self.window_backend("build", "", documents)
+            if type(chunks) is not int or chunks < len(documents):
+                raise ValueError("Incomplete conversation index")
         index = discover(turns, policy, self.journal)
 
         def scores(
@@ -176,6 +212,13 @@ class IndexedReader:
                 m.source_id for m in rows
             }:
                 raise ValueError("Missing model rankings")
+            if operation == "score" and documents:
+                reply = self.window_backend("score", query, documents)
+                if not isinstance(reply, dict):
+                    raise ValueError("Missing conversation rankings")
+                rank = conversations.rank_windows(population, query, reply)
+                rankings.append(rank)
+                return conversations.fuse(values, rank)
             return values
 
         packet = search_indexed(
@@ -190,7 +233,7 @@ class IndexedReader:
             scorer=lambda q, rows: scores("score", q, rows),
             rerank=lambda q, rows: scores("rerank", q, rows),
         )
-        return Retrieval(identity, packet)
+        return Retrieval(identity, packet, len(population), tuple(rankings))
 
     def read(self, public: History, result: Retrieval) -> Reading:
         originals = result.verify(public)

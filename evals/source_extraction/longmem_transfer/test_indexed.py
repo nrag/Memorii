@@ -16,6 +16,10 @@ from .standard import MODELS, READERS, Dispatch, collect_one, manifest
 from .test_transfer import sample, stub
 
 
+def window_stub(operation, query, rows):
+    return stub(operation, query, rows if operation == "build" else rows[:12])
+
+
 def respond(call, budget):
     if call.stage == "plan":
         return Receipt(
@@ -66,7 +70,7 @@ def test_independent_hits_and_model_isolation(tmp_path):
     path = tmp_path / "journal"
     with Journal(path, run="trial", model="luna", budget=BUDGET, send=respond) as j:
         for query, channel in [("parcels", "qa"), ("courier", "entities")]:
-            direct = IndexedReader(j, no_hits)
+            direct = IndexedReader(j, no_hits, window_stub)
             row = sample()
             row["haystack_sessions"][2][0]["content"] = "Tell me more."
             public = replace(history(row), question=query)
@@ -93,7 +97,7 @@ def test_only_future_history_never_sends_originals(tmp_path):
     with Journal(
         tmp_path / "empty", run="trial", model="fixture", budget=BUDGET, send=unexpected
     ) as journal:
-        result = IndexedReader(journal, unexpected).retrieve(public)
+        result = IndexedReader(journal, unexpected, unexpected).retrieve(public)
         assert result.verify(public) == ()
         assert "incomplete_support" in result.packet.limitations
 
@@ -120,7 +124,7 @@ def test_full_expansion_to_reader_and_grade(tmp_path):
         with Journal(
             folder / "ledger", run="trial", model=reader, budget=BUDGET, send=observe
         ) as journal:
-            direct = IndexedReader(journal, stub)
+            direct = IndexedReader(journal, stub, window_stub)
             p = direct.retrieve(history(row))
             assert len(p.packet.messages) == 32 and len(p.packet.seed.candidates) == 24
             assert len(p.packet.seed.messages) == 12
@@ -149,7 +153,7 @@ def test_missing_discovery_withholds_grades(tmp_path):
     with Journal(
         tmp_path / "log", run="trial", model="fixture", budget=BUDGET, send=fail
     ) as j:
-        direct = IndexedReader(j, stub)
+        direct = IndexedReader(j, stub, window_stub)
         with pytest.raises(RuntimeError, match="Incomplete"):
             collect_one(direct, sample(), tmp_path, 0)
         assert j.totals()["attempts"] == BUDGET.per_request
@@ -165,7 +169,7 @@ def test_discovery_and_grader_stay_fixed():
         != a["reader"]["slug"]
     )
     assert {**a, "reader": b["reader"]} == b
-    assert a["indexes"] == ["qa", "entities"]
+    assert a["indexes"] == ["qa", "entities", "conversation"]
 
 
 @pytest.mark.parametrize("role", ["reader", "discovery"])
