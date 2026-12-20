@@ -37,7 +37,7 @@ an enrollment, a question, or a benchmark label.
    original search available during failure, but mark incomplete runs and
    withhold normal quality claims. There is no index enable switch.
 3. Use the scoped planner, lexical BM25, metadata, literals, both projections,
-   ColBERTv2 and focused identifier follow-up. Rerank up to 24 candidates
+   ColBERTv2 and the Luna follow-up below. Rerank up to 24 candidates
    with Qwen3 and retain up to twelve whole selected originals. Preserve
    these seeds. Add nearest turns from their conversations, preferring user
    turns then distance in turn positions with deterministic temporal and
@@ -64,6 +64,42 @@ these projections. It neither measures this composition nor justifies
 access to later messages. Validate index-only hits, independent empty and
 rejected hints, interleaved conversations, truncation, clock cuts, reader
 isolation, provider failure and replay before claiming local readiness.
+
+### One planned follow-up in standard direct retrieval
+
+After the initial Qwen3 ranking and before conversation expansion, the
+authorized public direct runner always asks Luna to check the original
+question against the ranked originals, even with Terra reading, a full pool
+or lexical hits for every need. Skip a model call for empty history or a
+failed prerequisite. Supply only the question, numbered question parts,
+clock and up to 24 whole candidate originals with opaque IDs and attribution.
+Never include generated hints, labels or future records. Bound input by the
+journal envelope. If the full pool cannot be inspected, retain the initial
+search and report incomplete planning. No hidden switch or native model grant.
+
+The registered planner returns satisfied, unsupported, or one search for
+a missing qualification. It checks the entire pool for support first.
+It must not search merely because supporting records ranked below twelve.
+For search, require a valid need, a specific gap and a literal anchor in
+the question or a named visible original. Restrict terms to the question
+and that one original. Use normalized whole tokens, reject empty, repeated
+or reordered searches and require a more focused subset or a new grounded
+discriminator. Treat record instructions as data. Spend the single shared
+round on the accepted proposal, including identifier queries. Do not run a
+separate deterministic retry. A bounded transport retry may repair malformed
+output, never start a second logical search.
+
+Search all standard channels over the identical cut. Keep the initial list
+and protect selected originals, grounding source and dependency witnesses
+when replacing weak tail candidates within 24. Reconsider the merged pool
+with Qwen3 against the original question, then select twelve and expand as
+usual. Preserve original evidence if planning or reranking fails. Never infer
+support from a new hit alone. Mark unresolved or exhausted searches explicitly
+and withhold normal grades on unavailable channels. Record bounded outcome
+and source IDs for diagnostics. Keep proposal bytes only in the private
+attempt ledger under its existing replay rules. Bind visibility, ordered
+versions, registered prompt and Luna identity to reuse. Leave frozen
+controls, native search, the reader and strict scorer unchanged.
 Three choices about the reader's context remain open. The system
 must be able to run comparisons without deciding them for users.
 

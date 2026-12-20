@@ -53,7 +53,16 @@ def test_missing_index_is_degraded():
     def scorer(_q, rows):
         return {m.source_id: 1.0 for m in rows}
 
-    packet = search_indexed("alpha", turns, reference_time=NOW, policy=policy, index=None, scorer=scorer, rerank=scorer)
+    packet = search_indexed(
+        "alpha",
+        turns,
+        reference_time=NOW,
+        policy=policy,
+        index=None,
+        scorer=scorer,
+        rerank=scorer,
+        planner=lambda *_: pytest.fail("No planning on unavailable indexes"),
+    )
     assert "optional_channel_unavailable" in packet.limitations
     assert (packet.qa_sources, packet.entity_sources) == (0, 0)
 

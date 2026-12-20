@@ -10,8 +10,16 @@ Use a private new output directory, the pinned public dataset, the Docker
 worker and checkpoints described below, and a separately approved dollar
 limit. The runner reads OPENROUTER_API_KEY or the dedicated Mac Keychain
 entry. A full run can generate one discovery request per eligible turn for
-each history, plus reading, grading and retries. Previous reader-only cost
+each history, plus planning, reading, grading and retries. Previous reader-only cost
 estimates do not cover this work.
+
+Luna checks the initial ranked originals once per eligible question, including
+when Terra reads. It can request one grounded follow-up using the same indexes.
+Identifier searches share this allowance. Qwen3 reranks the combined pool
+against the original question before conversation expansion. Inspect
+`planning` and `follow_ups` in each search record. Missing planning retains
+the original evidence for diagnostics and prevents normal grading. Use a new
+output directory for this version.
 
 ```sh
 export PYTHONPATH=memorii:evals/source_extraction PYTHONDONTWRITEBYTECODE=1

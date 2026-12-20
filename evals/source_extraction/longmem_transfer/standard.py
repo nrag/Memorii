@@ -37,7 +37,7 @@ class Dispatch:
         self._secret = secret
 
     def __call__(self, call: Call, budget: Budget) -> Receipt:
-        if call.stage in ("hints", "assess") or self.reader == READERS["luna"]:
+        if call.stage in ("hints", "plan", "assess") or self.reader == READERS["luna"]:
             return self.luna(call, budget)
         gateway = Gateway(self.reader, "low")
         reply = gateway(
@@ -97,6 +97,7 @@ def manifest(reader: str) -> dict:
         "contracts": config["reader"],
         "implementation": code,
         "discovery": asdict(MODELS["luna"]),
+        "planner": asdict(MODELS["luna"]),
         "reader": asdict(READERS[reader]),
         "grader": asdict(MODELS["luna"]),
         "indexes": ["qa", "entities"],

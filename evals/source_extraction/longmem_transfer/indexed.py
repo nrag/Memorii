@@ -27,6 +27,7 @@ from memorii.core.retrieval.message_records import (
 )
 from memorii.core.retrieval.planner import split_question
 
+from .planning import plan
 from .retrieve import LIMITS, eligible, key, stamp
 
 Backend = Callable[[str, str, tuple[Message, ...]], int | dict[str, float]]
@@ -101,6 +102,7 @@ class Retrieval:
                 public.question,
                 qa_sources=p.qa_sources,
                 entity_sources=p.entity_sources,
+                planning=p.planning,
             )
             != p
         ):
@@ -117,6 +119,17 @@ class Retrieval:
         p = self.packet
         return {
             "snapshot": self.capture_id,
+            "planning": p.planning,
+            "follow_ups": [
+                {
+                    "need": r.attempt.need,
+                    "source": r.attempt.source_id,
+                    "stop": r.stop,
+                    "admitted": list(r.admitted),
+                    "displaced": list(r.displaced),
+                }
+                for r in p.seed.rounds
+            ],
             "channels": list(p.seed.channels),
             "discarded": p.seed.discarded,
             "qa_sources": p.qa_sources,
@@ -171,6 +184,9 @@ class IndexedReader:
             reference_time=stamp(public.clock),
             policy=policy,
             index=index,
+            planner=lambda needs, originals: plan(
+                self.journal, identity, public.clock, needs, originals
+            ),
             scorer=lambda q, rows: scores("score", q, rows),
             rerank=lambda q, rows: scores("rerank", q, rows),
         )

@@ -17,6 +17,13 @@ from .test_transfer import sample, stub
 
 
 def respond(call, budget):
+    if call.stage == "plan":
+        return Receipt(
+            b'{"decision":"satisfied","need":0,"gap":"","query":"","anchor":"","source_id":""}',
+            1,
+            1,
+            0.0,
+        )
     if call.stage != "hints":
         return exercise(call, budget)
     request = json.loads(call.user)
@@ -127,7 +134,7 @@ def test_full_expansion_to_reader_and_grade(tmp_path):
             result = collect_one(direct, row, folder, 0)
             assert "grade" in result["strict"]
             assert result["retrieval"]["size"] == 32
-            assert journal.totals()["reused"] == 41
+            assert journal.totals()["reused"] == 42
     assert (
         len(visible) == 2
         and visible[0] == visible[1]
@@ -152,7 +159,11 @@ def test_missing_discovery_withholds_grades(tmp_path):
 def test_discovery_and_grader_stay_fixed():
     a, b = manifest("luna"), manifest("terra")
     assert Dispatch("fixture").reader.slug == a["reader"]["slug"]
-    assert Dispatch("fixture", "terra").reader.slug == b["reader"]["slug"] != a["reader"]["slug"]
+    assert (
+        Dispatch("fixture", "terra").reader.slug
+        == b["reader"]["slug"]
+        != a["reader"]["slug"]
+    )
     assert {**a, "reader": b["reader"]} == b
     assert a["indexes"] == ["qa", "entities"]
 
@@ -161,12 +172,20 @@ def test_discovery_and_grader_stay_fixed():
 def test_same_slug_version_change_blocks_resume(role, tmp_path, monkeypatch):
     path = tmp_path / "ledger"
     reader = READERS["terra"].slug
-    with Journal(path, run=digest(manifest("terra")), model=reader, budget=BUDGET, send=respond):
+    with Journal(
+        path, run=digest(manifest("terra")), model=reader, budget=BUDGET, send=respond
+    ):
         pass
     registry, name = (READERS, "terra") if role == "reader" else (MODELS, "luna")
     monkeypatch.setitem(registry, name, replace(registry[name], canonical="changed"))
     with (
         pytest.raises(ValueError, match="Changed run"),
-        Journal(path, run=digest(manifest("terra")), model=reader, budget=BUDGET, send=respond),
+        Journal(
+            path,
+            run=digest(manifest("terra")),
+            model=reader,
+            budget=BUDGET,
+            send=respond,
+        ),
     ):
         pytest.fail("Version change accepted")
