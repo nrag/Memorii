@@ -6,7 +6,7 @@ import hashlib
 import re
 from collections.abc import Callable
 from datetime import datetime
-from typing import TypeVar
+from typing import TypeVar, get_args
 
 from memorii.core.retrieval.evidence_selection import identifiers
 from memorii.core.retrieval.message_records import Link, Message, text, utc
@@ -21,6 +21,7 @@ from .models import (
     Drafts,
     Judgment,
     Lineages,
+    Locations,
     Mode,
     Navigation,
     Observation,
@@ -30,8 +31,12 @@ from .models import (
     Reviews,
     Route,
     Stage,
+    Timeline,
+    TimelineReading,
+    Trial,
     Verdict,
 )
+from .timeline import locate, organize
 from .transport import Reply, decode, render
 
 Transport = Callable[[Request], bytes | None]
@@ -99,7 +104,13 @@ class Reader:
         links: tuple[Link, ...] = (), statements: tuple[str, ...] = (), parts: tuple[str, ...] = (),
         mode: Mode = "routed", language: str | None = None, limitations: tuple[str, ...] = (),
         identifier_gaps: tuple[IdentifierGap, ...] = (), evidence_aware: bool = False,
+        trial: Trial | None = None,
+        use_locations: bool = False,
     ) -> Reading:
+        if type(use_locations) is not bool or (use_locations and trial not in ("timeline", "combined")):
+            raise ValueError("Whole-record cues require a history trial")
+        if trial is not None and (trial not in get_args(Trial) or evidence_aware is not True):
+            raise ValueError("Trials require the evidence-aware reader")
         if mode not in ("draft", "reviewed", "routed", "all") or not text(question) or not utc(reference_time):
             raise ValueError("Invalid reader inputs")
         if not all(isinstance(x, tuple) for x in (messages, links, statements, parts, limitations, identifier_gaps)):
@@ -139,14 +150,17 @@ class Reader:
             links=tuple(Navigation(from_id=e.from_id, to_id=e.to_id, kind=e.kind) for e in links),
             parts=parts, statements=statements, claims=(), candidates=(),
         )
-        return _Run(self._transport, mode, evidence_aware).run(packet, incomplete, identifier_gaps)
+        return _Run(self._transport, mode, evidence_aware, trial).run(
+            packet, incomplete, identifier_gaps, use_locations=use_locations,
+        )
 
 
 class _Run:
-    def __init__(self, transport: Transport, mode: Mode, evidence_aware: bool):
+    def __init__(self, transport: Transport, mode: Mode, evidence_aware: bool, trial: Trial | None = None):
         self.transport = transport
         self.mode = mode
         self.evidence_aware = evidence_aware
+        self.trial: Trial | None = trial
         self.upstream: tuple[str, ...] = ()
         self.checks: list[Check] = []
         self.routes: tuple[Route, ...] = ()
@@ -162,6 +176,7 @@ class _Run:
         try:
             request = render(
                 stage, packet, self.upstream if parents is None else parents, evidence_aware=self.evidence_aware,
+                trial=self.trial,
             )
         except ValueError as exc:
             raise _Incomplete(f"{stage}_withheld") from exc
@@ -180,9 +195,17 @@ class _Run:
         self.upstream += (hashlib.sha256(raw).hexdigest(),)
         return batch
 
-    def run(self, packet: Observation, incomplete_support: bool, dependencies: tuple[IdentifierGap, ...]) -> Reading:
+    def run(
+        self, packet: Observation, incomplete_support: bool, dependencies: tuple[IdentifierGap, ...],
+        *, use_locations: bool = False,
+    ) -> Reading:
         try:
-            draft = self.call("draft", packet, Drafts)
+            history = None
+            if use_locations:
+                history = locate(packet, self.call("locate", packet, Locations))
+            elif self.trial in ("timeline", "combined"):
+                history = organize(packet, self.call("timeline", packet, Timeline))
+            draft = self.call("draft", history or packet, Drafts)
             visible = {m.source_id for m in packet.messages}
             claims = tuple(
                 Judgment(
@@ -214,11 +237,14 @@ class _Run:
             for c in packet.claims
         )
         covered = {c.part for c in answers}
-        return Reading(
+        result = Reading(
             complete=True, failure=None, judgments=answers,
             uncovered=tuple(part for i, part in enumerate(packet.parts, 1) if i not in covered),
             routes=self.routes, checks=tuple(self.checks),
         )
+        if history is not None:
+            return TimelineReading(**result.model_dump(), history=history.history)
+        return result
 
     def citations(self, packet: Observation, draft: Drafts) -> Observation:
         chains = {c.ordinal: c for c in self.call("passages", packet, Chains).claims}

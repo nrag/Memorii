@@ -11,6 +11,59 @@ and [storage, section 1.4](memorii_storage_details.md). Current interfaces keep
 their behavior. The managed operator has a deterministic opt-in search.
 The synthetic direct classes also exercise learned channels and the reader.
 [Retrieval ownership](message_retrieval_ownership.md) describes their boundaries.
+
+## Standard indexed retrieval and bounded conversation context
+
+This section governs new, authorized direct runs. Historical comparisons
+retain their original inputs and limits. Keep private native search local
+under the processing boundary below. Never infer a model grant from a key,
+an enrollment, a question, or a benchmark label.
+
+1. Capture a single authorized history at the question clock. Bind the task,
+   branch, ordered original versions and trusted conversation membership with
+   turn positions. Exclude future and out-of-scope records before generation,
+   term statistics, ranking and expansion. Reject duplicate positions, missing
+   membership or changed snapshots. A channel, speaker or timestamp alone
+   cannot establish conversation identity.
+2. Standard runs always generate contextual questions and answers and
+   independent entity mentions using the registered discovery contract and
+   the preceding ten visible originals in that conversation at most. Bind
+   trusted membership and ordinals to the snapshot and replay. Independently
+   matching conversations can both contribute seeds. Bind generation to policy,
+   exact prefix, model and prompt. Use existing occurrence validation and a
+   confidence cutoff of 0.95 for entities. Publish both channels even when
+   one legitimately yields zero terms. Report channel names, accepted
+   coverage and discards. Never expose generated prose to a reader. Keep
+   original search available during failure, but mark incomplete runs and
+   withhold normal quality claims. There is no index enable switch.
+3. Use the scoped planner, lexical BM25, metadata, literals, both projections,
+   ColBERTv2 and focused identifier follow-up. Rerank up to 24 candidates
+   with Qwen3 and retain up to twelve whole selected originals. Preserve
+   these seeds. Add nearest turns from their conversations, preferring user
+   turns then distance in turn positions with deterministic temporal and
+   source ties. Stop at 32 originals or 24,000 UTF-8 text bytes total. Skip
+   oversized additions, report clipping and keep chronological order.
+   Record seeds and expansion separately. Preserve support limitations and
+   recompute identifier gaps using ranked candidates plus all added originals.
+   Reconstruct the expansion from the seeds and snapshot before reading or
+   grading. Keep the twelve-turn historical verifier separate. Expansion cannot
+   authorize a new source or prove a claim.
+4. Use Luna as the default reader. Allow explicit Terra selection for more
+   demanding reads without changing discovery, ranking, clock or grading.
+   No automatic routing or silent substitution. Bind actual model identities
+   to receipts and cache keys, retain budget and replay checks and keep
+   strict evidence checking separate from official answer grading.
+5. The LongMemEval direct entrypoint uses this path. Require explicit spend
+   authorization for live runs. Old unindexed runs remain named controls,
+   never implicit fallback. Use separate artifacts and reject mismatched
+   identities on resume. Roll back by reverting the direct composition and
+   discarding derived artifacts. No migration of raw history or graph state.
+
+The previous Terra result (437/500) used expanded benchmark history without
+these projections. It neither measures this composition nor justifies
+access to later messages. Validate index-only hits, independent empty and
+rejected hints, interleaved conversations, truncation, clock cuts, reader
+isolation, provider failure and replay before claiming local readiness.
 Three choices about the reader's context remain open. The system
 must be able to run comparisons without deciding them for users.
 

@@ -7,6 +7,7 @@ from time import monotonic
 
 from evidence_labeling import Case
 from grounded_reader import Mode, Reader, Reading
+from grounded_reader.models import Trial
 from memorii.core.retrieval.evidence_selection import SelectionMode
 from memorii.core.retrieval.message_records import (
     Index,
@@ -261,6 +262,8 @@ class DirectComparison:
         self, case: Case, snap: Snapshot, name: str, mode: Mode, result: SearchResult, retrieval_seconds: float,
         *, parts: tuple[str, ...] | None = None, identifier_gaps: tuple[IdentifierGap, ...] = (),
         evidence_aware: bool = False,
+        trial: Trial | None = None,
+        use_locations: bool = False,
     ) -> Prediction:
         reading = None
         start = monotonic()
@@ -279,5 +282,7 @@ class DirectComparison:
                 limitations=result.limitations,
                 identifier_gaps=identifier_gaps,
                 evidence_aware=evidence_aware,
+                trial=trial,
+                use_locations=use_locations,
             )
         return Prediction(name, result, reading, retrieval_seconds, monotonic() - start)

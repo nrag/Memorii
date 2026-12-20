@@ -5,26 +5,40 @@ from __future__ import annotations
 import json
 from functools import lru_cache
 from pathlib import Path
+from typing import get_args
 
 from memorii.core.prompts.registry import PromptRegistry, RegisteredPromptContract
 from memorii.core.prompts.render import PromptRenderer
-from memorii.core.prompts.runtime_manifest import PromptOwner, PromptSemanticContract, _registration
+from memorii.core.prompts.runtime_manifest import (
+    PromptOwner,
+    PromptSemanticContract,
+    _registration,
+)
 
 from .models import (
     Chains,
     Challenges,
     Comparisons,
     Drafts,
+    Event,
     Input,
     Lineages,
+    Locations,
     Observation,
     Request,
     Reviews,
     Stage,
+    Timeline,
+    TimelineInput,
+    TimelineObservation,
+    Trial,
 )
+from .timeline import locate, organize
 
-Reply = Drafts | Chains | Reviews | Comparisons | Lineages | Challenges
+Reply = Drafts | Chains | Reviews | Comparisons | Lineages | Challenges | Timeline | Locations
 SCHEMAS: dict[Stage, type[Reply]] = {
+    "locate": Locations,
+    "timeline": Timeline,
     "draft": Drafts,
     "passages": Chains,
     "review": Reviews,
@@ -35,10 +49,16 @@ SCHEMAS: dict[Stage, type[Reply]] = {
 
 
 @lru_cache(typed=True)
-def prompt(stage: Stage, *, evidence_aware: bool = False) -> RegisteredPromptContract:
-    if type(evidence_aware) is not bool:
+def prompt(stage: Stage, *, evidence_aware: bool = False, trial: Trial | None = None) -> RegisteredPromptContract:
+    if type(evidence_aware) is not bool or (
+        trial is not None and (not evidence_aware or trial not in get_args(Trial))
+    ):
         raise ValueError("Invalid reader prompt selection")
     version = "v2" if evidence_aware and stage in ("draft", "passages") else "v1"
+    if stage == "draft" and trial:
+        version = {"minimal": "v3", "timeline": "v4", "combined": "v5"}[trial]
+    elif stage == "passages" and trial in ("minimal", "combined"):
+        version = "v3"
     ref = f"message_{stage}:{version}"
     owner = PromptOwner.MEANING_PROBE
     registration = _registration(ref, owner, semantic_contract=PromptSemanticContract.NONE)
@@ -48,9 +68,14 @@ def prompt(stage: Stage, *, evidence_aware: bool = False) -> RegisteredPromptCon
 
 def render(
     stage: Stage, visible: Observation, upstream: tuple[str, ...], *, evidence_aware: bool = False,
+    trial: Trial | None = None,
 ) -> Request:
-    contract = prompt(stage, evidence_aware=evidence_aware)
-    variables = Input(observation=visible).model_dump(mode="json")
+    contract = prompt(stage, evidence_aware=evidence_aware, trial=trial)
+    timed = stage == "draft" and trial in ("timeline", "combined")
+    if timed != isinstance(visible, TimelineObservation):
+        raise ValueError("Unexpected timeline input")
+    envelope = TimelineInput(observation=visible) if isinstance(visible, TimelineObservation) else Input(observation=visible)
+    variables = envelope.model_dump(mode="json")
     rendered = PromptRenderer().render(contract=contract, variables=variables)
     if json.loads(rendered.user) != variables["observation"]:
         raise ValueError("Evidence changed during rendering")
@@ -68,13 +93,29 @@ def _unsupported_number(_: str) -> None:
     raise ValueError("Expected only integer ordinals")
 
 
+_PROFILES: tuple[tuple[bool, Trial | None], ...] = (
+    (False, None), (True, None), (True, "minimal"), (True, "timeline"), (True, "combined"),
+)
+
+
 def decode(request: Request, raw: bytes) -> Reply:
     """Validate before receipting a response. Proof semantics are checked per claim separately."""
     schema = SCHEMAS[request.stage]
-    # Both profiles share schemas. Bind the response to the exact registered text too.
-    visible = Observation.model_validate_json(request.user)
-    variant = request.registration_digest != prompt(request.stage).registration_digest
-    if request != render(request.stage, visible, request.upstream, evidence_aware=variant):
+    # Match the registered input shape as well as the output type and prompt text.
+    for aware, trial in _PROFILES:
+        contract = prompt(request.stage, evidence_aware=aware, trial=trial)
+        if contract.registration_digest == request.registration_digest:
+            break
+    else:
+        raise ValueError("Changed registration")
+    if request.stage == "draft" and trial in ("timeline", "combined"):
+        timed = TimelineObservation.model_validate_json(request.user)
+        original = Observation.model_validate(timed.model_dump(exclude={"history"}))
+        events = tuple(Event.model_validate(c.model_dump(include=set(Event.model_fields))) for c in timed.history)
+        visible = organize(original, Timeline(events=events))
+    else:
+        visible = Observation.model_validate_json(request.user)
+    if request != render(request.stage, visible, request.upstream, evidence_aware=aware, trial=trial):
         raise ValueError("Changed registration")
     if not isinstance(raw, bytes):
         raise ValueError("Expected UTF-8 response bytes")
@@ -88,7 +129,11 @@ def decode(request: Request, raw: bytes) -> Reply:
         parsed = schema.model_validate_json(raw)
     except (ValueError, RecursionError) as exc:
         raise ValueError("Invalid response structure") from exc
-    if isinstance(parsed, Drafts):
+    if isinstance(parsed, Locations):
+        locate(visible, parsed)
+    elif isinstance(parsed, Timeline):
+        organize(visible, parsed)
+    elif isinstance(parsed, Drafts):
         expected = len(visible.statements) if visible.statements else len(parsed.claims)
         for item in parsed.claims:
             if not item.statement.strip() or item.part > len(visible.parts) or not item.explanation.strip():

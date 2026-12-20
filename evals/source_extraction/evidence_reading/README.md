@@ -208,6 +208,43 @@ Compare `metrics.selection` and `metrics.citations` separately. Withheld
 judgments can retain valid passages. The unchanged scorer leaves correctness
 unset until assessed. This trial does not re-run retrieval or charge its cost.
 
+## Compare minimal proof and timelines
+
+Use the previous evidence-aware run and its original focused ranking. Pin the
+digest and predictions SHA-256 of the evidence-aware run. The default verifies
+every control answer offline. Run from the repository root.
+
+```sh
+PYTHONPATH=memorii:evals/source_extraction python3 -B -m evidence_reading.reader_trials \
+  --source "$RANKED_RUN" --baseline "$EVIDENCE_AWARE_RUN" --labels "$APPROVED_WORKBOOK" \
+  --run "$CONTROL_RUN_DIGEST" --predictions "$CONTROL_PREDICTIONS_SHA256" --out "$OUT"
+```
+
+After verifying the control, use a fresh output folder and add `--live` for
+the three new direct Luna arms on approved synthetic data. Each arm keeps
+the same top twelve originals, model, strict proof rules and scorer.
+
+- Minimal proof changes draft and passage construction. It asks which
+  necessary fact or qualification would be lost by removing each source.
+- Timeline indexes literal assertions by question part and attaches original
+  sender and record time. The suggested subject and effective date must be
+  substrings of the bound quote when present. The reader sees these cues
+  only during drafting. Final proof still requires original passages.
+- Combined shares the exact timeline request and receipt and uses the minimal
+  proof instructions. Its elapsed time excludes shared work on a cache hit.
+
+Repeat the same command for exact resume. A failed timeline leaves both
+dependent arms incomplete. Scores are withheld on an incomplete comparison.
+For a separate recovery experiment, add `--recover "$FIRST_PASS"` and
+`--recover-run "$FIRST_PASS_DIGEST"` to the live command with a fresh output
+folder. It verifies the original trial by replay and only revisits exhausted
+timeline requests. The alternative prompt selects whole originals by ID and
+question part. No subject or effective-date text is guessed. Inspect
+`locator_trials` for the affected cells. Compare the common questions
+separately. Sum parent and new spend once. A failed or unknown charge never
+creates new budget. The direct reader and scorer do not import the
+[independent data inventory](../evidence_holdout.md).
+
 ## Installed local search
 
 The separate operator path returns a packet only. It requires an initialized

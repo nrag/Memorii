@@ -19,7 +19,7 @@ from .run import BUDGET, serialized, write
 from .test_comparison import book, controlled
 
 
-def test_ranked_replay_checks_scope_packet_receipts_and_frozen_order(tmp_path):
+def ranked_fixture(tmp_path):
     labels = book(tmp_path / "reviews.json", "hidden reference answer")
     (case,) = load_cases(labels)
     snap = snapshot(case)
@@ -41,6 +41,11 @@ def test_ranked_replay_checks_scope_packet_receipts_and_frozen_order(tmp_path):
     with Journal(source / "attempts.sqlite", run=digest(state), model=TRIAL.model, budget=BUDGET, send=controlled) as j:
         base = DirectComparison(TRIAL, j).read(case, snap, "focused_qwen_12", "routed", result, 0)
     write(source / "predictions.json", [serialized(case, base)])
+    return source, labels, case, messages, order, binding, state
+
+
+def test_ranked_replay_checks_scope_packet_receipts_and_frozen_order(tmp_path):
+    source, labels, case, messages, order, binding, state = ranked_fixture(tmp_path)
     frozen = (source / "predictions.json").read_bytes()
     receipts = (source / "attempts.sqlite").read_bytes()
     kwargs = {"run": digest(state), "predictions": hashlib.sha256(frozen).hexdigest(), "live": False}

@@ -9,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Verdict = Literal["supports", "contradicts", "unresolved"]
 Mode = Literal["draft", "reviewed", "all", "routed"]
-Stage = Literal["draft", "passages", "review", "clock", "continuity", "opposition"]
+Stage = Literal["draft", "passages", "review", "clock", "continuity", "opposition", "timeline", "locate"]
+Trial = Literal["minimal", "timeline", "combined"]
 Ordinal = Annotated[int, Field(gt=0)]
 
 
@@ -150,6 +151,47 @@ class Input(Value):
     observation: Observation
 
 
+EventKind = Literal["report", "correction", "change", "condition", "confirmation", "denial", "other"]
+
+
+class Locator(Value):
+    source: str
+    parts: tuple[Ordinal, ...]
+    kind: EventKind
+
+
+class Locations(Value):
+    records: tuple[Locator, ...]
+
+
+class Event(Value):
+    source: str
+    parts: tuple[Ordinal, ...]
+    quote: str
+    subject: str | None
+    effective: str | None
+    kind: EventKind
+
+
+class Timeline(Value):
+    events: tuple[Event, ...]
+
+
+class Cue(Event):
+    speaker: str | None
+    recorded_at: str
+    recorded_weekday: Ordinal
+    source_time: str | None
+
+
+class TimelineObservation(Observation):
+    history: tuple[Cue, ...]
+
+
+class TimelineInput(Value):
+    observation: TimelineObservation
+
+
 @dataclass(frozen=True)
 class Request:
     stage: Stage
@@ -187,3 +229,7 @@ class Reading(Value):
     routes: tuple[Route, ...]
     checks: tuple[Check, ...]
     provisional: Literal[True] = True
+
+
+class TimelineReading(Reading):
+    history: tuple[Cue, ...]

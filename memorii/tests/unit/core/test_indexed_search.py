@@ -1,0 +1,72 @@
+from datetime import UTC, datetime
+
+import pytest
+from memorii.core.retrieval.indexed_search import (
+    Turn,
+    expand,
+    search_indexed,
+    validate_turns,
+)
+from memorii.core.retrieval.message_records import Message, ProjectionPolicy
+from memorii.core.retrieval.message_search import SearchResult
+
+NOW = datetime(2025, 1, 1, tzinfo=UTC)
+
+
+def message(i, speaker="user", body=None):
+    return Message(f"{i:03}", body or f"Message {i}", NOW, speaker=speaker)
+
+
+def seed(*messages):
+    return SearchResult(tuple(messages), (), (), tuple(m.source_id for m in messages), (), (), (), (), 0)
+
+
+def test_validation_and_expansion():
+    turns = tuple(Turn(message(i), "a", i) for i in range(40))
+    validate_turns(turns, NOW)
+    packet = expand(turns, seed(turns[20].message), "question")
+    assert len(packet.messages) == 32
+    assert packet.messages == tuple(sorted(packet.messages, key=lambda m: m.source_id))
+    assert "context_limited" in packet.limitations
+    with pytest.raises(ValueError):
+        validate_turns((turns[1], turns[0]), NOW)
+    with pytest.raises(ValueError):
+        validate_turns((turns[0], turns[0]), NOW)
+
+
+def test_expansion_conversation_and_byte_limit():
+    turns = (
+        Turn(message(0), "a", 0),
+        Turn(message(1, body="x" * 24001), "a", 1),
+        Turn(message(2), "b", 0),
+        Turn(message(3), "a", 2),
+    )
+    packet = expand(turns, seed(turns[0].message), "question")
+    assert packet.messages == (turns[0].message, turns[3].message)
+    assert "context_limited" in packet.limitations
+
+
+def test_missing_index_is_degraded():
+    turns = (Turn(message(0, body="alpha"), "a", 0),)
+    policy = ProjectionPolicy("scope", "branch", "grant", "gen", "prompt", "context", "confidence", 0.95)
+
+    def scorer(_q, rows):
+        return {m.source_id: 1.0 for m in rows}
+
+    packet = search_indexed("alpha", turns, reference_time=NOW, policy=policy, index=None, scorer=scorer, rerank=scorer)
+    assert "optional_channel_unavailable" in packet.limitations
+    assert (packet.qa_sources, packet.entity_sources) == (0, 0)
+
+
+def test_unranked_neighbor_can_close_one_bridge_and_open_another():
+    first = Turn(message(0, body="R1 points to M2"), "same", 0)
+    other = Turn(message(1, body="R1 points to M2"), "different", 0)
+    follow = Turn(message(2, body="R1 through M2 requires F3"), "same", 1)
+    turns = (first, other, follow)
+    validate_turns(turns, NOW)
+    ranked = seed(first.message)
+    assert [g.identifier for g in expand(turns[:2], ranked, "R1").gaps] == ["M2"]
+    final = expand(turns, ranked, "R1")
+    assert final.messages == (first.message, follow.message)
+    assert [g.identifier for g in final.gaps] == ["F3"]
+    assert final.limitations == ("incomplete_support",)
