@@ -59,6 +59,7 @@ def test_full_pool_one_grounded_search_then_rerank(tmp_path):
             return stub(operation, query, rows[:-1])
         if operation == "rerank":
             assert query == public.question
+            assert len(rows) == 25
             return {m.source_id: (1.0 if "payment" in m.text else 0.1) for m in rows}
         return stub(operation, query, rows)
 
@@ -103,7 +104,6 @@ def test_full_pool_one_grounded_search_then_rerank(tmp_path):
             ("score", public.question),
             ("rerank", public.question),
             ("score", "Cedar total"),
-            ("rerank", public.question),
         ]
         assert "Cedar" not in json.dumps(result.record())
         result.verify(public)

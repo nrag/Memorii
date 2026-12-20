@@ -10,7 +10,7 @@ from evidence_reading.run import BUDGET
 
 from .indexed import IndexedReader
 from .retrieve import eligible
-from .test_indexed import respond
+from .test_indexed import respond, window_stub
 from .test_planning import example, proposal
 from .test_transfer import sample, stub
 
@@ -113,6 +113,37 @@ def test_short_window_build_stops_before_discovery(tmp_path):
         direct = IndexedReader(journal, stub, lambda *_: 0)
         with pytest.raises(ValueError, match="Incomplete conversation index"):
             direct.retrieve(conversation(1, "Amber", "Birch"))
+
+
+def test_far_turn_replaces_low_scoring_match_before_reading(tmp_path):
+    public = conversation(1, "parcel", *(f"note {i}" for i in range(60)), "destination")
+    calls = []
+
+    def backend(operation, query, rows):
+        if operation == "rerank":
+            calls.append(rows)
+            return {
+                m.source_id: float(m.text == "destination") + i / 100
+                for i, m in enumerate(rows)
+            }
+        return stub(operation, query, rows[:1] if operation == "score" else rows)
+
+    with Journal(
+        tmp_path / "log", run="trial", model="fixture", budget=BUDGET, send=respond
+    ) as journal:
+        result = IndexedReader(journal, backend, window_stub).retrieve(public)
+        assert calls == [eligible(public)]
+        assert len(result.packet.messages) == 32
+        assert eligible(public)[-1].source_id not in result.packet.seed.candidates
+        assert result.verify(public) == eligible(public)[-32:]
+        with pytest.raises(ValueError, match="conversation"):
+            replace(
+                result,
+                packet=replace(
+                    result.packet,
+                    conversation_scores=result.packet.conversation_scores[:-1],
+                ),
+            ).verify(public)
 
 
 @pytest.mark.parametrize("truncate", [0, 1, None])

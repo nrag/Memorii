@@ -37,15 +37,17 @@ an enrollment, a question, or a benchmark label.
    original search available during failure, but mark incomplete runs and
    withhold normal quality claims. There is no index enable switch.
 3. Use the scoped planner, lexical BM25, metadata, literals, both projections,
-   ColBERTv2 and the Luna follow-up below. Rerank up to 24 candidates
-   with Qwen3 and retain up to twelve whole selected originals. Preserve
-   these seeds. Add nearest turns from their conversations, preferring user
-   turns then distance in turn positions with deterministic temporal and
-   source ties. Stop at 32 originals or 24,000 UTF-8 text bytes total. Skip
-   oversized additions, report clipping and keep chronological order.
-   Record seeds and expansion separately. Preserve support limitations and
+   ColBERTv2 and the Luna follow-up below. Each admitted match opens its
+   entire visible conversation. Score every distinct original in those
+   conversations with Qwen3 against the original question. Cache scores
+   only within this question and snapshot. The 24 matches and twelve
+   planning seeds bound planning, without guaranteeing inclusion in the
+   final evidence. Fill the reader packet in descending score order with
+   source ID ties, skipping whole messages that do not fit. Stop at 32
+   originals or 24,000 UTF-8 text bytes, then restore chronological order.
+   Record the full ranking separately from the planning pool. Preserve support limitations and
    recompute identifier gaps using ranked candidates plus all added originals.
-   Reconstruct the expansion from the seeds and snapshot before reading or
+   Reconstruct the expansion from matches, scores and snapshot before reading or
    grading. Keep the twelve-turn historical verifier separate. Expansion cannot
    authorize a new source or prove a claim.
 4. Use Luna as the default reader. Allow explicit Terra selection for more
@@ -102,7 +104,7 @@ quality separately from the ability to recover a missed original.
 
 ### One planned follow-up in standard direct retrieval
 
-After the initial Qwen3 ranking and before conversation expansion, the
+After the initial Qwen3 ranking and before final evidence selection, the
 authorized public direct runner always asks Luna to check the original
 question against the ranked originals, even with Terra reading, a full pool
 or lexical hits for every need. Skip a model call for empty history or a
@@ -126,9 +128,10 @@ output, never start a second logical search.
 
 Search all standard channels over the identical cut. Keep the initial list
 and protect selected originals, grounding source and dependency witnesses
-when replacing weak tail candidates within 24. Reconsider the merged pool
-with Qwen3 against the original question, then select twelve and expand as
-usual. Preserve original evidence if planning or reranking fails. Never infer
+when replacing weak tail candidates within 24. Score newly matched conversations
+in full and retain the initial conversations in the final ranking, even when
+a planning match was displaced. Preserve original evidence for diagnostics
+if planning or reranking fails. Never infer
 support from a new hit alone. Mark unresolved or exhausted searches explicitly
 and withhold normal grades on unavailable channels. Record bounded outcome
 and source IDs for diagnostics. Keep proposal bytes only in the private

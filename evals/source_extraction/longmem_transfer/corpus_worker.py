@@ -4,6 +4,7 @@ import json
 import sys
 
 import numpy as np
+from conversation_ranking import ranked_context
 from full_worker import HistoryScoring
 from pg_search.checkpoints import COLBERT, verify
 from pg_search.models import Encoder, Judge
@@ -85,15 +86,33 @@ def read(db, scope, question):
     chosen = sorted(scores, key=lambda k: (-scores[k], k))[:24]
     originals = dict(
         db.execute(
-            "SELECT source,body FROM corpus.passage WHERE scope=%s AND kind='original' AND source=ANY(%s)",
+            """SELECT p.source,p.body FROM corpus.passage p
+               JOIN corpus.original o USING(scope,source)
+               JOIN corpus.history h USING(scope)
+               WHERE p.scope=%s AND p.kind='original' AND o.retained<=h.cutoff
+                 AND o.conversation IN (
+                    SELECT conversation FROM corpus.original
+                    WHERE scope=p.scope AND source=ANY(%s))
+               ORDER BY o.retained,o.conversation,o.ordinal""",
             (scope, chosen),
         ).fetchall()
     )
-    if not chosen or set(originals) != set(chosen):
+    if not chosen or not set(chosen) <= originals.keys():
         raise ValueError("Missing original evidence")
     judge = Judge()
-    values = [judge.score(question, [originals[k]])[0] for k in chosen]
-    print(json.dumps({"scope": scope, "reranked": len(values), "read_only": True}))
+    values = {key: judge.score(question, [body])[0] for key, body in originals.items()}
+    ranked, kept = ranked_context(originals, values)
+    print(
+        json.dumps(
+            {
+                "scope": scope,
+                "matches": len(chosen),
+                "reranked": len(ranked),
+                "selected": kept,
+                "read_only": True,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -104,6 +104,7 @@ class Retrieval:
                 turns,
                 p.seed,
                 public.question,
+                conversation_scores=p.conversation_scores,
                 qa_sources=p.qa_sources,
                 entity_sources=p.entity_sources,
                 planning=p.planning,
@@ -140,6 +141,7 @@ class Retrieval:
         p = self.packet
         return {
             "snapshot": self.capture_id,
+            "conversation_ranking": [list(pair) for pair in p.conversation_scores],
             "conversation": {
                 "windows": self.window_count,
                 "rankings": [

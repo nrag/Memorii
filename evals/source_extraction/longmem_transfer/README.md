@@ -48,8 +48,8 @@ ranked member IDs for each search in order. Singletons use message search.
 
 Luna checks the initial ranked originals once per eligible question, including
 when Terra reads. It can request one grounded follow-up using the same indexes.
-Identifier searches share this allowance. Qwen3 reranks the combined pool
-against the original question before conversation expansion. Inspect
+Identifier searches share this allowance. Each admitted match brings every
+eligible turn in its conversation into Qwen3 reranking. Inspect
 `planning` and `follow_ups` in each search record. Missing planning retains
 the original evidence for diagnostics and prevents normal grading. Use a new
 output directory for this version.
@@ -68,8 +68,9 @@ requests under the same budget. Unknown charges stop the run.
 Both generated Q&A and high-confidence mention postings are mandatory
 search channels. Empty accepted sets are valid. Each search record reports
 source counts, discarded proposals, candidates, seeds and the final originals.
-Same-conversation neighbors can extend twelve ranked originals to 32 within
-24,000 UTF-8 bytes. Unavailable discovery leaves original search diagnostics
+The `conversation_ranking` records scores before pruning to 32 originals
+within 24,000 UTF-8 bytes. Even a planning seed can be discarded.
+Unavailable discovery leaves original search diagnostics
 and prevents a normal score. The final indexed-results.json contains strict
 grades. Official benchmark judging is separate.
 

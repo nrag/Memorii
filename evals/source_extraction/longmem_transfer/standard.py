@@ -14,7 +14,11 @@ from evidence_holdout import history
 from evidence_reading.__main__ import _keychain_secret
 from evidence_reading.attempts import Budget, Call, Journal, Luna, Receipt
 from evidence_reading.run import BUDGET, write
-from memorii.core.retrieval import conversation_search, indexed_search
+from memorii.core.retrieval import (
+    conversation_ranking,
+    conversation_search,
+    indexed_search,
+)
 from memorii.core.retrieval.message_records import digest
 
 from .compare import evaluate
@@ -76,6 +80,7 @@ class Dispatch:
 def manifest(reader: str) -> dict:
     inputs = [
         Path(indexed_search.__file__),
+        Path(conversation_ranking.__file__),
         Path(conversation_search.__file__),
         Path(extraction_openrouter.__file__),
         Path(jury_openrouter.__file__),

@@ -11,5 +11,6 @@ exec docker run --rm -i --pull=never --network "container:$database" \
   -v "$root/../pg_search:/app/pg_search:ro" \
   -v "$root/../evidence_reading/pg/worker.py:/app/worker.py:ro" \
   -v "$root/full_worker.py:/app/full_worker.py:ro" \
+  -v "$root/../../../memorii/memorii/core/retrieval/conversation_ranking.py:/app/conversation_ranking.py:ro" \
   -v "$root/corpus_worker.py:/app/corpus_worker.py:ro" \
   memorii-pg-search:cpu python -B -u /app/corpus_worker.py "$@"

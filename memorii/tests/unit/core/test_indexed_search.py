@@ -25,7 +25,8 @@ def seed(*messages):
 def test_validation_and_expansion():
     turns = tuple(Turn(message(i), "a", i) for i in range(40))
     validate_turns(turns, NOW)
-    packet = expand(turns, seed(turns[20].message), "question")
+    scores = tuple((t.message.source_id, 1.0) for t in turns)
+    packet = expand(turns, seed(turns[20].message), "question", conversation_scores=scores)
     assert len(packet.messages) == 32
     assert packet.messages == tuple(sorted(packet.messages, key=lambda m: m.source_id))
     assert "context_limited" in packet.limitations
@@ -42,7 +43,8 @@ def test_expansion_conversation_and_byte_limit():
         Turn(message(2), "b", 0),
         Turn(message(3), "a", 2),
     )
-    packet = expand(turns, seed(turns[0].message), "question")
+    scores = (("001", 0.9), ("000", 0.8), ("003", 0.1))
+    packet = expand(turns, seed(turns[0].message), "question", conversation_scores=scores)
     assert packet.messages == (turns[0].message, turns[3].message)
     assert "context_limited" in packet.limitations
 
@@ -68,15 +70,17 @@ def test_missing_index_is_degraded():
     assert (packet.qa_sources, packet.entity_sources) == (0, 0)
 
 
-def test_unranked_neighbor_can_close_one_bridge_and_open_another():
+def test_ranked_neighbor_can_close_one_bridge_and_open_another():
     first = Turn(message(0, body="R1 points to M2"), "same", 0)
     other = Turn(message(1, body="R1 points to M2"), "different", 0)
     follow = Turn(message(2, body="R1 through M2 requires F3"), "same", 1)
     turns = (first, other, follow)
     validate_turns(turns, NOW)
     ranked = seed(first.message)
-    assert [g.identifier for g in expand(turns[:2], ranked, "R1").gaps] == ["M2"]
-    final = expand(turns, ranked, "R1")
+    scores = (("000", 1.0), ("002", 0.8))
+    initial = expand(turns[:2], ranked, "R1", conversation_scores=scores[:1])
+    assert [g.identifier for g in initial.gaps] == ["M2"]
+    final = expand(turns, ranked, "R1", conversation_scores=scores)
     assert final.messages == (first.message, follow.message)
     assert [g.identifier for g in final.gaps] == ["F3"]
     assert final.limitations == ("incomplete_support",)

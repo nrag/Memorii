@@ -32,6 +32,7 @@ from memorii.core.retrieval.message_search import (
 from memorii.core.retrieval.planner import RetrievalPlanner, split_question
 from memorii.domain.retrieval import RetrievalScope
 
+from .conversation_ranking import ranked_context
 from .evidence_selection import select, tokens
 
 
@@ -161,6 +162,7 @@ class IndexedPacket:
     qa_sources: int
     entity_sources: int
     planning: str
+    conversation_scores: tuple[tuple[str, float], ...]
 
 
 def validate_turns(turns: tuple[Turn, ...], reference_time: datetime) -> None:
@@ -196,6 +198,7 @@ def expand(
     seed: SearchResult,
     query: str,
     *,
+    conversation_scores: tuple[tuple[str, float], ...],
     qa_sources: int = 0,
     entity_sources: int = 0,
     planning: str = "not_applicable",
@@ -215,31 +218,18 @@ def expand(
         or not selected <= pool <= by_id.keys()
     ):
         raise ValueError("Invalid seeds")
-    size = sum(len(m.text.encode()) for m in seed.messages)
-    if size > 24000:
-        raise ValueError("Seeds exceed context budget")
-    origins = [by_id[m.source_id] for m in seed.messages]
-    candidates = [
-        t
-        for t in turns
-        if t.message.source_id not in selected and any(t.conversation == s.conversation for s in origins)
-    ]
-    candidates.sort(
-        key=lambda t: (
-            t.message.speaker != "user",
-            min(abs(t.position - s.position) for s in origins if s.conversation == t.conversation),
-            t.message.retained_at,
-            t.message.source_id,
-        )
-    )
+    # A follow-up can displace an initial match from the planner's bounded pool.
+    matched = pool | {key for r in seed.rounds for key in r.displaced}
+    conversations = {by_id[key].conversation for key in matched}
+    bodies = {key: t.message.text for key, t in by_id.items() if t.conversation in conversations}
     clipped = False
-    for turn in candidates:
-        length = len(turn.message.text.encode())
-        if len(selected) >= 32 or size + length > 24000:
-            clipped = True
-            continue
-        selected.add(turn.message.source_id)
-        size += length
+    if "optional_channel_unavailable" not in seed.limitations:
+        scores = dict(conversation_scores)
+        ranked, kept = ranked_context(bodies, scores)
+        if conversation_scores != tuple((key, scores[key]) for key in ranked):
+            raise ValueError("Changed conversation ranking")
+        selected = set(kept)
+        clipped = len(selected) < len(ranked)
     messages = tuple(t.message for t in turns if t.message.source_id in selected)
     visible_ids = pool | selected
     visible = tuple(t.message for t in turns if t.message.source_id in visible_ids)
@@ -257,7 +247,9 @@ def expand(
         "follow_up_exhausted",
     )
     limitations.sort(key=lambda flag: order.index(flag) if flag in order else len(order))
-    return IndexedPacket(seed, messages, tuple(limitations), gaps, qa_sources, entity_sources, planning)
+    return IndexedPacket(
+        seed, messages, tuple(limitations), gaps, qa_sources, entity_sources, planning, conversation_scores
+    )
 
 
 _LIMITS = SearchLimits(1024, 4096, 24, 12, 24000, 2, 1, 4)
@@ -300,6 +292,18 @@ def search_indexed(
             prior.append(turn.message.version)
         qa_sources = sum(bool(h.qa) for h in hints.values())
         entity_sources = sum(bool(h.entities) for h in hints.values())
+    membership = {t.message.source_id: t.conversation for t in turns}
+    scores: dict[str, float] = {}
+
+    def rerank_matches(question: str, matches: tuple[Message, ...]) -> dict[str, float]:
+        groups = {membership[m.source_id] for m in matches}
+        pending = tuple(t.message for t in turns if t.conversation in groups and t.message.source_id not in scores)
+        if pending:
+            values = rerank(question, pending)
+            ranked_context({m.source_id: m.text for m in pending}, values)
+            scores.update(values)
+        return {m.source_id: scores[m.source_id] for m in matches}
+
     seed = search_synthetic(
         query,
         messages,
@@ -310,7 +314,7 @@ def search_indexed(
         policy=policy,
         index=index,
         scorer=scorer,
-        rerank=rerank,
+        rerank=rerank_matches,
         focused=True,
     )
     status = "not_applicable"
@@ -318,5 +322,14 @@ def search_indexed(
         # The initial scan cannot spend the planner's round on a literal lookup.
         seed = replace(seed, limitations=tuple(f for f in seed.limitations if f != "follow_up_exhausted"))
         snapshot = _Snapshot({m.source_id: m for m in messages}, hints, (), True, limits)
-        seed, status = _follow_up(seed, search_queries(query), snapshot, planner, scorer, rerank)
-    return expand(turns, seed, query, qa_sources=qa_sources, entity_sources=entity_sources, planning=status)
+        seed, status = _follow_up(seed, search_queries(query), snapshot, planner, scorer, rerank_matches)
+    ranking = tuple((key, scores[key]) for key in _ordered(scores))
+    return expand(
+        turns,
+        seed,
+        query,
+        conversation_scores=ranking,
+        qa_sources=qa_sources,
+        entity_sources=entity_sources,
+        planning=status,
+    )
